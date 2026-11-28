@@ -1,0 +1,45 @@
+---
+title: "Adjust inventory quantity"
+description: "Add or take stock, record a reason, and review the transaction history."
+lastReviewed: 2026-05-01
+personas: ["manager","admin","owner"]
+requirement: "Must be Owner, Admin, or an assigned Parts Manager."
+---
+
+# Adjust inventory quantity
+
+**For:** Manager, Admin, Owner  
+**Last reviewed:** 2026-05-01
+
+::: info Requires
+Must be Owner, Admin, or an assigned Parts Manager.
+:::
+
+A quantity adjustment changes the stock count for one part and records who made the change. EquipQR never deletes an adjustment.
+
+## Adjust the quantity
+
+To add or take stock, complete the following steps:
+
+1. In **Inventory**, select an item. The header of the detail page shows the current stock.
+2. Select **Adjust Quantity**.
+3. Choose an adjustment:
+
+   - To change the count by one unit, select **Add 1** or **Take 1**.
+   - To change the count by a custom quantity, select **Add More** or **Take More**, and enter the quantity.
+
+4. Enter a **Reason** for the audit trail. The reason is optional.
+
+## Review the transaction history
+
+To see every change to the stock count, select the **Transaction History** tab. Each entry shows the time, the person, the quantity change, and the reason. The tab also lists the parts that work orders consumed.
+
+## Correct a mistake
+
+To correct a wrong adjustment, enter an offsetting adjustment with a clear reason.
+
+## Related pages
+
+The following page covers the item record:
+
+- [Add an inventory item](./add-inventory-item): create a part with stock levels.

@@ -37,6 +37,8 @@ Older articles may still reference committed PNGs under `docs/public/support/` o
 
 ## Capture conventions
 
+Follow these capture conventions:
+
 - **Source:** local dev app at `http://localhost:8080` with seeded demo data.
 - **Desktop captures:** PR evidence default viewport (1920×1080) via `location-maps-desktop.spec.ts`.
 - **Mobile captures:** `-MobileViewport` (390×844) via `location-maps-mobile.spec.ts`.
@@ -44,6 +46,8 @@ Older articles may still reference committed PNGs under `docs/public/support/` o
 - **Privacy:** use seeded fixtures only; scrub real customer data before upload.
 
 ## Adding documentation media
+
+To add documentation media, complete the following steps:
 
 1. Add or extend `e2e/pr-evidence/location-maps-*.spec.ts` (or a feature-specific spec).
 2. Capture: `bash dev/linux/pr-evidence.sh capture -Flow location-maps-desktop -Spec e2e/pr-evidence/location-maps-desktop.spec.ts`

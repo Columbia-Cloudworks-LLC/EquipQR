@@ -37,7 +37,7 @@ test.describe('Work order PM docs discovery @pr-evidence', () => {
     await evidenceScreenshot(docsPage, '01-docs-from-dialog-link');
     await docsPage.close();
 
-    await page.goto('http://localhost:5174/support/work-orders/manage-pm-template-on-work-order');
+    await page.goto('http://localhost:5174/product/how-to/work-orders/manage-pm-template-on-work-order');
     await expect(page.getByRole('heading', { name: /manage pm template/i })).toBeVisible({
       timeout: 30_000,
     });

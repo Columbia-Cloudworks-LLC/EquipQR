@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regenerate docs/ops/security-definer-rpc-inventory.md from the local Supabase DB.
+ * Regenerate docs/operations/reference/security-definer-rpc-inventory.md from the local Supabase DB.
  * Requires a running local stack (docker container supabase_db_*).
  *
  * Usage: node dev/generate-security-definer-rpc-inventory.mjs
@@ -12,7 +12,7 @@ import path from 'node:path';
 import allowlists from './security-definer-rpc-allowlists.json' with { type: 'json' };
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-const outPath = path.join(repoRoot, 'docs/ops/security-definer-rpc-inventory.md');
+const outPath = path.join(repoRoot, 'docs/operations/reference/security-definer-rpc-inventory.md');
 
 function resolveDbContainer() {
   const names = execFileSync('docker', ['ps', '--format', '{{.Names}}'], {

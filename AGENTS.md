@@ -1,6 +1,8 @@
-# EquipQR Agent Guidelines
+# EquipQR agent guidelines
 
 EquipQR is a multi-tenant fleet maintenance application for equipment QR tracking, work orders, preventative maintenance, inventory, and field teams.
+
+The application uses the following stack and domains:
 
 - **Frontend:** React 19, TypeScript (strict), Vite SPA, TanStack Query, Tailwind CSS.
 - **Backend:** Supabase (PostgreSQL with Row Level Security, Auth, Storage) and Supabase Edge Functions (Deno).
@@ -9,7 +11,9 @@ EquipQR is a multi-tenant fleet maintenance application for equipment QR trackin
 
 ---
 
-## 1. Operating Rules for Antigravity
+## 1. Operating rules for antigravity
+
+Follow these operating rules:
 
 1. **Canonical Development Environment:**
    All tooling, Node.js scripts, and git operations run inside Ubuntu WSL2:
@@ -22,6 +26,7 @@ EquipQR is a multi-tenant fleet maintenance application for equipment QR trackin
    - **Strict TypeScript Compliance:** Code changes must be clean under `npm run type-check` (checks `tsconfig.app.json` and `tsconfig.node.json`; a bare `npx tsc --noEmit` checks nothing because the root config only holds references).
    - **Strict Linter Compliance:** Must pass `npm run lint:all`.
    - **Test Integrity:** Relevant unit and component tests (`npm test`) must pass before concluding tasks.
+   - **Documentation Style:** Documentation changes must pass `npm run lint:prose` and follow the documentation style guide, including one document type per page.
 
 3. **Security & Authorization Boundaries:**
    - Always enforce tenant isolation via `organization_id` filters and PostgreSQL Row Level Security (RLS).
@@ -34,18 +39,21 @@ EquipQR is a multi-tenant fleet maintenance application for equipment QR trackin
 
 ---
 
-## 2. Core Documentation & References
+## 2. Core documentation & references
+
+The following pages hold the authoritative guidance for each topic:
 
 | Topic | Reference Document |
 | :--- | :--- |
 | Documentation Map | [docs/README.md](docs/README.md) |
-| Git Branching & Deploy Train | [docs/ops/git-and-deploy.md](docs/ops/git-and-deploy.md) |
-| Secrets & Access Tiers | [docs/ops/agent-secrets-and-access.md](docs/ops/agent-secrets-and-access.md) |
-| Linux & WSL2 Setup | [docs/ops/linux-development.md](docs/ops/linux-development.md) |
-| Database Migrations | [docs/ops/migrations.md](docs/ops/migrations.md) |
-| Edge Function Auth Patterns | [docs/edge-functions/auth-patterns.md](docs/edge-functions/auth-patterns.md) |
-| Permissions & RBAC | [docs/guides/permissions.md](docs/guides/permissions.md) |
-| Testing Guidelines | [docs/technical/testing-guidelines.md](docs/technical/testing-guidelines.md) |
+| Git Branching & Deploy Train | [docs/operations/concepts/git-and-deploy.md](./docs/operations/concepts/git-and-deploy.md) |
+| Secrets & Access Tiers | [docs/operations/reference/agent-secrets-and-access.md](./docs/operations/reference/agent-secrets-and-access.md) |
+| Linux & WSL2 Setup | [docs/engineering/how-to/set-up-linux-development.md](./docs/engineering/how-to/set-up-linux-development.md) |
+| Database Migrations | [docs/engineering/how-to/write-database-migrations.md](./docs/engineering/how-to/write-database-migrations.md) |
+| Edge Function Auth Patterns | [docs/engineering/concepts/edge-function-auth-patterns.md](./docs/engineering/concepts/edge-function-auth-patterns.md) |
+| Permissions & RBAC | [docs/product/reference/permissions.md](./docs/product/reference/permissions.md) |
+| Testing Guidelines | [docs/engineering/reference/testing-guidelines.md](./docs/engineering/reference/testing-guidelines.md) |
+| Documentation Style Guide | [docs/engineering/reference/documentation-style-guide.md](./docs/engineering/reference/documentation-style-guide.md) |
 | Verification Gate Skill | [.agents/skills/verify-gate/SKILL.md](.agents/skills/verify-gate/SKILL.md) |
 | Code Review Skill | [.agents/skills/code-review/SKILL.md](.agents/skills/code-review/SKILL.md) |
 | Edge Functions Skill | [.agents/skills/edge-functions/SKILL.md](.agents/skills/edge-functions/SKILL.md) |

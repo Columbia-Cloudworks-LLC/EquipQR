@@ -3,7 +3,7 @@
  *
  * Source: https://www.svgrepo.com/svg/51594/excavator-side-view
  * License: CC0, as listed by SVG Repo. Attribution is recorded in
- * docs/ops/marketing-photography.md. Paths are the source geometry with
+ * docs/operations/reference/marketing-photography.md. Paths are the source geometry with
  * editor metadata removed so they can be stroked as branded linework.
  */
 

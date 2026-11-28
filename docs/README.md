@@ -1,264 +1,283 @@
 # EquipQR documentation
 
-This tree is the documentation system for people and agents. Product,
-engineering, operations, and agent guidance share these sources of truth.
-Publication boundaries are below. The agent entry point is the root
-`AGENTS.md` index — not a second handbook.
+This page maps every documentation page in the repository. Each page serves one audience and has one document type, and the folder path states both.
 
-## Information architecture
+## How the documentation is organized
 
-| Audience | Home | Published? |
+Each audience has one home folder. The home folder decides whether a page ships to the public documentation site at `equipqr.info`:
+
+| Home | Audience | Published |
 | --- | --- | --- |
-| **Product** — customers, technicians, operators | `support/`, `guides/`, `how-to/`, `integrations/`, `pm-templates/` | Yes — [equipqr.info](https://equipqr.info) |
-| **Engineering** — developers and reviewers | `getting-started/`, `technical/`, `edge-functions/`, `database/` | No (repository only) |
-| **Operations** — org owners, admins, maintainers | `ops/` | No (repository only) |
-| **Agents** | Root `AGENTS.md` (index) → the rows above | No. `AGENTS.md` only names documents; it does not duplicate them |
+| `product/` | Customers, technicians, and organization admins | Yes |
+| `engineering/` | Developers and reviewers | No |
+| `operations/` | Maintainers and operators | No |
 
-Prefer durable topics and workflows over inventories of the current
-implementation. Agent-facing pages must not list exact file paths,
-symbols, or line numbers. The exception is `AGENTS.md` reference links,
-which must identify the official document clearly enough to open it.
+Each home folder groups its pages by document type:
 
-The repository shortcut [github.equipqr.app](https://github.equipqr.app)
-redirects to GitHub. Ownership and verification:
-[ops/github-shortcut.md](./ops/github-shortcut.md).
+| Folder | Type | Purpose |
+| --- | --- | --- |
+| `tutorials/` | Tutorial | Teaches a newcomer through one guided exercise. |
+| `how-to/` | How-to guide | Gives the steps for one task. |
+| `concepts/` | Concept | Explains how and why a part of the system works. |
+| `reference/` | Reference | States facts for lookup. |
 
-## Documentation structure
+The [documentation style guide](./engineering/reference/documentation-style-guide.md) sets the writing rules. Vale enforces the rules through `npm run lint:prose`.
 
-### Getting started
+Agents start from the root `AGENTS.md` file, which links to the pages in this tree and does not repeat their content.
 
-Start here for new developers:
+## Product documentation
 
-- **[Developer Onboarding](./getting-started/developer-onboarding.md)** - Quick start guide (5-minute setup)
-- **[Development Lifecycle](./getting-started/development-lifecycle.md)** - Cursor plugin-first + preview-first release workflow
-- **[Troubleshooting](./getting-started/troubleshooting.md)** - Local stack and common setup failures
+Product pages ship to `equipqr.info`. Start from the [Help Center](./product/index.md).
 
-### Technical documentation
+### Product tutorials
 
-Technical documentation for developers and system architects:
+The following tutorials teach EquipQR through a guided exercise:
 
-- **[Setup Guide](./technical/setup.md)** - Detailed environment configuration reference
-- **[Architecture](./technical/architecture.md)** - System architecture and database schema documentation
-- **[Standards](./technical/standards.md)** - Coding standards and UI system guide
-- **[Testing Guidelines](./technical/testing-guidelines.md)** - Test patterns and coverage expectations
-- **[API Reference](./technical/api-reference.md)** - API documentation with examples
+- [Complete a PM job and invoice the job in QuickBooks](./product/tutorials/invoice-pm-job-in-quickbooks.md)
+- [Take the navigation tour](./product/tutorials/navigation-tour.md)
+- [Upload images as a technician](./product/tutorials/upload-images-as-a-technician.md)
 
-### Support and public documentation
+### Product how-to guides
 
-Published EquipQR documentation—including technician how-tos, reference guides,
-permissions, and workflows from this `docs/` tree—is hosted at **`https://equipqr.info`**
-(searchable, SEO-friendly, and offline-friendly when cached). **Operations runbooks**
-under `docs/ops/` are maintained in this repository for maintainers and are **not**
-included in the public VitePress build.
+The following guides give the steps for one task each:
 
-**Product shortcuts while using EquipQR:**
+- [Accept an invitation](./product/how-to/account/accept-an-invitation.md)
+- [Change your personal settings](./product/how-to/account/change-personal-settings.md)
+- [Delete your account](./product/how-to/account/delete-your-account.md)
+- [Manage notifications](./product/how-to/account/manage-notifications.md)
+- [Set up two-factor authentication](./product/how-to/account/set-up-two-factor-authentication.md)
+- [Change organization settings](./product/how-to/administration/change-organization-settings.md)
+- [Grant EquipQR Support access](./product/how-to/administration/grant-equipqr-support-access.md)
+- [Set up Daily Operator Check-Ins](./product/how-to/administration/set-up-operator-daily-check-ins.md)
+- [Set up Quick Forms](./product/how-to/administration/set-up-quick-forms.md)
+- [Add a piece of equipment](./product/how-to/equipment/add-equipment.md)
+- [Apply a PM template to equipment](./product/how-to/equipment/apply-pm-template-to-equipment.md)
+- [Bulk edit equipment](./product/how-to/equipment/bulk-edit-equipment.md)
+- [Generate and print an equipment QR code](./product/how-to/equipment/print-equipment-qr.md)
+- [Set the equipment display image](./product/how-to/equipment/set-equipment-display-image.md)
+- [Use the fleet map](./product/how-to/equipment/use-fleet-map.md)
+- [Add notes and photos to a work order](./product/how-to/field-work/add-notes-and-photos.md)
+- [Complete a PM checklist](./product/how-to/field-work/complete-pm-checklist.md)
+- [Consume inventory parts on a work order](./product/how-to/field-work/consume-inventory-on-work-order.md)
+- [Create a work order from equipment](./product/how-to/field-work/create-work-order-from-equipment.md)
+- [Scan an equipment QR code from your phone](./product/how-to/field-work/scan-equipment-qr.md)
+- [Update work order status](./product/how-to/field-work/update-work-order-status.md)
+- [Use mobile quick actions](./product/how-to/field-work/use-mobile-quick-actions.md)
+- [Work without a signal](./product/how-to/field-work/work-without-a-signal.md)
+- [Invite your team](./product/how-to/get-started/invite-team-members.md)
+- [Connect Google Workspace](./product/how-to/integrations/connect-google-workspace.md)
+- [Connect QuickBooks](./product/how-to/integrations/connect-quickbooks.md)
+- [Export a work order to QuickBooks](./product/how-to/integrations/export-work-order-to-quickbooks.md)
+- [Map teams to QuickBooks customers](./product/how-to/integrations/map-teams-to-quickbooks-customers.md)
+- [Add an inventory item](./product/how-to/inventory/add-inventory-item.md)
+- [Adjust inventory quantity](./product/how-to/inventory/adjust-inventory-quantity.md)
+- [Bulk edit inventory](./product/how-to/inventory/bulk-edit-inventory.md)
+- [Find a part with Part Lookup](./product/how-to/inventory/look-up-parts.md)
+- [Manage inventory storage locations](./product/how-to/inventory/manage-storage-locations.md)
+- [Create an alternate part group](./product/how-to/inventory/set-up-alternate-part-groups.md)
+- [Delegate inventory with Parts Access](./product/how-to/inventory/set-up-parts-access.md)
+- [Check system status](./product/how-to/privacy-and-support/check-system-status.md)
+- [Process privacy requests](./product/how-to/privacy-and-support/process-privacy-requests.md)
+- [Report a bug or issue](./product/how-to/privacy-and-support/report-an-issue.md)
+- [Submit a privacy request](./product/how-to/privacy-and-support/submit-privacy-request.md)
+- [Track your reported issues](./product/how-to/privacy-and-support/track-reported-issues.md)
+- [Use the audit log](./product/how-to/privacy-and-support/use-audit-log.md)
+- [Add or remove team members](./product/how-to/teams/add-team-member.md)
+- [Choose a dedicated team view](./product/how-to/teams/use-team-views.md)
+- [Add follow-up notes to a work order as a Requestor](./product/how-to/work-orders/add-follow-up-notes-as-requestor.md)
+- [Assign a work order](./product/how-to/work-orders/assign-work-order.md)
+- [Export a work order](./product/how-to/work-orders/export-a-work-order.md)
+- [Manage a PM template on an active work order](./product/how-to/work-orders/manage-pm-template-on-work-order.md)
+- [Review work order reports](./product/how-to/work-orders/read-reports.md)
+- [Submit a work request as a Requestor](./product/how-to/work-orders/submit-request-as-requestor.md)
+- [Triage submitted work requests](./product/how-to/work-orders/triage-submitted-requests.md)
 
-- **Help Center (guides):** `https://equipqr.info/support/`
-- **Support & tickets (signed in):** `https://equipqr.app/dashboard/support`
-- **Public support contact page:** `https://equipqr.app/support`
+### Product concepts
 
-Use **`https://equipqr.info/support/`** as the canonical URL to share, bookmark, or index for documentation.
+The following pages explain how EquipQR works:
 
-- **[Image Upload Quick Reference](./how-to/image-upload/quick-reference-card.md)** —
-  printable cheat sheet for technicians in the field.
-- **[Image Upload Technician Guide](./how-to/image-upload/technician-image-upload-guide.md)** —
-  numbered-step guide with screenshots for the work-order-plus-photo flow.
+- [Example organization: Apex Repair Services](./product/concepts/example-organization.md)
+- [Location sources and maps](./product/concepts/location-sources-and-maps.md)
+- [Daily Operator Check-Ins](./product/concepts/operator-daily-check-ins.md)
+- [QuickBooks integration](./product/concepts/quickbooks-integration.md)
+- [Role overview](./product/concepts/role-overview.md)
+- [Teams and roles FAQ](./product/concepts/teams-and-roles-faq.md)
+- [Welcome to EquipQR](./product/concepts/welcome-to-equipqr.md)
+- [Work order lifecycle](./product/concepts/work-order-lifecycle.md)
+- [Working offline](./product/concepts/working-offline.md)
 
-### Reference guides (developers and admins)
+### Product reference
 
-Technical reference for developers, admins, and support engineers who need the
-full lifecycle and permission map:
+The following pages state facts for lookup:
 
-- **[Workflows Reference](./guides/workflows.md)** — canonical work order
-  lifecycle and status-transition rules.
-- **[Permissions](./guides/permissions.md)** — full RBAC matrix.
+- [Image upload quick reference](./product/reference/image-upload-quick-reference.md)
+- [Organization roles](./product/reference/organization-roles.md)
+- [Permissions](./product/reference/permissions.md)
+- [Compressor preventative maintenance checklist](./product/reference/pm-templates/compressor-pm-checklist.md)
+- [Excavator preventative maintenance checklist](./product/reference/pm-templates/excavator-pm-checklist.md)
+- [Forklift preventative maintenance checklist](./product/reference/pm-templates/forklift-pm-checklist.md)
+- [PM checklist templates](./product/reference/pm-templates/index.md)
+- [Pull trailer preventative maintenance checklist](./product/reference/pm-templates/pull-trailer-pm-checklist.md)
+- [Scissor lift preventative maintenance checklist](./product/reference/pm-templates/scissor-lift-pm-checklist.md)
+- [Skid steer preventative maintenance checklist](./product/reference/pm-templates/skid-steer-pm-checklist.md)
+- [QuickBooks invoice mapping](./product/reference/quickbooks-invoice-mapping.md)
+- [Team role matrix](./product/reference/team-role-matrix.md)
+- [Workflows](./product/reference/workflows.md)
 
-### Operations (repository only)
+## Engineering documentation
 
-Operational runbooks for deployment and maintenance live under `docs/ops/` in this repo.
-They are **not** published on **`https://equipqr.info`** (see [Public vs internal content](#public-vs-internal-content)).
-Browse them on GitHub or in your local checkout:
+Engineering pages stay in the repository. New developers start with the [developer onboarding tutorial](./engineering/tutorials/developer-onboarding.md).
 
-- **[CI/CD Pipeline](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/ci-cd-pipeline.md)** - Complete CI/CD pipeline documentation including GitHub Actions, Vercel, and Supabase integrations
-- **[Deployment](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/deployment.md)** - Complete deployment guide including build, hosting, runners, and versioning
-- **[Migrations](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migrations.md)** - Database migration guide with critical rules
-- **[Migration Rules Quick Reference](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migration-rules-quick-reference.md)** - Quick reference for migration best practices
-- **[Local Supabase Development](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/local-supabase-development.md)** - Complete guide for local Supabase setup, edge function development, and migration synchronization
-- **[QuickBooks OAuth](./ops/quickbooks-oauth.md).** Intuit OAuth, vault secrets, and sandbox wiring. Unpublished on equipqr.info.
-- **[Done-For-You yard provisioning](./ops/dfy-provisioning.md)** — pre-provision a customer organization, import equipment, print QR labels, and stage staff emails that claim the yard on first sign-in.
-- **[GitHub shortcut](./ops/github-shortcut.md)** — `github.equipqr.app` redirect ownership and verification.
-- **[Mobile screen catalog](./ops/screen-catalog.md)** — `npm run screens:capture` captures every catalogued flow as mobile screenshot slices against the local stack and builds a browsable gallery, with copyable context for issues and Claude.
-- **[Stacked pull requests](./ops/stacked-pull-requests.md)** — dependency chain of branches and pull requests. Not one multi-commit PR, and not the `/release` promote.
-- **[Disaster Recovery](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/disaster-recovery.md)** - Database backup and point-in-time recovery procedures
+### Engineering tutorials
 
-## Quick navigation
+The following tutorial takes a new developer to a running local stack:
 
-### For New Developers
-1. Start with **[Developer Onboarding](./getting-started/developer-onboarding.md)** - 5-minute quick start
-   - Use [Linux development](./ops/linux-development.md) for WSL2 and Codex setup, then [Bash workflows](./ops/linux-workflows.md) for administrative tools. Core startup needs no vault login.
-2. Read **[Development Lifecycle](./getting-started/development-lifecycle.md)** - Understand how work moves from plan to production
-3. Review [Architecture](./technical/architecture.md) - Understand system design
-4. Read [Standards](./technical/standards.md) - Learn coding standards and UI patterns
-5. See [Setup Guide](./technical/setup.md) for detailed configuration options
-6. Check [Troubleshooting](./getting-started/troubleshooting.md) if you encounter issues
+- [Developer onboarding guide](./engineering/tutorials/developer-onboarding.md)
 
-### For System Administrators
-1. **READ FIRST**: [Migrations](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migrations.md) - ⚠️ **CRITICAL** migration rules
-2. Review [Deployment](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/deployment.md) - Multi-platform deployment
-3. Understand [Architecture](./technical/architecture.md) - System design
-4. Monitor [Workflows](./guides/workflows.md) - User processes
+### Engineering how-to guides
 
-### For End Users
+The following guides give the steps for one development task each:
 
-1. Start at **`https://equipqr.info/support/`** for published guides and how-tos.
-2. To report issues while signed in, use **`https://equipqr.app/dashboard/support`**.
-3. For field technicians, print the [Image Upload Quick Reference](./how-to/image-upload/quick-reference-card.md).
-4. For RBAC questions, see [Permissions](./guides/permissions.md).
+- [Edge Function RLS audit checklist](./engineering/how-to/audit-edge-function-rls.md)
+- [Mobile screen catalog](./engineering/how-to/capture-mobile-screen-catalog.md)
+- [Local Supabase development guide](./engineering/how-to/develop-with-local-supabase.md)
+- [Cloud agent ephemeral Supabase stack](./engineering/how-to/run-cloud-agent-ephemeral-stack.md)
+- [Playwright user regression (local)](./engineering/how-to/run-user-regression-tests.md)
+- [Developer setup](./engineering/how-to/set-up-developer-environment.md)
+- [Linux development (WSL2 and Codex cloud)](./engineering/how-to/set-up-linux-development.md)
+- [Migration squashing guide](./engineering/how-to/squash-migrations.md)
+- [Inventory item detail — manual mobile QA](./engineering/how-to/test-inventory-detail-on-mobile.md)
+- [Playwright real-auth integrations (Google + QuickBooks)](./engineering/how-to/test-real-auth-integrations.md)
+- [EquipQR troubleshooting guide](./engineering/how-to/troubleshoot-local-development.md)
+- [Database migrations guide](./engineering/how-to/write-database-migrations.md)
 
-### For DevOps Engineers
-1. **READ FIRST**: [Migrations](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migrations.md) - ⚠️ **CRITICAL** migration rules
-2. Study [CI/CD Pipeline](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/ci-cd-pipeline.md) - Complete pipeline documentation
-3. Study [Deployment](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/deployment.md) - Complete deployment guide
-4. Review [Disaster Recovery](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/disaster-recovery.md) - Backup and PITR procedures
-5. Review [Architecture](./technical/architecture.md) - System architecture
-6. Reference [Migration Rules Quick Reference](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migration-rules-quick-reference.md) - Quick reference
+### Engineering concepts
 
-## Additional resources
+The following pages explain how the system and the development process work:
 
-### Archived Documentation
-- **[Historical Fixes](./archive/historical-fixes/README.md)** - Historical documentation of fixes and improvements
+- [EquipQR architecture documentation](./engineering/concepts/architecture.md)
+- [Async export jobs (#1193)](./engineering/concepts/async-export-jobs.md)
+- [In-app bug reporting system](./engineering/concepts/bug-reporting.md)
+- [EquipQR development lifecycle](./engineering/concepts/development-lifecycle.md)
+- [Edge Function authentication patterns](./engineering/concepts/edge-function-auth-patterns.md)
+- [Product conventions](./engineering/concepts/product-conventions.md)
+- [Stacked pull requests](./engineering/concepts/stacked-pull-requests.md)
 
-### PM Templates
-- **[PM Checklists](./pm-templates/)** - Preventative maintenance checklist templates
+### Engineering reference
 
-### Root Cause Analysis
-- **[RCA Documents](./rca/)** - Root cause analysis documents
+The following pages state the standards and facts that developers look up:
 
-## Finding information
+- [EquipQR API reference](./engineering/reference/api-reference.md)
+- [Bash workflow commands](./engineering/reference/bash-workflow-commands.md)
+- [Coding standards and UI system guide](./engineering/reference/coding-standards.md)
+- [Documentation style guide](./engineering/reference/documentation-style-guide.md)
+- [Edge Functions](./engineering/reference/edge-functions.md)
+- [Database migration rules - quick reference](./engineering/reference/migration-rules.md)
+- [Permission enforcement](./engineering/reference/permission-enforcement.md)
+- [Testing guidelines](./engineering/reference/testing-guidelines.md)
 
-### Search Tips
-- Use Ctrl+F (Cmd+F) to search within documents
-- Check the table of contents in each document
-- Cross-references are provided between related topics
+## Operations documentation
 
-### Common Topics
+Operations pages stay in the repository, because the pages name infrastructure and privileged procedures.
 
-#### Authentication & Security
-- [Architecture - Security](./technical/architecture.md#security-architecture)
-- [Permissions](./guides/permissions.md)
-- [Setup - Troubleshooting](./technical/setup.md#troubleshooting-common-issues)
+### Operations how-to guides
 
-#### Database & Data Management
-- [Architecture - Database Schema](./technical/architecture.md#database-schema)
-- [Migrations](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migrations.md) - Migration strategies
-- [API Reference](./technical/api-reference.md) - Data access patterns
+The following runbooks give the steps for one operational task each:
 
-#### Development Workflow
-- [Setup Guide](./technical/setup.md) - Getting started
-- [Standards](./technical/standards.md) - Development patterns
-- [Architecture - Component Patterns](./technical/architecture.md#component-design-patterns)
+- [URL config external cleanup checklist](./operations/how-to/clean-up-external-url-config.md)
+- [Better Stack monitoring & status page](./operations/how-to/configure-better-stack-monitoring.md)
+- [Google Workspace (operator / agent)](./operations/how-to/configure-google-workspace-oauth.md)
+- [QuickBooks OAuth and environment](./operations/how-to/configure-quickbooks-oauth.md)
+- [Supabase branch secrets configuration](./operations/how-to/configure-supabase-branch-secrets.md)
+- [Deployment guide](./operations/how-to/deploy-equipqr.md)
+- [Account deletion operator runbook](./operations/how-to/handle-account-deletion.md)
+- [Push notification delivery](./operations/how-to/investigate-push-notification-delivery.md)
+- [GitHub shortcut (`github.equipqr.app`)](./operations/how-to/maintain-github-shortcut.md)
+- [Postgres collation version maintenance](./operations/how-to/maintain-postgres-collation.md)
+- [Data Subject Request (DSR) compliance runbook](./operations/how-to/process-data-subject-requests.md)
+- [Done-for-you yard provisioning](./operations/how-to/provision-done-for-you-yard.md)
+- [Disaster recovery plan](./operations/how-to/recover-from-disaster.md)
 
-#### Deployment & DevOps
-- [CI/CD Pipeline](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/ci-cd-pipeline.md) - GitHub Actions, Vercel, Supabase integrations
-- [Deployment Guide](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/deployment.md) - Platform-specific deployment
-- [Migrations](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/migrations.md) - Database migrations
-- [Local Supabase Development](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/local-supabase-development.md) - Local development setup and edge function workflow
-- [Disaster Recovery](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/disaster-recovery.md) - Database backup and PITR restoration
-- [Architecture - Performance](./technical/architecture.md#performance-architecture)
+### Operations concepts
 
-#### Business Logic & Features
-- [Workflows](./guides/workflows.md) - Work order and image upload processes
-- [Permissions](./guides/permissions.md) - Access control
+The following pages explain how deployment and infrastructure work:
 
-## Documentation hierarchy (sources of truth)
+- [Observability — audit log routing](./operations/concepts/audit-log-routing.md)
+- [Git and deploy (authoritative)](./operations/concepts/git-and-deploy.md)
+- [Persistent Supabase branch for `preview.equipqr.app`](./operations/concepts/preview-persistent-branch.md)
+- [EquipQR production signup email workflow](./operations/concepts/signup-email-workflow.md)
+- [Supabase database branching](./operations/concepts/supabase-branching.md)
 
-To avoid redundancy and ensure consistency, each topic has a single **source of truth**. Other docs should summarize and link, not duplicate.
+### Operations reference
 
-| Topic | Source of Truth | Derived/Summary Docs |
-|-------|-----------------|---------------------|
-| Developer setup | `getting-started/developer-onboarding.md` | `technical/setup.md` (detailed config only) |
-| Troubleshooting | `getting-started/troubleshooting.md` | Remove troubleshooting from other docs, link here |
-| Database migrations | `ops/migrations.md` | `ops/migration-rules-quick-reference.md` (checklist) |
-| CI/CD pipeline | `ops/ci-cd-pipeline.md` | — |
-| Deployment | `ops/deployment.md` | — |
-| Coding standards | `technical/standards.md` | `AGENTS.md` quality gates, `.agents/skills/verify-gate/SKILL.md` (agent checklists) |
-| Testing | `technical/testing-guidelines.md` | — |
-| Agent secrets / access tiers | `ops/agent-secrets-and-access.md` | `AGENTS.md` (index pointer only) |
-| Google Workspace Connect | `ops/google-workspace.md` | Support article `support/admin-integrations/google-workspace-connect.md` |
-| Product conventions | `technical/product-conventions.md` | Support / guides (customer copy) |
-| GitHub shortcut | `ops/github-shortcut.md` | `AGENTS.md` (index pointer only) |
-| Stacked pull requests | `ops/stacked-pull-requests.md` | `.agents/skills/git-and-deploy/SKILL.md`, `AGENTS.md` (index pointer only) |
-| Agent handbook maintenance | this file (Agent handbook) | `AGENTS.md` (index pointer only) |
+The following pages state policies and facts that operators look up:
 
-**For AI agent guidance** (`AGENTS.md`, `.agents/skills/**`):
-- These are short checklists for code review, not a second copy of the docs above
-- They should reference the full docs above, not duplicate content
+- [Access control policy](./operations/reference/access-control-policy.md)
+- [Agent secrets and access (EquipQR)](./operations/reference/agent-secrets-and-access.md)
+- [CI/CD pipeline documentation](./operations/reference/ci-cd-pipeline.md)
+- [Google Cloud admin access — agent IAM posture](./operations/reference/cloud-admin-access.md)
+- [Marketing photography](./operations/reference/marketing-photography.md)
+- [SECURITY DEFINER RPC authorization audit (issue #762)](./operations/reference/security-definer-rpc-audit.md)
+- [SECURITY DEFINER RPC grant inventory](./operations/reference/security-definer-rpc-inventory.md)
+- [SECURITY DEFINER RPC grant policy](./operations/reference/security-definer-rpc-policy.md)
 
-## Public vs internal content
+## Records
 
-Use this when authoring or reviewing documentation:
+The following folders hold records of past events and decisions. The style guide does not apply to records, and no one rewrites a record after the fact:
 
-| Surface | Audience | Content |
-|--------|----------|---------|
-| **`https://equipqr.info`** | Customers, technicians, partners, general public | Help Center (`/support/`), guides, how-tos, PM templates, and integrations **without** live infrastructure identifiers or privileged command sequences. |
-| **Repository `docs/ops/`** | Maintainers, security-reviewed operators | CI/CD, migrations, disaster recovery, observability, cloud admin posture, and similar runbooks. Excluded from the public VitePress build. |
-| **`equipqr.app/dashboard/support`** | Signed-in users | Report issues and track tickets only; guides live on equipqr.info. |
+| Folder | Contents |
+| --- | --- |
+| [`archive/`](./archive/) | Superseded plans, historical fixes, and retired migrations. |
+| [`rca/`](./rca/index.md) | Root cause analyses of past incidents. |
+| `compliance/` | Compliance audit summaries and questionnaires. |
+| `audit-readiness/` | Audit readiness research. |
+| `maintenance/` | Records of past performance and security work. |
 
-Do not add real org IDs, project IDs, tenant domains, service account emails, or copy-paste admin keys to public-facing pages. Prefer placeholders (for example `<GCP_ORG_ID>`) or point readers at internal ops docs in the repo.
+## Public and internal content
 
-## Agent handbook
+Apply the following rules when you decide where a page belongs:
 
-`AGENTS.md` is a short index (product blurb plus references). Official
-process and lessons live in this `docs/` tree and in `.agents/skills/`.
+- Put a page under `product/` only when a customer needs the page.
+- Keep infrastructure identifiers out of `product/`. Infrastructure identifiers include organization IDs, project IDs, tenant domains, service account emails, and admin keys.
+- Use a placeholder, such as `<GCP_ORG_ID>`, when a public page needs an example identifier.
+- Put privileged procedures under `operations/`.
 
-**Maintenance rule:** guidance changes update the authoritative document
-first. `AGENTS.md` changes only when its references must be added,
-removed, or corrected.
+The app's signed-in support page, at `equipqr.app/dashboard/support`, handles issue reports and ticket tracking only. The guides live on `equipqr.info`.
 
-When a process is new or changes:
+## Sources of truth
 
-1. Update the official document that owns the topic (reuse an existing
-   runbook; do not start a second copy).
-2. Add or adjust a one-line pointer in `AGENTS.md` only if a new topic
-   needs discovery.
+Each topic has one authoritative page. Other pages summarize the topic in one line and link to the authoritative page:
 
-Do not grow `AGENTS.md` with full write-ups, learned-preference dumps, or
-workspace-fact piles. Do not paste current implementation paths or
-symbols into agent-facing docs. Changelog, branching, and
-workflow-artifact rules stay in `.agents/skills/` — do not invent a
-parallel policy in the index.
+| Topic | Authoritative page |
+| --- | --- |
+| Developer setup | [Developer onboarding](./engineering/tutorials/developer-onboarding.md) |
+| Local troubleshooting | [Troubleshoot local development](./engineering/how-to/troubleshoot-local-development.md) |
+| Database migrations | [Write database migrations](./engineering/how-to/write-database-migrations.md) |
+| Continuous integration and deployment pipeline | [Pipeline reference](./operations/reference/ci-cd-pipeline.md) |
+| Deployment | [Deploy EquipQR](./operations/how-to/deploy-equipqr.md) |
+| Branching and releases | [Git and deploy](./operations/concepts/git-and-deploy.md) |
+| Coding standards | [Coding standards](./engineering/reference/coding-standards.md) |
+| Testing | [Testing guidelines](./engineering/reference/testing-guidelines.md) |
+| Agent secrets and access tiers | [Agent secrets and access](./operations/reference/agent-secrets-and-access.md) |
+| Roles and permissions | [Permissions](./product/reference/permissions.md) and [permission enforcement](./engineering/reference/permission-enforcement.md) |
+| Product conventions | [Product conventions](./engineering/concepts/product-conventions.md) |
+| Stacked pull requests | [Stacked pull requests](./engineering/concepts/stacked-pull-requests.md) |
+| Writing style | [Documentation style guide](./engineering/reference/documentation-style-guide.md) |
 
-## Contributing to documentation
+## Change the documentation
 
-### Documentation Standards
-- Use clear, concise language
-- Include code examples where applicable
-- Provide step-by-step instructions
-- Add troubleshooting sections
-- Include visual diagrams when helpful
+To add or change a page, complete the following steps:
 
-### How to Contribute
-1. **Identify gaps** - Missing information or outdated content
-2. **Create/update documentation** - Follow existing format and style
-3. **Test instructions** - Ensure all steps work correctly
-4. **Submit changes** - Follow the standard PR process
-5. **Update this index** - Add new documents to the navigation
+1. Decide the audience and the document type. The two decisions give you the folder.
+2. Edit the authoritative page for the topic. Do not start a second copy.
+3. Split content of a second type into its own page, and link the two pages.
+4. Add a new product page to the sidebar in `docs/.vitepress/config.ts`.
+5. Add a redirect to `docs/vercel.json` when you move or rename a product page.
+6. Add the page to this map.
+7. Run `npm run lint:prose`, and run `npm run docs:build` for a product page.
 
-## Getting help
+### Keep the agent index short
 
-### Internal Resources
-- **Documentation Issues**: Create GitHub issues for missing or incorrect docs
-- **Technical Questions**: Use GitHub Discussions
-- **Code Reviews**: Include documentation updates in PRs
+`AGENTS.md` is an index: a product summary and a table of links. When a process changes, update the authoritative page first. Change `AGENTS.md` only to add, remove, or correct a link.
 
-### External Resources
-- **Supabase Documentation**: [https://supabase.com/docs](https://supabase.com/docs)
-- **React Documentation**: [https://react.dev](https://react.dev)
-- **TypeScript Handbook**: [https://www.typescriptlang.org/docs](https://www.typescriptlang.org/docs)
-- **Tailwind CSS**: [https://tailwindcss.com/docs](https://tailwindcss.com/docs)
-
----
-
-**Last Updated**: January 2026  
-**Maintained by**: EquipQR Development Team  
-**Feedback**: Create GitHub issues for documentation improvements
+Agent-facing pages do not list file paths, symbols, or line numbers of the current implementation. The changelog, branching, and workflow rules for agents live in `.agents/skills/`.

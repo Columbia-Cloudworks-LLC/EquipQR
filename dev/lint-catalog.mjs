@@ -338,30 +338,36 @@ export function curlDownloadArgs(url, dest) {
 }
 
 /**
+ * Release archive and binary names for a downloaded lint tool on this platform.
+ *
  * @param {{ name: string; version: string }} tool
  */
-function actionlintAsset(tool) {
-  const { version } = tool;
-  const { platform, arch } = process;
-  /** @type {string} */
-  let file;
-  const bin = platform === 'win32' ? 'actionlint.exe' : 'actionlint';
-  if (platform === 'win32' && arch === 'x64') {
-    file = `actionlint_${version}_windows_amd64.zip`;
-  } else if (platform === 'win32' && arch === 'arm64') {
-    file = `actionlint_${version}_windows_arm64.zip`;
-  } else if (platform === 'linux' && arch === 'x64') {
-    file = `actionlint_${version}_linux_amd64.tar.gz`;
-  } else if (platform === 'linux' && arch === 'arm64') {
-    file = `actionlint_${version}_linux_arm64.tar.gz`;
-  } else if (platform === 'darwin' && arch === 'x64') {
-    file = `actionlint_${version}_darwin_amd64.tar.gz`;
-  } else if (platform === 'darwin' && arch === 'arm64') {
-    file = `actionlint_${version}_darwin_arm64.tar.gz`;
+export function externalBinAsset(tool, platform = process.platform, arch = process.arch) {
+  const { name, version } = tool;
+  const bin = platform === 'win32' ? `${name}.exe` : name;
+  const checksums = `${name}_${version}_checksums.txt`;
+  /** @type {Record<string, Record<string, string>>} */
+  let names;
+  if (name === 'actionlint') {
+    names = {
+      win32: { x64: 'windows_amd64.zip', arm64: 'windows_arm64.zip' },
+      linux: { x64: 'linux_amd64.tar.gz', arm64: 'linux_arm64.tar.gz' },
+      darwin: { x64: 'darwin_amd64.tar.gz', arm64: 'darwin_arm64.tar.gz' },
+    };
+  } else if (name === 'vale') {
+    names = {
+      win32: { x64: 'Windows_64-bit.zip', arm64: 'Windows_arm64.zip' },
+      linux: { x64: 'Linux_64-bit.tar.gz', arm64: 'Linux_arm64.tar.gz' },
+      darwin: { x64: 'macOS_64-bit.tar.gz', arm64: 'macOS_arm64.tar.gz' },
+    };
   } else {
-    throw new Error(`unsupported platform for actionlint: ${platform} ${arch}`);
+    throw new Error(`no release asset naming for external tool: ${name}`);
   }
-  return { file, bin };
+  const suffix = names[platform]?.[arch];
+  if (!suffix) {
+    throw new Error(`unsupported platform for ${name}: ${platform} ${arch}`);
+  }
+  return { file: `${name}_${version}_${suffix}`, bin, checksums };
 }
 
 /** @param {string} url @param {string} dest */
@@ -415,7 +421,7 @@ async function ensureExternalBin(target, repoRoot) {
   }
   const { tool } = target;
   const destDir = path.join(repoRoot, TOOLS_CACHE, tool.name, tool.version);
-  const asset = actionlintAsset(tool);
+  const asset = externalBinAsset(tool);
   const binPath = path.join(destDir, asset.bin);
   if (fs.existsSync(binPath)) {
     return { ready: true, targetId: target.id };
@@ -426,8 +432,8 @@ async function ensureExternalBin(target, repoRoot) {
   fs.mkdirSync(destDir, { recursive: true });
 
   try {
-    const checksumsPath = path.join(destDir, `actionlint_${tool.version}_checksums.txt`);
-    await downloadToFile(`${releaseBase}/actionlint_${tool.version}_checksums.txt`, checksumsPath);
+    const checksumsPath = path.join(destDir, asset.checksums);
+    await downloadToFile(`${releaseBase}/${asset.checksums}`, checksumsPath);
     await downloadToFile(`${releaseBase}/${asset.file}`, archivePath);
     const checksums = fs.readFileSync(checksumsPath, 'utf8');
     const digest = crypto.createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex');
@@ -542,7 +548,7 @@ async function spawnExternalBin(target, argv, repoRoot) {
   if (target.kind !== 'external-bin') {
     throw new Error('spawnExternalBin on non external-bin target');
   }
-  const asset = actionlintAsset(target.tool);
+  const asset = externalBinAsset(target.tool);
   const binPath = path.join(repoRoot, TOOLS_CACHE, target.tool.name, target.tool.version, asset.bin);
   const resolvedArgv = target.tool.name === 'actionlint' ? expandWorkflowDirArgs(argv, repoRoot) : argv;
   return spawnProcess(binPath, resolvedArgv, repoRoot);

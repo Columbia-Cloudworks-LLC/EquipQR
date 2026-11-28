@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Changed
+
+- **Help Center reorganized** — The guides at equipqr.info are now grouped into tutorials, how-to guides, concepts, and reference pages, and rewritten in a consistent style. Old links redirect to the new pages.
+
 ### Security
 
 - **Unused database access removed (#1782)** — The GraphQL endpoint, which the app never used, is switched off, and the database logins and helper function left behind by a monitoring tool we no longer use are deleted.

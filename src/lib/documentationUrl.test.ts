@@ -26,8 +26,8 @@ describe('resolveDocumentationUrl', () => {
 });
 
 describe('resolveSupportDocsUrl', () => {
-  it('appends /support to the documentation base URL', () => {
-    expect(resolveSupportDocsUrl({ DEV: false })).toBe('https://equipqr.info/support');
+  it('appends /product to the documentation base URL', () => {
+    expect(resolveSupportDocsUrl({ DEV: false })).toBe('https://equipqr.info/product');
   });
 
   it('respects a configured documentation URL override', () => {
@@ -36,7 +36,7 @@ describe('resolveSupportDocsUrl', () => {
         DEV: false,
         VITE_DOCUMENTATION_URL: 'http://localhost:4173',
       }),
-    ).toBe('http://localhost:4173/support');
+    ).toBe('http://localhost:4173/product');
   });
 });
 

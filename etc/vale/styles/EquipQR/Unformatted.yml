@@ -1,0 +1,8 @@
+extends: existence
+message: "Wrap the technical element '%s' in backticks."
+level: warning
+nonword: true
+tokens:
+  - '(?<![\w/.`-])(?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.(?:ts|tsx|js|mjs|json|jsonc|md|sql|sh|yml|yaml|toml|css|html|bat|ps1)\b'
+  - '(?<![\w/.`-])[\w-]+\.(?:ts|tsx|mjs|jsonc|sql|sh|yml|yaml|toml|bat|ps1)\b'
+  - '\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+){1,}\b'

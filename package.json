@@ -38,6 +38,7 @@
     "build:dev": "vite build --mode development",
     "lint": "node dev/lint-catalog.mjs --mode project --only eslint",
     "lint:md": "node dev/lint-catalog.mjs --mode project --only markdownlint",
+    "lint:prose": "node dev/lint-catalog.mjs --mode project --only vale",
     "lint:all": "node dev/lint-catalog.mjs --mode project",
     "lint:file": "node dev/lint-catalog.mjs --mode hook --path",
     "lint:actions": "node dev/lint-catalog.mjs --mode project --only actionlint",

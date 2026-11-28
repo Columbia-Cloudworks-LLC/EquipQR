@@ -11,7 +11,7 @@
  * Usage:
  *   node dev/dfy/provision-yard.mjs --manifest yard.json [--equipment-csv iron.csv] --dry-run
  *
- * See docs/ops/dfy-provisioning.md.
+ * See docs/operations/how-to/provision-done-for-you-yard.md.
  */
 
 import fs from 'node:fs';

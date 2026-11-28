@@ -16,7 +16,7 @@ const thisFile = fileURLToPath(import.meta.url);
 describe('collectLocalMarkdownHrefs', () => {
   it('keeps repo-relative links and drops absolute URLs', () => {
     const markdown = [
-      '[secrets](docs/ops/agent-secrets-and-access.md)',
+      '[secrets](docs/operations/reference/agent-secrets-and-access.md)',
       '[branching](.agents/skills/git-and-deploy/SKILL.md#work-mode)',
       '[app](https://equipqr.app)',
       '[mail](mailto:invite@equipqr.app)',
@@ -24,7 +24,7 @@ describe('collectLocalMarkdownHrefs', () => {
     ].join('\n');
 
     expect(collectLocalMarkdownHrefs(markdown)).toEqual([
-      'docs/ops/agent-secrets-and-access.md',
+      'docs/operations/reference/agent-secrets-and-access.md',
       '.agents/skills/git-and-deploy/SKILL.md#work-mode',
     ]);
   });

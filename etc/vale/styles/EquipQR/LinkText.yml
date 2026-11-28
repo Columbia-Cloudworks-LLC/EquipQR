@@ -1,0 +1,8 @@
+extends: existence
+message: "Write link text that describes the destination instead of '%s'."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '(?i)\[(?:click here|here|read more|learn more|more|this|this link|this page|link|see here|see more|details)\]\('
+  - '(?i)\bclick here\b'

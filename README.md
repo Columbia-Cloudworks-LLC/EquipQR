@@ -2,18 +2,16 @@
 
 # <a href="https://equipqr.app">EquipQR</a>
 
-<a href="https://equipqr.app"><img src="public/images/brand/icons/EquipQR-Icon-Purple-Medium.png" alt="EquipQR Logo" width="150" /></a>
-
-![Version](https://img.shields.io/badge/version-3.37.0-blue?style=for-the-badge)
+<a href="https://equipqr.app"><img src="public/images/brand/icons/EquipQR-Icon-Purple-Medium.png" alt="EquipQR logo" width="150" /></a>
 
 ![React](https://img.shields.io/badge/react-%2320232a.svg?style=for-the-badge&logo=react&logoColor=%2361DAFB)
 ![TypeScript](https://img.shields.io/badge/typescript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/vite-%23646CFF.svg?style=for-the-badge&logo=vite&logoColor=white)
-![TailwindCSS](https://img.shields.io/badge/tailwindcss-%2338B2AC.svg?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/tailwindcss-%2338B2AC.svg?style=for-the-badge&logo=tailwind-css&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 ![Vitest](https://img.shields.io/badge/Vitest-%2344a833.svg?style=for-the-badge&logo=vitest&logoColor=white)
 
-![License](https://img.shields.io/badge/license-Proprietary-lightgrey?style=for-the-badge)
+![Proprietary license](https://img.shields.io/badge/license-Proprietary-lightgrey?style=for-the-badge)
 
 </div>
 
@@ -21,97 +19,94 @@
 
 ## Overview
 
-EquipQR is a QR-first work order app for heavy equipment repair shops, built with React and Supabase.
+EquipQR is a work order app for heavy equipment repair shops. Each piece of equipment carries a QR code that opens its record. The app runs on React and Supabase.
+
+The current version number lives in `package.json`, and `CHANGELOG.md` lists the changes in each release.
 
 ## Key features
 
-* QR codes open equipment records.
-* Create, assign, and track work orders.
-* Fleet Map shows locations on Google Maps.
-* Organization and team roles control who can see and change what.
-* Supabase Realtime pushes live updates.
-* Public `/privacy-request` intake plus a DSR case workflow.
-* Scan and location flows honor the user-level "Limit sensitive personal information" setting.
-* Public `/right-to-repair` stance: independent repair is supported, and EquipQR will not hold shop records hostage.
-* Public `/releases` page summarizes published release notes from `CHANGELOG.md`.
+EquipQR provides the following features:
+
+* QR codes that open equipment records.
+* Work orders that you create, assign, and track.
+* A fleet map that shows equipment locations on Google Maps.
+* Organization roles and team roles that control who sees and changes each record.
+* Live updates through Supabase Realtime.
+* A public privacy request form at `/privacy-request`, with a case workflow for data subject requests.
+* A per-person "Limit sensitive personal information" setting that the scan and location flows honor.
+* A public right-to-repair statement at `/right-to-repair`.
+* A public release notes page at `/releases`, built from `CHANGELOG.md`.
 
 ## Documentation
 
-Detailed documentation is located in the [`/docs`](./docs/README.md) directory:
+The [documentation map](./docs/README.md) lists every page. Start with the page that matches your goal:
 
-* **Getting started.** [Setup Guide](./docs/technical/setup.md) and [Developer Onboarding](./docs/getting-started/developer-onboarding.md)
-* **Architecture.** [System Architecture](./docs/technical/architecture.md) and [Database Schema](./docs/technical/architecture.md#database-schema)
-* **Guides.** [Workflows](./docs/guides/workflows.md) and [Permissions](./docs/guides/permissions.md)
-* **Operations.** [Deployment](./docs/ops/deployment.md), [Migrations](./docs/ops/migrations.md), [Local Supabase Development](./docs/ops/local-supabase-development.md), [QuickBooks OAuth](./docs/ops/quickbooks-oauth.md), [DSR Compliance Runbook](./docs/ops/dsr-compliance-runbook.md), and [Disaster Recovery](./docs/ops/disaster-recovery.md)
-* **Demo operations.** [Demo Recording Baseline](./dev/DEMO-RECORDING.md) and [Demo System v2 Runbook](./dev/DEMO-SYSTEM-V2.md)
-
-## Prerequisites (accounts and services)
-
-EquipQR uses external services. For exact environment variables and where they’re used, see [`.env.example`](./.env.example) (source of truth) and the [Setup Guide](./docs/technical/setup.md).
-
-**Local development:** Install a Node.js version that satisfies `engines.node` in [`package.json`](./package.json). The [Setup Guide](./docs/technical/setup.md) covers **npm-only** installs, Docker Desktop for local Supabase, and pinned CLI usage (`npx supabase`, `npm run deploy:vercel`).
-
-**Required (to run the core app):**
-
-* **Supabase**: Create a project (URL + anon key) and configure Supabase Auth (email/password; optionally Google).
-
-**Optional (feature-dependent):**
-
-* **Resend**: Invitation emails (`RESEND_API_KEY`).
-* **Google sign-in (Supabase Auth provider)**: Google OAuth app + provider config in Supabase.
-* **Google Workspace integration**: Google Cloud OAuth client + Admin SDK API enabled (directory sync).
-* **Google Picker (for Google Docs destination selection)**: Browser API key + Google Cloud project number, using the same OAuth web client as Google Workspace (`VITE_GOOGLE_PICKER_API_KEY`, `VITE_GOOGLE_PICKER_APP_ID`, `VITE_GOOGLE_WORKSPACE_CLIENT_ID`) in the same Google Cloud project. Do not create a separate Picker OAuth client (`VITE_GOOGLE_PICKER_CLIENT_ID` is not used).
-* **QuickBooks Online**: Intuit developer app + OAuth credentials (feature-flagged).
-* **Google Maps**: Fleet Map feature.
-* **hCaptcha**: Bot protection on signup.
-* **hCaptcha (privacy requests)**: Bot protection for `/privacy-request` when `VITE_HCAPTCHA_SITEKEY` and `HCAPTCHA_SECRET_KEY` are configured.
-* **Web Push**: VAPID keys for push notifications.
+| Goal | Page |
+| --- | --- |
+| Use EquipQR | [Help Center](./docs/product/index.md), published at `equipqr.info` |
+| Set up a development environment | [Developer onboarding](./docs/engineering/tutorials/developer-onboarding.md) |
+| Understand the system | [Architecture](./docs/engineering/concepts/architecture.md) |
+| Look up roles and permissions | [Permissions](./docs/product/reference/permissions.md) |
+| Change the database | [Write database migrations](./docs/engineering/how-to/write-database-migrations.md) |
+| Branch, release, and deploy | [Git and deploy](./docs/operations/concepts/git-and-deploy.md) |
+| Contribute a change | [Contributing guide](./CONTRIBUTING.md) |
+| Write documentation | [Documentation style guide](./docs/engineering/reference/documentation-style-guide.md) |
 
 ## Quick start
 
-1. **Clone & Install**
+To run EquipQR on your machine, complete the following steps:
+
+1. Install Docker and a Node.js version that satisfies `engines.node` in `package.json`.
+2. Clone the repository, and install the dependencies with npm:
 
     ```bash
     git clone https://github.com/Columbia-Cloudworks-LLC/EquipQR
-    cd equipqr && npm i
+    cd EquipQR
+    npm ci
     ```
 
-    > Note: This repo intentionally installs `xlsx` from `cdn.sheetjs.com` (not npm registry). Ensure your CI and network policy allow access to that host during `npm install`.
+3. Start the full local stack, which includes Supabase, the Edge Functions, and the Vite development server:
 
-2. **Configure Environment**
-    Start the local stack; it writes the local Supabase URL and key to `.env.local`. Optional integration keys go in `.env` (app) and `supabase/functions/.env` (Edge), copied by hand from `.env.example`.
-
-    ```powershell
-    .\dev\equipqr.bat start                # full stack (Supabase + functions + Vite)
+    ```bash
+    npm run dev
     ```
 
-    Deployed configuration lives only in GitHub Environments (`preview`, `production`). See [agent secrets and access](./docs/ops/agent-secrets-and-access.md).
+4. To stop the stack, run the stop command:
 
-    > See [Setup Guide](./docs/technical/setup.md) for required API keys.
-
-3. **Run Development Server**
-
-    ```powershell
-    .\dev\dev-start.bat
+    ```bash
+    npm run dev:stop
     ```
 
-### Git Worktrees (Cursor-friendly)
+The start command writes the local Supabase URL and key for you, so core development needs no shared credentials. On Windows, `dev\equipqr.bat start` runs the same stack through WSL2.
 
-When working from a git worktree, copy env files from your canonical checkout:
+The install downloads the `xlsx` package from `cdn.sheetjs.com`, not from the npm registry. Make sure that your network policy allows that host.
 
-```powershell
-.\dev\bootstrap-worktree-env.ps1 -SourcePath "<canonical-repo-path>"
-```
+## External services
 
-Add `-InstallDependencies` to run `npm ci` as part of bootstrap.
+The core app needs only the local Supabase stack. Each optional feature needs its own external service:
 
-## Testing
+| Feature | Service |
+| --- | --- |
+| Invitation emails | Resend |
+| Google sign-in | A Google OAuth app, configured as a Supabase Auth provider |
+| Directory sync and Google Drive export | Google Workspace, with a Google Cloud OAuth client |
+| Invoice export | QuickBooks Online, with an Intuit developer app |
+| Fleet map | Google Maps |
+| Bot protection on signup and privacy requests | hCaptcha |
+| Push notifications | Web Push, with Voluntary Application Server Identification (VAPID) keys |
 
-```bash
-npm run test          # Run unit tests
-npm run test:coverage # Run with coverage report
+The file `.env.example` names every environment variable. Deployed configuration lives only in GitHub Environments. See [agent secrets and access](./docs/operations/reference/agent-secrets-and-access.md).
 
-```
+## Checks
+
+Run the following commands before you open a pull request:
+
+| Check | Command |
+| --- | --- |
+| Type check | `npm run type-check` |
+| Lint, including the documentation style rules | `npm run lint:all` |
+| Unit and component tests | `npm test` |
+| Tests with a coverage report | `npm run test:coverage` |
 
 ## License
 

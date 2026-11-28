@@ -1,0 +1,26 @@
+---
+title: "Work orders"
+description: "Triage, assign, and manage work orders across your teams."
+---
+
+# Work orders
+
+To triage, assign, and manage work orders across your teams, follow the guides in this category.
+
+## Guides in this category
+
+This category contains the following guides:
+
+- [Triage submitted work requests](./triage-submitted-requests): review, accept or cancel, schedule, and assign incoming requests.
+- [Assign a work order](./assign-work-order): give a job to a technician.
+- [Manage a PM template on an active work order](./manage-pm-template-on-work-order): add, change, or remove a preventative maintenance (PM) checklist.
+- [Submit a work request as a Requestor](./submit-request-as-requestor): scan a machine's QR code and send a request to the right team.
+- [Add follow-up notes as a Requestor](./add-follow-up-notes-as-requestor): attach a purchase order number or more context to a work order.
+- [Export a work order](./export-a-work-order): download a PDF, DOCX, XLSX, or CSV file, or send the work order to Google Drive.
+- [Review work order reports](./read-reports): see throughput, backlog, and overdue work across your teams.
+
+## Related pages
+
+The following page explains how work orders behave:
+
+- [Work order lifecycle](../../concepts/work-order-lifecycle): each status and who can change the status.

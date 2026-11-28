@@ -3,11 +3,11 @@ name: edge-functions
 description: Conventions, security patterns, and testing guidelines for Supabase Edge Functions (Deno) in EquipQR.
 ---
 
-# Supabase Edge Functions Guide
+# Supabase Edge Functions guide
 
 EquipQR uses Supabase Edge Functions running on Deno for server-side logic, third-party integrations (QuickBooks, Google Workspace), notifications, and background processing.
 
-## 1. Handler Contract
+## 1. Handler contract
 
 Wrap every function handler using `withCorrelationId`:
 
@@ -51,14 +51,16 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
 }));
 ```
 
-## 2. Authentication & RLS Boundaries
+## 2. Authentication & RLS boundaries
+
+Apply the following authentication rules:
 
 1. **User-Scoped by Default:** Always use `createUserSupabaseClient(req)` forwarding user JWT.
-2. **Admin Client Restricted:** `createAdminSupabaseClient()` (service-role key) bypasses RLS. Use ONLY for authorized background cron jobs, verified webhooks, or documented operator or hybrid endpoints (such as `dfy-provisioning`, `support-access`, `check-subscription`, or `create-ticket` per `docs/edge-functions/auth-patterns.md`). There is no platform-wide admin.
+2. **Admin Client Restricted:** `createAdminSupabaseClient()` (service-role key) bypasses RLS. Use ONLY for authorized background cron jobs, verified webhooks, or documented operator or hybrid endpoints (such as `dfy-provisioning`, `support-access`, `check-subscription`, or `create-ticket` per `docs/engineering/concepts/edge-function-auth-patterns.md`). There is no platform-wide admin.
 3. **Public Token Endpoints (`verify_jwt = false`):**
    - Endpoints like `operator-check-in` or `quick-form` must validate assignment tokens via scoped RPCs before executing business logic. Never run arbitrary raw table queries with admin client in unauthenticated request branches.
 
-## 3. Secret Management
+## 3. Secret management
 
 Always load secrets via `requireSecret` in `_shared/require-secret.ts`:
 
@@ -68,10 +70,12 @@ import { requireSecret, optionalSecret } from "../_shared/require-secret.ts";
 const apiKey = requireSecret("GOOGLE_MAPS_BROWSER_KEY", { functionName: "public-google-maps-key" });
 ```
 
+Apply the following secret management rules:
+
 - Never log secret values.
 - Never use raw `Deno.env.get()` for credentials or API keys.
 
-## 4. Deno Testing & Verification
+## 4. Deno testing & verification
 
 Run tests from the repository root:
 

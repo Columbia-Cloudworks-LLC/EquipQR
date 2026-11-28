@@ -5,6 +5,393 @@
   "installCommand": "npm ci",
   "framework": null,
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/guides",
+      "destination": "/product/reference/permissions",
+      "permanent": true
+    },
+    {
+      "source": "/guides/permissions",
+      "destination": "/product/reference/permissions",
+      "permanent": true
+    },
+    {
+      "source": "/guides/workflows",
+      "destination": "/product/reference/workflows",
+      "permanent": true
+    },
+    {
+      "source": "/how-to",
+      "destination": "/product/how-to/field-work",
+      "permanent": true
+    },
+    {
+      "source": "/how-to/image-upload",
+      "destination": "/product/how-to/field-work",
+      "permanent": true
+    },
+    {
+      "source": "/how-to/image-upload/README",
+      "destination": "/product/how-to/field-work",
+      "permanent": true
+    },
+    {
+      "source": "/how-to/image-upload/quick-reference-card",
+      "destination": "/product/reference/image-upload-quick-reference",
+      "permanent": true
+    },
+    {
+      "source": "/how-to/image-upload/technician-image-upload-guide",
+      "destination": "/product/tutorials/upload-images-as-a-technician",
+      "permanent": true
+    },
+    {
+      "source": "/integrations",
+      "destination": "/product/concepts/quickbooks-integration",
+      "permanent": true
+    },
+    {
+      "source": "/integrations/quickbooks",
+      "destination": "/product/concepts/quickbooks-integration",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates",
+      "destination": "/product/reference/pm-templates",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/compressor-pm-checklist",
+      "destination": "/product/reference/pm-templates/compressor-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/excavator-pm-checklist",
+      "destination": "/product/reference/pm-templates/excavator-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/forklift-pm-checklist",
+      "destination": "/product/reference/pm-templates/forklift-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/pull-trailer-pm-checklist",
+      "destination": "/product/reference/pm-templates/pull-trailer-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/scissor-lift-pm-checklist",
+      "destination": "/product/reference/pm-templates/scissor-lift-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/pm-templates/skid-steer-pm-checklist",
+      "destination": "/product/reference/pm-templates/skid-steer-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/support",
+      "destination": "/product",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations",
+      "destination": "/product/how-to/integrations",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations/connect-quickbooks",
+      "destination": "/product/how-to/integrations/connect-quickbooks",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations/export-work-order-to-qb",
+      "destination": "/product/how-to/integrations/export-work-order-to-quickbooks",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations/google-workspace-connect",
+      "destination": "/product/how-to/integrations/connect-google-workspace",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations/map-teams-to-qb-customers",
+      "destination": "/product/how-to/integrations/map-teams-to-quickbooks-customers",
+      "permanent": true
+    },
+    {
+      "source": "/support/admin-integrations/organization-settings",
+      "destination": "/product/how-to/administration/change-organization-settings",
+      "permanent": true
+    },
+    {
+      "source": "/support/administration",
+      "destination": "/product/how-to/administration",
+      "permanent": true
+    },
+    {
+      "source": "/support/administration/operator-daily-check-ins",
+      "destination": "/product/how-to/administration/set-up-operator-daily-check-ins",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr",
+      "destination": "/product/how-to/equipment",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/add-equipment",
+      "destination": "/product/how-to/equipment/add-equipment",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/bulk-import-equipment",
+      "destination": "/product/how-to/equipment/bulk-edit-equipment",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/fleet-map-basics",
+      "destination": "/product/how-to/equipment/use-fleet-map",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/location-sources-and-maps",
+      "destination": "/product/concepts/location-sources-and-maps",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/print-equipment-qr",
+      "destination": "/product/how-to/equipment/print-equipment-qr",
+      "permanent": true
+    },
+    {
+      "source": "/support/equipment-qr/set-equipment-display-image",
+      "destination": "/product/how-to/equipment/set-equipment-display-image",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts",
+      "destination": "/product/how-to/inventory",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/add-inventory-item",
+      "destination": "/product/how-to/inventory/add-inventory-item",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/adjust-inventory-quantity",
+      "destination": "/product/how-to/inventory/adjust-inventory-quantity",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/alternate-groups-setup",
+      "destination": "/product/how-to/inventory/set-up-alternate-part-groups",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/bulk-import-inventory",
+      "destination": "/product/how-to/inventory/bulk-edit-inventory",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/inventory-storage-locations",
+      "destination": "/product/how-to/inventory/manage-storage-locations",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/part-lookup-search",
+      "destination": "/product/how-to/inventory/look-up-parts",
+      "permanent": true
+    },
+    {
+      "source": "/support/inventory-parts/parts-managers-setup",
+      "destination": "/product/how-to/inventory/set-up-parts-access",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support",
+      "destination": "/product/how-to/privacy-and-support",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/audit-log-basics",
+      "destination": "/product/how-to/privacy-and-support/use-audit-log",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/dsr-cockpit-overview",
+      "destination": "/product/how-to/privacy-and-support/process-privacy-requests",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/report-an-issue",
+      "destination": "/product/how-to/privacy-and-support/report-an-issue",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/submit-privacy-request",
+      "destination": "/product/how-to/privacy-and-support/submit-privacy-request",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/system-status",
+      "destination": "/product/how-to/privacy-and-support/check-system-status",
+      "permanent": true
+    },
+    {
+      "source": "/support/privacy-support/track-my-tickets",
+      "destination": "/product/how-to/privacy-and-support/track-reported-issues",
+      "permanent": true
+    },
+    {
+      "source": "/support/requestor-workflows",
+      "destination": "/product/how-to/work-orders",
+      "permanent": true
+    },
+    {
+      "source": "/support/requestor-workflows/add-work-order-follow-up-notes",
+      "destination": "/product/how-to/work-orders/add-follow-up-notes-as-requestor",
+      "permanent": true
+    },
+    {
+      "source": "/support/start-here",
+      "destination": "/product/how-to/get-started",
+      "permanent": true
+    },
+    {
+      "source": "/support/start-here/invite-team-members",
+      "destination": "/product/how-to/get-started/invite-team-members",
+      "permanent": true
+    },
+    {
+      "source": "/support/start-here/navigation-tour",
+      "destination": "/product/tutorials/navigation-tour",
+      "permanent": true
+    },
+    {
+      "source": "/support/start-here/role-overview",
+      "destination": "/product/concepts/role-overview",
+      "permanent": true
+    },
+    {
+      "source": "/support/start-here/welcome-to-equipqr",
+      "destination": "/product/concepts/welcome-to-equipqr",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles",
+      "destination": "/product/how-to/teams",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/add-team-member",
+      "destination": "/product/how-to/teams/add-team-member",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/apex-example-hierarchy",
+      "destination": "/product/concepts/example-organization",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/multi-team-questions",
+      "destination": "/product/concepts/teams-and-roles-faq",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/organization-roles",
+      "destination": "/product/reference/organization-roles",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/team-role-matrix",
+      "destination": "/product/reference/team-role-matrix",
+      "permanent": true
+    },
+    {
+      "source": "/support/teams-roles/team-views",
+      "destination": "/product/how-to/teams/use-team-views",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work",
+      "destination": "/product/how-to/field-work",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/add-notes-and-photos",
+      "destination": "/product/how-to/field-work/add-notes-and-photos",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/consume-inventory-on-wo",
+      "destination": "/product/how-to/field-work/consume-inventory-on-work-order",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/create-work-order-from-equipment",
+      "destination": "/product/how-to/field-work/create-work-order-from-equipment",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/mobile-quick-actions",
+      "destination": "/product/how-to/field-work/use-mobile-quick-actions",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/pm-checklist",
+      "destination": "/product/how-to/field-work/complete-pm-checklist",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/scan-equipment-qr",
+      "destination": "/product/how-to/field-work/scan-equipment-qr",
+      "permanent": true
+    },
+    {
+      "source": "/support/technician-field-work/update-work-order-status",
+      "destination": "/product/how-to/field-work/update-work-order-status",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders",
+      "destination": "/product/how-to/work-orders",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/assign-work-order",
+      "destination": "/product/how-to/work-orders/assign-work-order",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/manage-pm-template-on-work-order",
+      "destination": "/product/how-to/work-orders/manage-pm-template-on-work-order",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/reports-overview",
+      "destination": "/product/how-to/work-orders/read-reports",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/submit-request-as-requestor",
+      "destination": "/product/how-to/work-orders/submit-request-as-requestor",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/triage-submitted-requests",
+      "destination": "/product/how-to/work-orders/triage-submitted-requests",
+      "permanent": true
+    },
+    {
+      "source": "/support/work-orders/work-order-lifecycle",
+      "destination": "/product/concepts/work-order-lifecycle",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/sw.js",
