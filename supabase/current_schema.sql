@@ -47,12 +47,6 @@ CREATE SCHEMA IF NOT EXISTS "stripe";
 ALTER SCHEMA "stripe" OWNER TO "postgres";
 
 
-CREATE EXTENSION IF NOT EXISTS "pg_graphql" WITH SCHEMA "graphql";
-
-
-
-
-
 
 CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
 

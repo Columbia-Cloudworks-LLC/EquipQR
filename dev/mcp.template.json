@@ -38,7 +38,6 @@
         "X-MCP-Toolsets": "repos,issues,pull_requests,actions,code_security"
       }
     },
-    "_comment_datadog": "Datadog MCP intentionally disabled to reduce costs. To re-enable: restore the 'datadog' entry (see git history of this file), update the URL site (mcp.{site}.datadoghq.com), and read the API key from an exported environment variable with an env-colon placeholder.",
     "gcloud": {
       "type": "stdio",
       "command": "npx",

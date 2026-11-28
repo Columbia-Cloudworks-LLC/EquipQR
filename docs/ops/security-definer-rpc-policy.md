@@ -55,7 +55,8 @@ node dev/validate-security-definer-allowlist-sync.mjs
 | Lint | Expected after #1310 |
 | --- | --- |
 | `public_bucket_allows_listing` | **0** — public buckets keep `public=true` for direct object URLs; broad `storage.objects` SELECT policies are dropped |
-| `function_search_path_mutable` on `datadog.explain_statement` | **0** when Datadog schema is present (pinned `search_path`) |
+| `function_search_path_mutable` on `datadog.explain_statement` | **0** — Datadog was removed; `20261128160000_remove_datadog_and_pg_graphql.sql` drops the function, the `datadog` schema, and the `datadog` / `datadog_1` roles (the #1310 pin matched the wrong identity arguments and never applied) |
+| `pg_graphql_anon_table_exposed` / `pg_graphql_authenticated_table_exposed` | **0** — `pg_graphql` is dropped by `20261128160000_remove_datadog_and_pg_graphql.sql`; the app does not use the GraphQL API |
 | `anon_security_definer_function_executable` | **3** intentional token/pre-auth RPCs (`anonPublicRpc`). Broader anon EXECUTE on INVOKER RPCs is also revoked (PUBLIC + anon); only those three names remain callable by `anon`. |
 | `authenticated_security_definer_function_executable` | Intentional allowlist only (client DEFINER RPCs + RLS helpers). INVOKER names in the JSON are not advisor DEFINER rows |
 
