@@ -20,7 +20,7 @@ database "postgres" has a collation version mismatch
 The database was created using collation version 153.120, but the operating system provides version 153.121.
 ```
 
-Datadog or other observability tools may classify these warnings as errors and depress apparent request success rates even when REST/API traffic returns HTTP 200.
+Observability tools may classify these warnings as errors and depress apparent request success rates even when REST/API traffic returns HTTP 200.
 
 ## Validation queries
 

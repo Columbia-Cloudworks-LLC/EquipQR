@@ -17,8 +17,6 @@ exceptions:
     reason: Personal access token. Actions uses the built-in GITHUB_TOKEN.
   - name: gcp-read
     reason: Developer MCP service account. Not required for CI or the local stack.
-  - name: datadog-prod
-    reason: Observability MCP credential. Not injected into CI or Codespaces.
   - name: figma
     reason: Personal design token. Not injected into CI or Codespaces.
   - name: context7

@@ -85,7 +85,7 @@ on failing commands.
 
 ### Tier A — Read-only (no approval needed)
 
-- `github-read` MCP, `gcloud` viewer MCP, Supabase MCP reads, Datadog/Better Stack read tools
+- `github-read` MCP, `gcloud` viewer MCP, Supabase MCP reads, Better Stack read tools
 - Local `npm test`, lint, scoped verification
 - Google Admin / GCP Console browser sign-in via `bash dev/e2e/env.sh google-business` when fixing Workspace or OAuth client blockers
 
@@ -124,7 +124,7 @@ Installed to `~/.cursor/mcp.json` from `dev/mcp.template.json` (tokens resolve f
 | `gcloud` | Read | Viewer SA JSON |
 | `gcloud-write` | Write | Impersonates editor SA via `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` |
 | `supabase` plugin | Mixed | Prefer read; migrations/production need explicit scope |
-| Plugin MCPs (Datadog, Grafana, etc.) | Varies | First use may open **browser OAuth** in Cursor MCP settings |
+| Plugin MCPs (Grafana, etc.) | Varies | First use may open **browser OAuth** in Cursor MCP settings |
 
 When an MCP call returns auth errors, ask the maintainer to complete OAuth in **Cursor → Settings → MCP**, then retry once.
 
