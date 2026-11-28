@@ -128,7 +128,7 @@ export function missingRealAuthStorageMessage(): string {
     return (
       `Capture Google sign-in storage with npm run e2e:google-auth:capture ` +
       `(writes ${DEFAULT_GOOGLE_WORKSPACE_LOCAL_AUTH_PATH}) or set E2E_REAL_AUTH_STORAGE_STATE. ` +
-      'See docs/ops/playwright-real-auth-integrations.md.'
+      'See docs/engineering/how-to/test-real-auth-integrations.md.'
     );
   }
   return `E2E_REAL_AUTH_STORAGE_STATE points to a missing file: ${path.resolve(raw)}. Re-capture with npm run e2e:google-auth:capture.`;
@@ -171,7 +171,7 @@ export function missingQuickBooksLocalAuthMessage(): string {
   if (!raw) {
     return (
       `Capture local QuickBooks integration with npm run e2e:quickbooks-auth:capture ` +
-      `(writes ${DEFAULT_QUICKBOOKS_LOCAL_AUTH_PATH}). See docs/ops/playwright-real-auth-integrations.md.`
+      `(writes ${DEFAULT_QUICKBOOKS_LOCAL_AUTH_PATH}). See docs/engineering/how-to/test-real-auth-integrations.md.`
     );
   }
   return `E2E_QB_LOCAL_AUTH_STORAGE_STATE points to a missing file: ${path.resolve(raw)}. Re-capture with npm run e2e:quickbooks-auth:capture.`;
@@ -182,7 +182,7 @@ export function missingQuickBooksDeveloperAuthMessage(): string {
   if (!raw) {
     return (
       `Capture Intuit Developer Portal session with npm run e2e:quickbooks-developer-auth:capture ` +
-      `(writes ${DEFAULT_QUICKBOOKS_DEVELOPER_AUTH_PATH}). See docs/ops/playwright-real-auth-integrations.md.`
+      `(writes ${DEFAULT_QUICKBOOKS_DEVELOPER_AUTH_PATH}). See docs/engineering/how-to/test-real-auth-integrations.md.`
     );
   }
   return `E2E_QB_DEVELOPER_AUTH_STORAGE_STATE points to a missing file: ${path.resolve(raw)}. Re-capture with npm run e2e:quickbooks-developer-auth:capture.`;

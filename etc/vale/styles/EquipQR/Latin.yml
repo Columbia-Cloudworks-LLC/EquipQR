@@ -1,0 +1,13 @@
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: true
+nonword: true
+swap:
+  '\be\.g\.,?': for example
+  '\bi\.e\.,?': that is
+  '\betc\.?(?![\w/-])': and so on
+  '\bvs\.': versus
+  '\bviz\.': namely
+  '\bcf\.': compare
+  '\bN\.B\.': note

@@ -4,7 +4,7 @@ Agents **must** capture screenshots and a demo video from the local dev stack be
 
 ## Quick path
 
-See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/ops/linux-workflows.md) for this operation.
+See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/engineering/reference/bash-workflow-commands.md) for this operation.
 
 ## Scripts
 

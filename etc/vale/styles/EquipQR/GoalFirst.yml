@@ -1,0 +1,7 @@
+extends: existence
+message: "State the goal before the action: move the 'to ...' clause to the start of the sentence."
+level: warning
+scope: sentence
+nonword: true
+tokens:
+  - '^(?:Click|Tap|Select|Choose|Press|Run|Open|Enter|Type|Use|Add|Go to|Navigate to|Set)\b[^.:;]{3,80}? (?:in order )?to (?!the\b|a\b|an\b|your\b|\*\*|`)[a-z]+\b'

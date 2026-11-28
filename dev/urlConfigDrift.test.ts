@@ -12,8 +12,8 @@ const ALLOWLIST_SUFFIXES = [
   'supabase/functions/quickbooks-oauth-callback/quickbooks-oauth-callback.deno.test.ts',
   'supabase/functions/google-workspace-oauth-callback/google-workspace-oauth-callback.deno.test.ts',
   'supabase/functions/_shared/oauth-redirect-base.deno.test.ts',
-  'docs/ops/playwright-real-auth-integrations.md',
-  'docs/ops/url-config-external-cleanup.md',
+  'docs/engineering/how-to/test-real-auth-integrations.md',
+  'docs/operations/how-to/clean-up-external-url-config.md',
   'AGENTS.md',
   // This file defines RETIRED_HOST for the guard assertion itself.
   'dev/urlConfigDrift.test.ts',

@@ -1,4 +1,4 @@
-# EquipQR Best Practices (for Qodo Merge)
+# EquipQR best practices (for Qodo merge)
 
 > Read by `qodo-code-review[bot]` on every PR. Findings tagged
 > `Columbia Cloudworks best practice`. Pattern-based per
@@ -73,7 +73,7 @@ function EquipmentList() {
 ## RBAC permission gating before sensitive UI / actions
 
 Destructive or admin-only UI (Edit, Delete, Approve, Invite, role
-changes, etc.) must be gated by `usePermissions()` (or the equivalent
+changes, and so on) must be gated by `usePermissions()` (or the equivalent
 RBAC helper) — not by hiding the trigger via CSS, not by relying on
 the server to reject the call. Mutations that perform sensitive
 actions must also re-check the permission inside the handler before
@@ -220,4 +220,4 @@ optimization, design context), see:
 
 - [AGENTS.md](AGENTS.md) — quality gates, security boundaries, and the documentation map
 - [.agents/skills/verify-gate/SKILL.md](.agents/skills/verify-gate/SKILL.md) — verification checklist
-- [docs/guides/permissions.md](docs/guides/permissions.md) — RBAC matrix
+- [docs/product/reference/permissions.md](./docs/product/reference/permissions.md) — RBAC matrix

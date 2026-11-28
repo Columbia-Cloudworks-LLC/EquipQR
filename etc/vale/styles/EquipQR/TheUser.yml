@@ -1,0 +1,10 @@
+extends: existence
+message: "Address the reader as 'you' instead of '%s'."
+level: error
+ignorecase: true
+nonword: true
+tokens:
+  - '\bthe users?\b(?!-|''s? (?:menu|JWT)|\s+(?:menu|interface|profile menu|ID|IDs|agent|record|row|table|session|token|JWT|object|client|scoped|role|roles)\b)'
+  - '\bthe user''s\b(?!\s+(?:JWT|session|token|role|roles|ID|organization|team|teams)\b)'
+  - '\busers (?:can|must|should)\b'
+  - '\ba user can\b'

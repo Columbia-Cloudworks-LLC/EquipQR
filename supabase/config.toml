@@ -299,4 +299,4 @@ sql_paths = ['./seeds/*.sql', './seeds/generated/*.sql']
 # Cloud preview uses production (ymxkzronkhwxzcdcbnwq). Persistent preview branch
 # olsdirkvvfegvclbpgrg was decommissioned in #1033.
 #
-# See docs/ops/preview-architecture-migration.md and docs/ops/supabase-branching.md.
+# See docs/archive/preview-architecture-migration.md and docs/operations/concepts/supabase-branching.md.

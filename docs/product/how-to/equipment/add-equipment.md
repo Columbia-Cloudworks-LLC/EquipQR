@@ -1,0 +1,53 @@
+---
+title: "Add a piece of equipment"
+description: "Create an equipment record, assign the record to a team, and set the initial status and location."
+lastReviewed: 2026-07-04
+personas: ["admin","owner","manager","technician"]
+requirement: "Owners and Admins can add any equipment. Managers and Technicians can add equipment to teams they belong to."
+---
+
+# Add a piece of equipment
+
+**For:** Admin, Owner, Manager, Technician  
+**Last reviewed:** 2026-07-04
+
+::: info Requires
+Owners and Admins can add any equipment. Managers and Technicians can add equipment to the teams that they belong to.
+:::
+
+An equipment record holds a machine's identity, team, status, and location. The team assignment decides who can see the machine, edit the record, and run work orders against the machine.
+
+## Create the record
+
+To add one piece of equipment, complete the following steps:
+
+1. In the sidebar, select **Equipment**. The list shows every machine that your teams give you access to.
+2. Select **Create Equipment**. The form opens with your organization already selected.
+3. Enter the basic information:
+
+   | Field | What to enter |
+   | --- | --- |
+   | **Name** | A descriptive name, for example "Excavator #42". |
+   | **Make** and **Model** | The manufacturer and model, for example Caterpillar 336F. |
+   | **Serial Number** | The serial number, which warranty claims and parts lookup depend on. |
+
+4. Select the team that services the machine. Only Owners and Admins can create equipment without a team.
+5. Choose an initial status, such as **Available** or **Offline**.
+6. Select **Create Equipment**.
+
+EquipQR opens the detail page for the new equipment.
+
+## Set the location
+
+To set where the equipment appears on the map, use the **Location** map card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.
+
+![The location source menu on an equipment record](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/02-equipment-detail-location-source.png)
+
+## Related pages
+
+The following pages cover the next tasks for a new record:
+
+- [Generate and print an equipment QR code](./print-equipment-qr): label the machine.
+- [Set the equipment display image](./set-equipment-display-image): pick the photo for cards and lists.
+- [Bulk edit equipment](./bulk-edit-equipment): change many existing records at once.
+- [Location sources and maps](../../concepts/location-sources-and-maps): how EquipQR picks the location that the map shows.

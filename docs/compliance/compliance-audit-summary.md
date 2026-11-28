@@ -143,7 +143,7 @@ This document summarizes the compliance audit and remediation work performed for
 **Status:** Completed
 
 **Implementation:**
-- Created Access Control Policy document (`docs/ops/access-control-policy.md`)
+- Created Access Control Policy document (`docs/operations/reference/access-control-policy.md`)
 - Policy states:
   - Only Columbia Cloudworks LLC owners have write access to production database
   - Read access restricted to owners and authorized support personnel
@@ -189,7 +189,7 @@ This document summarizes the compliance audit and remediation work performed for
 
 ## Related Documents
 
-- [Access Control Policy](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/access-control-policy.md)
+- [Access Control Policy](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/operations/reference/access-control-policy.md)
 - [Change Management Policy](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/CONTRIBUTING.md#change-management-policy)
-- [Disaster Recovery Plan](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/ops/disaster-recovery.md)
+- [Disaster Recovery Plan](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/docs/operations/how-to/recover-from-disaster.md)
 - [RLS Migration](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/main/supabase/migrations/20260113210000_fix_rls_cross_tenant_vulnerabilities.sql)

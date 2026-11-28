@@ -3,7 +3,7 @@
  *
  * Source of truth: ../../src/index.css (:root Mission Control palette).
  * When app tokens change, update the HSL values below and the VitePress
- * --vp-* mappings in custom.css. See docs/ops/deployment.md § Design tokens.
+ * --vp-* mappings in custom.css. See docs/operations/how-to/deploy-equipqr.md § Design tokens.
  *
  * Values are HSL components (no hsl() wrapper) to match the app convention.
  */

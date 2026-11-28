@@ -1,0 +1,38 @@
+---
+title: "Submit a privacy request"
+description: "Request access, correction, deletion, or an opt-out for your data. You do not need an account."
+lastReviewed: 2026-05-01
+personas: ["all"]
+---
+
+# Submit a privacy request
+
+**For:** Everyone  
+**Last reviewed:** 2026-05-01
+
+EquipQR accepts privacy requests through a dedicated form. Anyone can submit a request, with or without an EquipQR account.
+
+## Submit the request
+
+To submit a privacy request, complete the following steps:
+
+1. Open the [privacy request form](https://equipqr.app/privacy-request). The footer links to the form under **Do Not Sell**. Inside the app, you can also open `/privacy-request`.
+2. Fill in the following fields:
+
+   | Field | What to enter |
+   | --- | --- |
+   | **Full name** | Your name, so that the privacy operator can find your records. |
+   | **Email** | The address for the response. |
+   | **Request type** | **Access**, **Correction**, **Deletion**, **Do Not Sell / Share**, or **Limit Use of Sensitive Personal Information**. |
+   | **Details** | Optional context that speeds up the request. |
+
+3. Complete the hCaptcha challenge when the form shows one. The challenge blocks automated abuse of the form.
+4. Submit the request.
+
+The form confirms your submission. The EquipQR privacy operator reviews and acknowledges your request, then fulfills the request within the legal deadline. The deadline is typically 45 days, and the law allows an extension to 90 days.
+
+## Related pages
+
+The following page describes how an organization handles requests:
+
+- [Process privacy requests](./process-privacy-requests): the admin workflow in the DSR Cockpit.

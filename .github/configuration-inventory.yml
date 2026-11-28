@@ -3,7 +3,7 @@
 version: 1
 authority: github
 # Not stored in GitHub: human logins and personal developer tokens are exported
-# in the developer's own shell (see docs/ops/agent-secrets-and-access.md).
+# in the developer's own shell (see docs/operations/reference/agent-secrets-and-access.md).
 exceptions:
   - name: quickbooks-developer
     reason: Human Intuit login, password, and TOTP secret. Not an automation secret.

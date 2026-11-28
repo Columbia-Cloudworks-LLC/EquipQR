@@ -193,7 +193,7 @@ describe('OperatorCheckInsPage', () => {
     render(<OperatorCheckInsPage />);
 
     const helpLink = screen.getByRole('link', { name: /learn how daily operator check-ins work/i });
-    expect(helpLink).toHaveAttribute('href', expect.stringContaining('/support/administration/operator-daily-check-ins'));
+    expect(helpLink).toHaveAttribute('href', expect.stringContaining('/product/how-to/administration/set-up-operator-daily-check-ins'));
     expect(helpLink).toHaveAttribute('target', '_blank');
   });
 });

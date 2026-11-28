@@ -1,0 +1,230 @@
+extends: capitalization
+message: "Use sentence case for the heading '%s'."
+level: error
+scope: heading
+match: $sentence
+indicators:
+  - ':'
+  - '—'
+  - ')'
+  - '.'
+exceptions:
+  - ADR
+  - "AGENTS.md"
+  - APNs
+  - AWS
+  - Actionlint
+  - American
+  - Android
+  - Anthropic
+  - Apex
+  - Apex Repair
+  - Apple
+  - April
+  - August
+  - Bash
+  - Better Stack
+  - CCPA
+  - CD
+  - CHANGELOG
+  - CI
+  - Capacitor
+  - Chrome
+  - Claude
+  - CloudFront
+  - Cloudflare
+  - Codex
+  - Columbia Cloudworks
+  - Copilot
+  - Cursor
+  - DDL
+  - DEFINER
+  - DFY
+  - DKIM
+  - DMARC
+  - DML
+  - DSR
+  - "Daily Operator Check-Ins"
+  - Data Subject Request
+  - Datadog
+  - December
+  - Deno
+  - Dependabot
+  - Dev Quick Login
+  - DevOps
+  - DevTools
+  - "Diátaxis"
+  - Docker
+  - Docker Desktop
+  - E2E
+  - ESLint
+  - Edge Function
+  - Edge Functions
+  - English
+  - EquipQR
+  - Excel
+  - FCM
+  - Fallow
+  - February
+  - Firefox
+  - Fleet Map
+  - Friday
+  - GA4
+  - GDPR
+  - Git
+  - GitHub
+  - GitHub Actions
+  - Gmail
+  - Google
+  - Google Cloud
+  - Google Docs
+  - Google Drive
+  - Google Maps
+  - Google Sheets
+  - Google Workspace
+  - Grafana
+  - HMAC
+  - Help Center
+  - Husky
+  - I
+  - ID
+  - IDs
+  - IP
+  - Intuit
+  - January
+  - JavaScript
+  - July
+  - June
+  - KPI
+  - Kubernetes
+  - Leaflet
+  - Linux
+  - Lucide
+  - MCP
+  - MFA
+  - Mac
+  - Mapbox
+  - March
+  - Markdown
+  - May
+  - Microsoft
+  - Mission Control
+  - Monday
+  - "Node.js"
+  - North America
+  - November
+  - OAuth
+  - October
+  - OpenAI
+  - PITR
+  - PM
+  - PR
+  - PRs
+  - PWA
+  - Part Lookup
+  - Parts Access
+  - Playwright
+  - "Point-in-Time Recovery"
+  - PostgreSQL
+  - Postgres
+  - PowerShell
+  - Prettier
+  - Production Release Readiness
+  - QA
+  - QBO
+  - QR
+  - Qodo
+  - Quick Login
+  - QuickBooks
+  - QuickBooks Online
+  - RBAC
+  - RCA
+  - README
+  - RLS
+  - RPC
+  - RPCs
+  - Radix
+  - React
+  - Recharts
+  - Redis
+  - Resend
+  - Row Level Security
+  - S3
+  - SA
+  - SECURITY
+  - SLA
+  - SMS
+  - SMTP
+  - SPA
+  - SPF
+  - SSO
+  - Safari
+  - Saturday
+  - SemVer
+  - Semgrep
+  - Sentry
+  - September
+  - Shellcheck
+  - Slack
+  - Spanish
+  - Stripe
+  - Sunday
+  - Supabase
+  - Supabase Auth
+  - Supabase Storage
+  - Supabase Studio
+  - Supabase Vault
+  - TDPSA
+  - TLS
+  - Tailwind
+  - Tailwind CSS
+  - TanStack Query
+  - Texas
+  - Thursday
+  - Tuesday
+  - Twilio
+  - TypeScript
+  - UI
+  - UX
+  - Ubuntu
+  - Unicode
+  - VAPID
+  - VS Code
+  - Vale
+  - Vercel
+  - Vercel Preview
+  - Visual Studio Code
+  - Vite
+  - VitePress
+  - Vitest
+  - WO
+  - WSL2
+  - Wednesday
+  - Windows
+  - Windows Subsystem for Linux
+  - Workbox
+  - Zapier
+  - Zod
+  - Zustand
+  - iOS
+  - iPhone
+  - macOS
+  - npm
+  - npx
+  - pgTAP
+  - tsc
+  - 1Password
+  - Apex Repair Services
+  - ABC Construction
+  - XYZ Logistics
+  - Team A
+  - Team B
+  - Owner
+  - Admin
+  - Part Lookup
+  - Daily Operator Check-In
+  - Daily Operator Check-Ins
+  - DSR Cockpit
+  - EquipQR Support
+  - Quick Forms
+  - Quick Form

@@ -51,7 +51,7 @@ describe('evaluateSchemaReference (PR diff mode)', () => {
   it('passes trivially when the PR contains no migration changes', () => {
     const result = evaluateSchemaReference({
       referenceExists: true,
-      changedFiles: ['src/App.tsx', 'docs/ops/migrations.md'],
+      changedFiles: ['src/App.tsx', 'docs/engineering/how-to/write-database-migrations.md'],
       readMigration: readNothing,
     });
     expect(result.ok).toBe(true);

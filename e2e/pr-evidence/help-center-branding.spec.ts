@@ -120,18 +120,18 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
 
     // "Get oriented" feature card — the exact dead link from issue #1147.
     // VPFeature cards compute an empty accessible name, so target by href.
-    await page.locator('a.VPFeature[href="/support/start-here/"]').click();
-    await expect(page).toHaveURL(/\/support\/start-here\/$/);
-    await expect(page.getByRole('heading', { name: /start here/i }).first()).toBeVisible();
+    await page.locator('a.VPFeature[href="/product/how-to/get-started/"]').click();
+    await expect(page).toHaveURL(/\/product\/how-to\/get-started\/$/);
+    await expect(page.getByRole('heading', { name: /get started/i }).first()).toBeVisible();
     await evidencePause(page, 600);
     await evidenceScreenshot(page, '02-get-oriented-card-navigates', {
-      target: page.getByRole('heading', { name: /start here/i }).first(),
+      target: page.getByRole('heading', { name: /get started/i }).first(),
     });
 
     // Hero call-to-action from the homepage.
     await page.goto(`${docsServer.baseUrl}/`);
     await page.getByRole('link', { name: 'Browse Help Center' }).click();
-    await expect(page).toHaveURL(/\/support\/$/);
+    await expect(page).toHaveURL(/\/product\/$/);
     await expect(
       page.getByRole('heading', { name: /equipqr help center/i }).first(),
     ).toBeVisible();
@@ -153,8 +153,8 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     });
 
     // #1358 — article chrome (sidebar + doc) under Mission Control tokens.
-    await page.goto(`${docsServer.baseUrl}/support/start-here/`);
-    const startHereHeading = page.getByRole('heading', { name: /start here/i }).first();
+    await page.goto(`${docsServer.baseUrl}/product/how-to/get-started/`);
+    const startHereHeading = page.getByRole('heading', { name: /get started/i }).first();
     await expect(startHereHeading).toBeVisible();
     await expect(page.locator('.VPSidebar')).toBeVisible();
     await evidencePause(page, 600);

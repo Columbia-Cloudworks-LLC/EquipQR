@@ -1,0 +1,45 @@
+extends: existence
+message: "Replace the idiom or jargon '%s' with literal wording."
+level: warning
+ignorecase: true
+tokens:
+  - out of the box
+  - under the hood
+  - on the fly
+  - at the end of the day
+  - rule of thumb
+  - low-hanging fruit
+  - boil the ocean
+  - ballpark
+  - a piece of cake
+  - hit the ground running
+  - in a nutshell
+  - bite the bullet
+  - behind the scenes
+  - heads[- ]up
+  - sanity check
+  - gotchas?
+  - footguns?
+  - happy path
+  - silver bullet
+  - the big picture
+  - in the wild
+  - moving parts
+  - red herring
+  - belt and suspenders
+  - belt-and-suspenders
+  - kick off
+  - spin up
+  - wire up
+  - baked in
+  - no-brainer
+  - TL;DR
+  - TLDR
+  - FYI
+  - ASAP
+  - simply
+  - just
+  - easy
+  - easily
+  - obviously
+  - of course

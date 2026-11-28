@@ -276,7 +276,7 @@ Add RPC function testing to CI pipeline:
 Consider adding a linter rule that flags unqualified type references in SQL files with `search_path = ''`.
 
 #### 3. Local Development Documentation
-Update `docs/ops/local-supabase-development.md` with:
+Update `docs/engineering/how-to/develop-with-local-supabase.md` with:
 - Common failure modes and resolutions
 - Required Docker container restart sequence
 - JWT token troubleshooting guide
@@ -350,8 +350,8 @@ Upgrade from v2.39.2 to latest (v2.72.7 as of date) which may have improved loca
 - PR: fix/522-part-lookup-api-errors
 
 ### Related Documentation
-- `docs/ops/local-supabase-development.md` (needs update)
-- `docs/database/migration-squashing.md`
+- `docs/engineering/how-to/develop-with-local-supabase.md` (needs update)
+- `docs/engineering/how-to/squash-migrations.md`
 
 ---
 
