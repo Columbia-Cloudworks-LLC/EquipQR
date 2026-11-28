@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Security
+
+- **Unused database access removed (#1782)** — The GraphQL endpoint, which the app never used, is switched off, and the database logins and helper function left behind by a monitoring tool we no longer use are deleted.
+
 ## [3.42.0] - 2026-11-24
 
 ### Added
