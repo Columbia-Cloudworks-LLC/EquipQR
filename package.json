@@ -244,7 +244,7 @@
     "postcss": "^8.5.14",
     "size-limit": "13.0.3",
     "supabase": "2.116.0",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "topojson-client": "3.1.0",
     "tsx": "4.23.15",
     "typescript": "^6.0.3",
