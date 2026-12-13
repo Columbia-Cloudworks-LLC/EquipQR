@@ -10,6 +10,7 @@
 
 import { deriveFeatureMarketingRoute } from './featureMarketingDerivation';
 import type { MarketingRoute } from './marketingRouteTypes';
+import { shopPages } from './shopPages';
 import { resolveDocumentTitle } from './resolveDocumentTitle';
 
 export type { MarketingRoute };
@@ -43,11 +44,11 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     changefreq: 'weekly',
     title: 'EquipQR | Free Work Order Software for Heavy Equipment Repair Shops',
     description:
-      'Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing.',
-    heading: 'Free Work Order Software for Heavy Equipment Repair Shops',
+      'Replace paper work orders with QR tags. Track heavy equipment, parts, labor and preventive maintenance on your phone. Start for $0 a month.',
+    heading: 'Ditch the paper work orders.',
     navLabel: 'Home',
     bodyParagraphs: [
-      'Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing.',
+      'Replace paper work orders with QR tags. Track heavy equipment, parts, labor and preventive maintenance on your phone. Start for $0 a month.',
       'Scan equipment QR codes in the field, organize teams with role-based access, and close the loop from request to invoice without spreadsheets or paper folders.',
       'Explore feature pages or create a free account to put your first scan live in minutes.',
     ],
@@ -58,7 +59,7 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     changefreq: 'monthly',
     title: 'EquipQR | Free Work Order Software for Heavy Equipment Repair Shops',
     description:
-      'Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing.',
+      'Replace paper work orders with QR tags. Track heavy equipment, parts, labor and preventive maintenance on your phone. Start for $0 a month.',
     heading: 'EquipQR Marketing Home',
     navLabel: 'Landing',
     canonicalPath: '/',
@@ -68,6 +69,7 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
       'Use the navigation below to read feature pages, legal policies, or sign up from the interactive app.',
     ],
   },
+  ...shopPages.map(page => ({ ...page, priority: '0.9', changefreq: 'monthly' })),
   {
     path: '/solutions/repair-shops',
     priority: '0.8',
@@ -75,7 +77,7 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     title: 'Built for Repair Shops',
     description:
       'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and send a QuickBooks draft.',
-    heading: 'Built for Repair Shops',
+    heading: 'Find the last repair before you open the hood.',
     navLabel: 'Repair shops',
     bodyParagraphs: [
       'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and send a QuickBooks draft.',
@@ -234,4 +236,4 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
   },
 ];
 
-export const EXPECTED_MARKETING_ROUTE_COUNT = 18;
+export const EXPECTED_MARKETING_ROUTE_COUNT = 23;

@@ -4,20 +4,7 @@ import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import Landing from './Landing';
 
 vi.mock('@/components/landing/LandingHeader', () => ({ default: () => null }));
-vi.mock('@/components/landing/hero-gallery/HeroGallery', () => ({ HeroGallery: () => null }));
 vi.mock('@/components/landing/LandingFooter', () => ({ default: () => null }));
-vi.mock('@/components/landing/WhyDifferentSection', () => ({ default: () => <div /> }));
-vi.mock('@/components/landing/HowItWorksSection', () => ({ default: () => <div /> }));
-vi.mock('@/components/landing/FeaturesSection', () => ({
-  default: ({ id }: { id?: string }) => <section id={id}>features</section>,
-}));
-vi.mock('@/components/landing/SocialProofSection', () => ({ default: () => <div /> }));
-vi.mock('@/components/landing/AboutSection', () => ({ default: () => <div /> }));
-vi.mock('@/components/landing/PricingSection', () => ({
-  default: () => <section id="pricing">pricing</section>,
-}));
-vi.mock('@/components/landing/RoadmapSection', () => ({ default: () => <div /> }));
-vi.mock('@/components/landing/CTASection', () => ({ default: () => <div /> }));
 
 function mockMatchMedia(reducedMotion: boolean) {
   Object.defineProperty(window, 'matchMedia', {

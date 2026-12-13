@@ -45,6 +45,16 @@ const MINIMAL_DIST_TEMPLATE = `<!DOCTYPE html>
 </html>`;
 
 describe('prerenderMarketingHtmlTemplate', () => {
+  it('preloads only the photo used on each shop page and leaves policy pages alone', () => {
+    const generate = (path: string) => prerenderMarketingHtmlTemplate(MINIMAL_DIST_TEMPLATE, requireMarketingRoute(path));
+    const home = generate('/');
+    expect(home).toContain('as="font"');
+    expect(home).toContain('imagesrcset="/images/landing/scan-excavator-800.webp 800w, /images/landing/scan-excavator-1536.webp 1536w"');
+    expect(generate('/field-proof')).toContain('equipment-yard-1200.webp');
+    expect(generate('/pricing')).not.toContain('scan-excavator');
+    expect(generate('/privacy-policy')).not.toContain('rel="preload"');
+  });
+
   it('injects work order route copy, nav, metadata, and preserves Vite script', () => {
     const route = requireMarketingRoute('/features/work-order-management');
 

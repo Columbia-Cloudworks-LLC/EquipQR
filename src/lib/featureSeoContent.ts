@@ -30,7 +30,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Scan equipment QR codes to open service history, work orders, and PM checklists from any phone. Generate printable QR labels for your fleet.',
     breadcrumbLabel: 'QR Code Tracking',
-    heroTitle: 'QR Code Equipment Tracking for Heavy Equipment Repair Shops',
+    heroTitle: 'Stop hunting for the service binder.',
     heroDescription:
       'Scan equipment QR codes to open service history, work orders, and PM checklists from any phone. Generate printable QR labels for your fleet.',
     faq: [
@@ -47,7 +47,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
       {
         question: 'Is EquipQR free for heavy equipment repair shops?',
         answer:
-          'EquipQR ships with a free tier designed for repair-shop workloads. Unlimited seats with sensible limits such as storage. Expand capacity when you outgrow starter quotas.',
+          'The self-serve plan costs $0 per month with unlimited seats and 5 GB of image storage.',
       },
     ],
     howTo: {
@@ -61,7 +61,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Create, assign, and complete repair-shop work orders with PM templates, parts, photos, and statuses built for field crews.',
     breadcrumbLabel: 'Work Orders',
-    heroTitle: 'Work Order Management Software for Heavy Equipment Repair',
+    heroTitle: 'Keep the next repair off a clipboard.',
     heroDescription:
       'Create, assign, and complete repair-shop work orders with PM templates, parts, photos, and statuses built for field crews.',
     faq: [
@@ -92,7 +92,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Push completed jobs into QuickBooks Online as draft invoices with summarized Labor and Parts lines. Fewer spreadsheets between shop floor and accounting.',
     breadcrumbLabel: 'QuickBooks',
-    heroTitle: 'QuickBooks Work Order Invoice Export for Repair Shops',
+    heroTitle: 'Stop retyping finished jobs.',
     heroDescription:
       'Link QuickBooks Online, map teams to customers, and export completed work orders as draft invoices in one guided workflow.',
     faq: [
@@ -123,7 +123,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Track parts, receipts, issues, and low-stock alerts with audit trails linked to equipment compatibility rules and work orders.',
     breadcrumbLabel: 'Inventory',
-    heroTitle: 'Repair Shop Parts Inventory & Stock Alerts',
+    heroTitle: 'Catch the last filter before it’s gone.',
     heroDescription:
       'Track parts and supplies with stock levels, low-stock alerts, and compatibility rules so technicians pull the right inventory on every job.',
     faq: [
@@ -154,7 +154,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Search OEM and aftermarket parts, compare alternates, and pull substitutes directly into work orders when preferred stock runs dry.',
     breadcrumbLabel: 'Part Lookup',
-    heroTitle: 'Part Lookup & Alternate Groups for Equipment Shops',
+    heroTitle: 'The part is out of stock. What fits?',
     heroDescription:
       'Find parts fast, compare alternates, and keep technicians productive when preferred SKUs are unavailable.',
     faq: [
@@ -184,9 +184,9 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     path: '/features/pm-templates',
     pageTitle: 'Heavy Equipment PM Templates & Inspection Checklists',
     description:
-      'Ship structured PM templates for forklifts, excavators, lifts, trailers, and more. Attach them to work orders for consistent inspections.',
+      'Add an inspection checklist to the work order for a forklift, excavator or trailer. Keep the completed checks with that machine.',
     breadcrumbLabel: 'PM Templates',
-    heroTitle: 'Heavy Equipment PM Templates & Inspection Checklists',
+    heroTitle: 'Keep a missed check from turning into downtime.',
     heroDescription:
       'Ship structured PM templates for forklifts, excavators, lifts, trailers, and more. Attach them to work orders for consistent inspections.',
     faq: [
@@ -217,7 +217,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Let technicians sign in with Google Workspace, sync directory users, and onboard shops without juggling separate passwords.',
     breadcrumbLabel: 'Google Workspace',
-    heroTitle: 'Google Workspace SSO & Directory Sync for EquipQR',
+    heroTitle: 'Skip another set of passwords.',
     heroDescription:
       'Import users from your directory. Sign in with existing Google accounts.',
     faq: [
@@ -248,7 +248,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Blend organization roles with Manager, Technician, Requestor, and Viewer team roles so every stakeholder sees the right equipment and work orders.',
     breadcrumbLabel: 'Teams & Roles',
-    heroTitle: 'Team Roles & Collaboration for Equipment Organizations',
+    heroTitle: 'Keep customer costs off the wrong screen.',
     heroDescription:
       'Org and team roles control who sees what. Every action is attributed.',
     faq: [
@@ -279,7 +279,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Plot equipment using last-known addresses or coordinates, filter by team, and combine map insights with utilization dashboards.',
     breadcrumbLabel: 'Fleet Map',
-    heroTitle: 'Fleet Map & Last-Known Location for Heavy Equipment',
+    heroTitle: 'Where did the loader end up?',
     heroDescription:
       "See every machine's last confirmed location on an interactive map.",
     faq: [
@@ -310,7 +310,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Keep owners, locations, and contacts aligned with each asset so invoices and service narratives stay tied to the right customer.',
     breadcrumbLabel: 'Customer CRM',
-    heroTitle: 'Customer CRM Linked to Equipment Service History',
+    heroTitle: 'Which machines belong to this customer?',
     heroDescription:
       'Link equipment to customers. Permanent service history per client asset.',
     faq: [
@@ -341,7 +341,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     description:
       'Responsive layouts, offline-friendly workflows, and touch-first interactions keep crews productive on phones and tablets.',
     breadcrumbLabel: 'Mobile First',
-    heroTitle: 'Mobile CMMS Experience for Field Technicians',
+    heroTitle: 'Leave the desk. Keep the work order.',
     heroDescription:
       'Touch-optimized for phones and tablets. Works offline in the field.',
     faq: [

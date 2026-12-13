@@ -25,11 +25,11 @@ test.describe('PR evidence shop-voice marketing @pr-evidence', () => {
 
     const closer = page.getByRole('heading', {
       level: 2,
-      name: /stick a qr on the first machine this afternoon/i,
+      name: /start with one machine/i,
     });
     await closer.scrollIntoViewIfNeeded();
     await expect(closer).toBeVisible({ timeout: 30_000 });
-    const closerCta = page.getByRole('link', { name: /get started free/i }).last();
+    const closerCta = page.getByRole('link', { name: /start free/i }).last();
     await expect(closerCta).toBeVisible();
     await evidencePause(page, 400);
     await evidenceScreenshot({ page, label: '01-homepage-closer', target: closer });
@@ -38,7 +38,7 @@ test.describe('PR evidence shop-voice marketing @pr-evidence', () => {
     await acceptCookieBannerIfPresent(page);
     const fourJobs = page.getByRole('heading', {
       level: 2,
-      name: /four jobs the shop already does/i,
+      name: /keep the job together/i,
     });
     await fourJobs.scrollIntoViewIfNeeded();
     await expect(fourJobs).toBeVisible({ timeout: 15_000 });
@@ -77,11 +77,11 @@ test.describe('PR evidence shop-voice marketing @pr-evidence', () => {
 
     const closer = page.getByRole('heading', {
       level: 2,
-      name: /stick a qr on the first machine this afternoon/i,
+      name: /start with one machine/i,
     });
     await closer.scrollIntoViewIfNeeded();
     await expect(closer).toBeVisible({ timeout: 30_000 });
-    const closerCta = page.getByRole('link', { name: /get started free/i }).last();
+    const closerCta = page.getByRole('link', { name: /start free/i }).last();
     await expect(closerCta).toBeVisible();
     await evidencePause(page, 400);
     await evidenceScreenshot({ page, label: '05-homepage-closer-mobile', target: closerCta });

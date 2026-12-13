@@ -1,6 +1,9 @@
 export type SitePath = `/${string}`;
 
 export const LANDING_IMAGE_KEYS = [
+  'scan-sample.svg',
+  'scan-excavator-800.webp',
+  'scan-excavator-1536.webp',
   'stock/equipment-yard-640.webp',
   'stock/equipment-yard-1200.webp',
   'stock/workshop-tools-640.webp',
@@ -55,3 +58,10 @@ export function landingImage(filename: string): SitePath {
   const catalogKey = key as LandingImageKey;
   return `/images/landing/${catalogKey}`;
 }
+
+// Shared by the prerendered preload hint and the responsive React image.
+export const scanPhoto = {
+  src: landingImage('scan-excavator-1536.webp'),
+  srcSet: landingImage('scan-excavator-800.webp') + ' 800w, ' + landingImage('scan-excavator-1536.webp') + ' 1536w',
+  sizes: '(max-width: 760px) 100vw, 72vw',
+};

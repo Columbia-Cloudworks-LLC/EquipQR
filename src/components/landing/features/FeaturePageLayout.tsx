@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import LandingHeader from '@/components/landing/LandingHeader';
-import LegalFooter from '@/components/layout/LegalFooter';
+import LandingFooter from '@/components/landing/LandingFooter';
 import { JsonLd } from '@/components/seo/JsonLd';
 import {
   buildBreadcrumbListSchema,
@@ -44,16 +44,16 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
     : null;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="shop-features min-h-screen bg-background">
       <LandingHeader />
       <main id="main-content" tabIndex={-1} className={MAIN_FOCUS_RING}>
         {seo && breadcrumbItems ? (
           <>
             <nav
               aria-label="Breadcrumb"
-              className="border-b border-border/60 bg-background/90 backdrop-blur-sm"
+              className="border-b border-border"
             >
-              <div className="container px-4 mx-auto pt-28 pb-3">
+              <div className="shop-wrap py-4">
                 <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <li>
                     <Link
@@ -131,7 +131,7 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
           />
         ) : null}
       </main>
-      <LegalFooter />
+      <LandingFooter />
     </div>
   );
 };

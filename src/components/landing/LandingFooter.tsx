@@ -1,4 +1,4 @@
-import React from 'react';
+import { founderEmail } from './ShopSections';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from '@/components/ui/external-link';
 import {
@@ -8,15 +8,14 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 
-const CONTACT_EMAIL = 'mailto:nicholas.king@columbiacloudworks.com';
+const CONTACT_EMAIL = 'mailto:' + founderEmail;
 const GITHUB_REPO_URL = 'https://github.com/Columbia-Cloudworks-LLC/EquipQR';
-const EQUIPQR_APP_URL = 'https://equipqr.app';
 const COLUMBIA_CLOUDWORKS_URL = 'https://columbiacloudworks.com';
 
 interface FooterLinkItem {
   href: string;
   label: string;
-  type: 'hash' | 'route' | 'external';
+  type: 'email' | 'route' | 'external';
   showIcon?: boolean;
 }
 
@@ -29,7 +28,7 @@ const footerSections: FooterSection[] = [
   {
     title: 'Product',
     links: [
-      { href: '/#features', label: 'All features', type: 'route' },
+      { href: '/how-it-works', label: 'How It Works', type: 'route' },
       {
         href: '/features/qr-code-integration',
         label: 'QR equipment tracking',
@@ -42,24 +41,28 @@ const footerSections: FooterSection[] = [
       },
       { href: '/features/quickbooks', label: 'QuickBooks export', type: 'route' },
       { href: '/features/inventory', label: 'Parts inventory', type: 'route' },
-      { href: '/#pricing', label: 'Pricing', type: 'route' },
+      { href: '/pricing', label: 'Pricing', type: 'route' },
     ],
   },
   {
     title: 'Company',
     links: [
-      { href: '#about', label: 'About', type: 'hash' },
+      { href: '/field-proof', label: 'Field Proof', type: 'route' },
+      { href: '/solutions/repair-shops', label: 'Repair shops', type: 'route' },
+      { href: '/faq', label: 'FAQ', type: 'route' },
       {
         href: COLUMBIA_CLOUDWORKS_URL,
         label: 'Columbia Cloudworks',
         type: 'external',
       },
-      { href: CONTACT_EMAIL, label: 'Contact', type: 'hash' },
+      { href: '/releases', label: 'System changelog', type: 'route' },
     ],
   },
   {
     title: 'Legal',
     links: [
+      { href: '/security-and-data#export', label: 'Data export & cancellation policy', type: 'route' },
+      { href: '/security-and-data#privacy', label: 'Privacy & no-AI-training pledge', type: 'route' },
       { href: '/terms-of-service', label: 'Terms', type: 'route' },
       { href: '/privacy-policy', label: 'Privacy', type: 'route' },
       { href: '/do-not-sell-or-share', label: 'Do Not Sell or Share', type: 'route' },
@@ -69,12 +72,9 @@ const footerSections: FooterSection[] = [
   {
     title: 'Connect',
     links: [
-      {
-        href: 'https://calendly.com/nicholas-king-columbiacloudworks/30min',
-        label: 'Schedule a Demo',
-        type: 'external',
-      },
-      { href: EQUIPQR_APP_URL, label: 'EquipQR.app', type: 'external' },
+      { href: CONTACT_EMAIL, label: 'Direct US founder support', type: 'email' },
+      { href: '/support', label: 'Support', type: 'route' },
+      { href: 'https://equipqr.info', label: 'Help Center', type: 'external' },
       {
         href: GITHUB_REPO_URL,
         label: 'GitHub',
@@ -122,13 +122,13 @@ const LandingFooter = () => {
     `flex items-center min-h-[44px] py-3 text-sm ${footerLinkDecorationClassName}`;
 
   return (
-    <footer className="border-t border-border bg-background/50 backdrop-blur-sm mt-auto">
+    <footer className="shop-footer mt-auto">
       <nav
-        className="container mx-auto px-4 py-8 sm:py-10"
+        className="shop-wrap py-8 sm:py-10"
         aria-label="Footer navigation"
       >
         <p className="text-sm text-muted-foreground max-w-xl mb-8">
-          EquipQR helps teams track equipment, manage work orders, and run operations from one platform. Built for repair shops, rental ops, and field crews.
+          EquipQR · Work orders and service records for heavy equipment shops.
         </p>
         <div className="sm:hidden">
           <Accordion

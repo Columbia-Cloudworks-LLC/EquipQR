@@ -14,6 +14,11 @@ Do not infer tenant data, customer names, or credentials from this file.
 These canonical URLs match `sitemap.xml` (same paths as the marketing route registry). The compatibility URL `https://equipqr.app/landing` still resolves for old bookmarks but canonicalizes to `https://equipqr.app/` and is intentionally omitted from this canonical list.
 
 - https://equipqr.app/
+- https://equipqr.app/how-it-works
+- https://equipqr.app/pricing
+- https://equipqr.app/security-and-data
+- https://equipqr.app/field-proof
+- https://equipqr.app/faq
 - https://equipqr.app/solutions/repair-shops
 - https://equipqr.app/features/pm-templates
 - https://equipqr.app/features/inventory
@@ -28,9 +33,11 @@ These canonical URLs match `sitemap.xml` (same paths as the marketing route regi
 - https://equipqr.app/features/mobile-first-design
 - https://equipqr.app/terms-of-service
 - https://equipqr.app/privacy-policy
+- https://equipqr.app/right-to-repair
+- https://equipqr.app/releases
 
 Authenticated dashboard, QR redirects, invitations, and auth flows are not public documentation surfaces.
 
 ## Technical note
 
-The EquipQR web app is a client-rendered SPA; interactive features require JavaScript.
+The public pages include static summaries. Interactive features require JavaScript.

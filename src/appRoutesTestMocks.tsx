@@ -210,6 +210,7 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   DoNotSellOrShare: () => <div data-testid="do-not-sell-or-share-page">Do Not Sell Or Share</div>,
   Security: () => null,
   NotFound: () => <div data-testid="not-found-page">Page not found</div>,
+  ShopGuide: ({ page }: { page: { navLabel: string } }) => <div>{page.navLabel}</div>,
   Releases: () => <div data-testid="releases-page">Releases</div>,
   RightToRepair: () => <div data-testid="right-to-repair-page">Right To Repair</div>,
   OperatorCheckInPublicPage: () => null,

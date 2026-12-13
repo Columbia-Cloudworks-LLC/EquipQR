@@ -47,9 +47,6 @@ function buildPublicReleases(): PublicRelease[] {
 
 async function renderReleasesPage(userRole: 'admin' | null) {
   vi.resetModules();
-  vi.doMock('@/hooks/useActiveSection', () => ({
-    useActiveSection: () => null,
-  }));
   vi.doMock('@/lib/documentationUrl', () => ({
     SUPPORT_DOCS_URL: 'http://localhost:5174/support',
   }));

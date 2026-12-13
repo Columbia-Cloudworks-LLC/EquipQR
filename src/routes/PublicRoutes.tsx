@@ -3,6 +3,7 @@ import { Route } from 'react-router-dom';
 import SmartLanding from '@/components/landing/SmartLanding';
 import {
   Auth,
+  ShopGuide,
   AnimationTest,
   DebugAuth,
   DebugScanFeedback,
@@ -35,6 +36,7 @@ import {
   OperatorCheckInPublicPage,
   QuickFormPublicPage,
 } from '@/routes/lazyPublicPages';
+import { shopPages } from '@/lib/shopPages';
 import { LazyRoute } from '@/routes/LazyRoute';
 import { LandingCanonicalRedirect } from '@/routes/redirects';
 import { qrRouteFallback } from '@/routes/routerConfig';
@@ -42,6 +44,9 @@ import { qrRouteFallback } from '@/routes/routerConfig';
 export const publicRouteElements = (
   <>
     <Route path="/" element={<SmartLanding />} />
+    {shopPages.map(page => (
+      <Route key={page.path} path={page.path} element={<LazyRoute><ShopGuide page={page} /></LazyRoute>} />
+    ))}
     <Route path="/landing" element={<LandingCanonicalRedirect />} />
     <Route path="/auth" element={<LazyRoute><Auth /></LazyRoute>} />
     {AnimationTest && <Route path="/debug/animation-test" element={<LazyRoute><AnimationTest /></LazyRoute>} />}
