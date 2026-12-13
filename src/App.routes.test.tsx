@@ -34,6 +34,17 @@ describe('App', () => {
     expect(screen.getByText('Navigating to /#pricing')).toBeInTheDocument();
   });
 
+  it.each([
+    ['/how-it-works', 'How It Works'],
+    ['/pricing', 'Pricing'],
+    ['/security-and-data', 'Data & Security'],
+    ['/field-proof', 'Field Proof'],
+    ['/faq', 'FAQ'],
+  ])('renders the public guide at %s', (path, name) => {
+    renderApp([path]);
+    expect(screen.getByText(name)).toBeInTheDocument();
+  });
+
   it('renders auth page for /auth path', () => {
     renderApp(['/auth']);
     expect(screen.getByText('Auth')).toBeInTheDocument();

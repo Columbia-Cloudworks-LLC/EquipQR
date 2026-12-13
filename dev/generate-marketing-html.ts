@@ -6,6 +6,8 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'node:url';
+import { scanPhoto } from '../src/lib/landingImage';
+import { shopPages } from '../src/lib/shopPages';
 import {
   MARKETING_ROUTES,
   resolveCanonicalPath,
@@ -111,6 +113,19 @@ export function prerenderMarketingHtmlTemplate(template: string, route: Marketin
   const desc = route.description;
 
   let out = template;
+
+  // Discover the first viewport's assets while the browser is still fetching the SPA.
+  const path = resolveCanonicalPath(route);
+  const home = path === '/';
+  if (home || shopPages.some(page => page.path === path) || path.startsWith('/features/') || path.startsWith('/solutions/')) {
+    const hints = [
+      '<link rel="preload" href="/fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin />',
+      home
+        ? `<link rel="preload" as="image" href="${scanPhoto.src}" imagesrcset="${scanPhoto.srcSet}" imagesizes="${scanPhoto.sizes}" fetchpriority="high" />`
+        : '<link rel="preload" as="image" href="/images/landing/stock/equipment-yard-1200.webp" />',
+    ];
+    out = out.replace('<title>', hints.join('\n    ') + '\n    <title>');
+  }
 
   out = replaceOne(out, /<title>[^<]*<\/title>/, `<title>${escapeHtml(fullTitle)}</title>`, 'title');
 

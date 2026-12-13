@@ -1,71 +1,23 @@
 import { test, expect } from '../user/fixtures/equipqr-test';
-import { evidenceScreenshot, evidencePause, assertEvidenceFrameReady } from './shared/evidence-helpers';
-import type { Page } from '@playwright/test';
+import { evidenceScreenshot } from './shared/evidence-helpers';
 
-// Unauthenticated — default owner storage would redirect `/` to the dashboard.
-test.use({
-  storageState: { cookies: [], origins: [] },
-  reducedMotion: 'no-preference',
-});
+test.use({ storageState: { cookies: [], origins: [] } });
 
-async function acceptCookieBannerIfPresent(page: Page): Promise<void> {
-  const banner = page.getByRole('region', { name: /cookie consent/i });
-  const acceptBtn = page.getByRole('button', { name: /^accept$/i });
-  if (await banner.isVisible().catch(() => false)) {
-    await acceptBtn.click();
-    await expect(banner).toHaveCount(0);
-  }
-}
-
-async function openPricingSection(page: Page): Promise<void> {
-  await page.goto('/#pricing', { waitUntil: 'domcontentloaded' });
-  await acceptCookieBannerIfPresent(page);
-
-  const section = page.locator('#pricing');
-  await section.scrollIntoViewIfNeeded();
-  await expect(section).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page.getByRole('heading', { level: 2, name: /unlimited seats\. 5 gb of photos\./i }),
-  ).toBeVisible();
-  await expect(section.getByRole('link', { name: /get started free/i })).toBeVisible();
-  await expect(section.getByRole('link', { name: /schedule a demo/i })).toBeVisible();
-
-  await expect
-    .poll(async () => {
-      return section.locator('img').evaluateAll((imgs) => {
-        if (imgs.length < 8) {
-          return 0;
-        }
-        return imgs.filter((img) => img instanceof HTMLImageElement && img.naturalWidth > 0).length;
-      });
-    }, { timeout: 30_000 })
-    .toBeGreaterThanOrEqual(8);
-
-  await expect(section.locator('.pricing-collage-track-animated')).toHaveCount(4);
-}
-
-test.describe('PR evidence homepage pricing collage @pr-evidence', () => {
-  test('desktop pricing block keeps CTAs over four looping strips', async ({ page }) => {
-    await openPricingSection(page);
+for (const width of [390, 1280]) {
+  test('self-service pricing at ' + width + 'px @pr-evidence', async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/#pricing', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#pricing');
-    await evidencePause(page, 800);
-    await evidenceScreenshot({ page, label: '01-pricing-collage-desktop', target: section });
+    await expect(section).toBeVisible();
+    const reject = page.getByRole('button', { name: /^(reject|essential only)$/i });
+    if (await reject.isVisible()) await reject.click();
+    await expect(section).toContainText('$0 / month');
+    await expect(section).toContainText('Cancel anytime');
+    await expect(section.locator('img')).toHaveCount(0);
+    await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await evidenceScreenshot(page, 'pricing-' + width, { target: section });
+    await section.getByRole('link', { name: /pricing and terms/i }).click();
+    await expect(page).toHaveURL(/\/pricing$/);
+    await expect(section.getByRole('link', { name: /start free/i })).toHaveAttribute('href', '/auth?tab=signup');
   });
-
-  test('mobile pricing block stacks CTAs over the collage', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openPricingSection(page);
-    const section = page.locator('#pricing');
-    const card = section.locator('.rounded-xl').first();
-    await expect(card.getByRole('link', { name: /get started free/i })).toBeVisible();
-    await evidencePause(page, 800);
-    await expect
-      .poll(async () => card.evaluate((el) => el.scrollWidth <= el.clientWidth))
-      .toBe(true);
-    await expect
-      .poll(async () => section.evaluate((el) => el.scrollWidth <= el.clientWidth))
-      .toBe(true);
-    await assertEvidenceFrameReady(page, card);
-    await evidenceScreenshot({ page, label: '02-pricing-collage-mobile', target: card });
-  });
-});
+}

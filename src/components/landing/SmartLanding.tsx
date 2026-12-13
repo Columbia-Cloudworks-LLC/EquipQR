@@ -56,7 +56,7 @@ const SmartLanding = () => {
     <>
       <PageSEO
         title="EquipQR | Free Work Order Software for Heavy Equipment Repair Shops"
-        description="Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing."
+        description="Replace paper work orders with QR tags. Track heavy equipment, parts, labor and preventive maintenance on your phone. Start for $0 a month."
         path="/"
       />
       <Suspense

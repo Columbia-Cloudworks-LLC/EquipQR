@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { isAnimationDebugHost } from '@/lib/animationDebugHost';
 
+export const ShopGuide = lazy(() => import('@/pages/ShopGuide'));
 export const Auth = lazy(() => import('@/pages/Auth'));
 export const AnimationTest = typeof __ANIMATION_DEBUG__ !== 'undefined' && __ANIMATION_DEBUG__ && isAnimationDebugHost(location.hostname)
   ? lazy(() => import('@/features/animation-debug/AnimationTestPage')) : null;

@@ -1,104 +1,67 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import AboutSection from './AboutSection';
-import HowItWorksSection from './HowItWorksSection';
-import LandingFooter from './LandingFooter';
-import SocialProofSection from './SocialProofSection';
-import WhyDifferentSection from './WhyDifferentSection';
+import Landing from '@/pages/Landing';
 
-function renderWithRouter(ui: React.ReactNode) {
-  return render(<MemoryRouter>{ui}</MemoryRouter>);
+function renderHome() {
+  render(<MemoryRouter><Landing /></MemoryRouter>);
+  return userEvent.setup();
 }
 
-describe('Landing mobile UX pass', () => {
-  // Render the sections in reduced-motion mode so LandingReveal shows content immediately
-  // instead of waiting on an IntersectionObserver that jsdom does not provide.
-  const originalMatchMedia = window.matchMedia;
-
-  beforeEach(() => {
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query.includes('prefers-reduced-motion'),
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+describe('Public shop walkthrough', () => {
+  it('presents a single static hero with a link to the sample and real product screens', async () => {
+    const user = renderHome();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /see how it works/i })).toHaveAttribute('href', '/#how-it-works');
+    await user.click(screen.getByRole('button', { name: 'View app screens' }));
+    const screens = within(screen.getByRole('dialog'));
+    expect(screens.getAllByRole('img', { name: /Bobcat E165/ })).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  afterEach(() => {
-    Object.defineProperty(window, 'matchMedia', { writable: true, value: originalMatchMedia });
-  });
-
-  it('renders why-different bullet titles as headings for faster scanning', () => {
-    renderWithRouter(<WhyDifferentSection />);
-
-    expect(
-      screen.getByRole('heading', { level: 3, name: /one scan, full history/i })
-    ).toBeInTheDocument();
-  });
-
-  it('renders how-it-works as an ordered list of steps', () => {
-    renderWithRouter(<HowItWorksSection />);
-
-    const steps = screen.getByRole('list', { name: /how equipqr works/i });
-
+  it('keeps the selected parts and labor through office review and resets them for a new attempt', async () => {
+    const user = renderHome();
+    const steps = screen.getByRole('list', { name: 'How EquipQR works' });
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
+    const scan = () => user.click(screen.getByRole('button', { name: /scan sample tag/i }));
+    await scan();
+    expect(screen.getByText(/last service/i, { selector: '.shop-ticket-note' })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Labor (hours)'), '2.5');
+    await user.selectOptions(screen.getByLabelText('Hoses used'), '3');
+    await user.click(screen.getByRole('button', { name: /log labor and parts/i }));
+    expect(screen.getByText('2.5 hr')).toBeInTheDocument();
+    expect(screen.getByText('Qty 3')).toBeInTheDocument();
+    expect(within(steps).getAllByRole('listitem')[2]).toHaveAttribute('aria-current', 'step');
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    await scan();
+    expect(screen.getByLabelText('Labor (hours)')).toHaveValue('1.5');
+    expect(screen.getByLabelText('Hoses used')).toHaveValue('1');
   });
 
-  it('marks landing content blocks for reveal-on-scroll motion', () => {
-    const { container } = renderWithRouter(
-      <>
-        <WhyDifferentSection />
-        <HowItWorksSection />
-        <SocialProofSection />
-      </>
-    );
-
-    expect(container.querySelectorAll('[data-reveal="true"]').length).toBeGreaterThan(0);
+  it('keeps the comparison, proof, founder and exit terms easy to find', () => {
+    renderHome();
+    const table = screen.getByRole('table', { name: /compare shop/i });
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(5);
+    const results = within(screen.getByRole('list', { name: 'Customer results' }));
+    expect(results.getByText('100%')).toBeInTheDocument();
+    expect(results.getByText('50%')).toBeInTheDocument();
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByRole('link', { name: /data export/i })).toHaveAttribute('href', '/security-and-data#export');
+    expect(footer.getByRole('link', { name: /pledge/i })).toHaveAttribute('href', '/security-and-data#privacy');
+    expect(footer.getByRole('link', { name: /changelog/i })).toHaveAttribute('href', '/releases');
+    expect(footer.getByRole('link', { name: /founder/i })).toHaveAttribute('href', 'mailto:nicholas.king@columbiacloudworks.com');
+    expect(footer.getByRole('button', { name: 'Product' })).toBeInTheDocument();
   });
 
-  it('renders customer results as dedicated metric items', () => {
-    renderWithRouter(<SocialProofSection />);
-
-    const customerResults = screen.getByRole('list', { name: /customer results/i });
-
-    expect(within(customerResults).getAllByRole('listitem')).toHaveLength(2);
-    expect(within(customerResults).getByText('100%')).toBeInTheDocument();
-    expect(within(customerResults).getByText('50%')).toBeInTheDocument();
-  });
-
-  it('renders each use-case outcome as a labeled chip', () => {
-    renderWithRouter(<AboutSection />);
-
-    expect(screen.getAllByLabelText('The Win')).toHaveLength(5);
-  });
-
-  it('shows a construction-yellow bulldozer on the equipment rental card', () => {
-    renderWithRouter(<AboutSection />);
-
-    const heading = screen.getByRole('heading', { name: /equipment rental agencies/i });
-    const icon = screen.getByTestId('about-rental-bulldozer');
-    const well = icon.closest('span');
-
-    expect(heading).toBeInTheDocument();
-    expect(icon.tagName.toLowerCase()).toBe('svg');
-    expect(well?.className).toMatch(/text-warning/);
-    expect(well?.className).toMatch(/bg-warning/);
-  });
-
-  it('renders footer navigation as accordion triggers on mobile', () => {
-    renderWithRouter(<LandingFooter />);
-
-    expect(screen.getByRole('button', { name: 'Product' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Company' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Legal' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
+  it('offers all five destinations and account access in the mobile menu', async () => {
+    const user = renderHome();
+    await user.click(screen.getByRole('button', { name: 'Open navigation menu' }));
+    const menu = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
+    expect(menu.getAllByRole('link')).toHaveLength(7);
+    expect(menu.getByRole('link', { name: 'Start Free' })).toHaveAttribute('href', '/auth?tab=signup');
+    await user.click(menu.getByRole('link', { name: 'Pricing' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
