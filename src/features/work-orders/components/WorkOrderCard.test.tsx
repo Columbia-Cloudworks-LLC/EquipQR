@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen } from '@vitest-harness/utils/test-utils';
 import WorkOrderCard from './WorkOrderCard';
@@ -243,7 +243,14 @@ describe('WorkOrderCard', () => {
   });
 
   describe('mobile variant', () => {
+    function freezeBeforeDueDate() {
+      // Keep both December 10 fixtures upcoming without stubbing interaction timers.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 8, 12) });
+      onTestFinished(() => { vi.useRealTimers(); });
+    }
+
     it('shows a relative time only when the due is timed', () => {
+      freezeBeforeDueDate();
       render(
         <WorkOrderCard
           workOrder={{
@@ -260,6 +267,7 @@ describe('WorkOrderCard', () => {
     });
 
     it('renders compact mobile layout with assignee and date label', () => {
+      freezeBeforeDueDate();
       render(
         <WorkOrderCard
           workOrder={baseWorkOrder}
