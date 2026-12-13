@@ -1,6 +1,6 @@
 import React from 'react';
-import { Search, X } from 'lucide-react';
-import { Input } from '@/components/ui/input';
+import { X } from 'lucide-react';
+import { WorkOrderSearchInput } from './WorkOrderSearchInput';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -19,6 +19,8 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   activeFilterCount,
   activePresets,
   onFilterChange,
+  onSearchSubmit,
+  isSearchUpdating,
   onClearFilters,
   onQuickFilter,
   sortField,
@@ -38,13 +40,11 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
         {showSearchAndSort ? (
           <>
             <div className="relative flex-1 max-w-65">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <Input
-                placeholder="Search work orders..."
+              <WorkOrderSearchInput
                 value={filters.searchQuery}
-                onChange={(e) => onFilterChange('searchQuery', e.target.value)}
-                className="h-8 pl-8 text-sm bg-transparent"
-                aria-label="Search work orders"
+                onChange={(value) => onFilterChange('searchQuery', value)}
+                onSubmit={onSearchSubmit}
+                updating={isSearchUpdating}
               />
               {filters.searchQuery && (
                 <button
