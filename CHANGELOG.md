@@ -13,6 +13,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Changed
 
+- **Work order search** — Search after a short typing pause or press Enter for immediate results. If you lose signal before the offline download finishes, search checks available work orders and tells you when results may be incomplete.
+
 - **Help Center reorganized** — The guides at equipqr.info are now grouped into tutorials, how-to guides, concepts, and reference pages, and rewritten in a consistent style. Old links redirect to the new pages.
 
 ### Security

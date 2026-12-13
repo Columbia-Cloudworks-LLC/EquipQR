@@ -99,6 +99,7 @@ const WorkOrders = () => {
     workOrders,
     totalFilteredCount,
     totalAccessibleCount,
+    offlineCoverage,
     currentPage,
     pageSize,
     pageSizeOptions,
@@ -107,6 +108,10 @@ const WorkOrders = () => {
     sortDirection,
     activePresets,
     isLoading: workOrdersLoading,
+    isSearchUpdating,
+    submitSearch,
+    listError,
+    retryList,
     hasActiveFilters,
     unassignedSubmittedCount,
     updateFilter,
@@ -484,6 +489,8 @@ const WorkOrders = () => {
               showMobileFilters={showMobileFilters}
               onShowMobileFiltersChange={setShowMobileFilters}
               onFilterChange={updateFilter}
+              onSearchSubmit={submitSearch}
+              isSearchUpdating={isSearchUpdating}
               onClearFilters={clearAllFilters}
               onQuickFilter={handleQuickFilter}
               sortField={sortField}
@@ -515,21 +522,38 @@ const WorkOrders = () => {
 
           {chrome.surface === 'list' ? (
             <>
-            <WorkOrdersList
-              workOrders={workOrders}
-              onAcceptClick={handleAcceptClick}
-              onStatusUpdate={handleStatusUpdate}
-              isUpdating={updateStatusMutation.isPending}
-              isAccepting={acceptanceMutation.isPending}
-              hasActiveFilters={hasActiveFilters}
-              activePresets={activePresets}
-              onCreateClick={() => openCreate(null)}
-              onAssignClick={handleAssignClick}
-              onReopenClick={() => undefined}
-              onShowQR={handleShowQR}
-              canDelete={canDeleteWorkOrders}
-              onDeleteClick={handleDeleteClick}
-            />
+            {listError && !isSearchUpdating && (
+              <div role="alert" className="space-y-2">
+                <p>Work orders could not be loaded.</p>
+                <Button variant="outline" onClick={() => void retryList()}>Retry work orders</Button>
+              </div>
+            )}
+            {offlineCoverage && !isSearchUpdating && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {offlineCoverage === 'unavailable'
+                  ? "Work orders aren't available offline yet. Reconnect to load your work orders."
+                  : workOrders.length === 0
+                    ? 'No matches in available offline records. Reconnect to search all work orders.'
+                    : 'Showing available work orders. Reconnect to search all work orders.'}
+              </p>
+            )}
+            {(workOrders.length > 0 || (!isSearchUpdating && !listError && !offlineCoverage)) && (
+              <WorkOrdersList
+                workOrders={workOrders}
+                onAcceptClick={handleAcceptClick}
+                onStatusUpdate={handleStatusUpdate}
+                isUpdating={updateStatusMutation.isPending}
+                isAccepting={acceptanceMutation.isPending}
+                hasActiveFilters={hasActiveFilters}
+                activePresets={activePresets}
+                onCreateClick={() => openCreate(null)}
+                onAssignClick={handleAssignClick}
+                onReopenClick={() => undefined}
+                onShowQR={handleShowQR}
+                canDelete={canDeleteWorkOrders}
+                onDeleteClick={handleDeleteClick}
+              />
+            )}
             <ListPaginationFooter
               totalItems={totalFilteredCount}
               page={currentPage}
@@ -594,7 +618,7 @@ const WorkOrders = () => {
             </>
           )}
 
-          {isMobile && chrome.surface === 'list' && totalAccessibleCount > 0 && (
+          {isMobile && chrome.surface === 'list' && !offlineCoverage && totalAccessibleCount > 0 && (
             <MobileListGlanceCount
               resultCount={totalFilteredCount}
               totalCount={totalAccessibleCount}

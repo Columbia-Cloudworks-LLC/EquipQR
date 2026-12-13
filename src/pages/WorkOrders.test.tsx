@@ -116,6 +116,7 @@ const { createWorkOrderFilteringMock } = vi.hoisted(() => ({
     workOrders,
     totalFilteredCount: workOrders.length,
     totalAccessibleCount: workOrders.length,
+    offlineCoverage: undefined,
     currentPage: 1,
     pageSize: 12,
     pageSizeOptions: [12, 24, 36, 48] as const,
@@ -132,6 +133,10 @@ const { createWorkOrderFilteringMock } = vi.hoisted(() => ({
     sortDirection: 'desc' as const,
     activePresets: new Set<QuickFilterPreset>(),
     isLoading: false,
+    isSearchUpdating: false,
+    submitSearch: vi.fn(),
+    listError: false,
+    retryList: vi.fn(),
     hasActiveFilters: false,
     unassignedSubmittedCount: 0,
     updateFilter,
@@ -379,6 +384,46 @@ describe('WorkOrders Page', () => {
       await waitFor(() => {
         expect(screen.queryByTestId('work-order-form')).not.toBeInTheDocument();
       });
+    });
+
+    it('distinguishes missing offline data and partial matches from an online empty result', () => {
+      const filters = createWorkOrderFilteringMock();
+      const filtering = vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering);
+      filtering.mockReturnValue({ ...filters, offlineCoverage: 'unavailable' });
+      const { rerender } = render(<WorkOrders />);
+      expect(screen.getByText(/work orders aren.t available offline yet/i)).toBeInTheDocument();
+      expect(screen.queryByText('No work orders found')).not.toBeInTheDocument();
+
+      filtering.mockReturnValue({ ...filters, offlineCoverage: 'partial' });
+      rerender(<WorkOrders />);
+      expect(screen.getByText(/no matches in available offline records/i)).toBeInTheDocument();
+      expect(screen.queryByText('No work orders found')).not.toBeInTheDocument();
+
+      filtering.mockReturnValue({ ...createWorkOrderFilteringMock([createWorkOrderFixture()]), offlineCoverage: 'partial' });
+      rerender(<WorkOrders />);
+      expect(screen.getByText(/showing available work orders/i)).toBeInTheDocument();
+      expect(screen.getByTestId('work-orders-list')).toBeInTheDocument();
+
+      filtering.mockReturnValue(filters);
+      rerender(<WorkOrders />);
+      expect(screen.getByText('No work orders found')).toBeInTheDocument();
+    });
+
+    it('suppresses empty results during a search and offers retry on failure', () => {
+      const filters = createWorkOrderFilteringMock();
+      const filtering = vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering);
+      filtering.mockReturnValue({ ...filters, isSearchUpdating: true });
+      const { rerender } = render(<WorkOrders />);
+      expect(screen.queryByText('No work orders found')).not.toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/search work orders/i)).toBeEnabled();
+
+      filtering.mockReturnValue({ ...filters, listError: true });
+      rerender(<WorkOrders />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry work orders' }));
+      expect(filters.retryList).toHaveBeenCalledOnce();
+      filtering.mockReturnValue(filters);
+      rerender(<WorkOrders />);
+      expect(screen.getByText('No work orders found')).toBeInTheDocument();
     });
 
     it('responds to search input', () => {

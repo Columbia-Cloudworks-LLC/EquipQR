@@ -11,6 +11,8 @@ export const WorkOrderFilters: React.FC<WorkOrderFiltersToolbarProps> = ({
   showMobileFilters,
   onShowMobileFiltersChange,
   onFilterChange,
+  onSearchSubmit,
+  isSearchUpdating,
   onClearFilters,
   onQuickFilter,
   sortField,
@@ -32,6 +34,8 @@ export const WorkOrderFilters: React.FC<WorkOrderFiltersToolbarProps> = ({
         showMobileFilters={showMobileFilters}
         onShowMobileFiltersChange={onShowMobileFiltersChange}
         onFilterChange={onFilterChange}
+        onSearchSubmit={onSearchSubmit}
+        isSearchUpdating={isSearchUpdating}
         onClearFilters={onClearFilters}
         onQuickFilter={onQuickFilter}
         sortField={sortField}
@@ -48,6 +52,8 @@ export const WorkOrderFilters: React.FC<WorkOrderFiltersToolbarProps> = ({
       activeFilterCount={activeFilterCount}
       activePresets={activePresets}
       onFilterChange={onFilterChange}
+      onSearchSubmit={onSearchSubmit}
+      isSearchUpdating={isSearchUpdating}
       onClearFilters={onClearFilters}
       onQuickFilter={onQuickFilter}
       sortField={sortField}
