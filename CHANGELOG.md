@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dashboard work orders** — Cancelled jobs no longer appear as active or high priority. Work order totals include records beyond the first page of results.
+
 ### Changed
 
 - **Sidebar colors** — Choose a personal sidebar color in Settings or follow your organization’s default. The dashboard now uses the same yellow and charcoal palette as the website.

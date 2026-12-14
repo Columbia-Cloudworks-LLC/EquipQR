@@ -48,6 +48,8 @@ function aggregateEquipmentStats(
   };
 }
 
+const OPEN_STATUSES = ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'] as const;
+
 function aggregateWorkOrderStats(
   workOrderData: { status: string; due_date: string | null }[] | null | undefined,
 ): Pick<
@@ -55,20 +57,13 @@ function aggregateWorkOrderStats(
   'totalWorkOrders' | 'openWorkOrders' | 'overdueWorkOrders' | 'completedWorkOrders'
 > {
   const now = new Date();
+  const rows = workOrderData ?? [];
+  const open = rows.filter(wo => OPEN_STATUSES.some(status => status === wo.status));
   return {
-    totalWorkOrders: workOrderData?.length || 0,
-    openWorkOrders:
-      workOrderData?.filter((wo) =>
-        ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'].includes(wo.status),
-      ).length || 0,
-    overdueWorkOrders:
-      workOrderData?.filter(
-        (wo) =>
-          wo.due_date &&
-          new Date(wo.due_date) < now &&
-          !['completed', 'cancelled'].includes(wo.status),
-      ).length || 0,
-    completedWorkOrders: workOrderData?.filter((wo) => wo.status === 'completed').length || 0,
+    totalWorkOrders: rows.length,
+    openWorkOrders: open.length,
+    overdueWorkOrders: open.filter(wo => wo.due_date && new Date(wo.due_date) < now).length,
+    completedWorkOrders: rows.filter(wo => wo.status === 'completed').length,
   };
 }
 
@@ -126,17 +121,11 @@ async function fetchWorkOrderStatsForScope(
     return aggregateWorkOrderStats([]);
   }
 
-  let workOrderQuery = supabase
-    .from('work_orders')
-    .select('status, due_date')
-    .eq('organization_id', organizationId)
-    .not('equipment_id', 'is', null);
-
+  let resolvedIds: string[] | undefined;
   const needsEquipmentScope =
     equipmentScope.type === 'ids' || !isOrgAdmin || !isAllTeamsScope(selectedTeamId);
 
   if (needsEquipmentScope) {
-    let resolvedIds: string[];
     if (equipmentScope.type === 'ids') {
       resolvedIds = equipmentScope.ids;
     } else {
@@ -151,16 +140,41 @@ async function fetchWorkOrderStatsForScope(
     if (resolvedIds.length === 0) {
       return aggregateWorkOrderStats([]);
     }
-    workOrderQuery = workOrderQuery.in('equipment_id', resolvedIds);
   }
 
-  const { data: workOrderData, error: workOrderError } = await workOrderQuery;
-  if (workOrderError) {
-    logger.error('Error fetching work order stats:', workOrderError);
-    throw workOrderError;
-  }
+  // Each request needs its own builder: PostgREST filters mutate the query.
+  const scopedQuery = (head: boolean) => {
+    const query = supabase
+      .from('work_orders')
+      .select('status, due_date', { count: 'exact', head })
+      .eq('organization_id', organizationId)
+      .not('equipment_id', 'is', null);
+    return resolvedIds ? query.in('equipment_id', resolvedIds) : query;
+  };
 
-  return aggregateWorkOrderStats(workOrderData);
+  const { data, error, count } = await scopedQuery(false);
+  if (error) throw error;
+  if (count == null || count === data?.length) return aggregateWorkOrderStats(data);
+
+  // The API capped this result. Ask for counts only, without paging through history.
+  const openQuery = () => scopedQuery(true).in('status', OPEN_STATUSES);
+  const [open, overdue, completed] = await Promise.all([
+    openQuery(),
+    openQuery().lt('due_date', new Date().toISOString()),
+    scopedQuery(true).eq('status', 'completed'),
+  ]);
+  return {
+    totalWorkOrders: count,
+    openWorkOrders: requireCount(open),
+    overdueWorkOrders: requireCount(overdue),
+    completedWorkOrders: requireCount(completed),
+  };
+}
+
+function requireCount({ count, error }: { count: number | null; error: unknown }) {
+  if (error) throw error;
+  if (count == null) throw new Error('Missing dashboard work order count');
+  return count;
 }
 
 export const getTeamBasedDashboardStats = async (
