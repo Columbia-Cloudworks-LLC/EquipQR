@@ -2,6 +2,7 @@ import React from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedRecentWorkOrders } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { DashboardHighPriorityWorkOrdersCard } from '@/features/dashboard/components/DashboardHighPriorityWorkOrdersCard';
+import { isTerminalStatus } from '@/features/work-orders/utils/workOrderHelpers';
 import EmptyState from '@/components/ui/empty-state';
 import { CheckCircle2 } from 'lucide-react';
 
@@ -14,7 +15,7 @@ const HighPriorityWOWidget: React.FC = () => {
   const { data: workOrders, isLoading } = useTeamBasedRecentWorkOrders(organizationId);
 
   const highPriorityWorkOrders = workOrders?.filter(
-    (wo) => wo.priority === 'high' && wo.status !== 'completed'
+    (wo) => wo.priority === 'high' && !isTerminalStatus(wo.status)
   ) || [];
 
   if (isLoading) {
