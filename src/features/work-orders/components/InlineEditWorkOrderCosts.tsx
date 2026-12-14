@@ -49,10 +49,10 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
 }) => {
   const { formatDate } = useFormatTimestamp();
   const isMobile = useIsMobile();
-  // Consuming parts requires inventory view access (owner/admin, Parts
-  // Manager, or Parts Consumer). Users without a grant never see the
-  // inventory picker.
-  const { canView: canUseInventoryParts } = useInventoryAccess();
+  const { canView, isPartsConsumer } = useInventoryAccess();
+  const canPickParts = canView && equipmentIds.length > 0;
+  const inventoryFirst = canPickParts && isPartsConsumer;
+  const showInventoryShortcut = canPickParts && !inventoryFirst;
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showInventorySelector, setShowInventorySelector] = useState(false);
@@ -94,7 +94,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
     handleRemoveCost,
     confirmDelete,
     resetLaborForm,
-    createCostMutation,
+    savingLabor,
   } = useInlineWorkOrderCostActions({
     workOrderId,
     costs,
@@ -125,9 +125,48 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
     [updateCost],
   );
 
-  const wrappedAddCost = () => {
-    addCost();
+  // A keyed row mounts once per add. Consume the request on that mount so
+  // later layout switches and re-renders never take focus from another field.
+  const focusNextDescription = React.useRef(false);
+  const focusAddedDescription = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusNextDescription.current) {
+      focusNextDescription.current = false;
+      input.focus();
+    }
+  }, []);
+
+  const addCustomItem = () => {
+    focusNextDescription.current = true;
+    setShowInventorySelector(false);
+    // Opening an empty editor already creates the first editable row.
+    if (!isEditing) {
+      handleStartEdit();
+    } else if (validateCosts()) {
+      // Wait for input on a fresh row without clearing errors on earlier rows.
+      setCostValidationPhase('pristine');
+    }
+    if (isEditing || costs.length > 0) addCost();
   };
+
+  const handleAddCost = () => {
+    if (inventoryFirst) {
+      setShowInventorySelector(true);
+      return;
+    }
+    addCustomItem();
+  };
+
+  // Show the picker without starting an edit. Cancelling leaves existing
+  // draft rows alone and never creates an empty line on a new ticket.
+  const inventorySelector = showInventorySelector && canPickParts && (
+    <InventoryPartSelector
+      open
+      onClose={() => setShowInventorySelector(false)}
+      onAddCustom={inventoryFirst ? addCustomItem : undefined}
+      equipmentIds={equipmentIds}
+      onSelect={handleAddFromInventory}
+    />
+  );
 
   if (!canEdit && costs.length === 0) {
     return (
@@ -162,24 +201,31 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
 
   if (!isEditing) {
     return (
-      <div className="group">
-        <div className={cn('flex items-center justify-between', compactMobile ? 'mb-2' : 'mb-4')}>
+      <div>
+        <div className={cn('flex flex-wrap items-center justify-between gap-2', compactMobile ? 'mb-2' : 'mb-4')}>
           <p className={cn('text-muted-foreground', compactMobile ? 'text-xs' : 'text-sm')}>
             {costs.length > 0
               ? `${costs.length} cost item${costs.length === 1 ? '' : 's'}`
               : 'No cost items yet'}
           </p>
           {costs.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
-              onClick={handleStartEdit}
-              aria-label="Edit costs"
-              title="Edit costs"
-            >
-              <Edit2 className="h-3.5 w-3.5" />
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" onClick={handleAddCost}>
+                <Plus className="h-4 w-4" aria-hidden />
+                {compactMobile ? 'Add cost' : 'Add Cost Item'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-11 w-11"
+                onClick={handleStartEdit}
+                aria-label="Edit costs"
+                title="Edit costs"
+              >
+                <Edit2 className="h-4 w-4" aria-hidden />
+              </Button>
+            </div>
           )}
         </div>
 
@@ -199,7 +245,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
           />
         ) : compactMobile ? (
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button type="button" variant="default" size="sm" className="min-h-11 flex-1" onClick={handleStartEdit}>
+            <Button type="button" variant="default" size="sm" className="min-h-11 flex-1" onClick={handleAddCost}>
               <Plus className="h-4 w-4 mr-1.5" aria-hidden />
               Add cost
             </Button>
@@ -219,7 +265,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
             <DollarSign className="h-8 w-8 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">No costs recorded yet</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" size="sm" onClick={handleStartEdit}>
+              <Button type="button" variant="default" size="sm" onClick={handleAddCost}>
                 <Plus className="h-4 w-4 mr-1.5" />
                 Add Cost Item
               </Button>
@@ -230,6 +276,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
             </div>
           </div>
         )}
+        {inventorySelector}
         <LaborCostDialog
           open={laborDialogOpen}
           onOpenChange={(open) => {
@@ -243,7 +290,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
           onLaborRateChange={setLaborRate}
           onLaborNoteChange={setLaborNote}
           onConfirm={handleConfirmLabor}
-          isPending={createCostMutation.isPending}
+          isPending={savingLabor}
         />
       </div>
     );
@@ -260,7 +307,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
           <div
             className={cn(
               'grid gap-2',
-              equipmentIds.length > 0 && canUseInventoryParts ? 'grid-cols-2' : 'grid-cols-1',
+              showInventoryShortcut ? 'grid-cols-2' : 'grid-cols-1',
             )}
           >
             <Button
@@ -274,7 +321,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
               <Clock className="mr-1 inline h-4 w-4 shrink-0 align-text-bottom" aria-hidden />
               Add labor
             </Button>
-            {equipmentIds.length > 0 && canUseInventoryParts ? (
+            {showInventoryShortcut ? (
               <Button
                 type="button"
                 variant="outline"
@@ -291,10 +338,10 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
 
           <Button
             type="button"
-            variant="secondary"
+            variant="default"
             size="sm"
             className="min-h-11 h-auto w-full"
-            onClick={wrappedAddCost}
+            onClick={handleAddCost}
             disabled={isSaving}
           >
             <Plus className="mr-2 h-4 w-4 shrink-0" aria-hidden />
@@ -303,7 +350,8 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
 
           <WorkOrderCostsEditor
             costs={editCosts}
-            onAddCost={wrappedAddCost}
+            onAddCost={handleAddCost}
+            newDescriptionRef={focusAddedDescription}
             onRemoveCost={handleRemoveCost}
             onUpdateCost={wrappedUpdateCost}
             hasError={costsHasInlineError}
@@ -350,7 +398,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
                 <Clock className="h-4 w-4 mr-1" aria-hidden />
                 Add labor
               </Button>
-              {equipmentIds.length > 0 && canUseInventoryParts && (
+              {showInventoryShortcut && (
                 <Button
                   type="button"
                   variant="outline"
@@ -375,7 +423,9 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
 
           <WorkOrderCostsEditor
             costs={editCosts}
-            onAddCost={wrappedAddCost}
+            onAddCost={handleAddCost}
+            newDescriptionRef={focusAddedDescription}
+            isSaving={isSaving}
             onRemoveCost={handleRemoveCost}
             onUpdateCost={wrappedUpdateCost}
             hasError={costsHasInlineError}
@@ -383,14 +433,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
         </>
       )}
 
-      {showInventorySelector && equipmentIds.length > 0 && canUseInventoryParts && (
-        <InventoryPartSelector
-          open={showInventorySelector}
-          onClose={() => setShowInventorySelector(false)}
-          equipmentIds={equipmentIds}
-          onSelect={handleAddFromInventory}
-        />
-      )}
+      {inventorySelector}
 
       <LaborCostDialog
         open={laborDialogOpen}
@@ -405,7 +448,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
         onLaborRateChange={setLaborRate}
         onLaborNoteChange={setLaborNote}
         onConfirm={handleConfirmLabor}
-        isPending={createCostMutation.isPending}
+        isPending={savingLabor}
       />
 
       <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>

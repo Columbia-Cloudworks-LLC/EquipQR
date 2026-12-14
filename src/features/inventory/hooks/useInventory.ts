@@ -364,7 +364,7 @@ export const useCompatibleInventoryItems = (
 export const useWorkOrderPartPickerItems = (
   organizationId: string | undefined,
   equipmentIds: string[],
-): { items: PartialInventoryItem[]; isLoading: boolean; isOfflineFallback: boolean } => {
+): { items: PartialInventoryItem[]; isLoading: boolean; isOfflineFallback: boolean; isError: boolean } => {
   const compatible = useCompatibleInventoryItems(organizationId, equipmentIds);
   const savedList = useOfflineSavedList<InventoryItem>(
     organizationId ? offlineSavedKeys.inventoryList(organizationId) : undefined,
@@ -379,8 +379,13 @@ export const useWorkOrderPartPickerItems = (
     [savedRows, queuedItems, organizationId],
   );
 
-  if (allSavedItems) return { items: allSavedItems, isLoading: false, isOfflineFallback: true };
-  return { items: compatible.data ?? NO_PARTS, isLoading: compatible.isLoading, isOfflineFallback: false };
+  if (allSavedItems) return { items: allSavedItems, isLoading: false, isOfflineFallback: true, isError: false };
+  return {
+    items: compatible.data ?? NO_PARTS,
+    isLoading: compatible.isLoading,
+    isOfflineFallback: false,
+    isError: compatible.data === undefined && (compatible.isError || compatible.isPaused),
+  };
 };
 
 const NO_PARTS: PartialInventoryItem[] = [];

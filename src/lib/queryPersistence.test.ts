@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openText, sealText } from './offlineCipher';
 import { QueryClient } from '@tanstack/react-query';
 
 const store = vi.hoisted(() => new Map<string, unknown>());
@@ -38,15 +39,14 @@ async function seedSavedCopy(
   await flush();
   const written = [...store.keys()].find((key) => key.startsWith('equipqr:tq:'));
   if (!written) throw new Error('nothing was saved');
-  const record = JSON.parse(store.get(written) as string) as {
+  const record = JSON.parse(openText('user-1', written, store.get(written) as string)) as {
     state: { dataUpdatedAt: number };
   };
   if (dataUpdatedAt !== undefined) record.state.dataUpdatedAt = dataUpdatedAt;
-  // Query hashes are JSON arrays, so the hash starts at the first `-[`.
-  const queryHash = written.slice(written.indexOf('-[') + 1);
+  const queryHash = written.slice(written.lastIndexOf('-v1-'));
+  const storageKey = `${bucket}${queryHash}`;
   store.clear();
-  const storageKey = `${bucket}-${queryHash}`;
-  store.set(storageKey, JSON.stringify(record));
+  store.set(storageKey, sealText(bucket.split(':')[2], storageKey, JSON.stringify(record)));
   queryClient.clear();
   await flush();
   return storageKey;
@@ -80,6 +80,8 @@ describe('attachOfflineReadCache', () => {
     const keys = [...store.keys()];
     expect(keys).toHaveLength(1);
     expect(keys[0].startsWith('equipqr:tq:user-1:org-1-')).toBe(true);
+    expect(keys[0]).not.toContain('summaries');
+    expect(store.get(keys[0])).not.toContain('eq-1');
   });
 
   it('does not save reads outside the allow-list or under a forbidden segment', async () => {

@@ -13,6 +13,7 @@ import {
 
 interface DesktopCostItemProps {
   cost: WorkOrderCostItem;
+  descriptionRef?: React.Ref<HTMLInputElement>;
   onRemoveCost: (id: string) => void;
   onUpdateCost: (id: string, field: keyof WorkOrderCostItem, value: string | number) => void;
   canRemove: boolean;
@@ -20,6 +21,7 @@ interface DesktopCostItemProps {
 
 const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
   cost,
+  descriptionRef,
   onRemoveCost,
   onUpdateCost,
   canRemove
@@ -39,6 +41,8 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
             </Tooltip>
           )}
           <Input
+            aria-label="Cost description"
+            ref={descriptionRef}
             value={cost.description}
             onChange={(e) => onUpdateCost(cost.id, 'description', e.target.value)}
             placeholder="Enter description..."

@@ -53,11 +53,8 @@ function useQueuedPartActions() {
   const offlineCtx = useOfflineQueueOptional();
   return {
     /**
-     * The queued part use behind a cost line, or `undefined` when the line is
-     * on the server. Throws once sync has started sending that part: from
-     * the first attempt on (`lastMovementBeforeReplay` is set just before
-     * it) the stock may already be deducted, even if the answer was lost, so
-     * the item can no longer be changed or dropped from the queue.
+     * Once a part or labor charge was sent, a lost reply could hide a
+     * successful write. Freeze the original values until sync confirms it.
      */
     findQueued: (costId: string) => {
       const listed = findQueuedPartUse(costId, offlineCtx?.queuedItems ?? []);
@@ -66,15 +63,16 @@ function useQueuedPartActions() {
       const stored = listed ? offlineCtx?.queueServiceInstance?.getById(listed.id) : undefined;
       const queued = stored ? findQueuedPartUse(costId, [stored]) : undefined;
       if (listed && !queued) {
-        throw new Error('This part is syncing right now. Try again in a moment.');
+        throw new Error('This charge is syncing right now. Try again in a moment.');
       }
       const sendingStarted =
         queued &&
         (queued.status === 'processing' ||
-          queued.payload.stockDeducted ||
-          queued.payload.lastMovementBeforeReplay !== undefined);
+          queued.payload.submitted ||
+          (queued.type === 'work_order_part_use' &&
+            (queued.payload.stockDeducted || queued.payload.lastMovementBeforeReplay !== undefined)));
       if (sendingStarted) {
-        throw new Error('This part is syncing right now. Try again in a moment.');
+        throw new Error('This charge is syncing right now. Try again in a moment.');
       }
       return queued;
     },
@@ -191,9 +189,9 @@ export const useUpdateWorkOrderCostWithInventory = () => {
           throw new Error('Could not save the change on this device.');
         }
         offlineCtx.refresh();
-        const [cost] = queuedPartUseCosts(queued.payload.workOrderId, [
-          { ...queued, payload: { ...queued.payload, ...changed } },
-        ]);
+        const saved = offlineCtx.queueServiceInstance.getById(queued.id);
+        if (!saved) throw new Error('Could not read the updated charge on this device.');
+        const [cost] = queuedPartUseCosts(queued.payload.workOrderId, [saved]);
         return { cost, inventoryAdjusted: false, delta: 0 };
       }
 

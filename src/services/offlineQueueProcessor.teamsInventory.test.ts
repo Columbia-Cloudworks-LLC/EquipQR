@@ -4,18 +4,16 @@ import { OfflineQueueProcessor } from './offlineQueueProcessor';
 import { OfflineQueueService } from './offlineQueueService';
 
 type Row = Record<string, unknown>;
+const { mockCharge } = vi.hoisted(() => ({ mockCharge: vi.fn() }));
 
 /** Rows each table answers a lookup with, and every insert the processor made. */
-const { lookupRows, inserts, failInsertsInto, insertFailure, mockDeleteItem, mockCreateItem, mockUpdateItem, mockAdjust, mockNewestMovement } = vi.hoisted(() => ({
-  failInsertsInto: new Set<string>(),
+const { lookupRows, inserts, mockDeleteItem, mockCreateItem, mockUpdateItem, mockAdjust } = vi.hoisted(() => ({
   mockDeleteItem: vi.fn(),
-  insertFailure: { error: new Error('insert rejected') as Error },
   lookupRows: {} as Record<string, Row[]>,
   inserts: [] as Array<{ table: string; row: Row }>,
   mockCreateItem: vi.fn(),
   mockUpdateItem: vi.fn(),
   mockAdjust: vi.fn(),
-  mockNewestMovement: vi.fn(),
 }));
 
 vi.mock('@/integrations/supabase/client', () => {
@@ -28,14 +26,13 @@ vi.mock('@/integrations/supabase/client', () => {
       limit: () => Promise.resolve({ data: rows(), error: null }),
       maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
       insert: (row: Row) => {
-        if (failInsertsInto.has(table)) return Promise.resolve({ error: insertFailure.error });
         inserts.push({ table, row });
         return Promise.resolve({ error: null });
       },
     };
     return chain;
   };
-  return { supabase: { from: builder } };
+  return { supabase: { from: builder, rpc: mockCharge } };
 });
 
 vi.mock('./offlineQueueSession', () => ({
@@ -46,7 +43,6 @@ vi.mock('@/features/inventory/services/inventoryService', () => ({
   createInventoryItem: (...args: unknown[]) => mockCreateItem(...args),
   updateInventoryItem: (...args: unknown[]) => mockUpdateItem(...args),
   adjustInventoryQuantity: (...args: unknown[]) => mockAdjust(...args),
-  getNewestInventoryMovementTime: (...args: unknown[]) => mockNewestMovement(...args),
   deleteInventoryItem: (...args: unknown[]) => mockDeleteItem(...args),
 }));
 
@@ -74,14 +70,12 @@ describe('offline replay of teams and inventory', () => {
   beforeEach(() => {
     localStorage.clear();
     inserts.length = 0;
-    failInsertsInto.clear();
-    insertFailure.error = new Error('insert rejected');
+    mockCharge.mockReset().mockResolvedValue({ error: null });
     for (const table of Object.keys(lookupRows)) delete lookupRows[table];
     mockCreateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
     mockUpdateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
     mockAdjust.mockReset().mockResolvedValue(5);
     mockDeleteItem.mockReset().mockResolvedValue(undefined);
-    mockNewestMovement.mockReset().mockResolvedValue('2026-11-24T12:00:00.000Z');
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   });
 
@@ -198,22 +192,16 @@ describe('offline replay of teams and inventory', () => {
     });
   });
 
-  it('checks for an already recorded movement when the change was cut off while still online', async () => {
+  it('preserves an ambiguous pre-upgrade adjustment for review instead of guessing', async () => {
     const { queue, processor } = setup();
-    // Queued by the online path, which had read the newest movement first.
     queue.enqueue({
-      type: 'inventory_adjust',
-      organizationId: ORG,
-      userId: USER,
+      type: 'inventory_adjust', organizationId: ORG, userId: USER,
       payload: { itemId: ITEM_ID, delta: 5, reason: 'Delivery', lastMovementBeforeReplay: '2026-11-24T11:00:00.000Z' },
     });
-    lookupRows.inventory_transactions = [{ id: 'movement-1' }];
-
-    const result = await processor.processAll();
-
-    expect(result.succeeded).toBe(1);
+    await processor.processAll();
+    expect(queue.getAll()[0].status).toBe('failed');
+    expect(queue.getAll()[0].lastError).toContain('Check the ledger');
     expect(mockAdjust).not.toHaveBeenCalled();
-    expect(mockNewestMovement).not.toHaveBeenCalled();
   });
 
   it('replays an edit and a stock change in the order they were made', async () => {
@@ -235,7 +223,7 @@ describe('offline replay of teams and inventory', () => {
 
     expect(result.succeeded).toBe(2);
     expect(mockUpdateItem).toHaveBeenCalledWith(ORG, ITEM_ID, { low_stock_threshold: 7 });
-    expect(mockAdjust).toHaveBeenCalledWith(ORG, { itemId: ITEM_ID, delta: -3, reason: 'Used on site' });
+    expect(mockAdjust).toHaveBeenCalledWith(ORG, { itemId: ITEM_ID, delta: -3, reason: 'Used on site' }, expect.any(String));
   });
 
   it('keeps retrying a stock change the server rejected instead of treating it as sent', async () => {
@@ -273,14 +261,12 @@ describe('offline replay of teams and inventory', () => {
     expect(queue.getAll().every(item => !('lastMovementBeforeReplay' in item.payload))).toBe(true);
 
     // Stock arrives. The first one's movement must not count as the second one's.
-    mockAdjust.mockReset().mockImplementation(async () => {
-      lookupRows.inventory_transactions = [{ id: 'movement-of-first' }];
-      return 0;
-    });
+    mockAdjust.mockReset().mockResolvedValue(0);
     const second = await processor.processAll();
 
     expect(second.succeeded).toBe(2);
     expect(mockAdjust).toHaveBeenCalledTimes(2);
+    expect(mockAdjust.mock.calls[0][2]).not.toBe(mockAdjust.mock.calls[1][2]);
   });
 
   it('does not count stock twice when the connection dropped before the first answer arrived', async () => {
@@ -298,11 +284,10 @@ describe('offline replay of teams and inventory', () => {
     expect(first.interrupted).toBe(true);
     expect(queue.getAll()[0].status).toBe('pending');
 
-    // The server did record it. The retry finds the movement and stops there.
-    lookupRows.inventory_transactions = [{ id: 'movement-1' }];
     const second = await processor.processAll();
     expect(second.succeeded).toBe(1);
-    expect(mockAdjust).toHaveBeenCalledTimes(1);
+    expect(mockAdjust).toHaveBeenCalledTimes(2);
+    expect(mockAdjust.mock.calls[1][2]).toBe(mockAdjust.mock.calls[0][2]);
     expect(queue.getAll()).toHaveLength(0);
   });
 
@@ -317,7 +302,7 @@ describe('offline replay of teams and inventory', () => {
     mockAdjust.mockRejectedValueOnce(new Error('TypeError: Failed to fetch'));
     await processor.processAll();
 
-    expect(queue.getAll()[0].payload).toMatchObject({ lastMovementBeforeReplay: '2026-11-24T12:00:00.000Z' });
+    expect(mockAdjust.mock.calls[0][2]).toBe(queue.getAll()[0].id);
 
     const second = await processor.processAll();
 
@@ -363,96 +348,42 @@ describe('offline replay of teams and inventory', () => {
     const queuePart = (queue: OfflineQueueService) =>
       queue.enqueue({ type: 'work_order_part_use', organizationId: ORG, userId: USER, payload: part });
 
-    it('takes the stock and writes the cost line, under the id chosen on the device', async () => {
+    it('resends one atomic charge after a lost reply and app restart', async () => {
       const { queue, processor } = setup();
       queuePart(queue);
-
-      const result = await processor.processAll();
-
-      expect(result.succeeded).toBe(1);
-      expect(mockAdjust).toHaveBeenCalledWith(ORG, {
-        itemId: ITEM_ID,
-        delta: -2,
-        reason: 'Used in work order wo-1',
-        workOrderId: 'wo-1',
-      });
-      expect(inserts).toEqual([
-        {
-          table: 'work_order_costs',
-          row: {
-            id: part.costId,
-            work_order_id: 'wo-1',
-            description: 'Oil filter',
-            quantity: 2,
-            unit_price_cents: 1250,
-            inventory_item_id: ITEM_ID,
-            original_quantity: 2,
-            created_by: USER,
-          },
-        },
-      ]);
-      expect(queue.getAll()).toHaveLength(0);
+      mockCharge.mockResolvedValueOnce({ error: { message: 'Failed to fetch' } });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      expect(queue.getAll()[0].payload).toMatchObject({ submitted: true });
+      expect((await setup().processor.processAll()).succeeded).toBe(1);
+      expect(mockCharge.mock.calls[1]).toEqual(mockCharge.mock.calls[0]);
+      expect(mockCharge).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
+        p_cost_id: part.costId, p_item_id: ITEM_ID, p_quantity: 2,
+      }));
+      expect(mockAdjust).not.toHaveBeenCalled();
+      expect(queue.getCount()).toBe(0);
     });
 
-    it('writes no cost line when the server refuses the stock (not enough left)', async () => {
+    it('replays fractional labor after restart without touching inventory', async () => {
+      const { queue } = setup();
+      queue.enqueue({ type: 'work_order_labor', organizationId: ORG, userId: USER,
+        payload: { costId: part.costId, workOrderId: part.workOrderId, description: 'Labor', quantity: 1.25, unitPriceCents: 7500 } });
+      expect((await setup().processor.processAll()).succeeded).toBe(1);
+      expect(mockCharge).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
+        p_cost_id: part.costId, p_item_id: undefined, p_quantity: 1.25,
+      }));
+      expect(mockAdjust).not.toHaveBeenCalled();
+    });
+
+    it('keeps a rejected charge and holds completion until it syncs', async () => {
       const { queue, processor } = setup();
       queuePart(queue);
-      mockAdjust.mockRejectedValue(new Error('Insufficient stock: requested 2 units, but only 1 available'));
-
+      queue.enqueue({ type: 'work_order_status', organizationId: ORG, userId: USER,
+        payload: { workOrderId: part.workOrderId, newStatus: 'completed', serverUpdatedAt: 'unknown' } });
+      mockCharge.mockResolvedValueOnce({ error: new Error('Insufficient stock') });
       const result = await processor.processAll();
-
       expect(result.succeeded).toBe(0);
-      expect(inserts).toEqual([]);
-      expect(queue.getAll()[0]).toMatchObject({ status: 'pending', retryCount: 1 });
-    });
-
-    it('does not take the stock again when the connection dropped before the cost line was written', async () => {
-      const { queue, processor } = setup();
-      queuePart(queue);
-      // First run: stock deducted, then the connection drops.
-      insertFailure.error = new Error('TypeError: Failed to fetch');
-      failInsertsInto.add('work_order_costs');
-      const first = await processor.processAll();
-      expect(first.interrupted).toBe(true);
-      expect(mockAdjust).toHaveBeenCalledTimes(1);
-      expect(queue.getAll()[0].payload).toMatchObject({ stockDeducted: true });
-
-      failInsertsInto.clear();
-      const second = await processor.processAll();
-
-      expect(second.succeeded).toBe(1);
-      expect(mockAdjust).toHaveBeenCalledTimes(1);
-      expect(inserts.map(insert => insert.table)).toEqual(['work_order_costs']);
-    });
-
-    it('puts the stock back when the server refuses the cost line, so no part leaves stock unrecorded', async () => {
-      const { queue, processor } = setup();
-      queuePart(queue);
-      // For example: the work order was closed by someone else meanwhile.
-      insertFailure.error = new Error('new row violates row-level security policy');
-      failInsertsInto.add('work_order_costs');
-
-      const result = await processor.processAll();
-
-      expect(result.succeeded).toBe(0);
-      expect(mockAdjust.mock.calls.map(([, adjustment]) => adjustment.delta)).toEqual([-2, 2]);
-      expect(mockAdjust.mock.calls[1][1].reason).toBe('Restored: part could not be added to work order wo-1');
-      // Back to "nothing done yet": a later attempt starts from the beginning.
-      const stored = queue.getAll()[0];
-      expect(stored.payload).not.toHaveProperty('stockDeducted');
-      expect(stored.payload).not.toHaveProperty('lastMovementBeforeReplay');
-      expect(stored).toMatchObject({ status: 'pending', retryCount: 1 });
-    });
-
-    it('leaves a cost line an earlier attempt already wrote', async () => {
-      const { queue, processor } = setup();
-      queuePart(queue);
-      lookupRows.work_order_costs = [{ id: part.costId }];
-
-      const result = await processor.processAll();
-
-      expect(result.succeeded).toBe(1);
-      expect(inserts).toEqual([]);
+      expect(mockAdjust).not.toHaveBeenCalled();
+      expect(queue.getAll().map(i => i.retryCount)).toEqual([1, 0]);
     });
   });
 });

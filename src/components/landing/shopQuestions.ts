@@ -1,7 +1,7 @@
 export const questions = [
   {
     question: 'Why shouldn’t I just use AI to build a tool like this myself?',
-    answer: 'You can build a form. The ongoing work is fixing phone camera issues, testing permissions between shops, keeping backups and handling jobs saved without signal. A part used offline has to reduce stock and show up on the same bill, exactly once. We maintain those workflows, and you can check the release log or email the engineer who supports them.',
+    answer: 'A shop needs a phone camera that reads tags, permissions that separate crews and a way to finish a job when the signal drops. Try a job on your own phone. Add a part, reconnect and compare the ticket with your stock count. You can also check the release log or email the engineer who supports EquipQR.',
   },
   {
     question: 'Are you going to jack up the price once my whole fleet is in here?',
@@ -13,7 +13,7 @@ export const questions = [
   },
   {
     question: 'What happens to my data if I cancel or if something happens to your company?',
-    answer: 'You own your records. Export equipment as CSV and work orders, labor and parts as Excel files while you have access. Keep copies of photos and audit logs separately. Our terms normally allow 30 days after termination to export. We maintain database backups for recovery. Regular downloads give you a copy even if the service becomes unavailable.',
+    answer: 'You own your records. Export equipment as CSV and work orders, labor and parts as Excel files while you have access. Keep copies of photos and audit logs separately. Our terms normally allow 30 days after termination to export. Regular downloads give you a copy even if the service becomes unavailable.',
   },
   {
     question: 'Do you train AI on my shop’s work orders or sell fleet data to manufacturers or dealers?',

@@ -482,47 +482,19 @@ export const deleteInventoryItem = async (
 
 export const adjustInventoryQuantity = async (
   organizationId: string,
-  adjustment: InventoryQuantityAdjustment
+  adjustment: InventoryQuantityAdjustment,
+  requestId: string = crypto.randomUUID(),
 ): Promise<number> => {
-  try {
-    const { data, error } = await supabase.rpc('adjust_inventory_quantity', {
-      p_item_id: adjustment.itemId,
-      p_delta: adjustment.delta,
-      p_reason: adjustment.reason,
-      p_work_order_id: adjustment.workOrderId || undefined
-    });
-
-    if (error) throw error;
-
-    return data as number;
-  } catch (error) {
-    logger.error('Error adjusting inventory quantity:', error);
-    throw error;
-  }
-};
-
-/** Stands in for "no stock movement yet" when an item has none. */
-const NO_MOVEMENT_YET = '1970-01-01T00:00:00.000Z';
-
-/**
- * When the item's newest stock movement was recorded (server time). Taken
- * before an adjustment is sent so that, if the answer is lost, a retry can
- * tell whether the adjustment was recorded: only it can be a matching
- * movement newer than this. Throws when the request fails.
- */
-export const getNewestInventoryMovementTime = async (
-  organizationId: string,
-  itemId: string
-): Promise<string> => {
-  const { data, error } = await supabase
-    .from('inventory_transactions')
-    .select('created_at')
-    .eq('inventory_item_id', itemId)
-    .eq('organization_id', organizationId)
-    .order('created_at', { ascending: false })
-    .limit(1);
+  const { data, error } = await supabase.rpc('adjust_inventory_quantity_once', {
+    p_organization_id: organizationId,
+    p_request_id: requestId,
+    p_item_id: adjustment.itemId,
+    p_delta: adjustment.delta,
+    p_reason: adjustment.reason,
+    p_work_order_id: adjustment.workOrderId || undefined,
+  });
   if (error) throw error;
-  return data[0]?.created_at ?? NO_MOVEMENT_YET;
+  return data;
 };
 
 // ============================================

@@ -17,6 +17,7 @@
   "authenticatedPublicRpc": [
     "accept_invitation_atomic",
     "adjust_inventory_quantity",
+    "adjust_inventory_quantity_once",
     "apply_pending_admin_grants_for_user",
     "assert_inventory_read_access",
     "bulk_set_compatibility_rules",
@@ -141,6 +142,7 @@
     "is_parts_manager",
     "latest_scans_for_equipment_ids",
     "list_pm_templates",
-    "monitoring_healthcheck"
+    "monitoring_healthcheck",
+    "record_work_order_charge"
   ]
 }

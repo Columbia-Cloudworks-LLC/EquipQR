@@ -123,10 +123,11 @@ test.describe('Docs media: Technician field work desktop @pr-evidence', () => {
     const addCostItem = page.getByRole('button', { name: /add cost item/i }).first();
     await focusAndClick(page, addCostItem);
 
-    const addFromInventory = page.getByRole('button', { name: /add from inventory/i }).first();
-    await focusAndClick(page, addFromInventory);
-
     const partDialog = page.getByRole('dialog').filter({ hasText: /add part from inventory/i });
+    const addFromInventory = page.getByRole('button', { name: /add from inventory/i }).first();
+    await expect(partDialog.or(addFromInventory)).toBeVisible();
+    const inventoryFirst = await partDialog.isVisible();
+    if (!inventoryFirst) await focusAndClick(page, addFromInventory);
     await expect(partDialog).toBeVisible({ timeout: 30_000 });
     const partSearch = partDialog.getByPlaceholder(/search by name, sku/i);
     await focusAndFill(page, partSearch, seedInventory.hydraulicOil.name.slice(0, 13));
@@ -139,8 +140,10 @@ test.describe('Docs media: Technician field work desktop @pr-evidence', () => {
     await focusAndClick(page, partDialog.getByRole('button', { name: /add to work order/i }));
     await expect(partDialog).toBeHidden({ timeout: 30_000 });
 
-    const saveCosts = page.getByRole('button', { name: /^save/i }).last();
-    await focusAndClick(page, saveCosts);
+    if (!inventoryFirst) {
+      const saveCosts = page.getByRole('button', { name: /^save$/i }).last();
+      await focusAndClick(page, saveCosts);
+    }
     await settleForDemo(page);
     await evidenceScreenshot(page, '10-part-consumed-on-work-order');
   });

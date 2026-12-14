@@ -68,7 +68,7 @@ export function invalidateOfflineSyncQueries(queryClient: QueryClient, items: Of
       queryClient.invalidateQueries({ queryKey: ['teams-optimized', orgId] });
       queryClient.invalidateQueries({ queryKey: ['access-snapshot'] });
     }
-    if (items.some(i => i.type === 'work_order_part_use')) {
+    if (items.some(i => i.type === 'work_order_part_use' || i.type === 'work_order_labor')) {
       queryClient.invalidateQueries({ queryKey: ['work-order-costs'] });
       queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
     }

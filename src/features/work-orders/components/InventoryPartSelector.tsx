@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Package, AlertTriangle, RefreshCw, ArrowUpDown } from 'lucide-react';
+import { Search, Package, AlertTriangle, RefreshCw, ArrowUpDown, Plus } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useWorkOrderPartPickerItems } from '@/features/inventory/hooks/useInventory';
 
@@ -27,6 +28,7 @@ type SortOption = 'default' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-de
 interface InventoryPartSelectorProps {
   open: boolean;
   onClose: () => void;
+  onAddCustom?: () => void;
   equipmentIds: string[];
   onSelect: (itemId: string, quantity: number, unitCost: number) => void;
 }
@@ -34,16 +36,19 @@ interface InventoryPartSelectorProps {
 export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   open,
   onClose,
+  onAddCustom,
   equipmentIds,
   onSelect
 }) => {
   const { currentOrganization } = useOrganization();
+  const isMobile = useIsMobile();
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [sortBy, setSortBy] = useState<SortOption>('default');
 
-  const { items: compatibleItems, isLoading, isOfflineFallback } = useWorkOrderPartPickerItems(
+  const { items: compatibleItems, isLoading, isOfflineFallback, isError } = useWorkOrderPartPickerItems(
     currentOrganization?.id,
     equipmentIds
   );
@@ -53,7 +58,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     
     // Filter by search term
     if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
+      const term = searchTerm.trim().toLowerCase();
       items = items.filter(item =>
         item.name.toLowerCase().includes(term) ||
         item.sku?.toLowerCase().includes(term) ||
@@ -89,11 +94,12 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   }, [compatibleItems, searchTerm, sortBy]);
 
   const selectedItem = selectedItemId
-    ? compatibleItems.find(item => item.id === selectedItemId)
+    ? filteredAndSortedItems.find(item => item.id === selectedItemId)
     : null;
 
+  const canAdd = !!selectedItem && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
   const handleSelect = () => {
-    if (!selectedItem) return;
+    if (!canAdd) return;
     const unitCost = selectedItem.default_unit_cost
       ? Number(selectedItem.default_unit_cost)
       : 0;
@@ -115,38 +121,49 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={handleCancel}>
-      <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Add Part from Inventory</DialogTitle>
+      <DialogContent
+        size="lg"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-lg p-0"
+        onOpenAutoFocus={(event) => {
+          // Keep the phone keyboard closed until the technician taps Search.
+          if (isMobile && titleRef.current) {
+            event.preventDefault();
+            titleRef.current.focus();
+          }
+        }}
+      >
+        <DialogHeader className="px-4 pb-2 pt-5 pr-10 text-left sm:px-6 sm:pr-12">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">Add Part from Inventory</DialogTitle>
           <DialogDescription>
             {isOfflineFallback
-              ? 'You are offline, so all saved inventory is shown. Which parts fit this equipment cannot be checked without a connection.'
-              : 'Select a compatible part from your inventory'}
+              ? 'Offline. Showing all saved inventory. Check the part number before adding it.'
+              : 'Choose a part that fits the equipment on this work order.'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4 pt-1 sm:px-6">
           {/* Search and Sort Controls */}
           <div className="space-y-3">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
-                placeholder="Search by name, SKU, or external ID..."
+                aria-label="Search inventory parts"
+                placeholder={isMobile ? 'Name, SKU, or external ID' : 'Search by name, SKU, or external ID...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-9"
               />
             </div>
             
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
-                <ArrowUpDown className="h-4 w-4 text-muted-foreground" />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <ArrowUpDown className="hidden h-4 w-4 text-muted-foreground sm:block" aria-hidden />
                 <Select value={sortBy} onValueChange={(value: SortOption) => setSortBy(value)}>
-                  <SelectTrigger className="w-55">
+                  <SelectTrigger aria-label="Sort parts" className="min-w-0 max-w-full sm:w-64">
                     <SelectValue placeholder="Sort by..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="default">Default (Alternates, Cheapest)</SelectItem>
+                    <SelectItem value="default">Alternates, then price</SelectItem>
                     <SelectItem value="name-asc">Name: A → Z</SelectItem>
                     <SelectItem value="name-desc">Name: Z → A</SelectItem>
                     <SelectItem value="price-asc">Price: Low → High</SelectItem>
@@ -155,8 +172,8 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                 </Select>
               </div>
               
-              <p className="text-sm text-muted-foreground">
-                {filteredAndSortedItems.length} {filteredAndSortedItems.length === 1 ? 'part' : 'parts'} found
+              <p className="shrink-0 text-sm text-muted-foreground" role="status">
+                {isLoading ? 'Loading…' : `${filteredAndSortedItems.length} ${filteredAndSortedItems.length === 1 ? 'part' : 'parts'}`}
               </p>
             </div>
           </div>
@@ -173,125 +190,99 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                 </Card>
               ))}
             </div>
+          ) : isError ? (
+            <p role="alert" className="py-6 text-center text-sm text-muted-foreground">
+              Couldn't load compatible parts. Check your connection and try again.
+            </p>
           ) : filteredAndSortedItems.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No compatible parts</h3>
-                <p className="text-muted-foreground">
-                  {searchTerm
-                    ? 'No parts match your search.'
-                    : 'No parts are linked to the work order equipment.'}
-                </p>
-              </CardContent>
-            </Card>
+            <div className="py-6 text-center">
+              <Package className="mx-auto mb-3 h-9 w-9 text-muted-foreground" aria-hidden />
+              <p className="font-medium">
+                {searchTerm.trim() ? 'No parts match your search.' : isOfflineFallback ? 'No saved parts' : 'No compatible parts'}
+              </p>
+              {onAddCustom && <p className="mt-1 text-sm text-muted-foreground">You can still add a custom item.</p>}
+            </div>
           ) : (
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {filteredAndSortedItems.map((item) => {
-                const isSelected = selectedItemId === item.id;
-                return (
-                  <Card
-                    key={item.id}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected ? 'ring-2 ring-primary' : 'hover:bg-muted/50'
-                    }`}
-                    onClick={() => setSelectedItemId(item.id)}
-                  >
-                    <CardContent standalone>
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <h3 className="font-semibold">{item.name}</h3>
-                            {item.hasAlternates && (
-                              <Badge variant="outline" className="text-xs bg-info/10 text-info border-info/30 dark:bg-info/20 dark:text-info dark:border-info/40">
-                                <RefreshCw className="h-3 w-3 mr-1" />
-                                Alternates
-                              </Badge>
-                            )}
-                            {item.isLowStock && (
-                              <Badge variant="destructive" className="text-xs">
-                                <AlertTriangle className="h-3 w-3 mr-1" />
-                                Low Stock
-                              </Badge>
-                            )}
-                          </div>
-                          {item.sku && (
-                            <p className="text-sm text-muted-foreground">SKU: {item.sku}</p>
-                          )}
-                          {item.external_id && (
-                            <p className="text-sm text-muted-foreground font-mono">
-                              External ID: {item.external_id}
-                            </p>
-                          )}
-                          {item.location && (
-                            <p className="text-sm text-muted-foreground">📍 {item.location}</p>
-                          )}
-                        </div>
-                        <div className="text-right ml-4">
-                          <p className="font-medium">
-                            Qty: {item.quantity_on_hand}
-                          </p>
-                          {item.default_unit_cost && (
-                            <p className="text-sm text-muted-foreground">
-                              ${Number(item.default_unit_cost).toFixed(2)}/unit
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+            <div className="space-y-2" role="radiogroup" aria-label={isOfflineFallback ? 'Saved parts' : 'Compatible parts'}>
+              {filteredAndSortedItems.map(item => (
+                <label
+                  key={item.id}
+                  className={`flex items-center gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring ${
+                    selectedItemId === item.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
+                  } ${item.quantity_on_hand > 0 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                >
+                  <input
+                    type="radio"
+                    name="work-order-part"
+                    className="h-4 w-4 shrink-0 accent-primary"
+                    value={item.id}
+                    checked={selectedItemId === item.id}
+                    disabled={item.quantity_on_hand < 1}
+                    onChange={() => {
+                      setSelectedItemId(item.id);
+                      setQuantity(1);
+                    }}
+                  />
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className="block font-medium">{item.name}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {[item.sku, item.external_id, item.location].filter(Boolean).join(' · ')}
+                    </span>
+                    {item.hasAlternates && (
+                      <Badge variant="outline" className="mr-1 mt-1 text-xs text-info">
+                        <RefreshCw className="mr-1 h-3 w-3" aria-hidden />Alternates
+                      </Badge>
+                    )}
+                    {item.isLowStock && item.quantity_on_hand > 0 && (
+                      <Badge variant="destructive" className="mt-1 text-xs">
+                        <AlertTriangle className="mr-1 h-3 w-3" aria-hidden />Low stock
+                      </Badge>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-right text-sm tabular-nums">
+                    <span className="block font-medium">{item.quantity_on_hand > 0 ? `${item.quantity_on_hand} in stock` : 'Out of stock'}</span>
+                    {item.default_unit_cost != null && (
+                      <span className="text-muted-foreground">${Number(item.default_unit_cost).toFixed(2)}/unit</span>
+                    )}
+                  </span>
+                </label>
+              ))}
             </div>
           )}
+        </div>
 
-          {/* Selection and Quantity */}
+        <div className="space-y-3 border-t bg-background p-4 sm:px-6">
           {selectedItem && (
-            <Card className="bg-muted/50">
-              <CardContent className="p-4 space-y-4">
-                <div>
-                  <Label>Selected Part</Label>
-                  <p className="font-medium">{selectedItem.name}</p>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{selectedItem.name}</p>
+                {selectedItem.default_unit_cost != null && (
                   <p className="text-sm text-muted-foreground">
-                    Available: {selectedItem.quantity_on_hand}
+                    Estimated cost ${(quantity * Number(selectedItem.default_unit_cost)).toFixed(2)}
                   </p>
-                </div>
-                <div>
-                  <Label htmlFor="quantity">Quantity</Label>
-                  <Input
-                    id="quantity"
-                    type="number"
-                    min="1"
-                    max={selectedItem.quantity_on_hand}
-                    value={quantity}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value) || 1;
-                      setQuantity(Math.max(1, Math.min(val, selectedItem.quantity_on_hand)));
-                    }}
-                    className="mt-1"
-                  />
-                </div>
-                {selectedItem.default_unit_cost && (
-                  <div>
-                    <Label>Estimated Cost</Label>
-                    <p className="font-medium">
-                      ${(quantity * Number(selectedItem.default_unit_cost)).toFixed(2)}
-                    </p>
-                  </div>
                 )}
-              </CardContent>
-            </Card>
+              </div>
+              <Label htmlFor="part-quantity" className="ml-auto">Quantity</Label>
+              <Input
+                id="part-quantity"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={selectedItem.quantity_on_hand}
+                value={quantity}
+                onChange={event => setQuantity(Math.max(1, Math.min(parseInt(event.target.value, 10) || 1, selectedItem.quantity_on_hand)))}
+                className="w-20 shrink-0"
+              />
+            </div>
           )}
-
-          {/* Actions */}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={handleCancel}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSelect}
-              disabled={!selectedItem || quantity < 1}
-            >
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {onAddCustom && (
+              <Button type="button" variant="outline" onClick={onAddCustom} className="mr-auto min-h-11 border-primary/60 px-3 sm:px-4">
+                <Plus aria-hidden /> Add custom item
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={handleCancel} className="min-h-11 px-2 sm:px-4">Cancel</Button>
+            <Button type="button" className="w-full sm:w-auto" onClick={handleSelect} disabled={!canAdd}>
               Add to Work Order
             </Button>
           </div>

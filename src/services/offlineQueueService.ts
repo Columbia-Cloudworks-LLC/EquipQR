@@ -10,6 +10,7 @@
  * @see https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/536
  */
 
+import { isSealed, openText, sealText } from '@/lib/offlineCipher';
 import { logger } from '@/utils/logger';
 import { toast } from 'sonner';
 import type { CreateWorkOrderData } from '@/features/work-orders/hooks/useWorkOrderCreation';
@@ -70,6 +71,7 @@ export type OfflineQueueItemType =
   | 'inventory_update'
   | 'inventory_adjust'
   | 'work_order_part_use'
+  | 'work_order_labor'
   | 'inventory_delete';
 
 export type OfflineQueueItemStatus = 'pending' | 'processing' | 'failed';
@@ -371,12 +373,8 @@ export interface OfflineQueueInventoryUpdateItem extends OfflineQueueItemBase {
 export interface OfflineQueueInventoryAdjustItem extends OfflineQueueItemBase {
   type: 'inventory_adjust';
   payload: InventoryQuantityAdjustment & {
-    /**
-     * Time of the item's newest stock movement on the server just before
-     * replay first sent this adjustment. If the connection dropped before the
-     * answer arrived, the next attempt looks for a matching movement recorded
-     * after this before sending again.
-     */
+    requestId?: string;
+    /** Pre-upgrade replay marker. Reconcile these movements manually. */
     lastMovementBeforeReplay?: string;
   };
 }
@@ -398,12 +396,21 @@ export interface OfflineQueuePartUseItem extends OfflineQueueItemBase {
     description: string;
     quantity: number;
     unitPriceCents: number;
+    submitted?: boolean;
     /** See `OfflineQueueInventoryAdjustItem`. */
     lastMovementBeforeReplay?: string;
-    /** Set once the stock has been deducted, so a retry only has the cost line left to write. */
+    /** Legacy partial deduction. Review it before attempting a new charge. */
     stockDeducted?: boolean;
   };
 }
+
+export interface OfflineQueueLaborItem extends OfflineQueueItemBase {
+  type: 'work_order_labor';
+  payload: Pick<OfflineQueuePartUseItem['payload'],
+    'workOrderId' | 'costId' | 'description' | 'quantity' | 'unitPriceCents' | 'submitted'>;
+}
+
+export type OfflineCharge = OfflineQueuePartUseItem | OfflineQueueLaborItem;
 
 export type OfflineQueueItem =
   | OfflineQueueCreateItem
@@ -423,7 +430,7 @@ export type OfflineQueueItem =
   | OfflineQueueInventoryCreateItem
   | OfflineQueueInventoryUpdateItem
   | OfflineQueueInventoryAdjustItem
-  | OfflineQueuePartUseItem
+  | OfflineCharge
   | OfflineQueueInventoryDeleteItem;
 
 /** The shape callers pass to enqueue — id, retryCount, status etc. are generated. */
@@ -645,7 +652,11 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
 export class OfflineQueueService {
   private storageKey: string;
 
+  private readonly userId: string;
+  private readFailed = false;
+
   constructor(userId: string, orgId: string) {
+    this.userId = userId;
     this.storageKey = `${STORAGE_KEY_PREFIX}_${userId}_${orgId}`;
   }
 
@@ -655,9 +666,30 @@ export class OfflineQueueService {
   getAll(): OfflineQueueItem[] {
     try {
       const raw = localStorage.getItem(this.storageKey);
-      if (!raw) return [];
-      return JSON.parse(raw) as OfflineQueueItem[];
+      if (raw === null) {
+        this.readFailed = false;
+        return [];
+      }
+      const protectedValue = isSealed(raw);
+      const parsed: OfflineQueueItem[] = JSON.parse(
+        protectedValue ? openText(this.userId, this.storageKey, raw) : raw,
+      );
+      if (!Array.isArray(parsed) || parsed.some(item =>
+        `${STORAGE_KEY_PREFIX}_${item.userId}_${item.organizationId}` !== this.storageKey,
+      )) throw new Error('Invalid offline queue');
+      // Upgrade a pre-encryption queue in place. If it cannot fit, preserve
+      // the original and block new writes until the problem is resolved.
+      if (!protectedValue) localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, raw));
+      this.readFailed = false;
+      return parsed;
     } catch {
+      if (!this.readFailed) {
+        toast.error('Cannot open saved changes', {
+          id: 'offline-read-error',
+          description: 'Keep this browser’s data. Reconnect and sign in to the same account to retry.',
+        });
+      }
+      this.readFailed = true;
       logger.error('Failed to read offline queue from localStorage');
       return [];
     }
@@ -992,7 +1024,12 @@ export class OfflineQueueService {
 
   private persist(queue: OfflineQueueItem[]): void {
     try {
-      localStorage.setItem(this.storageKey, JSON.stringify(queue));
+      if (this.readFailed) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
+      if (queue.length) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, JSON.stringify(queue)));
+      } else {
+        localStorage.removeItem(this.storageKey);
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event(OFFLINE_QUEUE_CHANGED_EVENT));
       }

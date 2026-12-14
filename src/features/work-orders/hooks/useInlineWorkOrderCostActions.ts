@@ -7,7 +7,7 @@ import { findKnownInventoryItem } from '@/features/offline-queue/utils/queuedInv
 import { useAppToast } from '@/hooks/useAppToast';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import { useAdjustInventoryQuantity } from '@/features/inventory/hooks/useInventory';
+import { getErrorMessage } from '@/utils/errorHandling';
 import {
   useCreateWorkOrderCost,
   useUpdateWorkOrderCostWithInventory,
@@ -62,10 +62,7 @@ export function useInlineWorkOrderCostActions({
   const { toast } = useAppToast();
   const queryClient = useQueryClient();
   const offlineCtx = useOfflineQueueOptional();
-  // Connected, the stock deduction and the cost line are two requests. The
-  // deduction must reach the server or fail here; it is never queued on its
-  // own (offline the pair is queued together, see handleAddFromInventory).
-  const adjustInventoryMutation = useAdjustInventoryQuantity({ requireServer: true });
+  const [savingLabor, setSavingLabor] = useState(false);
   const createCostMutation = useCreateWorkOrderCost();
   const updateCostWithInventoryMutation = useUpdateWorkOrderCostWithInventory();
   const deleteCostWithInventoryMutation = useDeleteWorkOrderCostWithInventoryRestore();
@@ -175,143 +172,43 @@ export function useInlineWorkOrderCostActions({
     async (itemId: string, quantity: number, unitCost: number) => {
       if (!currentOrganization || !user) return;
 
-      // No connection (or earlier changes still waiting to sync): save the
-      // cost line and the stock deduction together as one queued item.
-      const offlineService = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
-      if (offlineService.shouldQueue(workOrderId)) {
-        const known = findKnownInventoryItem(
-          queryClient,
-          currentOrganization.id,
-          itemId,
-          offlineCtx?.queuedItems ?? [],
-        );
-        if (!known) {
-          toast({
-            title: 'Cannot add part',
-            description: 'This part is not saved on this device. Try again when you are connected.',
-            variant: 'error',
-          });
-          return;
+      const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
+      try {
+        const queued = service.shouldQueue(workOrderId);
+        let part: { name: string; quantity_on_hand: number } | undefined = findKnownInventoryItem(queryClient, currentOrganization.id, itemId, offlineCtx?.queuedItems ?? []);
+        if (!queued && !part) {
+          const { data, error } = await supabase.from('inventory_items').select('name, quantity_on_hand')
+            .eq('id', itemId).eq('organization_id', currentOrganization.id).single();
+          if (error) throw error;
+          part = data;
         }
-        // The server refuses to take more than is in stock; say so now.
-        if (known.quantity_on_hand < quantity) {
-          toast({
-            title: 'Cannot add part',
-            description: `Insufficient stock: Only ${known.quantity_on_hand} unit(s) available, but ${quantity} requested.`,
-            variant: 'error',
-          });
-          return;
+        if (!part) throw new Error('This part is not saved on this device. Reconnect and try again.');
+        if (queued && part.quantity_on_hand < quantity) {
+          throw new Error(`Insufficient stock: requested ${quantity} units, but only ${part.quantity_on_hand} available`);
         }
-
         const costId = crypto.randomUUID();
         const unitPriceCents = Math.round(unitCost * 100);
-        try {
-          offlineService.queuePartUse({
-            costId,
-            workOrderId,
-            itemId,
-            description: known.name,
-            quantity,
-            unitPriceCents,
-          });
-        } catch (error) {
-          toast({
-            title: 'Cannot add part',
-            description: error instanceof Error ? error.message : 'Could not save this part on the device.',
-            variant: 'error',
-          });
-          return;
+        const description = part.name;
+        const result = await service.saveCharge({ costId, workOrderId, itemId, description, quantity, unitPriceCents });
+        if (result.queuedOffline) {
+          offlineCtx?.refresh();
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['work-order-costs', workOrderId] });
+          void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
+          for (const key of ['inventory', 'inventory-item', 'inventory-transactions']) {
+            void queryClient.invalidateQueries({ queryKey: [key, currentOrganization.id] });
+          }
         }
-        offlineCtx?.refresh();
-
         if (isEditing) {
           setCostValidationPhase('dirty');
           addFilledCost({
-            id: costId,
-            work_order_id: workOrderId,
-            description: known.name,
-            quantity,
-            unit_price_cents: unitPriceCents,
-            inventory_item_id: itemId,
-            original_quantity: quantity,
+            id: costId, work_order_id: workOrderId, description, quantity, unit_price_cents: unitPriceCents,
+            inventory_item_id: itemId, original_quantity: quantity,
           });
         }
-        toast({
-          title: 'Part saved offline',
-          description: `${quantity} unit(s) of ${known.name} will be added to the work order and taken from inventory when your connection returns.`,
-        });
-        return;
-      }
-
-      try {
-        const { data: currentItem, error: fetchError } = await supabase
-          .from('inventory_items')
-          .select('quantity_on_hand, name')
-          .eq('id', itemId)
-          .eq('organization_id', currentOrganization.id)
-          .single();
-
-        if (fetchError || !currentItem) {
-          toast({
-            title: 'Error',
-            description: 'Failed to fetch inventory item details',
-            variant: 'error',
-          });
-          return;
-        }
-
-        if (currentItem.quantity_on_hand < quantity) {
-          toast({
-            title: 'Insufficient stock',
-            description: `Available: ${currentItem.quantity_on_hand}, Requested: ${quantity}. The request will be rejected if stock is insufficient.`,
-            variant: 'warning',
-          });
-        }
-
-        const newQuantity = await adjustInventoryMutation.mutateAsync({
-          organizationId: currentOrganization.id,
-          adjustment: {
-            itemId,
-            delta: -quantity,
-            reason: `Used in work order ${workOrderId}`,
-            workOrderId,
-          },
-        });
-
-        const itemName = currentItem.name || `Inventory item (ID: ${itemId.substring(0, 8)}...)`;
-        const unitPriceCents = Math.round(unitCost * 100);
-
-        const createdCost = await createCostMutation.mutateAsync({
-          work_order_id: workOrderId,
-          description: itemName,
-          quantity,
-          unit_price_cents: unitPriceCents,
-          inventory_item_id: itemId,
-          original_quantity: quantity,
-        });
-
-        if (isEditing) {
-          setCostValidationPhase('dirty');
-        }
-
-        if (isEditing) {
-          addFilledCost({
-            id: createdCost.id,
-            work_order_id: workOrderId,
-            description: itemName,
-            quantity,
-            unit_price_cents: unitPriceCents,
-            inventory_item_id: itemId,
-            original_quantity: quantity,
-          });
-        }
-
-        toast({
-          title: 'Part added',
-          description: `Added ${quantity} unit(s) from inventory to work order. Remaining stock: ${newQuantity}`,
-        });
+        toast({ title: result.queuedOffline ? 'Part saved offline' : 'Part added',
+          description: result.queuedOffline ? 'The charge and stock change will sync together.' : description });
       } catch (error) {
-        console.error('Error adding part from inventory:', error);
 
         const errorMessage =
           error instanceof Error
@@ -340,13 +237,13 @@ export function useInlineWorkOrderCostActions({
               variant: 'error',
             });
           }
+        } else {
+          toast({ title: 'Cannot add part', description: errorMessage, variant: 'error' });
         }
       }
     },
     [
       addFilledCost,
-      adjustInventoryMutation,
-      createCostMutation,
       currentOrganization,
       offlineCtx,
       queryClient,
@@ -360,19 +257,19 @@ export function useInlineWorkOrderCostActions({
 
   const handleConfirmLabor = useCallback(async () => {
     const hours = Number(laborHours);
-    const rate = Number.parseFloat(laborRate);
-    if (!Number.isFinite(hours) || hours <= 0) {
+    const rate = Number(laborRate);
+    if (!Number.isFinite(hours) || hours <= 0 || hours !== Number(hours.toFixed(2))) {
       toast({
         title: 'Invalid hours',
-        description: 'Enter billable hours greater than zero.',
+        description: 'Enter positive hours with up to two decimal places.',
         variant: 'error',
       });
       return;
     }
-    if (!Number.isFinite(rate) || rate < 0) {
+    if (!laborRate.trim() || !Number.isFinite(rate) || rate < 0 || rate !== Number(rate.toFixed(2))) {
       toast({
         title: 'Invalid rate',
-        description: 'Enter a valid hourly rate (0 or more).',
+        description: 'Enter a rate of zero or more with up to two decimal places.',
         variant: 'error',
       });
       return;
@@ -382,37 +279,37 @@ export function useInlineWorkOrderCostActions({
     const trimmedNote = laborNote.trim();
     const description = trimmedNote ? `Labor - ${trimmedNote}` : 'Labor';
 
+    if (!currentOrganization || !user || savingLabor) return;
+    setSavingLabor(true);
     try {
+      const costId = crypto.randomUUID();
+      const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
+      const result = await service.saveCharge({ costId, workOrderId, description, quantity: hours, unitPriceCents });
+      if (result.queuedOffline) {
+        offlineCtx?.refresh();
+        toast({ title: 'Labor saved offline', description: 'Your hours will sync when you reconnect.' });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['work-order-costs', workOrderId] });
+        void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
+        toast({ title: 'Labor added' });
+      }
       if (isEditing) {
         setCostValidationPhase('dirty');
-      }
-      const createdCost = await createCostMutation.mutateAsync({
-        work_order_id: workOrderId,
-        description,
-        quantity: hours,
-        unit_price_cents: unitPriceCents,
-      });
-
-      if (isEditing) {
         addFilledCost({
-          id: createdCost.id,
-          work_order_id: workOrderId,
-          description: createdCost.description,
-          quantity: createdCost.quantity,
-          unit_price_cents: createdCost.unit_price_cents,
-          inventory_item_id: null,
-          original_quantity: null,
+          id: costId, work_order_id: workOrderId, description, quantity: hours, unit_price_cents: unitPriceCents,
+          inventory_item_id: null, original_quantity: null,
         });
       }
-
       setLaborDialogOpen(false);
       resetLaborForm();
     } catch (error) {
-      console.error('Error adding labor cost:', error);
+      toast({ title: 'Cannot save labor', description: getErrorMessage(error), variant: 'error' });
+    } finally {
+      setSavingLabor(false);
     }
   }, [
     addFilledCost,
-    createCostMutation,
+    currentOrganization, user, savingLabor, offlineCtx, queryClient,
     isEditing,
     laborHours,
     laborNote,
@@ -471,6 +368,6 @@ export function useInlineWorkOrderCostActions({
     handleRemoveCost,
     confirmDelete,
     resetLaborForm,
-    createCostMutation,
+    savingLabor,
   };
 }

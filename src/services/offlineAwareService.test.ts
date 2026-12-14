@@ -236,7 +236,8 @@ describe('OfflineAwareWorkOrderService', () => {
       // Verify item is in localStorage
       const raw = localStorage.getItem(`equipqr_offline_queue_${USER_ID}_${ORG_ID}`);
       expect(raw).toBeTruthy();
-      const items = JSON.parse(raw!);
+      expect(raw).not.toContain('work_order_create');
+      const items = queueReader.getAll();
       expect(items).toHaveLength(1);
       expect(items[0].type).toBe('work_order_create');
 

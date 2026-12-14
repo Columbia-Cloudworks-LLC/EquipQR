@@ -5148,6 +5148,17 @@ export type Database = {
         }
         Returns: number
       }
+      adjust_inventory_quantity_once: {
+        Args: {
+          p_delta: number
+          p_item_id: string
+          p_organization_id: string
+          p_reason: string
+          p_request_id: string
+          p_work_order_id?: string
+        }
+        Returns: number
+      }
       anonymize_audit_changes: {
         Args: { p_changes: Json; p_email: string }
         Returns: Json
@@ -6500,6 +6511,18 @@ export type Database = {
       reconcile_support_operators: {
         Args: { p_operator_ids: string[] }
         Returns: number
+      }
+      record_work_order_charge: {
+        Args: {
+          p_cost_id: string
+          p_description: string
+          p_item_id?: string
+          p_organization_id: string
+          p_quantity: number
+          p_unit_price_cents: number
+          p_work_order_id: string
+        }
+        Returns: string
       }
       refresh_quickbooks_tokens_manual: {
         Args: never

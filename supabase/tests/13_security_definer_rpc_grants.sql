@@ -225,6 +225,7 @@ SELECT is(
         SELECT unnest(ARRAY[
           'accept_invitation_atomic',
           'adjust_inventory_quantity',
+          'adjust_inventory_quantity_once',
           'apply_pending_admin_grants_for_user',
           'assert_inventory_read_access',
           'bulk_set_compatibility_rules',
