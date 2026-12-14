@@ -117,7 +117,7 @@ const SettingsContent = () => {
               <div className="pt-0.5">
                 <h2 className="text-sm font-semibold">Personalization</h2>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Theme, timezone, and date format preferences
+                  Sidebar color, timezone, and date format preferences
                 </p>
               </div>
               <div className="md:col-span-2 space-y-5">

@@ -211,7 +211,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                   name="backgroundColor"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-sm font-medium">Background Color</FormLabel>
+                      <FormLabel className="text-sm font-medium">Default sidebar color</FormLabel>
                       <FormControl>
                         <div className="flex flex-wrap items-center gap-2 max-w-md">
                           {showColorSwatch && (
@@ -239,7 +239,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                       </FormControl>
                       <FormMessage />
                       <p className="text-xs text-muted-foreground">
-                        Hex format (e.g., #FF5733) or use the picker
+                        Choose a color for the sidebar header and active menu item. Members can override it in Personalization.
                       </p>
                     </FormItem>
                   )}
