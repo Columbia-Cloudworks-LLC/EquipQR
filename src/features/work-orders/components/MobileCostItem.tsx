@@ -12,6 +12,7 @@ import {
 
 interface MobileCostItemProps {
   cost: WorkOrderCostItem;
+  descriptionRef?: React.Ref<HTMLInputElement>;
   onRemoveCost: (id: string) => void;
   onUpdateCost: (id: string, field: keyof WorkOrderCostItem, value: string | number) => void;
   canRemove: boolean;
@@ -19,6 +20,7 @@ interface MobileCostItemProps {
 
 const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
   cost,
+  descriptionRef,
   onRemoveCost,
   onUpdateCost,
   canRemove
@@ -55,6 +57,7 @@ const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
       
       <Input
         id={`wo-cost-desc-${cost.id}`}
+        ref={descriptionRef}
         value={cost.description}
         onChange={(e) => onUpdateCost(cost.id, 'description', e.target.value)}
         placeholder="Enter description..."

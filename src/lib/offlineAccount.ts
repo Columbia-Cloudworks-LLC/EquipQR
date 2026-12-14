@@ -1,0 +1,59 @@
+import { keys, delMany } from 'idb-keyval';
+import { clearOfflineBlobsForUser, protectLegacyPhotos } from '@/services/offlineBlobStore';
+import { OfflineQueueService } from '@/services/offlineQueueService';
+import { isSealed, sealText } from './offlineCipher';
+import { forgetOfflineKey, lockOfflineStorage, unlockOfflineStorage } from './offlineKeys';
+
+const queuePrefix = (userId: string) => `equipqr_offline_queue_${userId}_`;
+const teamPrefix = (userId: string) => `equipqr_offline_team_scope_${userId}_`;
+const readPrefix = (userId: string) => `equipqr:tq:${userId}:`;
+const addresses = async () => (await keys()).filter((key): key is string => typeof key === 'string');
+
+async function prepare(userId: string) {
+  if (!await unlockOfflineStorage(userId)) return;
+  const prefix = queuePrefix(userId);
+  for (const address of Object.keys(localStorage)) {
+    if (address.startsWith(prefix)) {
+      // Upgrade and check every organization, including ones not open now.
+      new OfflineQueueService(userId, address.slice(prefix.length)).getAll();
+    } else if (address.startsWith(teamPrefix(userId))) {
+      const raw = localStorage.getItem(address);
+      if (raw && !isSealed(raw)) localStorage.setItem(address, sealText(userId, address, raw));
+    }
+  }
+  const saved = await addresses();
+  const legacyReads = saved.filter(key => key.startsWith(readPrefix(userId)) && !/-v1-[0-9a-f]{64}$/.test(key));
+  if (legacyReads.length) await delMany(legacyReads);
+  await protectLegacyPhotos(userId, saved);
+}
+
+async function signOut(userId: string) {
+  const reads = (await addresses()).filter(key => key.startsWith(readPrefix(userId)));
+  if (reads.length) await delMany(reads);
+  for (const address of Object.keys(localStorage)) {
+    if (address.startsWith(teamPrefix(userId)) ||
+      (address.startsWith('equipqr_offline_data_') && address.includes(`_${userId}_`))) {
+      localStorage.removeItem(address);
+    }
+  }
+  // Losing an unsent attachment or its only key is irreversible. Treat
+  // damaged queues and interrupted syncs as pending, including in other orgs.
+  if (Object.keys(localStorage).some(key => key.startsWith(queuePrefix(userId)))) return;
+  await Promise.all([clearOfflineBlobsForUser(userId), forgetOfflineKey(userId)]);
+}
+
+let account: string | null = null;
+let transition = Promise.resolve();
+
+// Serialize a fast sign-out/sign-in and share a single startup across mounts.
+export function activateOfflineAccount(userId: string | null): Promise<void> {
+  if (account === userId) return transition;
+  const previous = account;
+  account = userId;
+  lockOfflineStorage();
+  transition = transition.catch(() => {}).then(async () => {
+    if (previous) await signOut(previous);
+    if (userId && account === userId) await prepare(userId);
+  });
+  return transition;
+}

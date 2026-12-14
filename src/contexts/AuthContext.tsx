@@ -10,7 +10,8 @@ import {
   toSameOriginPath,
 } from '@/utils/redirectValidation';
 import { schedulePendingTermsAcceptanceFlush } from '@/lib/termsAcceptanceRecording';
-import { clearOfflineBlobsForUser } from '@/services/offlineBlobStore';
+import { activateOfflineAccount } from '@/lib/offlineAccount';
+import { hasOfflineKey } from '@/lib/offlineKeys';
 import { readStoredAuthSession } from '@/lib/offlineSession';
 import { setActivePersistenceUser } from '@/lib/queryPersistence';
 import {
@@ -43,6 +44,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [storage, setStorage] = useState<{ id: string; failed: boolean } | null>(null);
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (isLoading) return;
+    let current = true;
+    setActivePersistenceUser(null);
+    const ready = (failed: boolean) => {
+      if (!current) return;
+      setStorage(userId ? { id: userId, failed } : null);
+      if (!failed) setActivePersistenceUser(userId);
+    };
+    void activateOfflineAccount(userId).then(() => ready(false), () => ready(true));
+    return () => { current = false; };
+  }, [userId, isLoading]);
 
   useEffect(() => {
     logger.debug('AuthProvider - Setting up auth listener');
@@ -60,7 +76,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (receivedAuthEvent) return;
       const storedSession = readStoredAuthSession();
       if (!storedSession) return;
-      setActivePersistenceUser(storedSession.user.id);
       setSession(storedSession);
       setUser(storedSession.user);
       setIsLoading(false);
@@ -106,10 +121,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // (TOKEN_REFRESHED) or signs out for real once it is back online.
         const activeSession =
           session ?? (event === 'INITIAL_SESSION' ? readStoredAuthSession() : null);
-
-        // Unlocks this user's saved offline reads (starting with their
-        // organization list) before any organization is known.
-        setActivePersistenceUser(activeSession?.user?.id ?? null);
 
         setSession(activeSession);
         setUser(activeSession?.user ?? null);
@@ -288,7 +299,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
-    const userId = user?.id;
     try {
       // Let Supabase handle all auth storage cleanup
       const { error } = await supabase.auth.signOut();
@@ -316,9 +326,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setSession(null);
 
-      if (userId) {
-        void clearOfflineBlobsForUser(userId);
-      }
+      setActivePersistenceUser(null);
+      await activateOfflineAccount(null).catch(() => logger.warn('Offline cleanup incomplete'));
     }
   };
 
@@ -332,7 +341,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signInWithGoogle,
       signOut 
     }}>
-      {children}
+      {userId && storage?.id !== userId && !hasOfflineKey(userId) ? (
+        <div role="status">Opening saved changes…</div>
+      ) : (
+        <>
+          {userId && storage?.failed && (
+            <div role="alert">Offline storage unavailable. Stay connected and keep this browser’s data.</div>
+          )}
+          {children}
+        </>
+      )}
     </AuthContext.Provider>
   );
 };

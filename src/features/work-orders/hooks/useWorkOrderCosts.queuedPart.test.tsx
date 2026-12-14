@@ -63,7 +63,10 @@ describe('work order costs with a part added offline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCosts.mockResolvedValue([]);
-    mocks.updatePayload.mockReturnValue(true);
+    mocks.updatePayload.mockImplementation((_id, changes) => {
+      mocks.queuedItems = [queuedPart(changes)];
+      return true;
+    });
     mocks.queuedItems = [queuedPart()];
     // The stored queue agrees with what is on screen unless a test says otherwise.
     mocks.getById.mockImplementation(() => mocks.queuedItems[0]);

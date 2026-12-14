@@ -27,6 +27,15 @@ describe('offlineBlobStore', () => {
 
     expect(refs).toHaveLength(1);
     expect(set).toHaveBeenCalledTimes(1);
+    const [key, stored] = vi.mocked(set).mock.calls[0];
+    expect(stored).not.toHaveProperty('blob');
+    expect(stored).not.toHaveProperty('fileName');
+    expect(key).not.toContain(file.name);
+    vi.mocked(get).mockResolvedValue(stored);
+    const [loaded] = await loadOfflineImageFiles('user-1', 'org-1', refs);
+    expect(loaded.name).toBe(file.name);
+    expect(loaded.size).toBe(5);
+    await expect(loadOfflineImageFiles('user-1', 'org-2', refs)).rejects.toThrow();
   });
 
   it('loads staged blobs as File objects', async () => {

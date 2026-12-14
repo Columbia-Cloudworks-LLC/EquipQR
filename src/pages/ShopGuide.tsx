@@ -43,8 +43,8 @@ function HowItWorks() {
             <h2>When the metal roof kills reception.</h2>
           </div>
           <div className="shop-copy">
-            <p>Sign in and open the records you’ll need while online. Previously opened machines, jobs and checklists stay available on that device for up to 14 days.</p>
-            <p>Work from saved records, log parts and complete jobs offline. Changes wait on the device and sync when the connection returns. Check the sync status before clearing device data.</p>
+            <p>Sign in while online and check when EquipQR last saved your records. The same browser can use saved machines, jobs and checklists for up to 14 days. A browser cleanup or app update can remove that copy sooner.</p>
+            <p>Record work on a saved job. Keep the app open when you reconnect and check for pending or failed changes before you clear browser data or switch devices.</p>
             <p>A first-time lookup needs a connection. Offline, the parts picker shows saved stock without checking which parts fit. Check the part number before you order.</p>
           </div>
         </div>
@@ -84,7 +84,7 @@ function SecurityAndData() {
           <div className="shop-grid">
             <div><h3>Separate shop records</h3><p>Database rules called Row Level Security check organization membership and permissions. Scanning a sticker doesn’t grant access to another shop’s work orders.</p></div>
             <div><h3>Private file storage</h3><p>Work order photos live in private storage. After checking access, the app requests a signed link that expires. Treat that link as private until it expires.</p></div>
-            <div><h3>Encryption and recovery</h3><p>HTTPS with TLS encrypts traffic. The database and stored files are encrypted at rest. Daily database backups support recovery. Keep separate copies of important photos.</p></div>
+            <div><h3>Protecting your records</h3><p>EquipQR uses HTTPS for connections to the app. Export shop records regularly and keep separate copies of important photos. Changes waiting on a phone are only on that device.</p></div>
             <div><h3>A record of changes</h3><p>Owners and admins can see who changed a work order and when. Audit events are append-only. Editing the ticket doesn’t overwrite that history.</p></div>
           </div>
         </div>
@@ -147,7 +147,7 @@ function FieldGuide() {
           </div>
           <div className="shop-copy">
             <h2>What’s been fixed?</h2>
-            <p>On November 24, 2026, version 3.42.0 added offline parts entry. The cost line and stock change now sync together, so the part can’t disappear from inventory without appearing on the ticket.</p>
+            <p>Version 3.42.0 added offline parts entry. After reconnecting, check the part on the ticket and the quantity in inventory. If either looks wrong, contact support before entering it again.</p>
             <p>Read the public log for dated repairs, security changes and improvements for field crews. You can also keep <Link to="/security-and-data#export">your own copies of shop records</Link>.</p>
             <Link className="shop-link" to="/releases">Read the live changelog <ArrowRight aria-hidden /></Link>
           </div>

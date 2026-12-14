@@ -1,18 +1,18 @@
 ---
 title: "Consume inventory parts on a work order"
 description: "Record the parts that you used on a repair so that EquipQR lowers stock and adds the cost to the work order."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-14
 personas: ["technician","manager"]
-requirement: "Must be Manager, Technician, or an assigned Parts Manager."
+requirement: "You need permission to edit work order costs and view inventory. Parts Consumers see compatible parts first."
 ---
 
 # Consume inventory parts on a work order
 
 **For:** Technician, Manager  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-14
 
 ::: info Requires
-Must be Manager, Technician, or an assigned Parts Manager.
+You need permission to edit work order costs and view inventory. Parts Consumers see compatible parts first.
 :::
 
 When you record a part on a work order, EquipQR deducts the quantity from stock on hand. EquipQR also adds the unit cost to the work order total, and the cost carries into the invoice.
@@ -22,15 +22,19 @@ When you record a part on a work order, EquipQR deducts the quantity from stock 
 To record a part that you used, complete the following steps:
 
 1. Open the work order and scroll to the **Costs** section.
-2. Tap **Add Item**.
+2. Tap **Add Cost Item** or **Add cost**. Parts Consumers see parts that fit the equipment on the work order. If the editor opens first, tap **Add from Inventory**.
 3. Search for the part by name, stock keeping unit (SKU), or cross-reference number. The search also returns equivalent parts from alternate part groups.
 
    ![The dialog that adds a part from inventory](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/09-inventory-part-selector.png)
 
-4. Enter the quantity that you used.
-5. Save the item.
+4. Select a part and enter the quantity that you used.
+5. Tap **Add to Work Order**.
 
 EquipQR adds the part to the work order cost lines. The inventory item's transaction history gains an entry that links to this work order.
+
+To record something outside inventory, tap **Add custom item** in the parts list. Type the description in the new row, enter the quantity and unit price, and tap **Save**.
+
+Without a connection, the picker shows saved inventory and cannot check which parts fit. Confirm the part number before you add it.
 
 ![A consumed part on the work order cost lines](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/10-part-consumed-on-work-order.png)
 

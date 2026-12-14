@@ -11,7 +11,16 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Added
+
+- **Work order costs** — Parts Consumers see compatible stock first. Choose **Add custom item** to start typing in the new description field.
+
+- **Offline labor** — Record billable hours and rates on a work order without a connection. Check the charge on the ticket after sync.
+
 ### Fixed
+
+- **Parts and stock** — New part charges and their stock deductions save together. Retrying a stock change after a lost connection reuses its original request ID.
+- **Pending photos** — Sign out without losing photos attached to pending changes. Return to the same account and browser to resume sync.
 
 - **Dashboard work orders** — Cancelled jobs no longer appear as active or high priority. Work order totals include records beyond the first page of results.
 

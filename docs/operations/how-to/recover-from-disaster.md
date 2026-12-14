@@ -27,7 +27,7 @@ EquipQR uses Supabase as its backend platform, which provides robust backup and 
 | Environment | Project Ref | Purpose |
 |-------------|-------------|---------|
 | **Production** | `ymxkzronkhwxzcdcbnwq` | Live production database (also serves cloud preview via `supabase.equipqr.app`) |
-| **Legacy preview branch** | `olsdirkvvfegvclbpgrg` | **Retiring (#1033)** — decommission after cutover validation |
+| **Recovery drill** | New isolated target | Confirm the target identifier before restoring any files. |
 
 ### Recovery time objective (RTO)
 
@@ -38,10 +38,7 @@ The recovery time objective sets the following targets:
 
 ### Recovery point objective (RPO)
 
-The recovery point objective sets the following targets:
-
-- **With PITR enabled**: Seconds (near-zero data loss)
-- **With Daily Backups only**: Up to 24 hours of data loss
+To estimate the recovery gap, compare the timestamps of the latest verified database and file restore points. Record the oldest pending change on each affected phone separately. The server cannot recover work that never synced.
 
 ---
 
@@ -70,12 +67,8 @@ A recovery needs the following permissions:
 Set these environment variables before running recovery commands:
 
 ```bash
-# For Production
-export SUPABASE_ACCESS_TOKEN="your-access-token"
-export PROJECT_REF="ymxkzronkhwxzcdcbnwq"
-
-# For Staging (if recovering staging environment)
-# export PROJECT_REF="olsdirkvvfegvclbpgrg"
+# Set the project reference to the verified recovery target.
+export PROJECT_REF="<verified-project-ref>"
 ```
 
 ### 4. Communication plan
@@ -89,26 +82,11 @@ Before starting recovery:
 
 ## Backup types
 
-### Daily backups (all plans)
+### Hosted database backups
 
-Daily backups have the following properties:
+Check the current plan, retention, last successful backup, and point-in-time recovery (PITR) window in the project dashboard. Record the observations with a timestamp before quoting a recovery objective. A project identifier or an enabled add-on alone cannot establish a usable restore point.
 
-- **Frequency**: Once per day
-- **Retention**: 7 days (varies by plan)
-- **Type**: Logical backup (SQL dump)
-- **Best for**: General disaster recovery, data corruption within 24+ hours
-
-### Point-in-Time Recovery (PITR)
-
-Point-in-Time Recovery has the following properties:
-
-- **Availability**: Pro, Team, and Enterprise plans
-- **Granularity**: Second-level precision
-- **Retention**: Configurable (7-30 days typical)
-- **Type**: Physical backup with WAL (Write-Ahead Logging)
-- **Best for**: Recovering from recent incidents, accidental deletions, data corruption
-
-> **Note**: When PITR is enabled, daily backups are automatically disabled as PITR provides finer granularity.
+[Supabase database backups](https://supabase.com/docs/guides/platform/backups) include Storage metadata. Recover the object bytes from a separate file backup. Keep the database and file snapshots from the same write pause together.
 
 ---
 
@@ -183,7 +161,7 @@ date -d "2026-01-13T14:30:00Z" +%s
 
 **Option C: Online Converter**
 
-Use [https://www.epochconverter.com/](https://www.epochconverter.com/) to convert human-readable dates to Unix timestamps.
+To convert a date to a Unix timestamp, use a local clock with an explicit time zone.
 
 ### Step 2: Verify recovery window
 
@@ -273,7 +251,7 @@ unzip backup.sql.zip
 For daily backup restoration, use the Supabase Dashboard:
 
 1. Navigate to **Project Settings** → **Database** → **Backups**
-2. Select the backup you want to restore
+2. Select the backup for the chosen recovery point
 3. Click **Restore**
 4. Confirm the restoration
 
@@ -291,12 +269,12 @@ See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-
 
 ### Scenario: Bad migration deployment
 
-**Situation**: A migration at 10:00 AM corrupted data. You need to roll back.
+A migration damaged records at 10 a.m. You need to roll back.
 
 **Recovery Steps**:
 
-1. Identify the exact timestamp before the migration was applied
-2. Use PITR to restore to 1-2 minutes before that timestamp
+1. Identify the exact time the migration started
+2. Choose a PITR target one or two minutes before the migration
 3. Fix the migration script
 4. Re-apply the corrected migration
 
@@ -323,7 +301,7 @@ Complete the following checks right after the recovery:
 - [ ] **Verify database connectivity**: Test API endpoints
 - [ ] **Check data integrity**: Spot-check critical tables (equipment, work_orders, organizations)
 - [ ] **Verify RLS policies**: Ensure Row Level Security is working correctly
-- [ ] **Test authentication**: Confirm users can log in
+- [ ] Sign in with a test account
 
 ### Application verification
 
@@ -373,24 +351,51 @@ Complete the following documentation tasks:
 
 ## Logical backup and restore (pg_dump)
 
-Use a logical backup when you need a copy you control: before a risky migration,
-to move data to a new instance, or to rehearse recovery locally. Supabase daily
-backups and PITR (above) remain the primary recovery path for hosted projects.
+### Create an independent recovery copy
 
-A logical backup has three parts. Keep them together:
+Use `dev/linux/backup-recovery.py` on a controlled Linux host with Python 3.11 or later, GnuPG, and compatible PostgreSQL clients. The script creates an encrypted archive. Configure scheduling, off-site retention, and alerts separately.
 
-| File | Command | Why |
-| --- | --- | --- |
-| `roles.sql` | `pg_dumpall --roles-only --no-role-passwords` | `pg_dump` does not include roles. |
-| `<name>.dump` | `pg_dump -Fc -d postgres` (as `supabase_admin`) | Schema, data, grants, default privileges. |
-| `manifest.txt` | Row count per table in `public`, `auth`, `storage` | Proves the restore is complete. |
+**Pause writes**
+
+Verify the database host and Storage URL belong to the intended project. Pause writes and drain notification and export jobs. Keep workers paused during the capture. The catalog and row-count checks can miss updates that leave counts unchanged.
+
+**Prepare storage**
+
+Use a restricted, encrypted scratch volume for `TMPDIR`. Allow space for the full database dump and all object bytes. Keep the recipient private key in a separate recovery account. Import the public key and independently verify its fingerprint.
+
+**Set credentials**
+
+Inject `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSLMODE=verify-full`, `PGSSLROOTCERT`, and a protected `PGPASSFILE` through the job environment. Inject `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the approved secret store. Keep secrets out of logs and command arguments. Confirm the backup role can read every required schema, bucket, and role.
+
+**Capture the archive**
+
+Set `RECOVERY_FINGERPRINT` to the full public key fingerprint and `BACKUP_DIR` to a restricted destination. Run the following command.
+
+```bash
+python3 dev/linux/backup-recovery.py --recipient "$RECOVERY_FINGERPRINT" \
+  --output "$BACKUP_DIR/equipqr-$(date -u +%Y%m%dT%H%M%SZ).tar.gpg"
+```
+
+**Verify delivery**
+
+Record the reported SHA-256 digest in a separate protected log. Copy only the encrypted archive to independent storage with retention controls. Read it back and compare its digest. Resume writes and workers after capture. Alert on failed or late runs, missing objects, or a digest mismatch.
+
+**Test the schedule**
+
+Before enabling a schedule, validate the first hosted export and restore on a separate, isolated target. Verify that the storage account and recovery key remain accessible during a provider outage.
+
+For a local drill, use a loopback API URL and pass `--local-container supabase_db_<local-project-id>`. Use only synthetic fixtures. The archive contains `db.dump`, `roles.sql` without passwords, `counts.txt`, numbered objects, and `manifest.json`. The manifest maps object bytes to buckets, paths, and content types. The manifest also records file hashes, database migration versions, anonymous function grants, and queue names.
+
+### Verify the archive
+
+Compare the protected archive digest before decrypting. Decrypt into fresh, encrypted scratch space on the isolated target. Stop if GnuPG reports an error. Extract only the expected regular files and compare every SHA-256 digest in `manifest.json` before loading data. Keep the recovery target disconnected from customer messaging, webhooks, payments, and scheduled jobs.
 
 ### Restore into a fresh Supabase Postgres instance
 
 To restore into a fresh instance, complete the following steps:
 
 1. Start the target from the same `supabase/postgres` image version as the source.
-2. Apply roles: `psql -f roles.sql`. "Role already exists" errors are expected.
+2. Apply roles with `psql -f roles.sql`. Compare existing role definitions with the source and review any conflicts.
 3. **Clear the image's default privileges on `public` before restoring.** The
    Supabase image grants `anon`, `authenticated` and `service_role` default
    privileges on every new function, table and sequence in `public`. `pg_dump`
@@ -414,9 +419,7 @@ To restore into a fresh instance, complete the following steps:
    The dump's own `ALTER DEFAULT PRIVILEGES` entries restore the source's real
    defaults at the end of `pg_restore`.
 
-4. Restore: `pg_restore -U supabase_admin -d postgres --clean --if-exists <name>.dump`.
-   Expect three harmless errors: `graphql_public` already exists (two), and
-   ownership of the `stripe_wrapper` foreign-data wrapper cannot change.
+4. Confirm the target is a new, disposable instance. Run `pg_restore -U supabase_admin -d postgres --clean --if-exists db.dump` there. Review each restore error. In particular, compare ownership of the `stripe_wrapper` foreign data wrapper with the source before enabling any integration.
 5. Roll forward any migrations newer than the backup:
    `npx supabase migration up --db-url "postgresql://postgres:<password>@<host>:<port>/postgres?sslmode=disable"`.
    The CLI records each file's version, so later deploys skip them.
@@ -424,16 +427,31 @@ To restore into a fresh instance, complete the following steps:
 `pg_cron` lives in one database per cluster. Restoring into a database other than
 `postgres` drops the `cron` schema and its jobs.
 
+### Restore files and background jobs
+
+**Restore the files**
+
+Review the bucket settings in the manifest. Upload each numbered file through the Storage API using the original bucket, object path, and content type. If the target already contains the object metadata, use a separate empty bucket for the drill. Verify authorization and compare the SHA-256 digest of each downloaded object with its manifest entry. Test a private image from a permitted account and check denial from another organization before reopening access.
+
+**Recreate queues**
+
+Compare `pgmq.list_queues()` with the archived names. For the standard EquipQR queues, run `SELECT pgmq.create('notifications'), pgmq.create('exports');` for any missing queues. Verify both with `pgmq.metrics_all()`. A logical dump omits the extension-managed queue tables. Reconcile unfinished jobs using the application records before restarting workers.
+
+**Verify secrets**
+
+Check the separate recovery inventories for storage credentials, Vault keys, authentication settings, and Edge Function secrets. Keep those secrets out of the archive manifest.
+
 ### Verify the restore
 
 A restore passes when every one of the following checks holds:
 
-- Row counts match `manifest.txt` exactly.
-- `anon` can execute the same public functions as the source (3 today):
+- Row counts match `counts.txt` before adding test data.
+- Compare the full list of public functions available to `anon` with the manifest. Use the following query.
 
   ```sql
-  SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'public' AND has_function_privilege('anon', p.oid, 'EXECUTE');
+  SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public' AND has_function_privilege('anon', p.oid, 'EXECUTE')
+  ORDER BY 1;
   ```
 
 The following check must also hold:
@@ -447,15 +465,7 @@ The following check must also hold:
 
 ### Quarterly DR testing
 
-Perform disaster recovery tests quarterly using the **staging environment**:
-
-```bash
-# Use staging project for DR testing
-export PROJECT_REF="olsdirkvvfegvclbpgrg"
-
-# Run full recovery test
-# Document time taken and any issues encountered
-```
+Rehearse recovery quarterly in a new isolated environment. Keep production and the retired preview project out of the drill. Record the source and target identifiers, duration, coverage, and remaining gaps.
 
 ### Test checklist
 
@@ -474,6 +484,12 @@ After each test, update this section with:
 - Time to complete recovery
 - Issues encountered
 - Improvements identified
+
+#### 2026-12-14 local recovery drill
+
+The encrypted archive contained a synthetic labor record and a private image. A fresh PostgreSQL 17.6 target matched all 116 table counts, 342 migration versions, and three anonymous function grants. A download from a second private bucket matched the image digest. After recreating the two background queues and loading the required demo fixtures, all 744 assertions in 39 database test files passed. PostgreSQL refused to change ownership of `stripe_wrapper` to a role without superuser rights. Keep that integration disabled pending an ownership review.
+
+This drill used local fixtures. Hosted PITR, external retention, rotation of recovery keys, live traffic, and device-only changes remain outside its scope.
 
 #### 2026-11-05: local logical restore drill
 

@@ -24,8 +24,8 @@ export const benefits: Benefit[] = [
     title: 'Work when signal drops',
     subtitle: 'Updates sync when you are back',
     description:
-      'View equipment, work orders, and PM checklists when you\'re offline. Capture updates and complete inspections. Data syncs automatically when you\'re back online.',
-    benefits: ['Offline access to key data', 'Sync when connected', 'No lost work'],
+      'Open saved equipment, work orders and PM checklists in the same browser. Record updates and check sync status when you reconnect.',
+    benefits: ['Saved records on your device', 'Sync when connected', 'See pending changes'],
     benefitColor: 'success',
   },
   {
@@ -61,7 +61,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Work Offline When Needed',
     description:
-      'In low-signal areas, continue viewing equipment and work orders, and complete PM checklists. Changes sync automatically when you\'re back online so nothing is lost.',
+      'Open the records you need while online. With no signal, use the saved copy and complete your PM checklists. Reconnect and confirm that each change synced.',
   },
   {
     number: 3,

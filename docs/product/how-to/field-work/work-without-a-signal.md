@@ -12,14 +12,14 @@ You can scan equipment, run work orders, and record parts with no signal. EquipQ
 
 ## Prepare before you lose signal
 
-EquipQR saves your data while you are connected. To make sure that your device holds a current copy, complete the following steps:
+EquipQR saves your data while you have a connection. To make sure that your device holds a current copy, complete the following steps:
 
 1. Connect to a network.
 2. Open EquipQR, and sign in.
-3. Open the **Equipment** list and the **Work Orders** list once, and wait for both lists to load.
+3. Open **Equipment** and **Work Orders**. Wait until both lists load.
 4. Keep the device signed in. Do not sign out before you travel.
 
-EquipQR refreshes the saved copy every six hours while you stay connected. The copy stays usable for 14 days.
+EquipQR refreshes the saved copy every six hours while you stay connected. The same browser can use saved records for up to 14 days. An app update or browser cleanup can remove them sooner.
 
 ## Work a job offline
 
@@ -31,6 +31,7 @@ To work a job with no signal, complete the following steps:
 4. Add your notes and photos.
 5. Complete the PM checklist when the job has one.
 6. Add the parts that you used from inventory.
+7. Enter the billable labor hours and hourly rate before you complete the job.
 
 EquipQR shows each change on screen right away.
 
@@ -38,9 +39,9 @@ EquipQR shows each change on screen right away.
 
 To confirm the sync after you return to coverage, complete the following steps:
 
-1. Keep EquipQR open until the offline banner disappears.
-2. Open the work order, and check that your notes, photos, and status appear.
-3. When a photo is missing, keep the app open on a stable connection. EquipQR uploads the remaining photos on the next sync, onto the same note.
+1. Keep EquipQR open on a stable connection. Check for pending or failed changes.
+2. Open the job. Verify notes, photos, labor hours, part quantities, and status. Compare used parts with the inventory history.
+3. If a change needs review, keep the browser data. Check the ticket and stock history before you enter anything again. If you signed out, sign back in to the same account in the same browser.
 
 ## Related pages
 

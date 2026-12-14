@@ -3,7 +3,7 @@
 -- (validated by dev/validate-security-definer-allowlist-sync.mjs).
 
 BEGIN;
-SELECT plan(24);
+SELECT plan(25);
 
 -- 1. Only intentional pre-auth / token RPCs remain callable by anon
 --    (covers INVOKER + DEFINER — not DEFINER-only).
@@ -225,6 +225,7 @@ SELECT is(
         SELECT unnest(ARRAY[
           'accept_invitation_atomic',
           'adjust_inventory_quantity',
+          'adjust_inventory_quantity_once',
           'apply_pending_admin_grants_for_user',
           'assert_inventory_read_access',
           'bulk_set_compatibility_rules',
@@ -355,6 +356,13 @@ SELECT is(
             'EXECUTE')),
   true,
   'authenticated may execute is_org_member for RLS policies'
+);
+
+SELECT is(
+  (SELECT prosecdef FROM pg_proc
+   WHERE oid = 'public.record_work_order_charge(uuid,uuid,uuid,text,numeric,integer,uuid)'::regprocedure),
+  false,
+  'record_work_order_charge runs with caller privileges'
 );
 
 SELECT * FROM finish();

@@ -17,6 +17,7 @@
   "authenticatedPublicRpc": [
     "accept_invitation_atomic",
     "adjust_inventory_quantity",
+    "adjust_inventory_quantity_once",
     "apply_pending_admin_grants_for_user",
     "assert_inventory_read_access",
     "bulk_set_compatibility_rules",
@@ -93,6 +94,7 @@
     "log_equipment_location_change",
     "log_invitation_performance",
     "log_work_order_service_hours",
+    "record_work_order_charge",
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
     "request_workspace_personal_org_merge",

@@ -1,12 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { OfflineQueueService } from '@/services/offlineQueueService';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 import { isLaborCostRow } from '@/features/work-orders/utils/isLaborCostRow';
 import type { WorkOrderCost } from '@/features/work-orders/services/workOrderCostsService';
 
+const refreshStock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+vi.mock('@/features/offline-queue/services/offlineWorkDataDownload', () => ({
+  downloadInventoryForOffline: refreshStock,
+}));
+
 const mutateAsyncCreate = vi.fn();
 const adjustInventoryMutateAsync = vi.fn();
+const { pickerItems } = vi.hoisted(() => ({ pickerItems: vi.fn(() => ({
+  items: [{ id: 'filter-1', name: 'Oil filter', sku: 'FLT-123', quantity_on_hand: 4, default_unit_cost: 12.50 }],
+  isLoading: false, isOfflineFallback: false, isError: false,
+})) }));
+const { chargeRpc } = vi.hoisted(() => ({ chargeRpc: vi.fn().mockResolvedValue({ error: null }) }));
 
 const { mockUseIsMobile } = vi.hoisted(() => ({
   mockUseIsMobile: vi.fn(() => false),
@@ -32,6 +43,7 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderCosts', async (importOriginal)
 });
 
 vi.mock('@/features/inventory/hooks/useInventory', () => ({
+  useWorkOrderPartPickerItems: pickerItems,
   useAdjustInventoryQuantity: () => ({
     mutateAsync: adjustInventoryMutateAsync,
     isPending: false,
@@ -76,10 +88,11 @@ vi.mock('@/hooks/use-mobile', () => ({
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: chargeRpc,
     from: vi.fn(() => ({
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+      single: vi.fn().mockResolvedValue({ data: { name: 'Oil filter', quantity_on_hand: 4 }, error: null }),
     })),
   },
 }));
@@ -123,12 +136,12 @@ describe('InlineEditWorkOrderCosts inventory RBAC gating', () => {
     expect(screen.queryByRole('button', { name: /add from inventory/i })).not.toBeInTheDocument();
   });
 
-  it('shows Add from Inventory when the user has inventory view access', async () => {
+  it('keeps the inventory shortcut for managers who are not parts consumers', async () => {
     mockUseInventoryAccess.mockReturnValue({
       canView: true,
-      canEdit: false,
-      isPartsManager: false,
-      isPartsConsumer: true,
+      canEdit: true,
+      isPartsManager: true,
+      isPartsConsumer: false,
       isLoading: false,
     });
     const user = userEvent.setup();
@@ -165,6 +178,93 @@ describe('InlineEditWorkOrderCosts inventory RBAC gating', () => {
 
     await user.click(screen.getByRole('button', { name: /add cost item/i }));
     expect(screen.queryByRole('button', { name: /add from inventory/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Cost description' })).toHaveFocus();
+    expect(pickerItems).not.toHaveBeenCalled();
+  });
+});
+
+describe('Add Cost Item for parts consumers', () => {
+  const props = { workOrderId: 'wo-1', equipmentIds: ['eq-1', 'eq-2'], costs: [], canEdit: true };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseIsMobile.mockReturnValue(false);
+    mockUseInventoryAccess.mockReturnValue({
+      canView: true, canEdit: false, isPartsManager: false, isPartsConsumer: true, isLoading: false,
+    });
+  });
+
+  it('shows the machine-specific picker first and saves the selected part without an empty row', async () => {
+    const user = userEvent.setup();
+    render(<InlineEditWorkOrderCosts {...props} />);
+    const add = screen.getByRole('button', { name: 'Add Cost Item' });
+    expect(add).toHaveClass('bg-primary');
+    await user.click(add);
+    expect(pickerItems).toHaveBeenCalledWith('org-1', ['eq-1', 'eq-2']);
+    expect(screen.getByRole('dialog', { name: 'Add Part from Inventory' })).toBeVisible();
+    expect(screen.queryByPlaceholderText('Enter description...')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /oil filter/i }));
+    await user.click(screen.getByRole('button', { name: 'Add to Work Order' }));
+    await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
+      p_work_order_id: 'wo-1', p_item_id: 'filter-1', p_quantity: 1, p_unit_price_cents: 1250,
+    })));
+    expect(chargeRpc).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refreshStock).toHaveBeenCalledWith(
+      expect.anything(), 'org-1', 'user-1', { isOrgAdmin: false },
+    ));
+    expect(mutateAsyncCreate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Enter description...')).not.toBeInTheDocument();
+  });
+
+  it('cancels without entering edit mode or adding a row', async () => {
+    const user = userEvent.setup();
+    render(<InlineEditWorkOrderCosts {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Add Cost Item' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('No cost items yet')).toBeVisible();
+    expect(screen.queryByPlaceholderText('Enter description...')).not.toBeInTheDocument();
+    expect(chargeRpc).not.toHaveBeenCalled();
+  });
+
+  it('allows a custom item when search has no matches, preserving drafts and focusing only the new line', async () => {
+    const user = userEvent.setup();
+    render(<InlineEditWorkOrderCosts {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Add Cost Item' }));
+    await user.type(screen.getByRole('textbox', { name: 'Search inventory parts' }), 'freight');
+    expect(screen.getByText(/no parts match/i)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Add custom item' }));
+    const first = screen.getByRole('textbox', { name: 'Cost description' });
+    expect(first).toHaveFocus();
+    await user.keyboard('Freight');
+    const add = screen.getByRole('button', { name: 'Add Cost Item' });
+    expect(add).toHaveClass('bg-primary');
+    await user.click(add);
+    await user.click(screen.getByRole('radio', { name: /oil filter/i }));
+    await user.click(screen.getByRole('button', { name: 'Add custom item' }));
+    const rows = screen.getAllByRole('textbox', { name: 'Cost description' });
+    expect(rows).toHaveLength(2);
+    expect(first).toHaveValue('Freight');
+    expect(rows[1]).toHaveFocus();
+    expect(rows[1]).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(chargeRpc).not.toHaveBeenCalled();
+  });
+
+  it('uses direct entry without a machine and focuses the new row after existing costs', async () => {
+    const user = userEvent.setup();
+    const existing = {
+      id: 'c-1', work_order_id: 'wo-1', description: 'Service call', quantity: 1,
+      unit_price_cents: 2500, total_price_cents: 2500, created_by: 'user-1',
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+      inventory_item_id: null, original_quantity: null,
+    };
+    render(<InlineEditWorkOrderCosts {...props} equipmentIds={[]} costs={[existing]} />);
+    await user.click(screen.getByRole('button', { name: 'Add Cost Item' }));
+    expect(pickerItems).not.toHaveBeenCalled();
+    const rows = screen.getAllByRole('textbox', { name: 'Cost description' });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveValue('Service call');
+    expect(rows[1]).toHaveFocus();
   });
 });
 
@@ -213,14 +313,35 @@ describe('InlineEditWorkOrderCosts labor preset', () => {
     await user.click(screen.getByRole('button', { name: /save labor/i }));
 
     await waitFor(() => {
-      expect(mutateAsyncCreate).toHaveBeenCalledWith({
-        work_order_id: 'wo-1',
-        description: 'Labor',
-        quantity: 2,
-        unit_price_cents: 7500,
+      expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', {
+        p_organization_id: 'org-1', p_cost_id: expect.any(String), p_work_order_id: 'wo-1',
+        p_description: 'Labor', p_quantity: 2, p_unit_price_cents: 7500, p_item_id: undefined,
       });
     });
     expect(adjustInventoryMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('saves fractional hours and the rate to the device when there is no signal', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const queue = new OfflineQueueService('user-1', 'org-1');
+    try {
+      const user = userEvent.setup();
+      render(
+        <InlineEditWorkOrderCosts costs={[]} workOrderId="wo-1" equipmentIds={['eq-1']} canEdit compactMobile />,
+      );
+      await user.click(screen.getByRole('button', { name: /add labor/i }));
+      await user.type(screen.getByLabelText(/^hours$/i), '1.25');
+      await user.type(screen.getByLabelText(/hourly rate/i), '85.50');
+      await user.click(screen.getByRole('button', { name: /save labor/i }));
+      expect(chargeRpc).not.toHaveBeenCalled();
+      expect(queue.getAll()).toMatchObject([{
+        type: 'work_order_labor', status: 'pending',
+        payload: { workOrderId: 'wo-1', quantity: 1.25, unitPriceCents: 8550, submitted: false },
+      }]);
+    } finally {
+      queue.clear();
+      online.mockRestore();
+    }
   });
 
   it('includes optional note in labor description', async () => {
@@ -242,11 +363,9 @@ describe('InlineEditWorkOrderCosts labor preset', () => {
     await user.click(screen.getByRole('button', { name: /save labor/i }));
 
     await waitFor(() => {
-      expect(mutateAsyncCreate).toHaveBeenCalledWith({
-        work_order_id: 'wo-1',
-        description: 'Labor - OT',
-        quantity: 1.5,
-        unit_price_cents: 8000,
+      expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', {
+        p_organization_id: 'org-1', p_cost_id: expect.any(String), p_work_order_id: 'wo-1',
+        p_description: 'Labor - OT', p_quantity: 1.5, p_unit_price_cents: 8000, p_item_id: undefined,
       });
     });
     expect(adjustInventoryMutateAsync).not.toHaveBeenCalled();
@@ -270,6 +389,9 @@ function renderMobileInlineEditCosts(overrides?: Partial<typeof mobileInlineEdit
 async function enterMobileCostEditMode(user: ReturnType<typeof userEvent.setup>) {
   renderMobileInlineEditCosts();
   await user.click(screen.getByRole('button', { name: /add cost/i }));
+  expect(screen.getByRole('radio', { name: /oil filter/i })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Add custom item' }));
+  expect(screen.getByRole('textbox', { name: 'Cost description' })).toHaveFocus();
 }
 
 describe('InlineEditWorkOrderCosts mobile edit UX', () => {
@@ -312,7 +434,11 @@ describe('InlineEditWorkOrderCosts mobile edit UX', () => {
     await enterMobileCostEditMode(user);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /add cost line/i }));
+    const add = screen.getByRole('button', { name: /add cost line/i });
+    expect(add).toHaveClass('bg-primary');
+    await user.click(add);
+    await user.click(screen.getByRole('button', { name: 'Add custom item' }));
+    expect(screen.getAllByRole('textbox', { name: 'Cost description' })[1]).toHaveFocus();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -375,6 +501,7 @@ describe('InlineEditWorkOrderCosts mobile edit UX', () => {
 
     await user.click(screen.getByRole('button', { name: /add cost/i }));
 
+    await user.click(screen.getByRole('button', { name: 'Add custom item' }));
     expect(screen.getAllByPlaceholderText('Qty')).toHaveLength(1);
   });
 });

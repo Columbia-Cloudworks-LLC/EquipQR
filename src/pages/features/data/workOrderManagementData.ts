@@ -67,7 +67,7 @@ export const steps: Step[] = [
     number: 3,
     title: 'Complete the Work',
     description:
-      'Work through the checklist, log parts used, add notes or photos, and update status. Progress saves automatically so nothing is lost.',
+      'Work through the checklist, log parts used, add notes or photos, and update status. Check sync status before leaving the job.',
   },
   {
     number: 4,

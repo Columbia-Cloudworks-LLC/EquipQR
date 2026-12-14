@@ -41,15 +41,14 @@ import type {
   OfflineQueueInventoryCreateItem,
   OfflineQueueInventoryUpdateItem,
   OfflineQueueInventoryAdjustItem,
-  OfflineQueuePartUseItem,
+  OfflineCharge,
   OfflineQueueInventoryDeleteItem,
 } from './offlineQueueService';
-import type { InventoryQuantityAdjustment } from '@/features/inventory/types/inventory';
+import { recordCharge } from './workOrderCharge';
 import {
   adjustInventoryQuantity,
   createInventoryItem,
   deleteInventoryItem,
-  getNewestInventoryMovementTime,
   updateInventoryItem,
 } from '@/features/inventory/services/inventoryService';
 import { OfflineQueueService } from './offlineQueueService';
@@ -214,57 +213,24 @@ async function uploadPendingPhotos(
   }
 }
 
-// ─── Stock changes ───────────────────────────────────────────────────────────
+// A pre-upgrade operation may have been sent without an operation id. Guessing
+// whether another matching ledger entry was ours could silently drop a sale.
+const REVIEW_LEGACY_STOCK = 'An earlier app version may have changed stock. Check the ledger and work order before removing this change.';
 
-/**
- * Applies a stock change exactly once across retries.
- *
- * The server applies a change as "add this much", so sending one twice would
- * count the stock twice. Before the first attempt (here, or online before the
- * item was queued) the newest movement already recorded for the inventory
- * item is noted. If that attempt was cut off before its answer arrived, the
- * next one looks for a matching movement recorded after that point: only
- * this change can be it.
- */
-async function applyStockChangeOnce(
-  item: OfflineQueueInventoryAdjustItem | OfflineQueuePartUseItem,
-  queueService: OfflineQueueService,
-  adjustment: InventoryQuantityAdjustment,
-): Promise<void> {
-  const baseline = item.payload.lastMovementBeforeReplay;
-  if (baseline === undefined) {
-    const newest = await getNewestInventoryMovementTime(item.organizationId, adjustment.itemId);
-    item.payload.lastMovementBeforeReplay = newest;
-    queueService.updatePayload(item.id, { lastMovementBeforeReplay: newest }, { syncBookkeeping: true });
-  } else {
-    const { data: recorded, error: lookupError } = await supabase
-      .from('inventory_transactions')
-      .select('id')
-      .eq('inventory_item_id', adjustment.itemId)
-      .eq('organization_id', item.organizationId)
-      .eq('user_id', item.userId)
-      .eq('change_amount', adjustment.delta)
-      .eq('notes', adjustment.reason)
-      .gt('created_at', baseline)
-      .limit(1);
-    if (lookupError) throw lookupError;
-    if (recorded.length > 0) return;
+async function replayCharge(item: OfflineCharge, replay: OfflineReplayContext, queue: OfflineQueueService) {
+  if (item.type === 'work_order_part_use' &&
+      (item.payload.stockDeducted || item.payload.lastMovementBeforeReplay !== undefined)) {
+    throw new Error(REVIEW_LEGACY_STOCK);
   }
-
-  try {
-    await adjustInventoryQuantity(item.organizationId, adjustment);
-  } catch (error) {
-    // The server answered and refused (not enough stock, no permission), so
-    // nothing was recorded. Forget the reading: the next attempt takes a
-    // fresh one, and cannot take a later identical change made by another
-    // queued item for its own. Only a lost connection leaves it in doubt.
-    if (!isConnectivityFailure(error)) {
-      delete item.payload.lastMovementBeforeReplay;
-      queueService.updatePayload(item.id, { lastMovementBeforeReplay: undefined }, { syncBookkeeping: true });
-    }
-    throw error;
+  if (!item.payload.submitted && !queue.updatePayload(item.id, { submitted: true }, { syncBookkeeping: true })) {
+    throw new Error('Unable to record pending charge');
   }
+  await recordCharge(item.organizationId, {
+    ...item.payload, workOrderId: replay.resolveWorkOrderId(item.payload.workOrderId),
+  });
+  return { success: true };
 }
+
 
 // ─── Conflict info ───────────────────────────────────────────────────────────
 
@@ -855,75 +821,17 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     return { success: true };
   }) as QueueItemHandler<never>,
 
-  inventory_adjust: (async (item: OfflineQueueInventoryAdjustItem, _replay, queueService) => {
-    const adjustment = { ...item.payload };
-    delete adjustment.lastMovementBeforeReplay;
-    await applyStockChangeOnce(item, queueService, adjustment);
+  inventory_adjust: (async (item: OfflineQueueInventoryAdjustItem, replay) => {
+    const { requestId, lastMovementBeforeReplay, workOrderId, ...adjustment } = item.payload;
+    if (lastMovementBeforeReplay !== undefined) throw new Error(REVIEW_LEGACY_STOCK);
+    await adjustInventoryQuantity(item.organizationId, workOrderId
+      ? { ...adjustment, workOrderId: replay.resolveWorkOrderId(workOrderId) }
+      : adjustment, requestId ?? item.id);
     return { success: true };
   }) as QueueItemHandler<never>,
 
-  work_order_part_use: (async (item: OfflineQueuePartUseItem, replay, queueService) => {
-    const { costId, itemId, description, quantity, unitPriceCents } = item.payload;
-    const workOrderId = replay.resolveWorkOrderId(item.payload.workOrderId);
-
-    // Stock first, as when connected: if the server refuses (not enough in
-    // stock) nothing has been written and the whole item fails together.
-    if (!item.payload.stockDeducted) {
-      await applyStockChangeOnce(item, queueService, {
-        itemId,
-        delta: -quantity,
-        reason: `Used in work order ${workOrderId}`,
-        workOrderId,
-      });
-      item.payload.stockDeducted = true;
-      queueService.updatePayload(item.id, { stockDeducted: true }, { syncBookkeeping: true });
-    }
-
-    // Then the cost line, under the id chosen on the device. If an earlier
-    // attempt already wrote it, there is nothing left to do.
-    const { data: existing, error: lookupError } = await supabase
-      .from('work_order_costs')
-      .select('id')
-      .eq('id', costId)
-      .maybeSingle();
-    if (lookupError) throw lookupError;
-
-    if (!existing) {
-      const { error: insertError } = await supabase.from('work_order_costs').insert({
-        id: costId,
-        work_order_id: workOrderId,
-        description,
-        quantity,
-        unit_price_cents: unitPriceCents,
-        inventory_item_id: itemId,
-        original_quantity: quantity,
-        created_by: item.userId,
-      });
-      if (insertError) {
-        // The server refused the cost line (the work order may have been
-        // closed or removed meanwhile). The stock was already taken for it,
-        // so put it back: a part must never leave inventory with no cost
-        // recorded. A lost connection is different; the item just retries.
-        if (!isConnectivityFailure(insertError)) {
-          await adjustInventoryQuantity(item.organizationId, {
-            itemId,
-            delta: quantity,
-            reason: `Restored: part could not be added to work order ${workOrderId}`,
-            workOrderId,
-          });
-          delete item.payload.stockDeducted;
-          delete item.payload.lastMovementBeforeReplay;
-          queueService.updatePayload(
-            item.id,
-            { stockDeducted: undefined, lastMovementBeforeReplay: undefined },
-            { syncBookkeeping: true },
-          );
-        }
-        throw insertError;
-      }
-    }
-    return { success: true };
-  }) as QueueItemHandler<never>,
+  work_order_part_use: replayCharge,
+  work_order_labor: replayCharge,
   };
 }
 
@@ -1027,6 +935,15 @@ export class OfflineQueueProcessor {
     item: OfflineQueueItem,
     replay: OfflineReplayContext,
   ): OfflineQueueItem | undefined {
+    // A close locks charges. Don't let it jump a rejected part or labor line.
+    if (item.type === 'work_order_status' &&
+        (item.payload.newStatus === 'completed' || item.payload.newStatus === 'cancelled')) {
+      const charge = this.queueService.getAll().find(entry =>
+        (entry.type === 'work_order_part_use' || entry.type === 'work_order_labor') &&
+        replay.resolveWorkOrderId(entry.payload.workOrderId) === replay.resolveWorkOrderId(item.payload.workOrderId),
+      );
+      if (charge) return charge;
+    }
     const parentIds = collectUnresolvedParentIds(item.payload, replay);
     if (parentIds.size === 0) return undefined;
     return this.queueService.getAll().find(
@@ -1123,7 +1040,7 @@ export class OfflineQueueProcessor {
       }
 
       const newRetryCount = item.retryCount + 1;
-      if (newRetryCount >= item.maxRetries) {
+      if (newRetryCount >= item.maxRetries || getErrorMessage(error) === REVIEW_LEGACY_STOCK) {
         try {
           this.queueService.updateStatus(item.id, 'failed', getErrorMessage(error));
         } catch (persistErr) {

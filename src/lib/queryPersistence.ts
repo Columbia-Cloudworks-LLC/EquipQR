@@ -7,11 +7,8 @@
  * are still available from the previous online session.
  *
  * Safety constraints:
- *  - Persistence is scoped to a single `<user-id>:<org-id>` bucket. When the
- *    user signs out, switches accounts, or switches organizations, the
- *    persisted cache for the previous bucket is left in IndexedDB (capped by
- *    `maxAge`) but never re-read into the live cache, so tenant data never
- *    leaks across boundaries.
+ *  - Reads use account and organization scoped authenticated encryption.
+ *    Account changes lock the previous key and remove its saved reads.
  *  - Only an explicit allow-list of query-key prefixes is persisted. Auth,
  *    notifications, audit log, integrations, profile, billing, and any
  *    `'admin'` / `'audit'` namespace are excluded by construction.
@@ -23,6 +20,8 @@
  *    schema-incompatible build).
  */
 
+import { isSealed, opaqueHash, openText, sealText } from './offlineCipher';
+import { hasOfflineKey } from './offlineKeys';
 import { get, set, del, entries } from 'idb-keyval';
 import { experimental_createQueryPersister } from '@tanstack/react-query-persist-client';
 import type { Query, QueryClient } from '@tanstack/react-query';
@@ -208,6 +207,24 @@ function notifyScopeListeners(): void {
 
 const STORAGE_NAMESPACE = 'equipqr:tq:';
 
+// TanStack hashes can contain user-entered search terms. Persist only a digest.
+function protectedAddress(prefix: string, key: string): string {
+  return `${prefix}-v1-${opaqueHash(key)}`;
+}
+
+function owner(address: string) {
+  return address.slice(STORAGE_NAMESPACE.length).split(':')[0];
+}
+
+async function saveRead(address: string, value: string) {
+  await set(address, sealText(owner(address), address, value));
+}
+
+async function loadRead(address: string) {
+  const stored = await get<string>(address);
+  return stored ? openText(owner(address), address, stored) : null;
+}
+
 /**
  * Storage bucket for a query key under the current scope, or null when the
  * key must not be kept or its scope is not known yet.
@@ -257,7 +274,7 @@ async function writeQueryRecord(prefix: string, query: Query): Promise<void> {
       queryKey: query.queryKey,
       state: { data: query.state.data, dataUpdatedAt: query.state.dataUpdatedAt },
     };
-    await set(`${prefix}-${query.queryHash}`, JSON.stringify(record));
+    await saveRead(protectedAddress(prefix, `${prefix}-${query.queryHash}`), JSON.stringify(record));
   } catch {
     // Best-effort: storage may be full or unavailable (private browsing).
   }
@@ -268,8 +285,8 @@ async function readQueryRecord(
   queryHash: string,
 ): Promise<{ data: unknown; dataUpdatedAt: number } | null> {
   try {
-    const storageKey = `${prefix}-${queryHash}`;
-    const record = parseRecord(await get<string>(storageKey));
+    const storageKey = protectedAddress(prefix, `${prefix}-${queryHash}`);
+    const record = parseRecord(await loadRead(storageKey));
     if (!record) return null;
     if (!isFreshRecord(record) || record.state.data === undefined) {
       await del(storageKey);
@@ -286,8 +303,19 @@ async function removeExpiredRecords(): Promise<void> {
   try {
     for (const [key, value] of await entries<IDBValidKey, unknown>()) {
       if (typeof key !== 'string' || !key.startsWith(STORAGE_NAMESPACE)) continue;
-      const record = parseRecord(value);
-      if (!record || !isFreshRecord(record)) await del(key);
+      if (typeof value !== 'string' || !isSealed(value)) {
+        await del(key);
+        continue;
+      }
+      const userId = owner(key);
+      if (!hasOfflineKey(userId)) continue;
+      try {
+        const record = parseRecord(openText(userId, key, value));
+        if (!record || !isFreshRecord(record)) await del(key);
+      } catch {
+        // An unreadable read cache can be fetched again on the next connection.
+        await del(key);
+      }
     }
   } catch {
     // Best-effort cleanup.
@@ -421,21 +449,21 @@ export function createScopedQueryPersister() {
       // instead of falling through to the normal network fetch.
       getItem: async (key) => {
         try {
-          return (await get<string>(key)) ?? null;
+          return scope ? await loadRead(protectedAddress(prefix, key)) : null;
         } catch {
           return null;
         }
       },
       setItem: async (key, value) => {
         try {
-          await set(key, value);
+          if (scope) await saveRead(protectedAddress(prefix, key), value);
         } catch {
           // Silently swallow write failures — the cache is best-effort.
         }
       },
       removeItem: async (key) => {
         try {
-          await del(key);
+          if (scope) await del(protectedAddress(prefix, key));
         } catch {
           // Silently swallow removal failures.
         }

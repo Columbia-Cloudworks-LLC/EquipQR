@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { sealText } from '@/lib/offlineCipher';
 import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import { OfflineQueueService, OfflineQueuePayloadError } from './offlineQueueService';
 import type { OfflineQueueEnqueueInput } from './offlineQueueService';
@@ -178,7 +179,9 @@ describe('OfflineQueueService', () => {
     // Check localStorage
     const raw = localStorage.getItem(STORAGE_KEY);
     expect(raw).toBeTruthy();
-    const parsed = JSON.parse(raw!);
+    expect(raw).not.toContain('Fix pump');
+    expect(raw).not.toContain(item.id);
+    const parsed = createService().getAll();
     expect(parsed).toHaveLength(1);
     expect(parsed[0].id).toBe(item.id);
   });
@@ -282,7 +285,18 @@ describe('OfflineQueueService', () => {
 
   function fillToBudget(svc: OfflineQueueService, makeInput: (i: number) => OfflineQueueEnqueueInput) {
     // 45 KB each (plain words, not base64-like); 46 of them sit just under the 2 MB budget.
-    for (let i = 0; i < 46; i++) svc.enqueue(makeInput(i));
+    // Start with a real encrypted backlog from a previous session. Build
+    // the fixture in one write so this test measures the final enqueue,
+    // without repeatedly encrypting every intermediate queue under CI.
+    const first = svc.enqueue(makeInput(0));
+    const items = Array.from({ length: 46 }, (_, i) => {
+      const input = makeInput(i);
+      return {
+        ...first, ...input, id: crypto.randomUUID(), timestamp: first.timestamp + i,
+        payloadSizeBytes: new TextEncoder().encode(JSON.stringify(input.payload)).length,
+      };
+    });
+    localStorage.setItem(STORAGE_KEY, sealText(USER_ID, STORAGE_KEY, JSON.stringify(items)));
   }
 
   it('refuses a new item over the storage budget instead of dropping queued work', () => {
@@ -394,6 +408,20 @@ describe('OfflineQueueService', () => {
     localStorage.setItem(STORAGE_KEY, 'not-json');
     const svc = createService();
     expect(svc.getAll()).toEqual([]);
+    expect(() => svc.enqueue(makeCreateInput())).toThrow(OfflineQueuePayloadError);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('not-json');
+  });
+
+  it('protects existing changes in place, and refuses to replace damaged ciphertext', () => {
+    const item = createService().enqueue(makeCreateInput());
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    expect(createService().getAll()).toEqual([item]);
+    const raw = localStorage.getItem(STORAGE_KEY)!;
+    expect(raw).not.toContain('Fix pump');
+    const broken = raw.slice(0, 12) + (raw[12] === 'x' ? 'y' : 'x') + raw.slice(13);
+    localStorage.setItem(STORAGE_KEY, broken);
+    expect(() => createService().enqueue(makeCreateInput())).toThrow(OfflineQueuePayloadError);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(broken);
   });
 
   // ── Queue compaction ────────────────────────────────────────────────────

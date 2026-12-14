@@ -635,7 +635,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(0);
-    const [item] = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    const [item] = new OfflineQueueService(USER_ID, ORG_ID).getAll();
     expect(item).toMatchObject({ type: 'equipment_scan', status: 'pending', retryCount: 0 });
   });
 

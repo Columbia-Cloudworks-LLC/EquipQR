@@ -12,6 +12,7 @@
  * @see https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/536
  */
 
+import { recordCharge } from './workOrderCharge';
 import { supabase } from '@/integrations/supabase/client';
 import { WorkOrderService } from '@/features/work-orders/services/workOrderService';
 import { EquipmentService } from '@/features/equipment/services/EquipmentService';
@@ -36,7 +37,7 @@ import type {
 import type { UpdateWorkingHoursData } from '@/features/equipment/services/equipmentWorkingHoursService';
 import { OfflineQueueService, OfflineQueuePayloadError } from './offlineQueueService';
 import type {
-  OfflineQueuePartUseItem,
+  OfflineCharge,
   OfflineQueueEnqueueInput,
   WorkOrderServerSnapshot,
   OfflineQueueImageRef,
@@ -59,7 +60,6 @@ import type { TeamInsert, TeamWithMembers } from '@/features/teams/types/team';
 import {
   adjustInventoryQuantity,
   createInventoryItem,
-  getNewestInventoryMovementTime,
   updateInventoryItem,
 } from '@/features/inventory/services/inventoryService';
 import type { InventoryItem, InventoryQuantityAdjustment } from '@/features/inventory/types/inventory';
@@ -519,60 +519,53 @@ export class OfflineAwareWorkOrderService {
   /**
    * Resolves to the new quantity when sent, or null when queued.
    *
-   * The server adds the change to whatever is in stock, so a change that was
-   * recorded but whose answer was lost must not be sent again. The item's
-   * newest movement is read first: if that read fails nothing has been sent
-   * and the change is simply queued; if the adjustment itself is cut off, it
-   * is queued with that reading so sync can tell whether it was recorded.
+   * Never infer a successful adjustment from another user's similar movement.
    */
   async adjustInventoryQuantity(
     adjustment: InventoryQuantityAdjustment,
   ): Promise<OfflineAwareResult<number>> {
-    const queue = (lastMovementBeforeReplay?: string) =>
-      this.enqueueOffline<number>(
-        {
-          type: 'inventory_adjust',
-          payload: lastMovementBeforeReplay ? { ...adjustment, lastMovementBeforeReplay } : adjustment,
-        },
-        {
-          queued: 'Inventory adjustment queued offline',
-          failed: 'Failed to enqueue offline inventory adjustment',
-          context: { itemId: adjustment.itemId, delta: adjustment.delta },
-        },
-      );
-    if (this.shouldQueue()) return queue();
-
-    let newestMovement: string;
+    const requestId = crypto.randomUUID();
+    const queue = (attempted: boolean) => this.enqueueOffline<number>(
+      { type: 'inventory_adjust', payload: attempted ? { ...adjustment, requestId } : adjustment },
+      {
+        queued: 'Inventory adjustment queued offline',
+        failed: 'Failed to enqueue offline inventory adjustment',
+        context: { itemId: adjustment.itemId, delta: adjustment.delta },
+      },
+    );
+    // Offline-only writes already have a stable queue item id.
+    if (this.shouldQueue()) return queue(false);
     try {
-      newestMovement = await getNewestInventoryMovementTime(this.orgId, adjustment.itemId);
+      return { data: await adjustInventoryQuantity(this.orgId, adjustment, requestId), queuedOffline: false };
     } catch (error) {
-      if (isConnectionFailure(error)) return queue();
-      throw error;
-    }
-    try {
-      return { data: await adjustInventoryQuantity(this.orgId, adjustment), queuedOffline: false };
-    } catch (error) {
-      if (isConnectionFailure(error)) return queue(newestMovement);
+      if (isConnectionFailure(error)) return queue(true);
       throw error;
     }
   }
 
-  /**
-   * Queues a part taken from inventory for a work order: the cost line and
-   * the stock deduction as one item, so neither can sync without the other.
-   * Call only when `shouldQueue(workOrderId)` is true; connected, the two
-   * writes are made directly.
-   */
-  queuePartUse(part: OfflineQueuePartUseItem['payload']): OfflineAwareResult<null> {
+  async saveCharge(charge: OfflineCharge['payload']): Promise<OfflineAwareResult<null>> {
+    const submitted = !this.shouldQueue(charge.workOrderId);
+    if (submitted) {
+      try {
+        await recordCharge(this.orgId, charge);
+        return { data: null, queuedOffline: false };
+      } catch (error) {
+        if (!isConnectionFailure(error)) throw error;
+      }
+    }
     return this.enqueueOffline(
-      { type: 'work_order_part_use', payload: part },
       {
-        queued: 'Work order part use queued offline',
-        failed: 'Failed to enqueue offline work order part use',
-        context: { workOrderId: part.workOrderId, itemId: part.itemId },
+        type: 'itemId' in charge ? 'work_order_part_use' : 'work_order_labor',
+        payload: { ...charge, submitted },
+      },
+      {
+        queued: 'Work order charge queued offline',
+        failed: 'Failed to enqueue offline charge',
+        context: { workOrderId: charge.workOrderId },
       },
     );
   }
+
 
   /** Send now when connected; queue when offline or when the request never reached the server. */
   private async runOrQueue<T>(
