@@ -94,6 +94,7 @@
     "log_equipment_location_change",
     "log_invitation_performance",
     "log_work_order_service_hours",
+    "record_work_order_charge",
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
     "request_workspace_personal_org_merge",
@@ -142,7 +143,6 @@
     "is_parts_manager",
     "latest_scans_for_equipment_ids",
     "list_pm_templates",
-    "monitoring_healthcheck",
-    "record_work_order_charge"
+    "monitoring_healthcheck"
   ]
 }

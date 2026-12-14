@@ -60,6 +60,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.adjust_inventory_quantity_once(uuid, uuid, uuid, integer, text, uuid) FROM PUBLIC, anon;
+-- rpc-authenticated-grant-allowed: adjust_inventory_quantity_once
 -- rpc-allowlist: authenticatedPublicRpc
 GRANT EXECUTE ON FUNCTION public.adjust_inventory_quantity_once(uuid, uuid, uuid, integer, text, uuid) TO authenticated;
 
@@ -116,5 +117,6 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.record_work_order_charge(uuid, uuid, uuid, text, numeric, integer, uuid) FROM PUBLIC, anon;
--- rpc-allowlist: invokerClientRpc
+-- rpc-authenticated-grant-allowed: record_work_order_charge
+-- rpc-allowlist: authenticatedPublicRpc
 GRANT EXECUTE ON FUNCTION public.record_work_order_charge(uuid, uuid, uuid, text, numeric, integer, uuid) TO authenticated;
