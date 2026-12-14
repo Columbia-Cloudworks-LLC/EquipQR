@@ -1,3 +1,5 @@
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
+import { downloadInventoryForOffline } from '@/features/offline-queue/services/offlineWorkDataDownload';
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -198,6 +200,10 @@ export function useInlineWorkOrderCostActions({
           for (const key of ['inventory', 'inventory-item', 'inventory-transactions']) {
             void queryClient.invalidateQueries({ queryKey: [key, currentOrganization.id] });
           }
+          // The saved inventory query is disabled and will not refetch on invalidation.
+          void downloadInventoryForOffline(queryClient, currentOrganization.id, user.id, {
+            isOrgAdmin: isOrgAdminRole(currentOrganization.userRole),
+          });
         }
         if (isEditing) {
           setCostValidationPhase('dirty');

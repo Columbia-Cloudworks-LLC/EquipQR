@@ -6,6 +6,11 @@ import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 import { isLaborCostRow } from '@/features/work-orders/utils/isLaborCostRow';
 import type { WorkOrderCost } from '@/features/work-orders/services/workOrderCostsService';
 
+const refreshStock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+vi.mock('@/features/offline-queue/services/offlineWorkDataDownload', () => ({
+  downloadInventoryForOffline: refreshStock,
+}));
+
 const mutateAsyncCreate = vi.fn();
 const adjustInventoryMutateAsync = vi.fn();
 const { pickerItems } = vi.hoisted(() => ({ pickerItems: vi.fn(() => ({
@@ -203,6 +208,9 @@ describe('Add Cost Item for parts consumers', () => {
       p_work_order_id: 'wo-1', p_item_id: 'filter-1', p_quantity: 1, p_unit_price_cents: 1250,
     })));
     expect(chargeRpc).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refreshStock).toHaveBeenCalledWith(
+      expect.anything(), 'org-1', 'user-1', { isOrgAdmin: false },
+    ));
     expect(mutateAsyncCreate).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Enter description...')).not.toBeInTheDocument();
