@@ -374,11 +374,11 @@ describe('offline replay of teams and inventory', () => {
       expect(mockAdjust).not.toHaveBeenCalled();
     });
 
-    it('keeps a rejected charge and holds completion until it syncs', async () => {
+    it.each(['completed', 'cancelled'] as const)('keeps a rejected charge and holds %s until it syncs', async (newStatus) => {
       const { queue, processor } = setup();
       queuePart(queue);
       queue.enqueue({ type: 'work_order_status', organizationId: ORG, userId: USER,
-        payload: { workOrderId: part.workOrderId, newStatus: 'completed', serverUpdatedAt: 'unknown' } });
+        payload: { workOrderId: part.workOrderId, newStatus, serverUpdatedAt: 'unknown' } });
       mockCharge.mockResolvedValueOnce({ error: new Error('Insufficient stock') });
       const result = await processor.processAll();
       expect(result.succeeded).toBe(0);

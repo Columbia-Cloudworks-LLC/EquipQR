@@ -936,7 +936,8 @@ export class OfflineQueueProcessor {
     replay: OfflineReplayContext,
   ): OfflineQueueItem | undefined {
     // A close locks charges. Don't let it jump a rejected part or labor line.
-    if (item.type === 'work_order_status' && item.payload.newStatus === 'completed') {
+    if (item.type === 'work_order_status' &&
+        (item.payload.newStatus === 'completed' || item.payload.newStatus === 'cancelled')) {
       const charge = this.queueService.getAll().find(entry =>
         (entry.type === 'work_order_part_use' || entry.type === 'work_order_labor') &&
         replay.resolveWorkOrderId(entry.payload.workOrderId) === replay.resolveWorkOrderId(item.payload.workOrderId),
