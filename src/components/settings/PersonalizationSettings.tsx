@@ -1,3 +1,4 @@
+import SidebarSwatches from './SidebarSwatches';
 
 import React from 'react';
 import { Label } from '@/components/ui/label';
@@ -10,6 +11,7 @@ const PersonalizationSettings = () => {
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+      <SidebarSwatches />
       <div className="space-y-2">
         <Label htmlFor="timezone" className="text-sm font-medium">Timezone</Label>
         <Select

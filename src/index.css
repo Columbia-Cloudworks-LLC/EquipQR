@@ -19,35 +19,27 @@
     --font-body: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
-    /* ============================================
-       Mission Control "NASA-punk" dark-only palette
-       Background luminance 0.00288 (#0a0a0a)
-       All foreground / accent tokens chosen to pass
-       WCAG AAA (>= 7:1) for normal text on background.
-       ============================================ */
-    --background: 0 0% 4%;        /* #0a0a0a */
-    --foreground: 0 0% 98%;       /* #fafafa — 19.7:1 */
-
-    --card: 0 0% 7%;              /* #121212 */
-    --card-foreground: 0 0% 98%;
-    --card-elevated: 0 0% 10%;    /* #1a1a1a */
-
-    --popover: 0 0% 7%;
-    --popover-foreground: 0 0% 98%;
-
-    --primary: 258 100% 81%;      /* #B79CFF — 8.8:1 */
-    --primary-foreground: 0 0% 4%;
+    /* Shop palette: steel #101214, slate #1b1e21, paper #f4f4f0, yellow #ffbf19. */
+    --background: 210 11.11% 7.06%;
+    --foreground: 60 15.38% 94.9%;
+    --card: 210 10% 11.76%;
+    --card-foreground: var(--foreground);
+    --card-elevated: 210 9% 15%;
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --primary: 43.3 100% 54.9%;
+    --primary-foreground: var(--background);
 
     --secondary: 240 5% 13%;      /* #1f1f23 */
-    --secondary-foreground: 0 0% 98%;
+    --secondary-foreground: var(--foreground);
 
     --muted: 240 5% 13%;          /* #1f1f23 */
     --muted-foreground: 240 4% 65%; /* #a1a1aa — 8.0:1 */
 
     --accent: 240 5% 13%;
-    --accent-foreground: 0 0% 98%;
+    --accent-foreground: var(--foreground);
 
-    /* Semantic color accents (AAA on #0a0a0a) */
+    /* Semantic color accents */
     --success: 145 80% 65%;       /* #5EEDA0 — 13.3:1 */
     --success-foreground: 0 0% 4%;
     --info: 213 100% 68%;         /* #5EA8FF — 8.1:1 */
@@ -86,7 +78,7 @@
 
     --border: 240 4% 16%;         /* #27272a — exact divider from SR */
     --input: 240 4% 16%;
-    --ring: 258 100% 81%;         /* neon focus ring per #635 contract */
+    --ring: var(--primary);         /* Match the primary action color. */
 
     /* Chart palette — bright accents tuned for dark grounds */
     --chart-1: 213 100% 68%;
@@ -117,8 +109,8 @@
     --shadow-elevation-4: 0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.45);
 
     /* Colored shadows for brand elements */
-    --shadow-primary: 0 4px 14px -3px hsl(258 100% 81% / 0.3);
-    --shadow-primary-lg: 0 10px 25px -5px hsl(258 100% 81% / 0.35);
+    --shadow-primary: 0 4px 14px -3px hsl(var(--primary) / 0.3);
+    --shadow-primary-lg: 0 10px 25px -5px hsl(var(--primary) / 0.35);
     --shadow-success: 0 4px 14px -3px hsl(145 80% 65% / 0.3);
     --shadow-warning: 0 4px 14px -3px hsl(42 100% 67% / 0.3);
     --shadow-destructive: 0 4px 14px -3px hsl(0 100% 76% / 0.3);
@@ -188,14 +180,14 @@
     --brand: var(--primary);
     --brand-foreground: var(--primary-foreground);
 
-    --sidebar-background: 0 0% 7%;        /* #121212 — matches card */
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-primary: 258 100% 81%;
-    --sidebar-primary-foreground: 0 0% 4%;
+    --sidebar-background: var(--card);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
     --sidebar-accent: 240 5% 13%;
-    --sidebar-accent-foreground: 0 0% 98%;
+    --sidebar-accent-foreground: var(--foreground);
     --sidebar-border: 240 4% 16%;         /* #27272a */
-    --sidebar-ring: 258 100% 81%;
+    --sidebar-ring: var(--primary);
 
     /* Construction border pattern */
     --construction-stripe-1: hsl(var(--warning));
@@ -748,14 +740,14 @@
   overflow: hidden !important;
   max-height: none !important;
   --background: 0 0% 7%;
-  --foreground: 0 0% 98%;
+  --foreground: 60 15.38% 94.9%;
   --muted: 240 5% 13%;
   --muted-foreground: 240 4% 65%;
-  --primary: 258 100% 81%;
+  --primary: 43.3 100% 54.9%;
   --primary-foreground: 0 0% 4%;
   --border: 240 4% 16%;
   --input: 240 4% 16%;
-  --ring: 258 100% 81%;
+  --ring: var(--primary);
   --info: 213 100% 68%;
   --info-foreground: 0 0% 4%;
   --success: 145 80% 65%;

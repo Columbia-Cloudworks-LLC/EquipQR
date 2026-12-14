@@ -31,7 +31,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { isLightColor } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
+import { resolveSidebarColor, sidebarInk } from "@/lib/sidebarColor";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSidebar } from "@/components/ui/sidebar-context";
@@ -98,33 +99,9 @@ const AppSidebar = () => {
     }
   };
 
-  // Get organization branding
-  const orgBackgroundColor = currentOrganization?.backgroundColor;
-  const hasCustomBranding = orgBackgroundColor && orgBackgroundColor !== '#ffffff';
-  const isLightBrand = hasCustomBranding ? isLightColor(orgBackgroundColor) : true;
-
-  // Dynamic styles for branded sidebar using CSS variables
-  const sidebarStyle = hasCustomBranding ? {
-    '--brand': orgBackgroundColor,
-    '--brand-foreground': isLightBrand ? '#1a1a1a' : '#ffffff',
-    backgroundColor: orgBackgroundColor,
-  } as React.CSSProperties : {};
-
-  const textColorClass = hasCustomBranding
-    ? 'text-brand-foreground'
-    : '';
-
-  const mutedTextColorClass = hasCustomBranding
-    ? (isLightBrand ? 'text-brand-foreground/70' : 'text-brand-foreground/70')
-    : '';
-
-  const hoverBackgroundClass = hasCustomBranding
-    ? (isLightBrand ? 'hover:bg-brand-foreground/10' : 'hover:bg-brand-foreground/20')
-    : '';
-
-  const activeBackgroundClass = hasCustomBranding
-    ? (isLightBrand ? 'bg-brand-foreground/15' : 'bg-brand-foreground/25')
-    : '';
+  const { user } = useAuth();
+  const color = resolveSidebarColor(user?.user_metadata?.sidebar_color, currentOrganization?.backgroundColor);
+  const highlight = { backgroundColor: color, color: sidebarInk(color) };
 
   const isAdmin =
     currentOrganization?.userRole === 'owner' ||
@@ -141,17 +118,13 @@ const AppSidebar = () => {
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
           asChild
+          style={isActive ? highlight : undefined}
           className={cn(
             "text-sm transition-colors duration-fast",
-            textColorClass,
-            hasCustomBranding ? '' : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-            hoverBackgroundClass,
-            isActive && hasCustomBranding ? activeBackgroundClass : '',
-            isActive && hasCustomBranding ? 'font-medium' : '',
-            isActive && !hasCustomBranding ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground border-l-2 border-l-sidebar-primary rounded-l-none' : ''
+            isActive && "font-semibold ring-1 ring-inset ring-current/20"
           )}
         >
-          <Link to={item.url} onClick={handleNavClick}>
+          <Link aria-current={isActive ? "page" : undefined} to={item.url} onClick={handleNavClick}>
             <item.icon className="h-4 w-4" />
             <span>{item.title}</span>
           </Link>
@@ -175,11 +148,10 @@ const AppSidebar = () => {
     <Sidebar variant="inset">
       <div
         className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow"
-        style={sidebarStyle}
       >
-        <SidebarHeader className="p-3 sm:p-4">
-          <div className={cn("flex items-center gap-2 px-1 sm:px-2 py-1 sm:py-2", textColorClass)}>
-            <Logo size="sm" />
+        <SidebarHeader className="p-3 sm:p-4" style={highlight}>
+          <div className="flex items-center gap-2 px-1 py-1 sm:px-2 sm:py-2">
+            <Logo size="sm" title="" className="[&_*]:fill-current" />
             <span className="font-semibold text-base sm:text-lg">EquipQR</span>
           </div>
         </SidebarHeader>
@@ -189,10 +161,7 @@ const AppSidebar = () => {
             <React.Fragment key={group.label}>
               {idx > 0 && <Separator className="mx-1 my-1 opacity-30" />}
               <SidebarGroup>
-                <SidebarGroupLabel className={cn(
-                  "text-[10px] uppercase tracking-widest font-semibold",
-                  mutedTextColorClass || "text-sidebar-foreground/50"
-                )}>
+                <SidebarGroupLabel className="text-[10px] uppercase tracking-widest font-semibold text-muted-foreground">
                   {group.label}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
