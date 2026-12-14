@@ -1,5 +1,6 @@
 
 import React from 'react';
+import Logo from '@/components/ui/Logo';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useSidebar } from '@/components/ui/sidebar-context';
 import { Separator } from '@/components/ui/separator';
@@ -24,11 +25,7 @@ const TopBar: React.FC = () => {
           aria-label="Open sidebar"
           className="-ml-1 h-8 w-8 p-1 shrink-0 sm:hidden"
         >
-          <img
-            src="/images/brand/icons/EquipQR-Icon-Purple-Small.png"
-            alt="EquipQR"
-            className="h-6 w-6"
-          />
+          <Logo size="sm" title="" className="text-primary [&_*]:fill-current" />
         </Button>
         <SidebarTrigger className="-ml-1 shrink-0 hidden sm:inline-flex" />
         <Separator orientation="vertical" className="mr-2 h-4 hidden sm:block border-border" />
