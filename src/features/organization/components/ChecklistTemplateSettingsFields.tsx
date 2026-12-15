@@ -88,11 +88,11 @@ export function ChecklistTemplateSettingsFields({
                 <div className="flex items-center gap-2">
                   <Input
                     id="intervalValue"
-                    type="number"
+                    type="number" inputMode="numeric"
                     min={1}
                     value={intervalValue ?? ''}
                     onChange={(e) => {
-                      const val = e.target.value ? parseInt(e.target.value, 10) : null;
+                      const val = e.target.value ? e.target.valueAsNumber : null;
                       onIntervalValueChange(val);
                     }}
                     placeholder="e.g. 90"

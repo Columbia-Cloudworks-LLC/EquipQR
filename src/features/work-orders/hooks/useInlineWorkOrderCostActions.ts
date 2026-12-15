@@ -1,3 +1,4 @@
+import { parseCostDecimal } from '@/features/work-orders/utils/workOrderCostFormatters';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { downloadInventoryForOffline } from '@/features/offline-queue/services/offlineWorkDataDownload';
 import { useCallback, useState } from 'react';
@@ -262,9 +263,9 @@ export function useInlineWorkOrderCostActions({
   );
 
   const handleConfirmLabor = useCallback(async () => {
-    const hours = Number(laborHours);
-    const rate = Number(laborRate);
-    if (!Number.isFinite(hours) || hours <= 0 || hours !== Number(hours.toFixed(2))) {
+    const hours = parseCostDecimal(laborHours);
+    const rate = parseCostDecimal(laborRate);
+    if (hours === null || hours <= 0) {
       toast({
         title: 'Invalid hours',
         description: 'Enter positive hours with up to two decimal places.',
@@ -272,7 +273,7 @@ export function useInlineWorkOrderCostActions({
       });
       return;
     }
-    if (!laborRate.trim() || !Number.isFinite(rate) || rate < 0 || rate !== Number(rate.toFixed(2))) {
+    if (rate === null) {
       toast({
         title: 'Invalid rate',
         description: 'Enter a rate of zero or more with up to two decimal places.',

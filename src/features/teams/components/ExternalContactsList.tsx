@@ -314,6 +314,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                 <Label htmlFor="contact-phone">Phone</Label>
                 <Input
                   id="contact-phone"
+                  type="tel"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="(555) 123-4567"

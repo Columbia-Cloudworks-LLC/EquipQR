@@ -65,7 +65,7 @@ function AddIdentifierDialogBody({
           Part Number <span className="text-destructive">*</span>
         </Label>
         <Input
-          id="identifier-value"
+          id="identifier-value" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           placeholder="e.g., CAT-1R-0750, WIX 51773"
           value={identifierValue}
           onChange={(e) => onIdentifierValueChange(e.target.value)}

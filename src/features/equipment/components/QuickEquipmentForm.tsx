@@ -232,7 +232,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
           <div className="space-y-2">
             <Label htmlFor="serial_number">Serial Number *</Label>
             <Input
-              id="serial_number"
+              id="serial_number" autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder="Enter serial number"
               {...form.register('serial_number')}
               disabled={isSubmitting}
@@ -252,9 +252,10 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
               id="working_hours"
               type="number"
               min="0"
-              step="0.1"
+              inputMode="decimal"
+              step="any"
               placeholder="e.g., 1250.5"
-              {...form.register('working_hours', { valueAsNumber: true })}
+              {...form.register('working_hours', { setValueAs: (raw: string) => raw == null || raw === '' ? null : Number(raw) })}
               disabled={isSubmitting}
             />
             {errors.working_hours && (

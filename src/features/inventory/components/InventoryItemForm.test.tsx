@@ -179,6 +179,17 @@ describe('InventoryItemForm', () => {
     expect(screen.getByRole('button', { name: /use my current location/i })).toBeInTheDocument();
   });
 
+  it('lets users clear starting stock and replace the threshold without restoring defaults', () => {
+    render(<InventoryItemForm open onClose={vi.fn()} editingItem={null} />);
+    for (const label of [/quantity on hand/i, /low stock threshold/i]) {
+      const input = screen.getByLabelText(label);
+      fireEvent.change(input, { target: { value: '' } });
+      expect(input).toHaveDisplayValue('');
+      fireEvent.change(input, { target: { value: '12' } });
+      expect(input).toHaveDisplayValue('12');
+    }
+  });
+
   it('includes structured storage address fields in submitted form data', async () => {
     const { useCreateInventoryItem } = await import('@/features/inventory/hooks/useInventory');
     const mutateAsync = vi.fn().mockResolvedValue({ id: 'new-item-1' });

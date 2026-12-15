@@ -62,7 +62,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
 
       {hasError ? (
         <p className="text-sm text-destructive" role="alert">
-          All cost items must have a description and valid quantities/prices
+          Enter a description and valid quantities and prices. Quantities must be positive. Prices can be zero. Use up to two decimal places.
         </p>
       ) : null}
 

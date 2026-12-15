@@ -22,13 +22,13 @@ export function useInventoryItemAdjustQuantity({
   const [showAdjustDialog, setShowAdjustDialog] = useState(false);
   const [showAddInput, setShowAddInput] = useState(false);
   const [showSubtractInput, setShowSubtractInput] = useState(false);
-  const [adjustmentAmount, setAdjustmentAmount] = useState(1);
+  const [adjustmentAmount, setAdjustmentAmount] = useState('1');
   const [adjustReason, setAdjustReason] = useState('');
 
   const resetAdjustDialog = () => {
     setShowAddInput(false);
     setShowSubtractInput(false);
-    setAdjustmentAmount(1);
+    setAdjustmentAmount('1');
     setAdjustReason('');
   };
 
@@ -63,24 +63,25 @@ export function useInventoryItemAdjustQuantity({
   const handleShowAddMore = () => {
     setShowAddInput(true);
     setShowSubtractInput(false);
-    setAdjustmentAmount(1);
+    setAdjustmentAmount('1');
   };
 
   const handleShowTakeMore = () => {
     setShowSubtractInput(true);
     setShowAddInput(false);
-    setAdjustmentAmount(1);
+    setAdjustmentAmount('1');
   };
 
   const handleCancelInput = () => {
     setShowAddInput(false);
     setShowSubtractInput(false);
-    setAdjustmentAmount(1);
+    setAdjustmentAmount('1');
   };
 
   const handleSubmitMore = () => {
-    if (adjustmentAmount <= 0) return;
-    const delta = showAddInput ? adjustmentAmount : -adjustmentAmount;
+    const amount = Number(adjustmentAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    const delta = showAddInput ? amount : -amount;
     handleAdjustQuantity(delta);
   };
 

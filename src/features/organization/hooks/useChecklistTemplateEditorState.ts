@@ -171,7 +171,7 @@ export function useChecklistTemplateEditorState({
       return undefined;
     }
 
-    if (intervalEnabled && (!intervalValue || intervalValue < 1)) {
+    if (intervalEnabled && (!intervalValue || intervalValue < 1 || !Number.isSafeInteger(intervalValue))) {
       setIntervalError('Enter a value of 1 or greater');
       return undefined;
     }

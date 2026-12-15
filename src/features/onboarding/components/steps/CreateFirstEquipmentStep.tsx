@@ -147,7 +147,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
         <div className="space-y-2">
           <Label htmlFor="onboarding-serial">Serial Number *</Label>
           <Input
-            id="onboarding-serial"
+            id="onboarding-serial" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             value={serialNumber}
             onChange={(e) => setSerialNumber(e.target.value)}
           />

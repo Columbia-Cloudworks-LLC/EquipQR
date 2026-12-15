@@ -661,7 +661,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                           serviceHoursDraft ?? (enteredServiceHours != null ? String(enteredServiceHours) : '')
                         }
                         onChange={(e) => {
-                          const raw = e.target.value.trim();
+                          const raw = e.target.value.trim().replace(',', '.');
                           // Ignore keystrokes that cannot become a reading (letters, a second ".", "-").
                           if (!SERVICE_HOURS_INPUT_PATTERN.test(raw)) return;
                           setServiceHoursDraft(raw);

@@ -45,7 +45,8 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [quantity, setQuantity] = useState(1);
+  const [quantityDraft, setQuantity] = useState('1');
+  const quantity = Number(quantityDraft);
   const [sortBy, setSortBy] = useState<SortOption>('default');
 
   const { items: compatibleItems, isLoading, isOfflineFallback, isError } = useWorkOrderPartPickerItems(
@@ -97,7 +98,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     ? filteredAndSortedItems.find(item => item.id === selectedItemId)
     : null;
 
-  const canAdd = !!selectedItem && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
+  const canAdd = !!selectedItem && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
   const handleSelect = () => {
     if (!canAdd) return;
     const unitCost = selectedItem.default_unit_cost
@@ -106,14 +107,14 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     onSelect(selectedItem.id, quantity, unitCost);
     // Reset state
     setSelectedItemId(null);
-    setQuantity(1);
+    setQuantity('1');
     setSearchTerm('');
     onClose();
   };
 
   const handleCancel = () => {
     setSelectedItemId(null);
-    setQuantity(1);
+    setQuantity('1');
     setSearchTerm('');
     setSortBy('default');
     onClose();
@@ -220,7 +221,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                     disabled={item.quantity_on_hand < 1}
                     onChange={() => {
                       setSelectedItemId(item.id);
-                      setQuantity(1);
+                      setQuantity('1');
                     }}
                   />
                   <span className="min-w-0 flex-1 break-words">
@@ -256,7 +257,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="truncate font-medium">{selectedItem.name}</p>
-                {selectedItem.default_unit_cost != null && (
+                {canAdd && selectedItem.default_unit_cost != null && (
                   <p className="text-sm text-muted-foreground">
                     Estimated cost ${(quantity * Number(selectedItem.default_unit_cost)).toFixed(2)}
                   </p>
@@ -269,11 +270,17 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                 inputMode="numeric"
                 min={1}
                 max={selectedItem.quantity_on_hand}
-                value={quantity}
-                onChange={event => setQuantity(Math.max(1, Math.min(parseInt(event.target.value, 10) || 1, selectedItem.quantity_on_hand)))}
+                aria-invalid={!canAdd}
+                value={quantityDraft}
+                onChange={event => setQuantity(event.target.value)}
                 className="w-20 shrink-0"
               />
             </div>
+          )}
+          {selectedItem && !canAdd && (
+            <p role="alert" className="text-sm text-destructive">
+              Enter a whole quantity from 1 to {selectedItem.quantity_on_hand}.
+            </p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {onAddCustom && (

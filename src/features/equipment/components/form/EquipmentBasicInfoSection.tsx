@@ -171,7 +171,7 @@ const EquipmentBasicInfoSection: React.FC<EquipmentBasicInfoSectionProps> = ({
             <FormItem>
               <FormLabel>Serial Number *</FormLabel>
               <FormControl>
-                <Input placeholder="e.g., 12345678" {...field} />
+                <Input placeholder="e.g., 12345678" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...field} />
               </FormControl>
               <FormMessage />
               {duplicateMatch && (

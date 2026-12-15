@@ -64,6 +64,7 @@ export function PublicFormFieldInput({
       <Input
         id={fieldId}
         type={inputType === 'number' ? 'number' : inputType === 'date' ? 'date' : 'text'}
+        step={inputType === 'number' ? 'any' : undefined}
         inputMode={inputType === 'number' ? 'decimal' : undefined}
         value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
         onChange={(e) =>

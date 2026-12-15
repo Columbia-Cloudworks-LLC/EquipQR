@@ -108,7 +108,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
   userDisplayName,
   requestAttachTrigger,
 }) => {
-  const [machineHours, setMachineHours] = useState<number>(0);
+  const [machineHours, setMachineHours] = useState('');
   const [isPrivate, setIsPrivate] = useState<boolean>(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -244,12 +244,12 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
       await onSubmit({
         content: value.trim(),
         images: attachedImages,
-        machineHours: showMachineHours ? machineHours : undefined,
+        machineHours: showMachineHours ? Number(machineHours) : undefined,
         isPrivate: showPrivateToggle ? isPrivate : undefined,
       });
       
       // Reset form after successful submit
-      setMachineHours(0);
+      setMachineHours('');
       setIsPrivate(false);
     } catch (error) {
       // Error handling is done by parent component
@@ -276,6 +276,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
   }, [value]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.currentTarget.form?.requestSubmit();
@@ -384,10 +385,10 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
                 type="number"
                 inputMode="decimal"
                 min="0"
-                step="0.5"
+                step="any"
                 placeholder="0.0"
-                value={machineHours || ''}
-                onChange={(e) => setMachineHours(parseFloat(e.target.value) || 0)}
+                value={machineHours}
+                onChange={(e) => setMachineHours(e.target.value)}
                 disabled={isBusy}
                 className="h-8 w-20"
               />

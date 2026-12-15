@@ -8,8 +8,12 @@ export function formatWorkOrderCostCurrency(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
-export function parseUnitPriceDollarsToCents(value: string): number {
-  return Math.round((parseFloat(value) || 0) * 100);
+/** Keyboard decimal separators are locale-dependent. Never round an unfinished edit. */
+export function parseCostDecimal(value: string): number | null {
+  const raw = value.trim().replace(',', '.');
+  if (!/^(?:[0-9]+(?:[.][0-9]{0,2})?|[.][0-9]{1,2})$/.test(raw)) return null;
+  const amount = Number(raw);
+  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
 }
 
 export function calculateWorkOrderCostsSubtotal(

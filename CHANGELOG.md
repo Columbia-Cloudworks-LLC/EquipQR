@@ -19,6 +19,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Data entry** — Clear and retype hours, prices and stock quantities without the previous digit snapping back. Labor and cost fields accept a decimal point or comma.
+
 - **Parts and stock** — New part charges and their stock deductions save together. Retrying a stock change after a lost connection reuses its original request ID.
 - **Pending photos** — Sign out without losing photos attached to pending changes. Return to the same account and browser to resume sync.
 

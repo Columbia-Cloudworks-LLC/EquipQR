@@ -135,6 +135,7 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       commitText();
@@ -213,6 +214,8 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
       <Input
         ref={inputRef}
         type={type === 'number' ? 'number' : 'text'}
+        step={type === 'number' ? 'any' : undefined}
+        inputMode={type === 'number' ? 'decimal' : undefined}
         value={editValue}
         onChange={(e) => setEditValue(e.target.value)}
         onKeyDown={handleKeyDown}
