@@ -771,3 +771,12 @@
 .gm-style .gm-ui-hover-effect:hover {
   opacity: 1 !important;
 }
+/* Keep compact editors readable and avoid focus zoom on touch devices. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [data-input-otp]),
+  textarea,
+  select,
+  .gmp-autocomplete-container gmp-place-autocomplete input {
+    font-size: max(16px, 1rem) !important;
+  }
+}

@@ -154,6 +154,7 @@ const AutocompleteInput = React.forwardRef<HTMLInputElement, AutocompleteInputPr
     }
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       // Handle Escape even when dropdown is closed
       if (e.key === 'Escape' && open) {
         e.preventDefault()

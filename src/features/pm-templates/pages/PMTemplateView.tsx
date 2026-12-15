@@ -46,7 +46,9 @@ const PMTemplateView: React.FC = () => {
 
   const [expanded, setExpanded] = useState<string[]>([]);
   const [includeHandwriting, setIncludeHandwriting] = useState(false);
-  const [linesPerItem, setLinesPerItem] = useState(5);
+  const [lineDraft, setLineDraft] = useState('5');
+  const linesPerItem = Number(lineDraft);
+  const invalidLines = includeHandwriting && (!Number.isInteger(linesPerItem) || linesPerItem < 1 || linesPerItem > 10);
 
   // Compatibility rules state
   const { data: savedRules = [], isLoading: isLoadingRules } = usePMTemplateCompatibilityRules(templateId);
@@ -247,15 +249,17 @@ const PMTemplateView: React.FC = () => {
                   {includeHandwriting && (
                     <div className="flex items-center gap-2">
                       <Label htmlFor="lines-per-item" className="text-sm whitespace-nowrap">
-                        Lines per item:
+                        Lines per item (1–10)
                       </Label>
                       <Input
                         id="lines-per-item"
                         type="number"
                         min={1}
                         max={10}
-                        value={linesPerItem}
-                        onChange={(e) => setLinesPerItem(Math.max(1, Math.min(10, parseInt(e.target.value) || 5)))}
+                        inputMode="numeric"
+                        aria-invalid={invalidLines}
+                        value={lineDraft}
+                        onChange={(e) => setLineDraft(e.target.value)}
                         className="w-20"
                       />
                     </div>
@@ -270,7 +274,7 @@ const PMTemplateView: React.FC = () => {
                       <Copy className="mr-2 h-4 w-4" />
                       Clone Template
                     </Button>
-                    <Button variant="outline" onClick={onDownloadPDF}>
+                    <Button variant="outline" onClick={onDownloadPDF} disabled={invalidLines}>
                       <Download className="mr-2 h-4 w-4" />
                       Download PDF
                     </Button>

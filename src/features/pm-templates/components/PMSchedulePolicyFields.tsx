@@ -81,11 +81,11 @@ export function PMSchedulePolicyFields({
             <div className="flex items-center gap-2">
               <Input
                 id={intervalValueId}
-                type="number"
+                type="number" inputMode="numeric"
                 min={1}
                 value={value.intervalValue ?? ''}
                 onChange={(e) => {
-                  const parsed = e.target.value ? parseInt(e.target.value, 10) : null;
+                  const parsed = e.target.value ? e.target.valueAsNumber : null;
                   onChange({ ...value, intervalValue: parsed });
                 }}
                 placeholder="e.g. 90"

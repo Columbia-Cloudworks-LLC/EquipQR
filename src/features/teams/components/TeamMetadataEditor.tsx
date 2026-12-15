@@ -145,7 +145,7 @@ const TeamMetadataEditor: React.FC<TeamMetadataEditorProps> = ({
       updates.location_lng = null;
     }
 
-    if (pmScheduleForm.mode === 'custom' && (!pmScheduleForm.intervalValue || pmScheduleForm.intervalValue < 1)) {
+    if (pmScheduleForm.mode === 'custom' && (!pmScheduleForm.intervalValue || pmScheduleForm.intervalValue < 1 || !Number.isSafeInteger(pmScheduleForm.intervalValue))) {
       setPmScheduleError('Enter a value of 1 or greater');
       return;
     }

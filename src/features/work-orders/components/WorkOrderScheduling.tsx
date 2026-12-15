@@ -100,7 +100,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
       setValue('estimatedHours', null);
     } else {
       const numValue = parseFloat(value);
-      if (!isNaN(numValue) && numValue >= 0 && numValue <= 10000) {
+      if (Number.isFinite(numValue)) {
         setValue('estimatedHours', numValue);
       }
     }
@@ -178,10 +178,10 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
               inputMode="decimal"
               min="0"
               max="10000"
-              step="0.5"
+              step="any"
               placeholder="2.5"
               className="pr-12"
-              value={values.estimatedHours != null ? values.estimatedHours.toString() : ''}
+              value={values.estimatedHours ?? ''}
               onChange={handleEstimatedHoursChange}
             />
             <span

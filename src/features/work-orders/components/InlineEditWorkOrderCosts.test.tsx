@@ -330,7 +330,11 @@ describe('InlineEditWorkOrderCosts labor preset', () => {
         <InlineEditWorkOrderCosts costs={[]} workOrderId="wo-1" equipmentIds={['eq-1']} canEdit compactMobile />,
       );
       await user.click(screen.getByRole('button', { name: /add labor/i }));
-      await user.type(screen.getByLabelText(/^hours$/i), '1.25');
+      const hours = screen.getByLabelText(/^hours$/i);
+      await user.type(hours, '1');
+      await user.keyboard('{Backspace}');
+      expect(hours).toHaveDisplayValue('');
+      await user.type(hours, '1,25');
       await user.type(screen.getByLabelText(/hourly rate/i), '85.50');
       await user.click(screen.getByRole('button', { name: /save labor/i }));
       expect(chargeRpc).not.toHaveBeenCalled();
@@ -450,6 +454,28 @@ describe('InlineEditWorkOrderCosts mobile edit UX', () => {
     await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(/valid quantities/i);
+  });
+
+  it('allows clearing a default quantity and replacing it with fractional hours', async () => {
+    const user = userEvent.setup();
+    await enterMobileCostEditMode(user);
+    const quantity = screen.getByPlaceholderText('Qty');
+    await user.clear(quantity);
+    expect(quantity).toHaveDisplayValue('');
+    await user.type(screen.getByPlaceholderText('Enter description...'), 'Labor');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(mutateAsyncCreate).not.toHaveBeenCalled();
+    await user.type(quantity, '0.75');
+    expect(quantity).toHaveDisplayValue('0.75');
+    const price = screen.getByPlaceholderText('0.00');
+    await user.clear(price);
+    expect(price).toHaveDisplayValue('');
+    await user.type(price, '12.50');
+    expect(screen.getAllByText(/9[.]38/).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(mutateAsyncCreate).toHaveBeenCalledWith(expect.objectContaining({
+      quantity: 0.75, unit_price_cents: 1250,
+    })));
   });
 
   it('shows validation after first field interaction while still invalid', async () => {

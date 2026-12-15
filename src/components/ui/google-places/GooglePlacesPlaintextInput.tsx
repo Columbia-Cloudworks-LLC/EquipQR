@@ -33,7 +33,7 @@ export function GooglePlacesPlaintextInput({
         onChange={onChange}
         onBlur={onBlur}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') onEnter();
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) onEnter();
         }}
         placeholder={placeholder}
         disabled={disabled}

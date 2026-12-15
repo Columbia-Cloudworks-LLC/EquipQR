@@ -114,6 +114,7 @@ export function useGooglePlacesEdgeAutocomplete({
       inputValue: string,
       setInputValue: (value: string) => void,
     ) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (!showDropdown || predictions.length === 0) {
         if (e.key === 'Enter' && inputValue.trim()) {
           onPlaceSelectRef.current(createManualPlaceData(inputValue.trim()));

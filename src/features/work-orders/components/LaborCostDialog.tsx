@@ -50,10 +50,8 @@ export function LaborCostDialog({
             <Label htmlFor="labor-hours">Hours</Label>
             <Input
               id="labor-hours"
-              type="number"
+              type="text"
               inputMode="decimal"
-              min={0}
-              step="0.25"
               value={laborHours}
               onChange={(e) => onLaborHoursChange(e.target.value)}
               disabled={isPending}
@@ -63,10 +61,8 @@ export function LaborCostDialog({
             <Label htmlFor="labor-rate">Hourly rate (USD)</Label>
             <Input
               id="labor-rate"
-              type="number"
+              type="text"
               inputMode="decimal"
-              min={0}
-              step="0.01"
               value={laborRate}
               onChange={(e) => onLaborRateChange(e.target.value)}
               disabled={isPending}

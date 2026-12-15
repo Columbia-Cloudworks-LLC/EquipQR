@@ -90,7 +90,7 @@ export function ChecklistTemplateSections({
             value={inlineSectionName}
             onChange={(e) => onInlineSectionNameChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') onConfirmInlineAddSection();
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) onConfirmInlineAddSection();
               if (e.key === 'Escape') onCancelInlineAddSection();
             }}
             placeholder="New section name"

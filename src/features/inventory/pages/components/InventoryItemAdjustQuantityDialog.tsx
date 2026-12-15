@@ -21,11 +21,11 @@ type InventoryItemAdjustQuantityDialogProps = {
   currentQuantity: number;
   showAddInput: boolean;
   showSubtractInput: boolean;
-  adjustmentAmount: number;
+  adjustmentAmount: string;
   adjustReason: string;
   isPending: boolean;
   outlineSecondaryClass: string;
-  onAdjustmentAmountChange: (value: number) => void;
+  onAdjustmentAmountChange: (value: string) => void;
   onAdjustReasonChange: (value: string) => void;
   onQuickAdd: () => void;
   onQuickTake: () => void;
@@ -58,6 +58,8 @@ export function InventoryItemAdjustQuantityDialog({
   const addInputRef = useMountFocus<HTMLInputElement>(showAddInput);
   const subtractInputRef = useMountFocus<HTMLInputElement>(showSubtractInput);
 
+  const amount = Number(adjustmentAmount);
+  const invalidAmount = !Number.isSafeInteger(amount) || amount <= 0;
   const content = (
     <div
       className={cn(
@@ -80,16 +82,18 @@ export function InventoryItemAdjustQuantityDialog({
               <Input
                 ref={addInputRef}
                 type="number"
+                inputMode="numeric"
                 min="1"
+                aria-invalid={invalidAmount}
                 value={adjustmentAmount}
-                onChange={(e) => onAdjustmentAmountChange(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => onAdjustmentAmountChange(e.target.value)}
                 placeholder="Enter amount to add"
               />
               <div className="flex gap-2">
                 <Button variant="outline" onClick={onCancelInput} className="flex-1">
                   Cancel
                 </Button>
-                <Button onClick={onSubmitMore} disabled={adjustmentAmount <= 0 || isPending} className="flex-1">
+                <Button onClick={onSubmitMore} disabled={invalidAmount || isPending} className="flex-1">
                   {isPending ? 'Adding...' : 'Add'}
                 </Button>
               </div>
@@ -117,16 +121,18 @@ export function InventoryItemAdjustQuantityDialog({
               <Input
                 ref={subtractInputRef}
                 type="number"
+                inputMode="numeric"
                 min="1"
+                aria-invalid={invalidAmount}
                 value={adjustmentAmount}
-                onChange={(e) => onAdjustmentAmountChange(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => onAdjustmentAmountChange(e.target.value)}
                 placeholder="Enter amount to take"
               />
               <div className="flex gap-2">
                 <Button variant="outline" onClick={onCancelInput} className="flex-1">
                   Cancel
                 </Button>
-                <Button onClick={onSubmitMore} disabled={adjustmentAmount <= 0 || isPending} className="flex-1">
+                <Button onClick={onSubmitMore} disabled={invalidAmount || isPending} className="flex-1">
                   {isPending ? 'Taking...' : 'Take'}
                 </Button>
               </div>

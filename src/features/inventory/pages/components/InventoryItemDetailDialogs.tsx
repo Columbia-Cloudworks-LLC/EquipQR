@@ -45,8 +45,8 @@ type InventoryItemDetailDialogsProps = {
     handleAdjustOpenChange: (open: boolean) => void;
     showAddInput: boolean;
     showSubtractInput: boolean;
-    adjustmentAmount: number;
-    setAdjustmentAmount: (value: number) => void;
+    adjustmentAmount: string;
+    setAdjustmentAmount: (value: string) => void;
     adjustReason: string;
     setAdjustReason: (value: string) => void;
     handleQuickAdd: () => void;

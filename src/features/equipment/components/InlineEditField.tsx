@@ -146,6 +146,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const isPlainEnter = e.key === 'Enter' && type !== 'textarea';
     // Enter adds a line in a textarea, so Ctrl/Cmd+Enter saves there.
     const isModifiedEnter = e.key === 'Enter' && (e.metaKey || e.ctrlKey);
