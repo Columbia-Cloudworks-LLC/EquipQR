@@ -20,6 +20,7 @@ export const FleetVisualizationFeature = lazy(() => import('@/pages/features/Fle
 export const CustomerCRMFeature = lazy(() => import('@/pages/features/CustomerCRM'));
 export const MobileFirstDesignFeature = lazy(() => import('@/pages/features/MobileFirstDesign'));
 
+export const ReviewEstimate = lazy(() => import('@/features/work-orders/commercial/ReviewEstimate'));
 export const EquipmentQRScan = lazy(() => import('@/features/equipment/passport/EquipmentTagPage'));
 export const InventoryQRRedirect = lazy(() => import('@/pages/InventoryQRRedirect'));
 export const WorkOrderQRRedirect = lazy(() => import('@/pages/WorkOrderQRRedirect'));

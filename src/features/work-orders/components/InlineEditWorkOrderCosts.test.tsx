@@ -6,6 +6,9 @@ import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 import { isLaborCostRow } from '@/features/work-orders/utils/isLaborCostRow';
 import type { WorkOrderCost } from '@/features/work-orders/services/workOrderCostsService';
 
+const priceTiers = vi.hoisted(() => vi.fn<() => { data: { from: number; bps: number }[] }>(() => ({ data: [] })));
+vi.mock('../commercial/api', () => ({ usePricing: priceTiers }));
+
 const refreshStock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 vi.mock('@/features/offline-queue/services/offlineWorkDataDownload', () => ({
   downloadInventoryForOffline: refreshStock,
@@ -191,6 +194,23 @@ describe('Add Cost Item for parts consumers', () => {
     mockUseInventoryAccess.mockReturnValue({
       canView: true, canEdit: false, isPartsManager: false, isPartsConsumer: true, isLoading: false,
     });
+  });
+
+  it('passes the marked-up unit price to the inventory charge exactly once', async () => {
+    priceTiers.mockReturnValue({ data: [{ from: 0, bps: 2500 }, { from: 1250, bps: 1250 }] });
+    try {
+      const user = userEvent.setup();
+      render(<InlineEditWorkOrderCosts {...props} />);
+      await user.click(screen.getByRole('button', { name: 'Add Cost Item' }));
+      await user.click(screen.getByRole('radio', { name: /oil filter/i }));
+      expect(screen.getByText(/Charge \$14.06 · 12.5% markup/)).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Add to Work Order' }));
+      await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
+        p_item_id: 'filter-1', p_unit_price_cents: 1406,
+      })));
+    } finally {
+      priceTiers.mockReturnValue({ data: [] });
+    }
   });
 
   it('shows the machine-specific picker first and saves the selected part without an empty row', async () => {

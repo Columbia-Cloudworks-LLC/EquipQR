@@ -95,6 +95,12 @@ describe('App', () => {
     expect(screen.getByText('Navigating to /dashboard/equipment/test-equipment')).toBeInTheDocument();
   });
 
+  it('renders a customer estimate without the signed-in dashboard', () => {
+    renderApp(['/estimate']);
+    expect(screen.getByText('Review estimate')).toBeInTheDocument();
+    expect(screen.queryByText('TopBar')).not.toBeInTheDocument();
+  });
+
   it('renders lean equipment QR scan route outside the dashboard shell', () => {
     renderApp(['/qr/equipment/test-equipment']);
     expect(screen.getByText('Equipment QR Scan')).toBeInTheDocument();

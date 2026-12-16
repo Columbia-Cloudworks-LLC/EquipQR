@@ -17,6 +17,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Repair estimates** — Share a link by text or email. Customers can review the items and sign on their phone. Each signed revision stays on the ticket.
+- **Core returns** — See overdue cores and outstanding credits in Work Orders. Track each part until the vendor credits you.
+- **Parts pricing** — Set markups by unit cost and preview the price before adding a part from inventory.
+
 - **Automatic PM drafts** — Owners and admins can review a work order when a machine reaches a calendar or engine-hour limit. Pause or change the schedule from Equipment.
 - **Labor timer** — Start, pause and resume on the work order. Review hours and rate before saving a labor charge, including offline.
 - **Open repairs** — Scans and work orders show other tickets, flagged PM items and failed operator checks on the same machine.

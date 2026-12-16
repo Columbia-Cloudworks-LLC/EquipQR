@@ -1,3 +1,4 @@
+import { pricingQuery } from '@/features/work-orders/commercial/api';
 /**
  * Background download of work orders and inventory for offline use. Called
  * together with the equipment download (useOfflineEquipmentDownload).
@@ -217,6 +218,8 @@ export async function downloadInventoryForOffline(
     ]);
     if (!isStillWanted()) return false;
 
+    // A missing pricing response must not discard a successful inventory download.
+    void queryClient.prefetchQuery(pricingQuery(organizationId));
     queryClient.setQueryData(offlineSavedKeys.inventoryList(organizationId), items);
     queryClient.setQueryData(inventoryKeys.metadata(organizationId), metadata);
     for (const item of items) {

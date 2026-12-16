@@ -71,6 +71,16 @@ describe('attachOfflineReadCache', () => {
     setActivePersistenceScope(null);
   });
 
+  it('saves price tiers for offline charges but never the signed repair scope', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    queryClient.setQueryData(['repair-desk', 'org-1', 'wo-1'], { signer: 'Example' });
+    await flush();
+    expect(store.size).toBe(0);
+    queryClient.setQueryData(['parts-pricing', 'org-1'], [{ from: 0, bps: 2500 }]);
+    await flush();
+    expect(store.size).toBe(1);
+  });
+
   it('saves a successful field-critical read under the active user and organization', async () => {
     setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
 

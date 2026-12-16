@@ -1,3 +1,4 @@
+import { PartsDesk } from '../commercial/PartsDesk';
 import { WorkOrderAgenda } from '@/features/work-orders/calendar/WorkOrderAgenda';
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
@@ -450,6 +451,7 @@ const WorkOrders = () => {
           }
         />
 
+        {canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
         {canDeleteWorkOrders && currentOrganization && <DraftInbox key={currentOrganization.id} org={currentOrganization.id} />}
 
         {isSingleUserOrg && (

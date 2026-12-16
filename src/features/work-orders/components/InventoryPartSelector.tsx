@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { usePricing } from '../commercial/api';
+import { money, sellingPrice } from '../commercial/pricing';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useWorkOrderPartPickerItems } from '@/features/inventory/hooks/useInventory';
@@ -98,13 +100,14 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     ? filteredAndSortedItems.find(item => item.id === selectedItemId)
     : null;
 
+  const pricing = usePricing(currentOrganization?.id);
+  const { cents, bps } = sellingPrice(Math.round(Number(selectedItem?.default_unit_cost ?? 0) * 100), pricing.data ?? []);
+  const offline = isOfflineFallback || pricing.isPaused;
+  const waitingForPrice = !offline && (pricing.isFetching || !pricing.data || pricing.isError);
   const canAdd = !!selectedItem && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
   const handleSelect = () => {
-    if (!canAdd) return;
-    const unitCost = selectedItem.default_unit_cost
-      ? Number(selectedItem.default_unit_cost)
-      : 0;
-    onSelect(selectedItem.id, quantity, unitCost);
+    if (!canAdd || waitingForPrice) return;
+    onSelect(selectedItem.id, quantity, cents / 100);
     // Reset state
     setSelectedItemId(null);
     setQuantity('1');
@@ -259,7 +262,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                 <p className="truncate font-medium">{selectedItem.name}</p>
                 {canAdd && selectedItem.default_unit_cost != null && (
                   <p className="text-sm text-muted-foreground">
-                    Estimated cost ${(quantity * Number(selectedItem.default_unit_cost)).toFixed(2)}
+                    Charge {money(quantity * cents)}{bps > 0 && ' · ' + (bps / 100) + '% markup'}
                   </p>
                 )}
               </div>
@@ -277,6 +280,14 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
               />
             </div>
           )}
+          {selectedItem && offline && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {pricing.data ? 'Using saved pricing. Check the charge when online.' : 'Offline without saved pricing. This will charge the part at cost. Check the price after sync.'}
+            </p>
+          )}
+          {selectedItem && !offline && pricing.isError && (
+            <Button type="button" variant="outline" onClick={() => void pricing.refetch()}>Retry part pricing</Button>
+          )}
           {selectedItem && !canAdd && (
             <p role="alert" className="text-sm text-destructive">
               Enter a whole quantity from 1 to {selectedItem.quantity_on_hand}.
@@ -289,7 +300,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
               </Button>
             )}
             <Button type="button" variant="ghost" onClick={handleCancel} className="min-h-11 px-2 sm:px-4">Cancel</Button>
-            <Button type="button" className="w-full sm:w-auto" onClick={handleSelect} disabled={!canAdd}>
+            <Button type="button" className="w-full sm:w-auto" onClick={handleSelect} disabled={!canAdd || waitingForPrice}>
               Add to Work Order
             </Button>
           </div>

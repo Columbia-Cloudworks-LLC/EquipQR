@@ -6400,6 +6400,15 @@ export type Database = {
         }
         Returns: Json
       }
+      manage_repairs: {
+        Args: {
+          p_action: string
+          p_org: string
+          p_params?: Json
+          p_ticket?: string
+        }
+        Returns: Json
+      }
       manage_service_tag: {
         Args: {
           p_action?: string
@@ -6658,6 +6667,15 @@ export type Database = {
       }
       revert_work_order_status: {
         Args: { p_reason?: string; p_work_order_id: string }
+        Returns: Json
+      }
+      review_estimate: {
+        Args: {
+          p_consent?: boolean
+          p_decision?: string
+          p_signer?: string
+          p_token: string
+        }
         Returns: Json
       }
       revoke_provisioned_member: {

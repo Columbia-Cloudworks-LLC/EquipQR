@@ -3,7 +3,8 @@
     "get_invitation_by_token_secure",
     "resolve_operator_checkin_by_token",
     "resolve_quick_form_by_token",
-    "resolve_service_tag"
+    "resolve_service_tag",
+    "review_estimate"
   ],
   "rlsPredicateHelpers": [
     "can_user_manage_quickbooks",
@@ -99,6 +100,8 @@
     "log_work_order_service_hours",
     "machine_open_work",
     "manage_pm_drafts",
+    "manage_repairs",
+    "review_estimate",
     "manage_service_tag",
     "record_work_order_charge",
     "refresh_quickbooks_tokens_manual",
@@ -154,6 +157,8 @@
     "list_pm_templates",
     "machine_open_work",
     "manage_pm_drafts",
+    "manage_repairs",
+    "review_estimate",
     "manage_service_tag",
     "monitoring_healthcheck",
     "request_equipment_access",
