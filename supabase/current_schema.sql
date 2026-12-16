@@ -15746,15 +15746,19 @@ CREATE OR REPLACE FUNCTION "public"."sync_equipment_customer_from_team"() RETURN
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-BEGIN
-  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id THEN
-    UPDATE public.equipment
-    SET customer_id = NEW.customer_id
-    WHERE team_id = NEW.id
-      AND (customer_id IS NULL OR customer_id = OLD.customer_id);
-  END IF;
-  RETURN NEW;
-END;
+begin
+  if new.customer_id is distinct from old.customer_id then
+    update public.equipment e
+    set customer_id = new.customer_id
+    where e.organization_id = new.organization_id and e.team_id = new.id
+      and (e.customer_id is null or e.customer_id = old.customer_id)
+      and not exists (
+        select 1 from service_passport.custody c
+        where c.equipment_id = e.id and (c.released_at is not null or c.scheduled_at is not null)
+      );
+  end if;
+  return new;
+end;
 $$;
 
 

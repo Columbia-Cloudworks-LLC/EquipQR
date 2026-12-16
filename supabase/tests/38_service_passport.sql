@@ -132,5 +132,18 @@ set local role anon;
 select is(jsonb_array_length(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001','A7B9')->'chapters'),2,'second release appends a chapter');
 select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001','A7B9')#>'{chapters,0}',current_setting('test.passport')::jsonb#>'{chapters,0}','original chapter unchanged');
 select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001','A7B9')#>>'{chapters,1,shop}','Next shop','shop name only when opted in');
+reset role;
+-- Updating a team's customer must still work when it also has an archive.
+update public.equipment set team_id='38000000-bbbb-0000-0000-000000000001'
+where id='38000000-cccc-0000-0000-000000000002';
+update public.teams set customer_id='38000000-ffff-0000-0000-000000000001'
+where id='38000000-bbbb-0000-0000-000000000001';
+select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000002'),
+  '38000000-ffff-0000-0000-000000000001'::uuid,'active machines inherit the team customer');
+update public.teams set customer_id=null where id='38000000-bbbb-0000-0000-000000000001';
+select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000002'),
+  null::uuid,'active machines follow customer changes');
+select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000001'),
+  '38000000-ffff-0000-0000-000000000001'::uuid,'the archived customer remains unchanged');
 select * from finish();
 rollback;
