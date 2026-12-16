@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
+  getIntuitTid,
   QBO_API_BASE_PRODUCTION,
   QBO_API_BASE_SANDBOX,
   resolveQboApiBase,
@@ -33,4 +34,9 @@ Deno.test("resolveQboApiBase honors QBO_API_BASE override", () => {
   } finally {
     Deno.env.delete("QBO_API_BASE");
   }
+});
+
+Deno.test("getIntuitTid accepts QuickBooks responses with or without a tracking ID", () => {
+  assertEquals(getIntuitTid(new Response(null, { headers: { intuit_tid: "test-id" } })), "test-id");
+  assertEquals(getIntuitTid(new Response(null)), null);
 });

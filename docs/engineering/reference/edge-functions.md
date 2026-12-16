@@ -111,7 +111,7 @@ The following functions import and resolve data:
 | Function | Gateway JWT | Purpose |
 | --- | --- | --- |
 | `import-equipment-csv` | Default | Imports equipment from CSV data. The caller must hold the Owner or Admin role in the organization. |
-| `resolve-inventory-scan` | Default | Resolves a scanned ID, stock keeping unit (SKU), or external ID to an inventory item. The search covers the caller's current organization first. |
+| `resolve-inventory-scan` | Required | Resolves a scanned ID, stock keeping unit (SKU), or external ID to an inventory item. The search covers the caller's current organization first. |
 
 ## Legacy
 

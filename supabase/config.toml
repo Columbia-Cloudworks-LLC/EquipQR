@@ -106,6 +106,9 @@ verify_jwt = true
 [functions.geocode-location]
 verify_jwt = true
 
+[functions.resolve-inventory-scan]
+verify_jwt = true
+
 [functions.public-google-maps-key]
 verify_jwt = true
 

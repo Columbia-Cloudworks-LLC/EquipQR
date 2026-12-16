@@ -57,6 +57,7 @@ import { logUnexpectedHandlerError } from "../_shared/quickbooks-error-handling.
 export { buildQBOContacts } from "./qbo-contacts.ts";
 
 interface CustomerQueryResponse {
+  Fault?: { type?: string; Error?: Array<{ code?: string }> };
   QueryResponse: {
     Customer?: QuickBooksCustomer[];
     maxResults?: number;
@@ -175,7 +176,7 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
     });
 
     const customersById = new Map<string, QuickBooksCustomer>();
-    let lastIntuitTid: string | undefined;
+    let lastIntuitTid: string | null = null;
     const customerQueries = customerByIdQuery
       ? [customerByIdQuery]
       : buildCustomerQueries(sanitizedQuery);
@@ -231,11 +232,11 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
 
       // Check for Fault in 200 OK response (QBO best practice)
       // QBO can return HTTP 200 with a Fault body instead of query results
-      if ((qbData as unknown as Record<string, unknown>).Fault) {
-        const faultObj = (qbData as unknown as Record<string, unknown>).Fault as Record<string, unknown>;
+      if (qbData.Fault) {
+        const faultObj = qbData.Fault;
         // Only log non-sensitive fault metadata (type + error codes); avoid raw message/detail
         const errorCodes = Array.isArray(faultObj?.Error)
-          ? (faultObj.Error as Array<Record<string, unknown>>).map(e => ({ code: e?.code }))
+          ? faultObj.Error.map(e => ({ code: e?.code }))
           : [];
         logStep("Fault in customer query response", { type: faultObj?.type, errorCodes, intuit_tid: intuitTid });
         return new Response(JSON.stringify({

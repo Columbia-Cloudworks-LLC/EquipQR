@@ -94,6 +94,7 @@
     "coverage:merge": "node dev/merge-coverage.mjs",
     "analyze": "npm run build && npx vite-bundle-analyzer",
     "size-check": "npx size-limit",
+    "type-check:edge": "deno check --config supabase/functions/deno.json --node-modules-dir=none --allow-import=cdn.sheetjs.com:443,esm.sh:443,jsr.io:443 supabase/functions/*/index.ts",
     "type-check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "ci:install": "npm ci --prefer-offline --no-audit",
     "deploy:vercel": "npx --yes vercel@51.6.1 --prod",
