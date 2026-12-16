@@ -5,11 +5,11 @@ import type { Benefit, Capability, FeaturePageContent, ImageScreenshot, Step } f
 export const content: FeaturePageContent = {
   benefitsTitle: 'Use what is on the shelf',
   benefitsDescription:
-    'Search the part number. See stock and approved substitutes. Put the alternate on the work order when the preferred SKU is out.',
+    'When a preferred part is out of stock, check approved alternates before placing another order.',
   capabilitiesTitle: 'What lookup covers',
   capabilitiesDescription:
     'Search, compare, and substitute parts across inventory and catalogs.',
-  stepsTitle: 'How it works',
+  stepsTitle: 'Find an approved substitute',
   stepsDescription:
     'Search a number, compare alternates, use the one you have on the job.',
   stepsClassName: 'bg-muted/30',
@@ -26,33 +26,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: Zap,
-    iconColor: 'success',
-    title: 'Search the part number',
-    subtitle: 'Inventory, alternates, and OEM numbers',
+    title: 'Search the catalog',
     description:
-      'Search by part number, description, or manufacturer. Results include your inventory, alternate groups, and linked cross-references so you never miss a match.',
-    benefits: ['Instant search results', 'Fuzzy matching', 'Cross-catalog lookup'],
-    benefitColor: 'success',
+      'Enter a number, description, or manufacturer. Partial matches include inventory and linked cross-references.',
   },
   {
     icon: GitCompare,
-    iconColor: 'info',
-    title: 'Use the substitute on the shelf',
-    subtitle: 'Approved alternates with stock',
+    title: 'Choose a substitute',
     description:
-      'Create alternate groups for interchangeable parts. When the preferred part is unavailable, see approved substitutes with stock levels and use them on work orders without second-guessing.',
-    benefits: ['Approved alternates only', 'One-click substitution', 'Reduce downtime'],
-    benefitColor: 'info',
+      'Group interchangeable parts so a technician can select an approved replacement on the work order.',
   },
   {
     icon: DollarSign,
-    iconColor: 'warning',
-    title: 'Stock & Cost Comparison',
-    subtitle: 'Make informed decisions',
+    title: 'Compare stock and cost',
     description:
-      'See real-time stock availability and cost for each part and its alternates. Compare options before committing to a work order or purchase.',
-    benefits: ['Stock visibility', 'Cost comparison', 'Smarter ordering'],
-    benefitColor: 'warning',
+      'Check the quantity and price of each option before issuing a part or ordering more.',
   },
 ];
 
@@ -126,5 +114,3 @@ export const showcases: ImageScreenshot[] = [
       'Enter any OEM, aftermarket, or internal part number and see matching inventory, alternate groups, and cross-references side by side. Switch to the Make/Model tab to filter by equipment type.',
   },
 ];
-
-export const heroIcon = Search;

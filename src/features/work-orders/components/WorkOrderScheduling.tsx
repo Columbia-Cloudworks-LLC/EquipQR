@@ -153,7 +153,6 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
           ) : (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span>All day</span>
-              <span aria-hidden>·</span>
               <Button
                 type="button"
                 variant="link"

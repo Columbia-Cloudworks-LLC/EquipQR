@@ -39,7 +39,7 @@ export function ChecklistTemplateToolbar({
       )}
     >
       <div className="text-sm text-muted-foreground">
-        {sectionCount} section{sectionCount !== 1 ? 's' : ''} · {totalItemCount} item
+        {sectionCount} section{sectionCount !== 1 ? 's' : ''}, {totalItemCount} item
         {totalItemCount !== 1 ? 's' : ''}
       </div>
       <div className="flex flex-wrap items-center gap-2">

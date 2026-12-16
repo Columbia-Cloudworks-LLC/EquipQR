@@ -39,7 +39,7 @@ export function UnifiedMembersMobileList({
   return (
     <div className="sm:hidden space-y-3">
       {unifiedMembers.map((member) => (
-        <div key={member.id} className="rounded-lg border p-3 space-y-2">
+        <div key={member.id} className="border-b pb-3 last:border-b-0 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <UnifiedMemberAvatar member={member} />

@@ -46,7 +46,7 @@ export const WorkspaceMergeRequestsCard: React.FC<WorkspaceMergeRequestsCardProp
       </CardHeader>
       <CardContent className="space-y-6">
         {requests.map((request) => (
-          <div key={request.id} className="space-y-4 rounded-lg border p-4">
+          <div key={request.id} className="space-y-4 border-b pb-6 last:border-b-0">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="text-sm font-medium">

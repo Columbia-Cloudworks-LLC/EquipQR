@@ -42,7 +42,6 @@ export const DashboardRecentWorkOrdersCard: React.FC<DashboardRecentWorkOrdersCa
   <DashboardRecentListCard
     sectionId="recent-work-orders-heading"
     heading="Recent Work Orders"
-    description="Latest work order activity"
     icon={ClipboardList}
     items={workOrders}
     isLoading={isLoading}
@@ -58,7 +57,7 @@ export const DashboardRecentWorkOrdersCard: React.FC<DashboardRecentWorkOrdersCa
       />
     )}
     renderTitle={(order) => order.title}
-    renderSubtitle={(order) => `${order.priority} priority · ${order.assigneeName || 'Unassigned'}`}
+    renderSubtitle={(order) => `${order.priority} priority, ${order.assigneeName || 'Unassigned'}`}
     renderBadge={(order) => (
       <Badge
         variant="outline"

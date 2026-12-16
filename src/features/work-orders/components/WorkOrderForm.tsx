@@ -505,7 +505,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                       <span className="font-medium">PM Checklist Preview</span>
                       <span className="text-xs text-muted-foreground">
                         {selectedPmTemplate
-                          ? `${selectedPmTemplate.name} · ${selectedPmTemplate.itemCount} items`
+                          ? `${selectedPmTemplate.name} (${selectedPmTemplate.itemCount} items)`
                           : 'Standard forklift checklist'}
                       </span>
                     </div>
@@ -513,7 +513,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                       <p className="mt-1 text-xs text-muted-foreground">
                         {selectedPmTemplate.sections
                           .map((section) => `${section.name} (${section.count})`)
-                          .join(' · ')}
+                          .join(', ')}
                       </p>
                     ) : null}
                     <p className="mt-1 text-xs text-muted-foreground">

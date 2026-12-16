@@ -169,7 +169,7 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
           <p className="text-xs text-muted-foreground">
             {media.images.length} item{media.images.length === 1 ? '' : 's'} from notes and work
             orders
-            {currentOrganization?.name ? ` · ${currentOrganization.name}` : ''}
+            {currentOrganization?.name ? ` for ${currentOrganization.name}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

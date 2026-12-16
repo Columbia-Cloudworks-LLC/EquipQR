@@ -27,12 +27,12 @@ function NotFound(): JSX.Element {
           tabIndex={-1}
           className="flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <section className="relative bg-linear-to-br from-background via-background to-primary/5 pb-16 pt-32">
+          <section className="pb-16 pt-32">
             <div className="container mx-auto px-4">
               <div className="mx-auto max-w-3xl">
                 <PageBackButton className="mb-6" />
-                <div className="rounded-3xl border border-border/60 bg-card/80 px-6 py-12 text-center shadow-xs sm:px-10">
-                  <p className="text-sm font-medium uppercase tracking-wide text-primary">404</p>
+                <div className="border-t py-10">
+                  <p className="text-sm font-semibold text-primary">404</p>
                   <h1
                     data-route-heading="true"
                     tabIndex={-1}
@@ -45,7 +45,7 @@ function NotFound(): JSX.Element {
                     <span className="font-mono text-sm text-foreground">{location.pathname}</span>.
                     Check the address or jump back to a known page.
                   </p>
-                  <div className="mt-8 flex flex-wrap justify-center gap-3">
+                  <div className="mt-8 flex flex-wrap gap-3">
                     <Button asChild>
                       <Link to="/">Return home</Link>
                     </Button>

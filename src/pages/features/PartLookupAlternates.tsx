@@ -3,7 +3,6 @@ import {
   benefits,
   capabilities,
   content,
-  heroIcon,
   showcases,
   steps,
 } from './data/partLookupAlternatesData';
@@ -15,7 +14,6 @@ const PartLookupAlternatesFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
     capabilities={capabilities}
   />
 );

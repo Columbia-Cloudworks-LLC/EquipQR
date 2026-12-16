@@ -144,9 +144,9 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
       </div>
       <div className="space-y-3">
         <p className="font-medium">Services on this invoice</p>
-        {review.services.map((service, index) => <div key={service.key} className="rounded-md border p-3 space-y-2">
+        {review.services.map((service, index) => <div key={service.key} className="border-b py-3 last:border-b-0 space-y-2">
           <p className="font-medium break-words">{service.description}</p>
-          <p className="text-sm text-muted-foreground">Quantity {service.quantity} · Unit price {service.unit_price.toFixed(2)} · Amount {service.amount.toFixed(2)}</p>
+          <p className="text-sm text-muted-foreground">Quantity {service.quantity}, unit price {service.unit_price.toFixed(2)} · Amount {service.amount.toFixed(2)}</p>
           <Label htmlFor={`service-date-${index}`}>Service date</Label>
           <Input id={`service-date-${index}`} type="date" value={dates.service_dates[service.key] ?? ''}
             disabled={pending || Boolean(existing && service.service_date)}

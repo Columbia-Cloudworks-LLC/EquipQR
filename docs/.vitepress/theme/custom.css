@@ -17,8 +17,8 @@
   color-scheme: dark;
 
   --vp-c-brand-1: hsl(var(--eqr-primary));
-  --vp-c-brand-2: hsl(258 90% 72%);
-  --vp-c-brand-3: hsl(258 80% 62%);
+  --vp-c-brand-2: hsl(43 100% 67%);
+  --vp-c-brand-3: hsl(43 100% 47%);
   --vp-c-brand-soft: hsl(var(--eqr-primary) / 0.14);
 
   --vp-c-bg: hsl(var(--eqr-background));
@@ -32,7 +32,7 @@
 
   --vp-c-text-1: hsl(var(--eqr-foreground));
   --vp-c-text-2: hsl(var(--eqr-muted-foreground));
-  --vp-c-text-3: hsl(240 4% 50%);
+  --vp-c-text-3: hsl(240 4% 60%);
 
   --vp-c-default-1: hsl(var(--eqr-secondary));
   --vp-c-default-2: hsl(var(--eqr-card-elevated));
@@ -64,10 +64,10 @@
   --vp-button-brand-bg: hsl(var(--eqr-primary));
   --vp-button-brand-hover-border: transparent;
   --vp-button-brand-hover-text: hsl(var(--eqr-primary-foreground));
-  --vp-button-brand-hover-bg: hsl(258 90% 72%);
+  --vp-button-brand-hover-bg: var(--vp-c-brand-2);
   --vp-button-brand-active-border: transparent;
   --vp-button-brand-active-text: hsl(var(--eqr-primary-foreground));
-  --vp-button-brand-active-bg: hsl(258 80% 62%);
+  --vp-button-brand-active-bg: var(--vp-c-brand-3);
 
   --vp-button-alt-border: hsl(var(--eqr-border));
   --vp-button-alt-text: hsl(var(--eqr-foreground));
@@ -90,19 +90,10 @@
   --vp-sidebar-bg-color: hsl(var(--eqr-sidebar-background));
   --vp-nav-bg-color: hsl(var(--eqr-background) / 0.92);
 
-  --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(
-    120deg,
-    hsl(var(--eqr-primary)) 30%,
-    hsl(var(--eqr-info))
-  );
-  --vp-home-hero-image-background-image: radial-gradient(
-    circle at 50% 50%,
-    hsl(var(--eqr-primary) / 0.28) 0%,
-    hsl(var(--eqr-info) / 0.08) 45%,
-    transparent 70%
-  );
-  --vp-home-hero-image-filter: blur(44px);
+  --vp-home-hero-name-color: hsl(var(--eqr-foreground));
+  --vp-home-hero-name-background: none;
+  --vp-home-hero-image-background-image: none;
+  --vp-home-hero-image-filter: none;
 
   --vp-font-family-base: var(--eqr-font-body);
   --vp-font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono",
@@ -122,6 +113,31 @@
 .VPNavBar .VPNavBarTitle .logo {
   height: 28px;
   width: 28px;
+}
+
+/* Tint the supplied mark with the same safety yellow as the shop header. */
+@supports (mask-image: url("/eqr-logo/icon.svg")) {
+  .VPNavBarTitle .title::before,
+  .VPHero .image-container .image-bg {
+    background: var(--vp-c-brand-1);
+    border-radius: 0;
+    mask: url("/eqr-logo/icon.svg") center / contain no-repeat;
+  }
+
+  .VPNavBarTitle .title::before {
+    content: "";
+    width: 28px;
+    height: 28px;
+    margin-right: 8px;
+  }
+
+  .VPNavBarTitle .title .logo {
+    display: none;
+  }
+
+  .VPHero .image-src {
+    opacity: 0;
+  }
 }
 
 .VPSidebarItem.level-0 > .item > .text,
@@ -203,7 +219,8 @@ div[class*="language-"] {
 
 /* Secondary "Docs" label after wordmark (nav title stays EquipQR) */
 .VPNavBarTitle .title::after {
-  content: " Docs";
+  content: "Docs";
+  margin-left: 0.3em;
   font-weight: 500;
   color: var(--vp-c-text-2);
   font-size: 0.92em;
@@ -222,20 +239,52 @@ div[class*="language-"] {
   border-color: hsl(var(--eqr-destructive) / 0.45);
 }
 
-/* Feature cards on home */
-.VPFeature {
-  border-color: hsl(var(--eqr-border));
-  background: hsl(var(--eqr-card));
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+/* Keep guide links in reading order, with room for longer titles. */
+.VPFeatures .container .items {
+  display: block;
+  margin: 0;
 }
 
-.VPFeature:hover {
-  border-color: hsl(var(--eqr-primary) / 0.45);
-  background: hsl(var(--eqr-card-elevated));
+.VPFeatures .items .item {
+  width: 100%;
+  padding: 0;
+  border-top: 1px solid var(--vp-c-divider);
 }
 
-.VPFeature .title {
+.VPFeatures a.VPFeature {
+  border: 0;
+  background: transparent;
+}
+
+.VPFeatures .VPFeature .box {
+  padding: 20px 0;
+}
+
+.VPFeatures .VPFeature .title {
   font-family: var(--eqr-font-display);
+}
+
+.VPFeatures .VPFeature .link-text-icon {
+  display: none;
+}
+
+.VPFeatures .VPFeature:is(:hover, :focus-visible) .link-text-value {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (min-width: 768px) {
+  .VPFeatures .VPFeature .box {
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 24px;
+    align-items: baseline;
+  }
+
+  .VPFeatures .VPFeature :is(.details, .link-text) {
+    padding-top: 0;
+    margin-top: 0;
+  }
 }
 
 /* Footer */

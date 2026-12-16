@@ -72,7 +72,6 @@ const LEDGER_DATE_PICKER_CALENDAR_CLASS_NAMES = {
   selected:
     'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground',
   today: 'bg-accent text-accent-foreground',
-  outside: 'text-muted-foreground opacity-50',
 };
 
 const LEDGER_DATE_PICKER_CALENDAR_CLASS_NAMES_COMPACT = {

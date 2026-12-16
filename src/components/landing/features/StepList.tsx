@@ -1,29 +1,12 @@
-interface Step {
-  number: number;
-  title: string;
-  description: string;
-}
+import type { Step } from '@/pages/features/data/featurePageTypes';
 
-interface StepListProps {
-  steps: Step[];
-}
-
-export const StepList = ({ steps }: StepListProps) => {
-  return (
-    <div className="max-w-4xl mx-auto">
-      <div className="space-y-8">
-        {steps.map((step) => (
-          <div key={step.number} className="flex gap-6">
-            <div className="shrink-0 w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-xl">
-              {step.number}
-            </div>
-            <div>
-              <h3 className="text-xl font-semibold text-foreground mb-2">{step.title}</h3>
-              <p className="text-muted-foreground">{step.description}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
+export const StepList = ({ steps }: { steps: Step[] }) => (
+  <ol className="list-decimal space-y-6 pl-7 marker:font-bold marker:text-primary">
+    {steps.map((step) => (
+      <li key={step.number} value={step.number} className="pl-2">
+        <h3 className="mb-1 text-xl font-semibold text-foreground">{step.title}</h3>
+        <p className="leading-relaxed text-muted-foreground">{step.description}</p>
+      </li>
+    ))}
+  </ol>
+);

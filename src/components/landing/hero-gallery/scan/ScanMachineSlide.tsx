@@ -100,15 +100,15 @@ export default function ScanMachineSlide({ onLoopComplete }: HeroSlideProps) {
           data-testid="scan-asset-card"
         >
           <p className="text-base font-semibold tracking-tight">CAT D6 dozer</p>
-          <p className="text-muted-foreground">SN EQ-10482 · 2,846 hrs</p>
-          <p className="mt-1 text-muted-foreground">Last service Mar 2 · Open work</p>
+          <p className="text-muted-foreground">SN EQ-10482, 2,846 hrs</p>
+          <p className="mt-1 text-muted-foreground">Last service Mar 2, Open work</p>
         </div>
 
         <div
           className="scan-work absolute inset-0 flex flex-col justify-center gap-1 rounded-md border border-primary/50 bg-background/95 px-5 py-3 text-left text-sm leading-snug text-foreground opacity-0 shadow-sm"
           data-testid="scan-work-order"
         >
-          <p className="font-semibold">Work order · field service</p>
+          <p className="font-semibold">Work order, field service</p>
           <ul className="flex flex-col gap-1">
             {TASKS.map((task) => (
               <li key={task.label} className="flex items-center gap-1.5">
@@ -123,13 +123,13 @@ export default function ScanMachineSlide({ onLoopComplete }: HeroSlideProps) {
           className="scan-history absolute inset-0 flex flex-col justify-center gap-1.5 rounded-md border border-primary/50 bg-background/95 px-5 py-3 text-left text-sm leading-snug text-foreground opacity-0 shadow-sm"
           data-testid="scan-history"
         >
-          <p className="text-muted-foreground">Nov 3 · 100-hr service</p>
+          <p className="text-muted-foreground">Nov 3, 100-hr service</p>
           <p className="flex items-center gap-1.5 font-medium">
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
               <circle cx="8" cy="5" r="2.4" fill="hsl(var(--primary))" />
               <path d="M3.2 13.2c.6-2.4 2.4-3.6 4.8-3.6s4.2 1.2 4.8 3.6" fill="none" stroke="hsl(var(--primary))" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
-            Mar 12 · Alex M. · 250-hr service
+            Mar 12, Alex M., 250-hr service
           </p>
         </div>
       </div>

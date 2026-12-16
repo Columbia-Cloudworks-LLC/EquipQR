@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Activity, Forklift, ClipboardList, AlertTriangle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -31,33 +31,25 @@ const StatItem: React.FC<StatItemProps> = ({
   isLoading = false,
 }) => {
   const content = (
-    <div
-      className={cn(
-        'flex flex-col items-center p-4 rounded-lg border transition-all duration-fast',
-        href && 'hover:bg-muted/50 hover:border-primary/30 cursor-pointer',
-        variant === 'warning' && value > 0 && 'border-warning bg-warning/5',
-        variant === 'success' && 'border-success/30 bg-success/5'
-      )}
-    >
-      <div className={cn(
-        'mb-2 p-2 rounded-full',
-        variant === 'default' && 'bg-primary/10 text-primary',
-        variant === 'warning' && value > 0 && 'bg-warning/20 text-warning',
-        variant === 'success' && 'bg-success/20 text-success'
-      )}>
+    <div className={cn('flex items-center gap-3 py-3', href && 'hover:bg-muted/50')}>
+      <span className={cn(
+        'text-muted-foreground',
+        variant === 'warning' && value > 0 && 'text-warning',
+        variant === 'success' && 'text-success'
+      )} aria-hidden>
         {icon}
-      </div>
+      </span>
+      <span className="flex-1 text-sm">{label}</span>
       {isLoading ? (
         <Skeleton className="h-8 w-12 mb-1" />
       ) : (
         <span className={cn(
-          'text-2xl font-bold',
+          'text-lg font-semibold tabular-nums',
           variant === 'warning' && value > 0 && 'text-warning'
         )}>
           {value}
         </span>
       )}
-      <span className="text-sm text-muted-foreground text-center">{label}</span>
     </div>
   );
 
@@ -82,18 +74,15 @@ const TeamActivitySummary: React.FC<TeamActivitySummaryProps> = ({
   isLoading,
 }) => {
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
           <Activity className="h-5 w-5" />
           Team Activity
         </CardTitle>
-        <CardDescription>
-          Overview of equipment and work orders
-        </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="divide-y">
           {/* Equipment Count */}
           <StatItem
             label="Total Equipment"

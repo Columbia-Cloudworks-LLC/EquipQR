@@ -133,7 +133,7 @@ const TeamLocationCard: React.FC<TeamLocationCardProps> = ({ team, canEdit }) =>
   if (!hasCoords && !hasAddress) {
     return (
       <>
-        <Card className="shadow-elevation-2">
+        <Card>
           <CardContent className="py-8 flex flex-col items-center gap-3 text-center">
             <div className="p-3 rounded-full bg-muted">
               <MapPin className="h-6 w-6 text-muted-foreground" />
@@ -162,7 +162,7 @@ const TeamLocationCard: React.FC<TeamLocationCardProps> = ({ team, canEdit }) =>
 
   return (
     <>
-      <Card className="shadow-elevation-2">
+      <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-base">

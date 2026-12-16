@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, ClipboardList, RotateCcw, ScanLine, Wrench } from 'lucide-react';
+import { CheckCircle2, ClipboardList, RotateCcw, ScanLine, Wrench } from 'lucide-react';
 import { sampleTag } from '@/lib/landingImage';
 import { Link } from 'react-router-dom';
 
@@ -28,68 +28,65 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
     <section className="shop-block shop-workflow" id="how-it-works">
       <div className="shop-wrap shop-split">
         <div>
-          <p className="shop-eyebrow">How it works</p>
-          <h2>Built for the shop floor.</h2>
-          <p>Try a 30-second repair ticket. Your tech has a leaking hydraulic hose on excavator EX-014.</p>
+          <h2>Replace a hose on EX-014</h2>
+          <p>Try the sample work order for a leaking hydraulic hose on a Cat 336F excavator.</p>
           <ol aria-label="How EquipQR works" className="shop-steps">
             {steps.map(({ title, copy }, index) => (
               <li key={title} aria-current={step === index ? 'step' : undefined}>
-                <span>0{index + 1}</span>
+                <span>{index + 1}</span>
                 <div><h3>{title}</h3><p>{copy}</p></div>
               </li>
             ))}
           </ol>
-          {!full && <Link className="shop-link" to="/how-it-works">See setup and offline use <ArrowRight aria-hidden /></Link>}
+          {!full && <Link className="shop-link" to="/how-it-works">See setup and offline use</Link>}
         </div>
-        <div className="shop-demo">
-          <div className="shop-ticket">
-            <div className="shop-ticket-bar">
-              <span>Sample work order</span>
-              <span>0{step + 1} / 03</span>
-            </div>
-            <div aria-live="polite" aria-atomic="true">
-              <h3>{step === 2 ? 'Ready for review' : 'EX-014 · Cat 336F'}</h3>
-              <p>{step === 2 ? 'WO-1042 · EX-014 · Cat 336F' : 'S/N CAT0336FCRKB01234 · 4,812 hrs'}</p>
-              {step === 0 && (
-                <div className="shop-scan">
-                  <img alt="Sample QR code for this walkthrough" src={sampleTag(window.location.hostname)} width={111} height={111} loading="lazy" />
-                  <span>EX-014</span>
-                </div>
-              )}
-              {step === 1 && (
-                <>
-                  <p className="shop-ticket-note"><ClipboardList aria-hidden /> Last service · 4,750 hrs · Oil and filters</p>
-                  <h4>Replace hydraulic hose</h4>
-                  <div className="shop-fields">
-                    <label>Labor (hours)
-                      <select value={hours} onChange={event => setHours(event.target.value)}>
-                        {['0.5', '1', '1.5', '2', '2.5', '3'].map(n => <option key={n}>{n}</option>)}
-                      </select>
-                    </label>
-                    <label>Hoses used
-                      <select value={parts} onChange={event => setParts(event.target.value)}>
-                        {['1', '2', '3'].map(n => <option key={n}>{n}</option>)}
-                      </select>
-                    </label>
-                  </div>
-                </>
-              )}
-              {step === 2 && (
-                <>
-                  <p className="shop-ticket-note"><CheckCircle2 aria-hidden /> Hydraulic hose replaced</p>
-                  <dl>
-                    <div><dt>Labor</dt><dd>{hours} hr</dd></div>
-                    <div><dt>Hydraulic hose · ½ in</dt><dd>Qty {parts}</dd></div>
-                  </dl>
-                </>
-              )}
-            </div>
-            <button className="shop-button" type="button" onClick={advance}>
-              {step === 0 && <><ScanLine aria-hidden /> Scan sample tag</>}
-              {step === 1 && <><Wrench aria-hidden /> Log labor and parts</>}
-              {step === 2 && <><RotateCcw aria-hidden /> Try again</>}
-            </button>
+        <div className="shop-ticket">
+          <div className="shop-ticket-bar">
+            <span>Sample work order</span>
+            <span>Step {step + 1} of {steps.length}</span>
           </div>
+          <div aria-live="polite" aria-atomic="true">
+            <h3>{step === 2 ? 'Ready for review' : 'EX-014 (Cat 336F)'}</h3>
+            <p>{step === 2 ? 'WO-1042 for EX-014 (Cat 336F)' : 'S/N CAT0336FCRKB01234, 4,812 hrs'}</p>
+            {step === 0 && (
+              <div className="shop-scan">
+                <img alt="Sample QR code for this walkthrough" src={sampleTag(window.location.hostname)} width={111} height={111} loading="lazy" />
+                <span>EX-014</span>
+              </div>
+            )}
+            {step === 1 && (
+              <>
+                <p className="shop-ticket-note"><ClipboardList aria-hidden /> Last service at 4,750 hrs included oil and filters</p>
+                <h4>Replace hydraulic hose</h4>
+                <div className="shop-fields">
+                  <label>Labor (hours)
+                    <select value={hours} onChange={event => setHours(event.target.value)}>
+                      {['0.5', '1', '1.5', '2', '2.5', '3'].map(n => <option key={n}>{n}</option>)}
+                    </select>
+                  </label>
+                  <label>Hoses used
+                    <select value={parts} onChange={event => setParts(event.target.value)}>
+                      {['1', '2', '3'].map(n => <option key={n}>{n}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </>
+            )}
+            {step === 2 && (
+              <>
+                <p className="shop-ticket-note"><CheckCircle2 aria-hidden /> Hydraulic hose replaced</p>
+                <dl>
+                  <div><dt>Labor</dt><dd>{hours} hr</dd></div>
+                  <div><dt>Hydraulic hose (½ in)</dt><dd>Qty {parts}</dd></div>
+                </dl>
+              </>
+            )}
+          </div>
+          <button className="shop-button" type="button" onClick={advance}>
+            {step === 0 && <><ScanLine aria-hidden /> Scan sample tag</>}
+            {step === 1 && <><Wrench aria-hidden /> Log labor and parts</>}
+            {step === 2 && <><RotateCcw aria-hidden /> Try again</>}
+          </button>
         </div>
       </div>
     </section>
@@ -109,8 +106,7 @@ export function ShopComparison() {
   return (
     <section className="shop-block shop-compare" id="comparison">
       <div className="shop-wrap">
-        <p className="shop-eyebrow">Side by side</p>
-        <h2>What changes in the yard?</h2>
+        <h2>Compare work order systems</h2>
         <table>
           <caption className="sr-only">Compare shop record systems</caption>
           <thead><tr><th scope="col">Shop task</th>{columns.map(col => <th scope="col" key={col}>{col}</th>)}</tr></thead>

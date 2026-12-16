@@ -507,7 +507,7 @@ describe('PMTemplates Page', () => {
       expect(within(forkliftCard).getByText(pmFixtures.forklift.description)).toBeInTheDocument();
       expect(
         within(forkliftCard).getByText(
-          `${pmFixtures.forklift.sections.length} sections · ${pmFixtures.forklift.itemCount} items`,
+          `${pmFixtures.forklift.sections.length} sections, ${pmFixtures.forklift.itemCount} items`,
         ),
       ).toBeInTheDocument();
       expect(within(forkliftCard).getByText('EquipQR')).toBeInTheDocument();

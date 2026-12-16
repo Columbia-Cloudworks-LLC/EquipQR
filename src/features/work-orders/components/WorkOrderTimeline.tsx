@@ -174,24 +174,24 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
       case 'submitted':
         return 'bg-info/20 text-info border-info/30';
       case 'accepted':
-        return 'bg-primary/20 text-primary border-primary/30';
+        return 'bg-primary/20 text-primary';
       case 'assigned':
-        return 'bg-warning/20 text-warning border-warning/30';
+        return 'bg-warning/20 text-warning';
       case 'in_progress':
-        return 'bg-warning/20 text-warning border-warning/30';
+        return 'bg-warning/20 text-warning';
       case 'completed':
-        return 'bg-success/20 text-success border-success/30';
+        return 'bg-success/20 text-success';
       case 'on_hold':
-        return 'bg-muted text-foreground border-border';
+        return 'bg-muted text-foreground';
       case 'cancelled':
-        return 'bg-destructive/20 text-destructive border-destructive/30';
+        return 'bg-destructive/20 text-destructive';
       default:
-        return 'bg-muted text-foreground border-border';
+        return 'bg-muted text-foreground';
     }
   };
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
         <div className={cn('flex flex-wrap items-center justify-between gap-3', MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS)}>
           <CardTitle className="flex flex-wrap items-center gap-2">
@@ -250,9 +250,9 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
               const isLast = index === timelineEvents.length - 1;
 
               return (
-                <div key={event.id} className="flex gap-4 rounded-lg border border-border/60 bg-card/50 p-3">
+                <div key={event.id} className="flex gap-4 py-2">
                   <div className="flex flex-col items-center">
-                    <div className={`rounded-full border p-2 ${getEventColor(event.type)}`}>
+                    <div className={`p-2 ${getEventColor(event.type)}`}>
                       <Icon className="h-4 w-4" />
                     </div>
                     {!isLast && <div className="mt-2 h-8 w-px bg-border" />}

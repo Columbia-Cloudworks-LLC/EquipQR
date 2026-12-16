@@ -1,7 +1,6 @@
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { FileSpreadsheet, ShieldX, Building2 } from 'lucide-react';
+import { ShieldX, Building2 } from 'lucide-react';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
 
@@ -20,19 +19,9 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
       <div className="space-y-6">
         <PageHeader
           title="Fleet Export Console"
-          description={
-            isNoOrg
-              ? 'Select an organization to access fleet export modules.'
-              : 'Export detailed reports for your fleet management data.'
-          }
-          meta={
-            <Badge variant="outline" className="font-mono text-[10px] uppercase tracking-wide">
-              Export Console
-            </Badge>
-          }
         />
 
-        <Card className="border-border/60 texture-grain">
+        <Card>
           <CardContent className="py-10">
             <div className="mx-auto max-w-md text-center">
               {isNoOrg ? (
@@ -48,11 +37,6 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
                   ? 'Choose an organization from the header to view available export modules and record counts.'
                   : 'Only organization owners and admins can export reports. Contact your administrator for access.'}
               </p>
-              {!isNoOrg && (
-                <div className="mt-4 flex justify-center">
-                  <FileSpreadsheet className="h-5 w-5 text-muted-foreground/50" aria-hidden />
-                </div>
-              )}
             </div>
           </CardContent>
         </Card>

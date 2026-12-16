@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Download, FileSpreadsheet, LockKeyhole } from 'lucide-react';
+import { Check, Download, FileSpreadsheet, LockKeyhole } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export const founderEmail = 'nicholas.king@columbiacloudworks.com';
@@ -6,7 +6,7 @@ export const founderEmail = 'nicholas.king@columbiacloudworks.com';
 export function StartFree() {
   return (
     <Link className="shop-button" to="/auth?tab=signup">
-      Start Free <ArrowRight size={20} aria-hidden />
+      Start Free
     </Link>
   );
 }
@@ -17,7 +17,7 @@ export function ShopClose() {
       <div className="shop-wrap">
         <div>
           <h2>Start with one machine.</h2>
-          <p>Add it, print the tag and scan it today. No long-term contract. Direct US support.</p>
+          <p>Print a QR tag and scan it to open the service record. US support is included.</p>
         </div>
         <StartFree />
       </div>
@@ -30,14 +30,13 @@ export function FieldProof({ full = false }: { full?: boolean }) {
     <section id="customers" className="shop-block shop-proof">
       <div className="shop-wrap shop-split">
         <div id="about">
-          <p className="shop-eyebrow">Field proof &nbsp; / &nbsp; Giddings, Texas</p>
           <h2>3-A Equipment</h2>
-          <p>Before the switch, the crew tracked preventive maintenance on paper. Now a scan at drop-off brings up past inspections and shows the next tech what was checked.</p>
+          <p>The crew in Giddings, Texas, once tracked preventive maintenance on paper. Now a scan at drop-off brings up past inspections and shows the next tech what was checked.</p>
           <ul className="shop-stats" aria-label="Customer results">
             <li><strong>100%</strong>Field adoption</li>
             <li><strong>50%</strong>Faster work order close</li>
           </ul>
-          {!full && <Link className="shop-link" to="/field-proof">Meet the shop and the builder <ArrowRight aria-hidden /></Link>}
+          {!full && <Link className="shop-link" to="/field-proof">Meet the shop and the builder</Link>}
         </div>
         <figure>
           <blockquote>
@@ -54,16 +53,15 @@ export function FieldProof({ full = false }: { full?: boolean }) {
 }
 
 const dataSteps = [
-  { icon: FileSpreadsheet, title: 'Bring your list', detail: 'Save your Excel fleet sheet as CSV. Map the columns and check for errors before import.' },
-  { icon: LockKeyhole, title: 'Keep control', detail: 'No ERP write access required. We don’t sell your shop records or use them to train AI models.' },
-  { icon: Download, title: 'Take a copy', detail: 'Download your fleet as CSV. Export work orders, labor and materials to Excel whenever you need them.' },
+  { icon: FileSpreadsheet, title: 'Import a fleet spreadsheet', detail: 'Save your Excel fleet sheet as CSV. Map the columns and check for errors before import.' },
+  { icon: LockKeyhole, title: 'Control access to records', detail: 'No ERP write access required. We don’t sell your shop records or use them to train AI models.' },
+  { icon: Download, title: 'Download service history', detail: 'Download your fleet as CSV. Export work orders, labor and materials to Excel whenever you need them.' },
 ];
 
 export function DataSteps() {
   return (
     <section id="data" className="shop-block">
       <div className="shop-wrap">
-        <p className="shop-eyebrow">Data &amp; security</p>
         <h2>Your shop owns the records.</h2>
         <ol className="shop-columns">
           {dataSteps.map(({ icon: Icon, title, detail }) => (
@@ -74,7 +72,7 @@ export function DataSteps() {
             </li>
           ))}
         </ol>
-        <Link className="shop-link" to="/security-and-data">See how exports and security work <ArrowRight aria-hidden /></Link>
+        <Link className="shop-link" to="/security-and-data">See how exports and security work</Link>
       </div>
     </section>
   );
@@ -85,10 +83,9 @@ export function ShopPlan({ full = false }: { full?: boolean }) {
     <section id="pricing" className="shop-block shop-plan">
       <div className="shop-wrap shop-split">
         <div>
-          <p className="shop-eyebrow">Self-serve pricing</p>
-          <h2>One shop. Unlimited seats.</h2>
-          <p>Month to month. Cancel anytime. No setup fee, required onboarding or credit card.</p>
-          {!full && <Link className="shop-link" to="/pricing">See pricing and terms <ArrowRight aria-hidden /></Link>}
+          <h2>One price for the whole crew.</h2>
+          <p>Cancel anytime. You can set up your shop without a credit card, setup fee or onboarding call.</p>
+          {!full && <Link className="shop-link" to="/pricing">See pricing and terms</Link>}
         </div>
         <div className="shop-rate">
           <p><strong>$0</strong> / month</p>

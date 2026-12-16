@@ -5,8 +5,8 @@ import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featu
 export const content: FeaturePageContent = {
   benefitsTitle: 'Each crew sees only their machines',
   benefitsDescription:
-    'Give each team a view of its equipment and work orders. Roles decide who edits and who only looks.',
-  stepsTitle: 'How it works',
+    'A team can see its assigned equipment and work orders. Roles control who can make changes.',
+  stepsTitle: 'Set up a crew',
   stepsDescription: 'Create a team, assign machines and jobs, watch the load.',
   showcaseTitle: 'Teams and roles',
   showcaseDescription: 'Org teams, member counts, and Manager / Technician / Requestor / Viewer roles.',
@@ -20,33 +20,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: Users,
-    iconColor: 'success',
-    title: 'Crews with their own machines',
-    subtitle: 'Location, trade, or customer',
+    title: 'Assign machines and jobs',
     description:
-      'Create teams that match how the shop actually runs. Assign equipment and work orders so members see only their machines.',
-    benefits: ['Team-scoped equipment', 'Team-scoped work orders'],
-    benefitColor: 'success',
+      'Group the units and work orders that each crew handles.',
   },
   {
     icon: Shield,
-    iconColor: 'info',
-    title: 'Roles that match the floor',
-    subtitle: 'Manager, technician, requestor, viewer',
+    title: 'Set permissions',
     description:
-      'Assign admin, member, or viewer roles at the organization and team level. Admins manage settings and members. Members perform work. Viewers see read-only data.',
-    benefits: ['Org and team roles', 'Invite and manage members', 'Secure by default'],
-    benefitColor: 'info',
+      'Choose who can manage settings and members, perform work, or view records.',
   },
   {
     icon: BarChart2,
-    iconColor: 'warning',
-    title: 'Who is overloaded',
-    subtitle: 'See load, then reassign',
+    title: 'Balance assignments',
     description:
-      'See how work is spread across teams and technicians. Filters show overloaded assignees so you can reassign.',
-    benefits: ['Team dashboards', 'Assignee load'],
-    benefitColor: 'warning',
+      'Filter work orders by technician to see who can take the next job.',
   },
 ];
 
@@ -95,5 +83,3 @@ export const showcases: ImageScreenshot[] = [
       'Assign each team member a role. Manager, Technician, Requestor, or Viewer. Managers oversee the team and handle work order flow. Technicians perform and log work. Requestors submit work order requests directly from a QR scan. Viewers get read-only access. Every action is attributed by role so you always know who did what.',
   },
 ];
-
-export const heroIcon = Users;

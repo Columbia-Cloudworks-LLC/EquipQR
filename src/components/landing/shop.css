@@ -43,8 +43,8 @@
   font-weight: 600;
   font-size: 15px;
 }
-.shop-header .shop-wrap, .shop-header nav, .shop-brand, .shop-menu, .shop-checks,
-.shop-checks li, .shop-actions, .shop-eyebrow, .shop-strip a, .shop-proof figcaption,
+.shop-header .shop-wrap, .shop-header nav, .shop-brand, .shop-menu,
+.shop-actions, .shop-eyebrow, .shop-proof figcaption,
 .shop-rate li, .shop-close .shop-wrap, .shop-ticket-bar, .shop-ticket-note, .shop-ticket dl div {
   display: flex;
   align-items: center;
@@ -87,6 +87,7 @@
 .shop-outline { background: #11131588; border-color: #929394; color: white; }
 .shop-outline:hover, .shop-preview:hover { background: #202325; border-color: #fff; }
 .shop-link { margin-top: 16px; gap: 8px; text-align: left; overflow-wrap: anywhere; }
+.shop-actions .shop-link { margin-top: 0; text-decoration: underline; text-underline-offset: 4px; }
 .shop-link svg { width: 18px; flex: none; }
 .shop-link:hover, .shop-proof a:hover { text-decoration: underline; text-underline-offset: 5px; }
 
@@ -103,9 +104,7 @@
 .shop-eyebrow {
   color: inherit;
   gap: 12px;
-  font: 700 13px/1.5 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: .12em;
+  font: 650 15px/1.5 var(--font-body);
   margin-bottom: 18px;
 }
 .shop-eyebrow::before {
@@ -174,7 +173,7 @@
 }
 .shop-hero .shop-wrap { pointer-events: none; }
 .shop-hero-copy { width: 51%; padding-block: clamp(68px, 6.1vw, 100px); pointer-events: auto; }
-.shop-hero-copy .shop-eyebrow, .shop-dark .shop-eyebrow, .shop-mast .shop-eyebrow, .shop-proof .shop-eyebrow { color: var(--paint); }
+.shop-hero-copy .shop-eyebrow { color: var(--paint); }
 .shop main .shop-hero h1 { font-size: clamp(64px, 6.85vw, 100px); line-height: .96; }
 .shop-hero h1 span { display: block; color: var(--paint); }
 .shop-lead {
@@ -185,10 +184,7 @@
   color: #e0e2e3;
 }
 .shop-actions { gap: 14px; margin-top: 31px; flex-wrap: wrap; }
-.shop-hero .shop-button:first-child { gap: 22px; }
-.shop-checks { gap: 22px; color: #dedfdf; margin-top: 23px; font-size: 14px; }
-.shop-checks li { gap: 7px; }
-.shop-checks svg { color: var(--paint); }
+.shop-terms { color: #dedfdf; margin-top: 20px; font-size: 14px; }
 .shop-preview {
   position: absolute;
   z-index: 3;
@@ -208,24 +204,20 @@
 .shop-screen-dialog .shop-link { color: var(--paint); margin: 0; }
 .shop-record { width: 100%; max-width: 390px; margin-inline: auto; border: 1px solid #414346; border-radius: 10px; }
 .shop-strip { background: var(--slate); color: white; border-block: 1px solid #ffffff20; }
-.shop-strip .shop-wrap { display: grid; grid-template-columns: repeat(4, 1fr); padding-block: 31px; }
-.shop-strip a { gap: 18px; padding-left: clamp(20px, 3vw, 54px); border-left: 1px solid #ffffff30; }
-.shop-strip a:first-child { border: 0; padding-left: 0; }
-.shop-strip svg { color: var(--paint); width: 34px; height: 34px; flex: none; }
-.shop-strip span { color: #bfc3c6; font-size: 14px; }
-.shop-strip strong { display: block; color: white; font-size: 17px; margin-bottom: 2px; }
-.shop-strip a:hover strong { color: var(--paint); }
+.shop-strip .shop-wrap { display: flex; flex-wrap: wrap; gap: 0 32px; padding-block: 10px; }
+.shop-strip a { padding-block: 12px; font-weight: 600; }
+.shop-strip a:hover { color: var(--paint); text-decoration: underline; text-underline-offset: 4px; }
 
 .shop-block, .shop-mast { padding-block: clamp(60px, 6.6vw, 106px); }
 .shop-split { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(36px, 7vw, 115px); align-items: center; }
 .shop-split > * { min-width: 0; }
-.shop-block p:not(.shop-eyebrow), .shop-mast p:not(.shop-eyebrow), .shop-faq p, .shop-rate li {
+.shop-block p, .shop-mast p, .shop-faq p, .shop-rate li {
   font-size: 18px;
   line-height: 1.65;
   color: var(--body);
   margin-top: 16px;
 }
-.shop-block h3 + p:not(.shop-eyebrow) { margin-top: 8px; }
+.shop-block h3 + p { margin-top: 8px; }
 .shop-copy h3:not(:first-child) { margin-top: 28px; }
 .shop-copy p:first-child { margin-top: 0; }
 .shop-copy p a { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
@@ -243,39 +235,30 @@
   font: 700 17px var(--font-mono);
 }
 .shop-steps li[aria-current] > span { color: var(--steel); background: var(--paint); }
-.shop-block .shop-steps p:not(.shop-eyebrow) { font-size: 16px; line-height: 1.55; margin-top: 4px; }
-.shop-demo {
-  background: radial-gradient(#15213026 1px, transparent 1px) 0 0/15px 15px, #e5e6e1;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: clamp(24px, 3vw, 52px);
-}
+.shop-block .shop-steps p { font-size: 16px; line-height: 1.55; margin-top: 4px; }
 .shop-ticket {
   display: flex;
   flex-direction: column;
-  max-width: 410px;
+  width: min(100%, 410px);
   margin: auto;
   min-height: 425px;
   background: var(--steel);
   padding: 24px;
-  border-radius: 12px;
-  box-shadow: 0 18px 32px #0a111628;
+  border-top: 4px solid var(--paint);
   color: white;
   color-scheme: dark;
 }
 .shop-ticket-bar {
   justify-content: space-between;
   color: var(--paint);
-  font: 650 12px/1.5 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: .09em;
+  font: 650 14px/1.5 var(--font-body);
   border-bottom: 1px solid #ffffff35;
   padding-bottom: 14px;
   margin-bottom: 20px;
 }
 .shop-ticket .shop-button { margin-top: auto; width: 100%; min-height: 50px; }
 .shop-ticket .shop-button svg, .shop-ticket-note svg { width: 20px; flex: none; }
-.shop-block .shop-ticket p:not(.shop-eyebrow) { color: #c5c9cd; margin-top: 6px; font-size: 14px; }
+.shop-block .shop-ticket p { color: #c5c9cd; margin-top: 6px; font-size: 14px; }
 .shop-scan { display: grid; place-items: center; gap: 6px; margin-block: 16px; font: bold 15px var(--font-mono); }
 .shop-scan img { border-radius: 3px; }
 .shop-ticket-note { gap: 10px; padding-block: 12px; }
@@ -348,11 +331,6 @@
   .shop-header .shop-wrap { gap: 16px; }
   .shop-hero-copy { width: 53%; }
   .shop-hero .shop-button { padding-inline: 20px; font-size: 16px; }
-  .shop-checks { gap: 14px; }
-  .shop-strip a { gap: 12px; padding-left: 16px; }
-  .shop-strip strong { font-size: 15px; }
-  .shop-strip span { font-size: 13px; }
-  .shop-strip svg { width: 28px; height: 28px; }
   .shop-split { gap: 4vw; }
 }
 @media (max-width: 940px) {
@@ -363,18 +341,11 @@
   .shop main .shop-hero h1 { font-size: 7.45vw; }
   .shop-hero-copy { width: 55%; }
   .shop-hero .shop-button { padding-inline: 16px; gap: 10px; }
-  .shop-hero .shop-button:first-child { gap: 10px; }
   .shop-photo { left: 36%; }
   .shop-scene { --x: 51%; --y: 50%; }
-  .shop-checks { font-size: 13px; }
-  .shop-checks li { gap: 4px; }
-  .shop-hero-copy .shop-eyebrow { font-size: 11px; }
-  .shop-strip .shop-wrap { grid-template-columns: 1fr 1fr; gap: 24px 0; }
-  .shop-strip a:nth-child(odd) { border: 0; padding-left: 0; }
-  .shop-strip a:nth-child(even) { padding-left: 8vw; }
+  .shop-hero-copy .shop-eyebrow { font-size: 14px; }
   .shop-columns, .shop-grid { gap: 24px; }
   .shop-compare th, .shop-compare td { padding: 14px; }
-  .shop-demo { padding: 14px; }
   .shop-ticket { padding: 18px; }
 }
 @media (max-width: 760px) {
@@ -386,24 +357,20 @@
   .shop-hero { display: flex; flex-direction: column-reverse; }
   .shop-hero-copy { width: 100%; padding: 34px 0 0; }
   .shop main .shop-hero h1 { font-size: clamp(46px, 12.8vw, 78px); }
-  .shop-eyebrow, .shop-hero-copy .shop-eyebrow { font-size: clamp(10px, 2.9vw, 13px); gap: 10px; margin-bottom: 14px; }
+  .shop-hero-copy .shop-eyebrow { margin-bottom: 14px; }
   .shop-lead { font-size: 17px; margin-top: 19px; max-width: 52ch; }
   .shop-actions { margin-top: 24px; gap: 10px; }
   .shop-hero .shop-button { padding: 0 15px; font-size: 15px; min-height: 51px; }
-  .shop-checks { margin-top: 17px; gap: 16px; flex-wrap: wrap; }
+  .shop-terms { margin-top: 17px; }
   .shop-photo { position: relative; inset: auto; width: 100%; aspect-ratio: 1.62; max-height: 370px; margin-top: 8px; }
   .shop-scene { --x: 65%; --y: 41%; }
   .shop-photo::after { background: linear-gradient(180deg, #0d0f10, transparent 22%, transparent 72%, #0d0f105e); }
   .shop-preview { bottom: 14px; padding-inline: 12px; font-size: 13px; min-height: 42px; }
-  .shop-strip .shop-wrap { gap: 22px 10px; padding-block: 24px; }
-  .shop-strip a:nth-child(n) { flex-direction: column; align-items: flex-start; gap: 8px; border: 0; padding-left: 0; }
-  .shop-strip span { font-size: 13px; }
-  .shop-strip strong { font-size: 15px; }
+  .shop-strip .shop-wrap { gap: 0 22px; font-size: 14px; }
   .shop-split, .shop-columns, .shop-grid { grid-template-columns: 1fr; gap: 30px; }
   .shop-block, .shop-mast { padding-block: 50px; }
   .shop-mast::before { background-size: cover; opacity: .5; }
-  .shop-block p:not(.shop-eyebrow), .shop-rate li, .shop-close p { font-size: 16px; }
-  .shop-demo { padding: 12px; }
+  .shop-block p, .shop-rate li, .shop-close p { font-size: 16px; }
   .shop-ticket { min-height: 410px; }
   .shop-ticket .shop-button { padding-inline: 12px; font-size: 16px; }
   .shop-steps li { gap: 12px; }
@@ -424,11 +391,9 @@
   .shop-faq details { padding: 19px 0; }
 }
 @media (max-width: 405px) {
-  .shop-hero .shop-button, .shop-hero .shop-button:first-child { font-size: 14px; padding-inline: 10px; gap: 6px; }
+  .shop-hero .shop-button { font-size: 14px; padding-inline: 10px; gap: 6px; }
   .shop-hero .shop-actions { gap: 8px; }
   .shop-hero .shop-button svg { width: 16px; }
-  .shop-checks { gap: 10px; font-size: 12px; }
-  .shop-checks svg { width: 13px; }
   .shop-header .shop-button { padding-inline: 11px; }
 }
 @media (max-width: 355px) {
@@ -436,10 +401,6 @@
   .shop-header .shop-button { white-space: nowrap; padding-inline: 8px; }
   .shop-header .shop-button svg, .shop-hero .shop-button svg { display: none; }
   .shop-hero .shop-button { padding-inline: 10px; }
-  .shop-checks { gap: 7px; }
-  .shop-checks svg { display: none; }
-  .shop-strip strong { font-size: 14px; }
-  .shop-demo { padding: 4px; }
 }
 
 /* The supplementary product guides still use the app’s themed feature components. */
@@ -457,7 +418,6 @@
 .shop-features .shop-mast h1 { max-width: 17ch; }
 .shop-features .shop-close .shop-button { max-width: 40%; }
 .shop-features .shop-mast .shop-button, .shop-features .shop-close .shop-button { padding-block: 12px; }
-.shop-features .shop-close svg { flex: none; }
 .shop-directory { margin: -20px auto 48px; border-block: 1px solid #c4c9c9; }
 .shop-directory summary, .shop-directory a { display: flex; justify-content: space-between; align-items: center; padding: 16px 0; cursor: pointer; }
 .shop-directory summary { font-weight: 700; font-size: 18px; list-style: none; }

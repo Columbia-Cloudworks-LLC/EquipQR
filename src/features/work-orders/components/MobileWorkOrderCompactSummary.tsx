@@ -269,7 +269,7 @@ export const MobileWorkOrderCompactSummary: React.FC<MobileWorkOrderCompactSumma
   );
 
   return (
-    <Card className="border-border/80 shadow-elevation-2 lg:hidden">
+    <Card className="border-border/80 lg:hidden">
       <CardContent className="space-y-3 p-4">
         {statusPressEnabled ? (
           <button

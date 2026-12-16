@@ -91,28 +91,18 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
           </div>
 
           <div className="col-start-1 col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-            <span className="shrink-0 text-muted-foreground/90">SKU: {item.sku || '—'}</span>
+            <span className="shrink-0 text-muted-foreground">SKU: {item.sku || '—'}</span>
             {item.location ? (
-              <>
-                <span className="text-muted-foreground/40" aria-hidden>
-                  ·
-                </span>
-                <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${item.location}`}>
-                  <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-                  <span className="truncate">{item.location}</span>
-                </span>
-              </>
+              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${item.location}`}>
+                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+                <span className="truncate">{item.location}</span>
+              </span>
             ) : null}
             {groupCount > 0 && (
-              <>
-                <span className="text-muted-foreground/40" aria-hidden>
-                  ·
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Layers className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
-                  {groupCount} group{groupCount > 1 ? 's' : ''}
-                </span>
-              </>
+              <span className="inline-flex items-center gap-1">
+                <Layers className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
+                {groupCount} group{groupCount > 1 ? 's' : ''}
+              </span>
             )}
           </div>
 

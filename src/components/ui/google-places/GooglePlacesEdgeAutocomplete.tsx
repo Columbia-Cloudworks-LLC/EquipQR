@@ -115,7 +115,7 @@ export function GooglePlacesEdgeAutocomplete({
               </li>
             ))}
           </ul>
-          <div className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground/60 text-right">
+          <div className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground text-right">
             Powered by Google
           </div>
         </div>

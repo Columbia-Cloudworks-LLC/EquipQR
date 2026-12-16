@@ -5,8 +5,8 @@ import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featu
 export const content: FeaturePageContent = {
   benefitsTitle: 'Last confirmed location on a map',
   benefitsDescription:
-    "See where each machine was last confirmed, what's due for PM, and where open work orders cluster. No GPS hardware required.",
-  stepsTitle: 'How it works',
+    'Use the last recorded location to group nearby repairs. The map works without GPS hardware.',
+  stepsTitle: 'Plan a service route',
   stepsDescription: 'Set a location on the machine, open the map, plan the next route.',
   showcaseTitle: 'Fleet map',
   showcaseDescription:
@@ -21,33 +21,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: MapPin,
-    iconColor: 'success',
-    title: 'Last Confirmed Location',
-    subtitle: 'Know where assets were last seen',
+    title: 'Locate a unit',
     description:
-      'Plot equipment on an interactive map using the last confirmed location stored on each record. Enter an address, site name, or coordinates. Filter by team, status, or equipment type.',
-    benefits: ['No GPS hardware required', 'Filter by team or status', 'Click markers for full details'],
-    benefitColor: 'success',
+      'Set an address, site name, or coordinates. Filter markers by crew, status, or equipment type and select a machine for details.',
   },
   {
     icon: Route,
-    iconColor: 'info',
-    title: 'Plan the next route',
-    subtitle: 'PM due and open jobs on the map',
+    title: 'Group nearby jobs',
     description:
-      'Use the map to see clusters of equipment due for PM or with open work orders. Group by location to plan technician dispatch and cut travel between sites.',
-    benefits: ['PM and WO clustering', 'Dispatch by area', 'Geographic context for scheduling'],
-    benefitColor: 'info',
+      'Check open work orders and upcoming PMs before dispatching a technician to a site.',
   },
   {
     icon: BarChart2,
-    iconColor: 'warning',
-    title: 'Where the work clusters',
-    subtitle: 'Hotspots without a spreadsheet',
+    title: 'Compare sites',
     description:
-      'Combine map data with fleet efficiency and utilization metrics. Identify high-use areas, maintenance hotspots, and underused regions to move machines where the work is.',
-    benefits: ['Utilization by location', 'Maintenance hotspots', 'Fleet efficiency overlay'],
-    benefitColor: 'warning',
+      'Review utilization alongside locations to see where machines sit idle and where demand is highest.',
   },
 ];
 
@@ -89,5 +77,3 @@ export const showcases: ImageScreenshot[] = [
       'The fleet map plots all equipment that has a stored location. Address, site name, or coordinates. The side panel lists each machine with its team, location, and quick-access links. Filter by team or status to focus your view.',
   },
 ];
-
-export const heroIcon = Map;

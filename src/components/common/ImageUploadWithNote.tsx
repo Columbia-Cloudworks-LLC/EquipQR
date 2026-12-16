@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Upload, X, Image as ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -50,12 +49,12 @@ const ImageUploadWithNote: React.FC<ImageUploadWithNoteProps> = ({
 
     setSelectedFiles(prev => {
       const combined = [...prev, ...validFiles];
-      
+
       if (combined.length > maxFiles) {
         toast.error(`Maximum ${maxFiles} files allowed`);
         return prev;
       }
-      
+
       return combined;
     });
   };
@@ -91,7 +90,7 @@ const ImageUploadWithNote: React.FC<ImageUploadWithNoteProps> = ({
     }
 
     setIsUploading(true);
-    
+
     try {
       await onUpload(selectedFiles);
       clearPreviewUrls();
@@ -106,101 +105,99 @@ const ImageUploadWithNote: React.FC<ImageUploadWithNoteProps> = ({
   };
 
   return (
-    <Card>
-      <CardContent standalone className="space-y-4">
-        <div
-          className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-            dragActive 
-              ? 'border-primary bg-primary/5' 
-              : 'border-muted-foreground/25 hover:border-muted-foreground/50'
-          }`}
-          onDragEnter={handleDrag}
-          onDragLeave={handleDrag}
-          onDragOver={handleDrag}
-          onDrop={handleDrop}
-        >
-          <ImageIcon className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Drop images here or click button below</p>
-            <p className="text-xs text-muted-foreground">
-              Supports JPEG, PNG, GIF, WebP up to 10MB each
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={() => document.getElementById('file-input')?.click()}
-              className="mt-2"
-            >
-              <Upload className="h-4 w-4 mr-2" />
-              Choose Files
-            </Button>
-          </div>
-          <Input
-            id="file-input"
-            type="file"
-            multiple
-            accept={acceptedTypes.join(',')}
-            onChange={handleFileSelect}
-            disabled={disabled}
-            className="hidden"
-          />
-        </div>
-
-        {selectedFiles.length > 0 && (
-          <div className="space-y-2">
-            <Label className="text-sm font-medium">Selected Images ({selectedFiles.length})</Label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {selectedFiles.map((file, index) => {
-                const safePreviewUrl = getPreviewUrl(file);
-                const displayName = sanitizeForDisplay(file.name);
-                return (
-                <div key={`${displayName}-${index}`} className="relative group">
-                  <div className="aspect-square bg-muted rounded-lg overflow-hidden">
-                    {safePreviewUrl ? (
-                      <img
-                        src={safePreviewUrl}
-                        alt={displayName}
-                        className="w-full h-full object-cover"
-                        onError={() => console.error('Image preview failed')}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <ImageIcon className="h-8 w-8 text-muted-foreground" />
-                      </div>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    className="absolute -top-2 -right-2 h-6 w-6 rounded-full p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={() => removeFile(index)}
-                    aria-label={`Remove selected image ${displayName}`}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
-                  <p className="text-xs text-muted-foreground mt-1 truncate">{displayName}</p>
-                </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {selectedFiles.length > 0 && (
+    <div className="space-y-4">
+      <div
+        className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
+          dragActive
+            ? 'border-primary bg-primary/5'
+            : 'border-muted-foreground/25 hover:border-muted-foreground/50'
+        }`}
+        onDragEnter={handleDrag}
+        onDragLeave={handleDrag}
+        onDragOver={handleDrag}
+        onDrop={handleDrop}
+      >
+        <ImageIcon className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Drop images here or click button below</p>
+          <p className="text-xs text-muted-foreground">
+            Supports JPEG, PNG, GIF, WebP up to 10MB each
+          </p>
           <Button
-            onClick={handleUpload}
-            disabled={disabled || isUploading}
-            className="w-full"
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => document.getElementById('file-input')?.click()}
+            className="mt-2"
           >
             <Upload className="h-4 w-4 mr-2" />
-            {isUploading ? 'Uploading...' : `Upload ${selectedFiles.length} Image${selectedFiles.length !== 1 ? 's' : ''}`}
+            Choose Files
           </Button>
-        )}
-      </CardContent>
-    </Card>
+        </div>
+        <Input
+          id="file-input"
+          type="file"
+          multiple
+          accept={acceptedTypes.join(',')}
+          onChange={handleFileSelect}
+          disabled={disabled}
+          className="hidden"
+        />
+      </div>
+
+      {selectedFiles.length > 0 && (
+        <div className="space-y-2">
+          <Label className="text-sm font-medium">Selected Images ({selectedFiles.length})</Label>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {selectedFiles.map((file, index) => {
+              const safePreviewUrl = getPreviewUrl(file);
+              const displayName = sanitizeForDisplay(file.name);
+              return (
+              <div key={`${displayName}-${index}`} className="relative group">
+                <div className="aspect-square bg-muted rounded-lg overflow-hidden">
+                  {safePreviewUrl ? (
+                    <img
+                      src={safePreviewUrl}
+                      alt={displayName}
+                      className="w-full h-full object-cover"
+                      onError={() => console.error('Image preview failed')}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="absolute -top-2 -right-2 h-6 w-6 rounded-full p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                  onClick={() => removeFile(index)}
+                  aria-label={`Remove selected image ${displayName}`}
+                >
+                  <X className="h-3 w-3" />
+                </Button>
+                <p className="text-xs text-muted-foreground mt-1 truncate">{displayName}</p>
+              </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {selectedFiles.length > 0 && (
+        <Button
+          onClick={handleUpload}
+          disabled={disabled || isUploading}
+          className="w-full"
+        >
+          <Upload className="h-4 w-4 mr-2" />
+          {isUploading ? 'Uploading...' : `Upload ${selectedFiles.length} Image${selectedFiles.length !== 1 ? 's' : ''}`}
+        </Button>
+      )}
+    </div>
   );
 };
 

@@ -5,7 +5,6 @@ import {
   Package, 
   CheckCircle2, 
   AlertCircle, 
-  ArrowRight,
   Factory,
   Tag,
   RefreshCw
@@ -423,10 +422,10 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           {parts.map((part, idx) => (
             <div
               key={idx}
-              className={`flex items-center justify-between p-3 rounded-lg border ${
+              className={`flex items-center justify-between p-3 border-l-2 ${
                 part.is_matching_input 
                   ? 'border-primary bg-primary/5' 
-                  : 'border-border hover:bg-muted/50'
+                  : 'border-transparent hover:bg-muted/50'
               } ${part.inventory_item_id ? 'cursor-pointer' : ''}`}
               onClick={() => part.inventory_item_id && onViewItem(part.inventory_item_id)}
               onKeyDown={(e) => {
@@ -503,7 +502,6 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                         </div>
                       )}
                     </div>
-                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
                   </>
                 )}
               </div>
@@ -523,7 +521,7 @@ interface CompatiblePartRowProps {
 const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem }) => {
   return (
     <div
-      className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50 cursor-pointer"
+      className="flex items-center justify-between px-2 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
       onClick={() => onViewItem(part.inventory_item_id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -577,7 +575,6 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
             </div>
           )}
         </div>
-        <ArrowRight className="h-4 w-4 text-muted-foreground" />
       </div>
     </div>
   );

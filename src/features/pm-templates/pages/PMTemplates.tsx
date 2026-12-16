@@ -121,7 +121,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
           </p>
         )}
 
-        <p className="text-xs text-muted-foreground mt-2">{summaryParts.join(' · ')}</p>
+        <p className="text-xs text-muted-foreground mt-2">{summaryParts.join(', ')}</p>
       </CardHeader>
 
       <CardContent className="pt-0">

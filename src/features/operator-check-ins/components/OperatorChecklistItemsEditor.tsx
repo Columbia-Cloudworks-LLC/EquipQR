@@ -108,7 +108,7 @@ export function OperatorChecklistItemsEditor({
                 />
               </div>
 
-              <div className="flex items-center justify-between rounded-md border px-3 py-2">
+              <div className="flex items-center justify-between border-b py-2 last:border-b-0">
                 <div className="space-y-0.5">
                   <Label htmlFor={`item-required-${item.id}`}>Required to complete check-in</Label>
                   <p className="text-xs text-muted-foreground">

@@ -1,5 +1,4 @@
 import React, { ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from 'react-router-dom';
 import { cn } from "@/lib/utils";
@@ -66,17 +65,14 @@ interface StatsCardProps {
 
 const variantStyles = {
   default: {
-    border: 'border-l-primary',
     text: 'text-primary',
     chartColor: 'hsl(var(--primary))',
   },
   warning: {
-    border: 'border-l-warning',
     text: 'text-warning',
     chartColor: 'hsl(var(--warning))',
   },
   danger: {
-    border: 'border-l-destructive',
     text: 'text-destructive',
     chartColor: 'hsl(var(--destructive))',
   },
@@ -109,91 +105,86 @@ export const StatsCard: React.FC<StatsCardProps> = ({
     : null;
 
   const content = (
-    <Card
+    <div
       className={cn(
-        "border-l-[3px] transition-all duration-200",
-        styles.border,
-        variant === 'warning' && 'bg-warning/5 dark:bg-warning/10',
-        variant === 'danger' && 'bg-destructive/5 dark:bg-destructive/10',
-        to && "cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98]"
+        'h-full min-w-0 p-3 transition-colors sm:p-4',
+        variant === 'warning' && 'bg-warning/5',
+        variant === 'danger' && 'bg-destructive/5',
+        to && 'hover:bg-muted/60'
       )}
+      role={ariaDescription ? 'group' : undefined}
       aria-label={ariaDescription}
     >
-      <CardContent className={cn(
-        "p-4 pt-4 sm:p-5 sm:pt-5",
-        hasSparkline ? "pb-3 sm:pb-3" : "pb-5 sm:pb-6"
-      )}>
-        {loading ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-4 rounded" />
-              <Skeleton className="h-3 w-24" />
-            </div>
-            <Skeleton className="h-9 w-16" />
-            <Skeleton className="h-3 w-20" />
+      {loading ? (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-4 w-4 rounded" />
+            <Skeleton className="h-3 w-24" />
           </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-2 mb-2">
-              <span className={cn("flex-shrink-0", styles.text)}>{icon}</span>
-              <span className="text-[13px] font-medium text-muted-foreground tracking-wide truncate">
-                {label}
-              </span>
-            </div>
-            <div
-              className="text-3xl font-bold tracking-tight text-foreground"
-              data-testid={`${label.toLowerCase().replace(/\s+/g, '-')}-value`}
-            >
-              {displayValue}
-            </div>
-            <p className={cn(
-              "mt-1 text-[13px] text-muted-foreground min-h-[1.25rem]",
-              !sublabel && "invisible"
+          <Skeleton className="h-9 w-16" />
+          <Skeleton className="h-3 w-20" />
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 mb-2">
+            <span className={cn("flex-shrink-0", styles.text)}>{icon}</span>
+            <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
+          </div>
+          <div
+            className={cn(
+              'font-bold tracking-tight',
+              variant === 'default' ? 'text-2xl' : ['text-3xl', styles.text]
+            )}
+            data-testid={`${label.toLowerCase().replace(/\s+/g, '-')}-value`}
+          >
+            {displayValue}
+          </div>
+          {sublabel && <p className="mt-1 text-[13px] text-muted-foreground">{sublabel}</p>}
+          {trend && (
+            <div className={cn(
+              "mt-1.5 flex items-center gap-1 text-xs font-medium",
+              trend.direction === 'up' && "text-success",
+              trend.direction === 'down' && "text-destructive",
+              trend.direction === 'flat' && "text-muted-foreground"
             )}>
-              {sublabel ?? '\u00A0'}
-            </p>
-            {trend && (
-              <div className={cn(
-                "mt-1.5 flex items-center gap-1 text-xs font-medium",
-                trend.direction === 'up' && "text-success",
-                trend.direction === 'down' && "text-destructive",
-                trend.direction === 'flat' && "text-muted-foreground"
-              )}>
-                {trend.direction === 'up' && <TrendingUp className="h-3 w-3" aria-hidden />}
-                {trend.direction === 'down' && <TrendingDown className="h-3 w-3" aria-hidden />}
-                {trend.direction === 'flat' && <Minus className="h-3 w-3" aria-hidden />}
-                {trend.delta}% this week
-              </div>
-            )}
-            {trendNote && (
-              <div className="mt-1.5 text-xs text-muted-foreground">{trendNote}</div>
-            )}
-            {hasSparkline && (
-              <>
-                <p className="sr-only">{sparklineDescription}</p>
-                <React.Suspense
-                  fallback={
-                    <div aria-hidden className="mt-2 h-10 w-full min-w-[4rem]">
-                      <Skeleton className="h-10 w-full" />
-                    </div>
-                  }
-                >
-                  <StatsCardSparkline
-                    data={sparkline!}
-                    color={styles.chartColor}
-                    gradientId={gradientId}
-                  />
-                </React.Suspense>
-              </>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+              {trend.direction === 'up' && <TrendingUp className="h-3 w-3" aria-hidden />}
+              {trend.direction === 'down' && <TrendingDown className="h-3 w-3" aria-hidden />}
+              {trend.direction === 'flat' && <Minus className="h-3 w-3" aria-hidden />}
+              {trend.delta}% this week
+            </div>
+          )}
+          {trendNote && (
+            <div className="mt-1.5 text-xs text-muted-foreground">{trendNote}</div>
+          )}
+          {hasSparkline && (
+            <>
+              <p className="sr-only">{sparklineDescription}</p>
+              <React.Suspense
+                fallback={
+                  <div aria-hidden className="mt-2 h-10 w-full min-w-[4rem]">
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                }
+              >
+                <StatsCardSparkline
+                  data={sparkline!}
+                  color={styles.chartColor}
+                  gradientId={gradientId}
+                />
+              </React.Suspense>
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 
   if (to && !loading) {
-    return <Link to={to} className="cursor-pointer block">{content}</Link>;
+    return (
+      <Link to={to} className="block min-w-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
+        {content}
+      </Link>
+    );
   }
 
   return content;

@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
 
 interface FeatureCTAProps {
   title: string;
@@ -16,7 +15,7 @@ export const FeatureCTA = ({
   description,
   primaryCtaText,
   primaryCtaLink = '/auth?tab=signup',
-  secondaryCtaText = 'Explore More Features',
+  secondaryCtaText = 'All equipment features',
   secondaryCtaLink = '/#features',
   className = '',
 }: FeatureCTAProps) => {
@@ -26,9 +25,9 @@ export const FeatureCTA = ({
         <div>
           <h2>{title}</h2>
           <p>{description}</p>
-          <Link className="shop-link" to={secondaryCtaLink}>{secondaryCtaText} <ArrowRight aria-hidden /></Link>
+          <Link className="shop-link" to={secondaryCtaLink}>{secondaryCtaText}</Link>
         </div>
-        <Link className="shop-button" to={primaryCtaLink}>{primaryCtaText} <ArrowRight aria-hidden /></Link>
+        <Link className="shop-button" to={primaryCtaLink}>{primaryCtaText}</Link>
       </div>
     </section>
   );

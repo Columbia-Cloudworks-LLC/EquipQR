@@ -16,7 +16,7 @@
   :root {
     /* Font families */
     --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-body: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-body: system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
     /* Shop palette: steel #101214, slate #1b1e21, paper #f4f4f0, yellow #ffbf19. */
@@ -34,7 +34,7 @@
     --secondary-foreground: var(--foreground);
 
     --muted: 240 5% 13%;          /* #1f1f23 */
-    --muted-foreground: 240 4% 65%; /* #a1a1aa — 8.0:1 */
+    --muted-foreground: 240 4% 65%; /* 7.42:1 on background, 6.61:1 on cards at full opacity */
 
     --accent: 240 5% 13%;
     --accent-foreground: var(--foreground);
@@ -114,11 +114,6 @@
     --shadow-success: 0 4px 14px -3px hsl(145 80% 65% / 0.3);
     --shadow-warning: 0 4px 14px -3px hsl(42 100% 67% / 0.3);
     --shadow-destructive: 0 4px 14px -3px hsl(0 100% 76% / 0.3);
-
-    /* Card interaction shadows */
-    --shadow-card: var(--shadow-elevation-1);
-    --shadow-card-hover: var(--shadow-elevation-2);
-    --shadow-card-active: var(--shadow-elevation-3);
 
     /* Z-index scale */
     --z-dropdown: 1000;
@@ -355,56 +350,6 @@
     z-index: -1;
   }
   
-  /* ============================================
-     Gradient Washes
-     ============================================ */
-  
-  /* Subtle primary gradient for empty states and headers */
-  .gradient-primary {
-    background: linear-gradient(
-      135deg,
-      hsl(var(--primary) / 0.03) 0%,
-      transparent 50%,
-      hsl(var(--primary) / 0.02) 100%
-    );
-  }
-  
-  /* Radial gradient for hero sections and empty states */
-  .gradient-radial-primary {
-    background: radial-gradient(
-      ellipse at top,
-      hsl(var(--primary) / 0.05) 0%,
-      transparent 50%
-    );
-  }
-  
-  /* Sidebar gradient for visual differentiation */
-  .gradient-sidebar {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--sidebar-background)) 0%,
-      hsl(var(--sidebar-background) / 0.95) 100%
-    );
-  }
-  
-  /* Subtle ambient gradient for card backgrounds */
-  .gradient-card-ambient {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--card)) 0%,
-      hsl(var(--card) / 0.98) 100%
-    );
-  }
-  
-  /* Success state gradient */
-  .gradient-success {
-    background: linear-gradient(
-      135deg,
-      hsl(var(--success) / 0.05) 0%,
-      transparent 100%
-    );
-  }
-  
   /* Warning state gradient */
   .gradient-warning {
     background: linear-gradient(
@@ -430,21 +375,6 @@
   
   .btn-press-feedback:active {
     transform: scale(0.98);
-  }
-  
-  /* Card lift effect on hover */
-  .card-lift {
-    @apply transition-all duration-normal;
-  }
-  
-  .card-lift:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-card-hover);
-  }
-  
-  .card-lift:active {
-    transform: translateY(0);
-    box-shadow: var(--shadow-card-active);
   }
   
   /* Smooth status transitions */

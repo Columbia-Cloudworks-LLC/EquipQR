@@ -278,7 +278,7 @@ const Auth = () => {
                     Open your inbox, verify your account, then return to sign in.
                   </p>
                 </div>
-                <Alert className="border-success/40 bg-success/10 text-left text-success-foreground">
+                <Alert className="border-success/40 bg-success/10 text-left text-foreground">
                   <Mail className="h-4 w-4 text-success" />
                   <AlertTitle>Signup was accepted</AlertTitle>
                   <AlertDescription>{success.message}</AlertDescription>

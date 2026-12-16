@@ -55,7 +55,7 @@ export function PMTemplateEquipmentAssignmentMenu({
     return scopedEquipment.map((item) => ({
       id: item.id,
       label: item.name,
-      sublabel: `${item.serial_number ? `Unit ${item.serial_number}` : 'No serial number'} · ${item.team_name ?? 'Unassigned'}`,
+      sublabel: `${item.serial_number ? `Unit ${item.serial_number}` : 'No serial number'}, ${item.team_name ?? 'Unassigned'}`,
       searchText: [item.manufacturer ?? '', item.model ?? '', item.location ?? ''].join(' '),
       lockedNote: item.default_pm_template_id === templateId ? 'Current default' : undefined,
     }));

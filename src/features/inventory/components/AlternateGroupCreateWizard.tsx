@@ -374,7 +374,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm truncate">{item.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {item.sku ? `SKU: ${item.sku} · ` : ''}Qty: {item.quantity_on_hand}
+                        {item.sku ? `SKU: ${item.sku}, ` : ''}Qty: {item.quantity_on_hand}
                       </p>
                     </div>
                     {isSelected && (
@@ -438,7 +438,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
       {step === 3 && (
         <div className="space-y-4">
           {partialError && (
-            <div className="rounded-md bg-warning/10 border border-warning/30 p-3 text-sm text-warning-foreground">
+            <div className="rounded-md bg-warning/10 border border-warning/30 p-3 text-sm text-warning">
               {partialError}
             </div>
           )}

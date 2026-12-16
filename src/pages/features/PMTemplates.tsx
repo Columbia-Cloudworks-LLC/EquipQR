@@ -4,7 +4,6 @@ import {
   benefits,
   builtInTemplates,
   content,
-  heroIcon,
   showcases,
   steps,
 } from './data/pmTemplatesData';
@@ -16,7 +15,6 @@ const PMTemplatesFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
     afterBenefits={<PmBuiltInTemplatesSection templates={builtInTemplates} />}
   />
 );

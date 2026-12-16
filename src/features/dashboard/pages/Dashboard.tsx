@@ -134,7 +134,7 @@ const Dashboard = () => {
     if (pmOverdueCount > 0) {
       parts.push(`${pmOverdueCount} PM${pmOverdueCount === 1 ? '' : 's'} overdue`);
     }
-    return parts.join(' · ');
+    return parts.join(', ');
   }, [overdueCount, needsAttentionCount, pmOverdueCount]);
 
   const alertHref = useMemo(() => {
@@ -287,7 +287,7 @@ const Dashboard = () => {
                 <>
                   <PageHeader title="Dashboard" />
                   {alertInfo && (
-                    <div className="inline-flex max-w-full items-start gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive dark:border-destructive/40 dark:bg-destructive/15">
+                    <div className="flex items-start gap-2 text-sm font-medium text-destructive">
                       <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" aria-hidden />
                       <span className="min-w-0 whitespace-normal break-words">{alertInfo}</span>
                     </div>
@@ -307,8 +307,8 @@ const Dashboard = () => {
                 <Link
                   to={alertHref}
                   className={cn(
-                    'flex w-full items-start gap-3 rounded-xl border border-destructive/35 bg-destructive/10 px-4 py-3',
-                    'text-sm font-semibold text-destructive shadow-sm transition-colors hover:bg-destructive/15',
+                    'flex w-full items-start gap-3 border-l-4 border-destructive bg-destructive/10 px-4 py-3',
+                    'text-sm font-semibold text-destructive transition-colors hover:bg-destructive/15',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                     'touch-manipulation min-h-[48px]'
                   )}
@@ -321,8 +321,8 @@ const Dashboard = () => {
               )}
               {mobileWorkOrderPreview.length > 0 && (
                 <section aria-label="Priority open work" className="space-y-2">
-                  <h2 className="text-sm font-semibold text-foreground">Open work — tap to open</h2>
-                  <ul className="space-y-2">
+                  <h2 className="text-sm font-semibold text-foreground">Priority work orders</h2>
+                  <ul className="divide-y">
                     {mobileWorkOrderPreview.map((wo) => {
                       const eqName = wo.equipment?.name;
                       return (
@@ -330,7 +330,7 @@ const Dashboard = () => {
                           <Link
                             to={`/dashboard/work-orders/${wo.id}`}
                             className={cn(
-                              'flex flex-col gap-0.5 rounded-lg border bg-card px-3 py-2.5 text-left transition-colors',
+                              'flex flex-col gap-0.5 px-1 py-2.5 text-left transition-colors',
                               'hover:bg-muted/60 active:scale-[0.99] touch-manipulation min-h-[48px]',
                               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
                             )}

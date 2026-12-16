@@ -107,7 +107,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
     <Card
       className={cn(
         "relative min-w-0 w-full max-w-full overflow-hidden cursor-pointer cv-auto-lg",
-        "card-lift hover:shadow-lg transition-all duration-normal",
+        "hover:bg-muted/50 transition-colors duration-normal",
         statusRailClass && "relative",
         statusTintClass,
         viewMode === 'grid' && "flex flex-col md:h-full"

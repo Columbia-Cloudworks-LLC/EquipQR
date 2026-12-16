@@ -1,6 +1,6 @@
 import React from 'react';
 import { ClipboardCheck, AlertTriangle, CheckCircle, Clock, Info } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useEquipmentByStatus, usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
@@ -110,7 +110,6 @@ const PMComplianceWidget: React.FC = () => {
           <ClipboardCheck className="h-4 w-4" />
           PM Compliance
         </CardTitle>
-        <CardDescription className="opacity-75">Preventive maintenance schedule status</CardDescription>
       </CardHeader>
       <CardContent className="pb-4">
         {isLoading ? (
@@ -125,7 +124,7 @@ const PMComplianceWidget: React.FC = () => {
               labelClassName="text-foreground"
               mobileSummary={
                 <p className="text-sm text-muted-foreground">
-                  <span className="font-semibold text-foreground">{compliancePct}%</span> compliant · tap a row for work orders
+                  <span className="font-semibold text-foreground">{compliancePct}%</span> compliant
                 </p>
               }
             />

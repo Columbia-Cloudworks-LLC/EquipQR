@@ -122,9 +122,9 @@ export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriority
                       </div>
                     )}
                     {!overdueLabel && (
-                      <p className="text-xs text-muted-foreground">
-                        {order.createdDate && <>Created: {new Date(order.createdDate).toLocaleDateString()}</>}
-                        {order.dueDate && <> · Due: {new Date(order.dueDate).toLocaleDateString()}</>}
+                      <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                        {order.createdDate && <span>Created: {new Date(order.createdDate).toLocaleDateString()}</span>}
+                        {order.dueDate && <span>Due: {new Date(order.dueDate).toLocaleDateString()}</span>}
                       </p>
                     )}
                   </div>

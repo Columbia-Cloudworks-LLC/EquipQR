@@ -4,8 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   Mail,
   MessageSquare,
-  Clock,
-  ArrowRight,
   Bug,
   Activity,
   BookOpen,
@@ -45,33 +43,29 @@ const ContactSection: React.FC<ContactSectionProps> = ({
         Get Help
       </CardTitle>
       <CardDescription>
-        Email us. We answer within 24 hours.
+        We reply to support requests within 24 hours.
       </CardDescription>
     </CardHeader>
     <CardContent>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-muted-foreground" />
-            <span>Check our </span>
+          <div className="flex items-start gap-2">
+            <Activity className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
             <ExternalLink href="https://status.equipqr.app" className="text-primary">
-              system status page
+              Check system status
             </ExternalLink>
-            <span> to see if the app is up</span>
           </div>
-          <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-muted-foreground" />
-            <span>Email support: </span>
-            <a
-              href="mailto:nicholas.king@columbiacloudworks.com"
-              className="text-primary hover:underline"
-            >
-              nicholas.king@columbiacloudworks.com
-            </a>
-          </div>
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-muted-foreground" />
-            <span>Response time: Within 24 hours</span>
+          <div className="flex items-start gap-2">
+            <MessageSquare className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0">
+              Email support at{' '}
+              <a
+                href="mailto:nicholas.king@columbiacloudworks.com"
+                className="[overflow-wrap:anywhere] text-primary hover:underline"
+              >
+                nicholas.king@columbiacloudworks.com
+              </a>
+            </div>
           </div>
         </div>
         {withBugReport && onReportIssue ? (
@@ -92,15 +86,14 @@ const ContactSection: React.FC<ContactSectionProps> = ({
 );
 
 const HelpCenterCard: React.FC = () => (
-  <Card className="border-primary/20 bg-linear-to-r from-primary/5 to-accent/5">
+  <Card>
     <CardHeader>
       <CardTitle className="flex items-center gap-2">
         <BookOpen className="h-5 w-5" />
         EquipQR Help Center
       </CardTitle>
       <CardDescription>
-        Guides for techs, managers, admins, and equipment owners, grouped by
-        the job you are doing.
+          Find instructions for scanning equipment, logging repairs and managing your shop.
       </CardDescription>
     </CardHeader>
     <CardContent>
@@ -111,7 +104,6 @@ const HelpCenterCard: React.FC = () => (
           showIcon={false}
         >
           Browse guides
-          <ArrowRight className="h-4 w-4" />
         </ExternalLink>
       </Button>
     </CardContent>
@@ -153,32 +145,18 @@ const Support: React.FC = () => {
       <LandingHeader />
       <div className="container mx-auto p-6 max-w-4xl mt-16">
         <div className="space-y-6">
-          <div className="text-center space-y-2">
-            <h1 className="text-3xl font-bold">Support</h1>
-            <p className="text-muted-foreground">
-              Contact the EquipQR team or browse the Help Center for guides
-              covering field work, work orders, equipment, inventory, and roles.
-            </p>
-          </div>
+          <h1 className="text-3xl font-bold">Support</h1>
 
           <HelpCenterCard />
 
           <ContactSection />
 
-          <Card className="bg-linear-to-r from-primary/5 to-accent/5 border-primary/20">
-            <CardContent className="p-6 text-center">
-              <h3 className="text-xl font-semibold mb-2">Create a free account</h3>
-              <p className="text-muted-foreground mb-4">
-                Print a QR, stick it, scan the first machine.
-              </p>
-              <Button asChild>
-                <a href="/auth?tab=signup" className="inline-flex items-center gap-2">
-                  Create a free account
-                  <ArrowRight className="h-4 w-4" />
-                </a>
-              </Button>
-            </CardContent>
-          </Card>
+          <section className="flex flex-wrap items-center justify-between gap-4 border-t pt-6">
+            <h2 className="text-lg font-semibold">Set up your first machine</h2>
+            <Button asChild>
+              <a href="/auth?tab=signup">Create a free account</a>
+            </Button>
+          </section>
         </div>
       </div>
       <LegalFooter />

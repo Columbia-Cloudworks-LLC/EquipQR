@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { TeamRecentListSkeleton } from '@/features/teams/components/TeamRecentListSkeleton';
@@ -57,15 +57,12 @@ const TeamRecentWorkOrders: React.FC<TeamRecentWorkOrdersProps> = ({
   }
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
           <ClipboardList className="h-5 w-5" />
           Recent Work Orders
         </CardTitle>
-        <CardDescription>
-          Latest work order activity for this team
-        </CardDescription>
       </CardHeader>
       <CardContent>
         {isLoading ? (
@@ -79,10 +76,10 @@ const TeamRecentWorkOrders: React.FC<TeamRecentWorkOrdersProps> = ({
                   key={order.id}
                   to={`/dashboard/work-orders/${order.id}`}
                   className={cn(
-                    'flex items-center justify-between rounded-lg p-3 border transition-all duration-fast',
-                    'hover:bg-muted/50 hover:shadow-sm',
+                    'flex items-center justify-between border-l-2 px-3 py-2 transition-colors duration-fast',
+                    'hover:bg-muted/50',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                    overdue && 'border-warning bg-warning/5'
+                    overdue ? 'border-warning bg-warning/5' : 'border-transparent'
                   )}
                 >
                   <div className="min-w-0 flex-1">

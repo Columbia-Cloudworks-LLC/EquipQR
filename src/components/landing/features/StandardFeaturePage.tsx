@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { FeaturePageLayout } from '@/components/landing/features/FeaturePageLayout';
 import { FeatureHero } from '@/components/landing/features/FeatureHero';
@@ -26,7 +25,6 @@ export interface StandardFeaturePageProps {
   benefits: Benefit[];
   steps: Step[];
   showcases: ShowcaseItem[];
-  heroIcon: LucideIcon;
   capabilities?: Capability[];
   afterBenefits?: ReactNode;
   afterSteps?: ReactNode;
@@ -38,7 +36,6 @@ export const StandardFeaturePage = ({
   benefits,
   steps,
   showcases,
-  heroIcon,
   capabilities,
   afterBenefits,
   afterSteps,
@@ -49,28 +46,39 @@ export const StandardFeaturePage = ({
   }
 
   const primaryCta = content.ctaPrimaryText ?? DEFAULT_PRIMARY_CTA;
+  const examples = (
+    <FeatureSection
+      title={content.showcaseTitle}
+      description={content.showcaseDescription}
+      className={content.showcaseClassName}
+    >
+      <FeatureShowcaseList items={showcases} />
+    </FeatureSection>
+  );
 
   return (
     <>
       <PageSEO title={seo.pageTitle} description={seo.description} path={seo.path} />
       <FeaturePageLayout howToSteps={steps}>
         <FeatureHero
-          icon={heroIcon}
           title={seo.heroTitle}
           description={seo.heroDescription}
           ctaText={primaryCta}
         />
 
+        {/* A single map or phone view can introduce the workflow up front. */}
+        {showcases.length === 1 && examples}
+
         <FeatureSection
           title={content.benefitsTitle}
           description={content.benefitsDescription}
-          className="bg-muted/30"
+          split
         >
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 max-w-6xl mx-auto">
+          <ul aria-label={content.benefitsTitle} className="divide-y border-y">
             {benefits.map((benefit) => (
               <BenefitCard key={benefit.title} {...benefit} />
             ))}
-          </div>
+          </ul>
         </FeatureSection>
 
         {afterBenefits}
@@ -88,19 +96,14 @@ export const StandardFeaturePage = ({
           title={content.stepsTitle}
           description={content.stepsDescription}
           className={content.stepsClassName}
+          split
         >
           <StepList steps={steps} />
         </FeatureSection>
 
         {afterSteps}
 
-        <FeatureSection
-          title={content.showcaseTitle}
-          description={content.showcaseDescription}
-          className={content.showcaseClassName}
-        >
-          <FeatureShowcaseList items={showcases} />
-        </FeatureSection>
+        {showcases.length > 1 && examples}
 
         <FeatureCTA
           title={content.ctaTitle}

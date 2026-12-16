@@ -94,7 +94,7 @@ export const DemoVideo: React.FC<DemoVideoProps> = ({
   return (
     <div
       className={cn(
-        'mx-auto w-full max-w-xs overflow-hidden rounded-4xl border border-border bg-black shadow-lg',
+        'mx-auto w-full max-w-xs overflow-hidden bg-black',
         'aspect-1080/2340',
         className,
       )}

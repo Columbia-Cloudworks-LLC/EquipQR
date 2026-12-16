@@ -76,7 +76,7 @@ const ProvisionYardPage = () => {
                 >
                   <span className="truncate">{yard.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {yard.pending_staff} staff · {yard.equipment_count} equipment
+                    {yard.pending_staff} staff, {yard.equipment_count} equipment
                   </span>
                 </Button>
               ))}

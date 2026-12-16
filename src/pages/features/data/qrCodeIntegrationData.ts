@@ -1,16 +1,14 @@
-import { QrCode, ScanLine, Smartphone, Tags } from 'lucide-react';
+import { ScanLine, Smartphone, Tags } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
 
 type Screenshot = ImageScreenshot;
 
-export const heroIcon = QrCode;
-
 export const content: FeaturePageContent = {
   benefitsTitle: 'One scan opens the machine',
   benefitsDescription:
-    'A tech scans the sticker and lands on that unit. History, work orders, and PM checklists. No typing a serial number in the yard.',
-  stepsTitle: 'How it works',
+    'The label opens the right record even when a technician cannot read the serial plate.',
+  stepsTitle: 'Label a machine and scan it',
   stepsDescription: 'Print labels, stick them on machines, scan on the job.',
   showcaseTitle: 'QR labels',
   showcaseDescription:
@@ -25,33 +23,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: ScanLine,
-    iconColor: 'success',
     title: 'Scan the sticker',
-    subtitle: 'One scan, full history',
     description:
-      'Scan a QR label on any machine to open its details, service history, and open work orders. No typing a serial number in the yard.',
-    benefits: ['No serial lookup', 'History on the phone'],
-    benefitColor: 'success',
+      'Use a phone camera to see the unit, its service history, and open jobs.',
   },
   {
     icon: Smartphone,
-    iconColor: 'info',
-    title: 'Every scan is logged',
-    subtitle: 'Who opened what, and when',
+    title: 'Check scan history',
     description:
-      'Each scan can be logged. Know when a unit was opened, and link the scan to work-order check-in or a finished PM.',
-    benefits: ['Scan to work order', 'Check-in and PM links'],
-    benefitColor: 'info',
+      'Review recorded scans and link a visit to a work order check-in or completed PM.',
   },
   {
     icon: Tags,
-    iconColor: 'warning',
     title: 'Print labels',
-    subtitle: 'Stick them on the fleet',
     description:
-      'Generate QR labels for equipment and inventory from the app. Print a size that fits, stick it on the machine, and start scanning.',
-    benefits: ['Equipment and parts labels', 'Print from the record'],
-    benefitColor: 'warning',
+      'Choose a label size for a machine, parts bin, or inventory item and print it from the record.',
   },
 ];
 

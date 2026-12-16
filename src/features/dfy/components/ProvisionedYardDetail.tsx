@@ -130,7 +130,7 @@ export function ProvisionedYardDetail({ organizationId, onGone }: ProvisionedYar
             </Button>
           </div>
           {yard.staff.map((person) => (
-            <div key={person.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+            <div key={person.id} className="flex items-center justify-between gap-2 border-b last:border-b-0 py-2">
               <span className="truncate text-sm">{person.email}</span>
               <div className="flex items-center gap-2">
                 <Badge variant="secondary" className="capitalize">{person.role}</Badge>
@@ -171,10 +171,10 @@ export function ProvisionedYardDetail({ organizationId, onGone }: ProvisionedYar
           </div>
           <div className="max-h-72 space-y-1 overflow-y-auto">
             {yard.equipment.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-sm">
+              <div key={item.id} className="flex items-center justify-between gap-2 border-b last:border-b-0 py-1.5 text-sm">
                 <span className="truncate">
                   {item.name}
-                  {item.serial_number ? ` · ${item.serial_number}` : ''}
+                  {item.serial_number ? ` (S/N ${item.serial_number})` : ''}
                 </span>
                 <Button
                   size="sm"

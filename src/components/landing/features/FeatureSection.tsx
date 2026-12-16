@@ -5,16 +5,17 @@ interface FeatureSectionProps {
   description: string;
   children: ReactNode;
   className?: string;
+  split?: boolean;
 }
 
-export const FeatureSection = ({ title, description, children, className = '' }: FeatureSectionProps) => {
+export const FeatureSection = ({ title, description, children, className = '', split = false }: FeatureSectionProps) => {
   return (
-    <section className={`py-24 ${className}`}>
-      <div className="container px-4 mx-auto">
-        <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{title}</h2>
-          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">{description}</p>
-        </div>
+    <section className={`py-12 lg:py-20 ${className}`}>
+      <div className={`shop-wrap grid gap-8 ${split ? 'lg:grid-cols-[2fr_3fr] lg:gap-16' : ''}`}>
+        <header>
+          <h2 className="mb-4 max-w-[22ch] text-foreground">{title}</h2>
+          <p className="max-w-[58ch] text-lg leading-relaxed text-muted-foreground">{description}</p>
+        </header>
         {children}
       </div>
     </section>

@@ -165,7 +165,7 @@ describe('OperatorCheckinLedgerPanel table', () => {
     expect(within(tableRows[0]).getByText('1300')).toBeInTheDocument();
     expect(within(tableRows[1]).getByText('1200')).toBeInTheDocument();
 
-    expect(screen.getByText('2 submissions · 2 complete · Showing 1–2')).toBeInTheDocument();
+    expect(screen.getByText('2 submissions, 2 complete. Showing 1–2')).toBeInTheDocument();
   });
 
   it('resets sort to submitted descending when the report template changes', async () => {

@@ -118,7 +118,7 @@ function LedgerSubmissionCard({
 }) {
   return (
     <article
-      className="rounded-lg border border-border/60 bg-card p-4 shadow-sm touch-manipulation"
+      className="py-4 touch-manipulation"
       aria-label={`${row.equipmentName} check-in`}
     >
       <div className="mb-3 flex items-start justify-between gap-3">
@@ -171,11 +171,11 @@ function LedgerPaginationFooter({
       data-testid="ledger-pagination-footer"
     >
       <p className="text-sm text-muted-foreground">
-        {totalRows} submission{totalRows === 1 ? '' : 's'} · {completeCount} complete
+        {totalRows} submission{totalRows === 1 ? '' : 's'}, {completeCount} complete.
         {totalRows > 0 ? (
           <>
             {' '}
-            · Showing {rangeStart}–{rangeEnd}
+            Showing {rangeStart}–{rangeEnd}
           </>
         ) : null}
       </p>
@@ -344,7 +344,7 @@ export function OperatorCheckinLedgerTable({
         </div>
 
         <div
-          className="rounded-lg border border-border/60 bg-muted/20 p-3 sm:p-4"
+          className="border-b pb-4"
           data-testid="ledger-scope-toolbar"
         >
           {scopeControls}
@@ -358,7 +358,7 @@ export function OperatorCheckinLedgerTable({
           bodyFallback
         ) : hasRows ? (
           <>
-            <div className="md:hidden space-y-3" data-testid="ledger-mobile-list">
+            <div className="md:hidden divide-y" data-testid="ledger-mobile-list">
               {paginatedRows.map((row) => (
                 <LedgerSubmissionCard
                   key={row.id}
@@ -383,7 +383,7 @@ export function OperatorCheckinLedgerTable({
                   onSortChange: handleSortChange,
                 }}
                 emptyMessage="No operator check-ins for the selected scope."
-                className="min-w-full rounded-md border"
+                className="min-w-full"
               />
             </div>
 

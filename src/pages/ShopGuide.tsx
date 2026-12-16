@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Plus, WifiOff } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { buildFaqPageSchema } from '@/lib/structuredData';
@@ -24,13 +24,12 @@ function HowItWorks() {
       <section className="shop-block">
         <div className="shop-wrap shop-split">
           <div>
-            <p className="shop-eyebrow">From intake to invoice</p>
             <h2>One record follows the machine.</h2>
             <p>Excavator EX-014 comes back with a leaking hydraulic hose. The mechanic needs the last repair and the office needs every billable part.</p>
           </div>
           <ol className="shop-steps">
             {workflow.map(([title, copy], index) => (
-              <li key={title}><span>0{index + 1}</span><div><h3>{title}</h3><p>{copy}</p></div></li>
+              <li key={title}><span>{index + 1}</span><div><h3>{title}</h3><p>{copy}</p></div></li>
             ))}
           </ol>
         </div>
@@ -39,7 +38,6 @@ function HowItWorks() {
       <section className="shop-block shop-dark" id="offline">
         <div className="shop-wrap shop-split">
           <div>
-            <p className="shop-eyebrow"><WifiOff aria-hidden size={19} /> Poor signal</p>
             <h2>When the metal roof kills reception.</h2>
           </div>
           <div className="shop-copy">
@@ -52,8 +50,7 @@ function HowItWorks() {
       <section className="shop-block">
         <div className="shop-wrap shop-split">
           <div className="shop-copy">
-            <p className="shop-eyebrow">EX-014 · Cat 336F</p>
-            <h2>Two sides of the work order.</h2>
+            <h2>Who handles the repair on EX-014?</h2>
             <h3>Field and shop techs</h3>
             <p>Scan EX-014 and check the last service at 4,750 hours. Choose Report Issue / New WO to start the repair. Add the replacement hose and labor to the ticket.</p>
             <h3>Service managers and owners</h3>
@@ -71,7 +68,7 @@ function SecurityAndData() {
     <>
       <section className="shop-block" id="privacy">
         <div className="shop-wrap shop-split">
-          <div><p className="shop-eyebrow">Our privacy pledge</p><h2>No data resale. No AI training.</h2></div>
+          <h2>How we protect shop data</h2>
           <div className="shop-copy">
             <p>Your equipment list, work orders, photos, customer names and pricing belong to you. We never sell them to dealers, brokers, manufacturers or anyone else.</p>
             <p>We don’t use those records to train public or proprietary AI models or give them to another company for training.</p>
@@ -81,7 +78,6 @@ function SecurityAndData() {
       </section>
       <section className="shop-block shop-dark">
         <div className="shop-wrap">
-          <p className="shop-eyebrow">Behind the sign-in</p>
           <h2>Who can see a repair photo?</h2>
           <div className="shop-grid">
             <div><h3>Separate shop records</h3><p>Database rules called Row Level Security check organization membership and permissions. Scanning a sticker doesn’t grant access to another shop’s work orders.</p></div>
@@ -94,13 +90,12 @@ function SecurityAndData() {
       <section className="shop-block" id="export">
         <div className="shop-wrap shop-split">
           <div>
-            <p className="shop-eyebrow">Export &amp; cancellation</p>
-            <h2>Take a copy on your schedule.</h2>
+            <h2>Export your records before cancellation</h2>
             <p>No local agent, open firewall ports or access to your ERP required. Save an Excel fleet list as CSV to import. Download records yourself without a support ticket or export fee.</p>
           </div>
           <div className="shop-copy">
             <h3>1. Download the fleet</h3>
-            <p>As an owner, clear filters in Equipment and choose Download equipment → CSV. Open the file in Excel and check the unit count.</p>
+            <p>As an owner, clear filters in Equipment and choose Download equipment, then CSV. Open the file in Excel and check the unit count.</p>
             <h3>2. Save the service history</h3>
             <p>In Reports, include all teams, statuses and dates you need. Export the Excel workbook with Labor Detail, Materials &amp; Costs, PM Checklists and Timeline. Export the Audit Log separately as CSV or JSON. Save original photos separately.</p>
             <h3>3. Check your files before leaving</h3>
@@ -126,7 +121,7 @@ function Pricing() {
           <div className="shop-copy">
             <h2>Need a hand with the spreadsheet?</h2>
             <p>The CSV importer and setup tools are included. If you’d like help cleaning up a messy asset list or loading your yard, ask Nicholas about optional onboarding before you send any records.</p>
-            <a className="shop-link" href={'mailto:' + founderEmail + '?subject=Fleet%20onboarding'}>Ask about onboarding <ArrowRight aria-hidden /></a>
+            <a className="shop-link" href={'mailto:' + founderEmail + '?subject=Fleet%20onboarding'}>Ask about onboarding</a>
           </div>
         </div>
       </section>
@@ -141,8 +136,7 @@ function FieldGuide() {
       <section className="shop-block" id="founder">
         <div className="shop-wrap shop-split">
           <div className="shop-copy">
-            <p className="shop-eyebrow">Founder support</p>
-            <h2>Nicholas King</h2>
+            <h2>Support from founder Nicholas King</h2>
             <p>Nicholas is the US systems engineer behind Columbia Cloudworks LLC. He has spent more than 15 years managing critical enterprise systems. He built EquipQR alongside working Texas shops, starting with 3-A Equipment in Giddings.</p>
             <p>Have a question about a job that won’t sync or a tag that won’t scan? Write directly to the person responsible for the system.</p>
             <a className="shop-link" href={'mailto:' + founderEmail}>{founderEmail}</a>
@@ -151,7 +145,7 @@ function FieldGuide() {
             <h2>What’s been fixed?</h2>
             <p>Version 3.42.0 added offline parts entry. After reconnecting, check the part on the ticket and the quantity in inventory. If either looks wrong, contact support before entering it again.</p>
             <p>Read the public log for dated repairs, security changes and improvements for field crews. You can also keep <Link to="/security-and-data#export">your own copies of shop records</Link>.</p>
-            <Link className="shop-link" to="/releases">Read the live changelog <ArrowRight aria-hidden /></Link>
+            <Link className="shop-link" to="/releases">Read the live changelog</Link>
           </div>
         </div>
       </section>
@@ -171,8 +165,8 @@ function Questions() {
           </details>
         ))}
         <div className="shop-actions">
-          <Link className="shop-link" to="/security-and-data#export">Export instructions <ArrowRight aria-hidden /></Link>
-          <a className="shop-link" href={'mailto:' + founderEmail}>Ask Nicholas directly <ArrowRight aria-hidden /></a>
+          <Link className="shop-link" to="/security-and-data#export">Export instructions</Link>
+          <a className="shop-link" href={'mailto:' + founderEmail}>Ask Nicholas directly</a>
         </div>
       </div>
     </section>
@@ -194,9 +188,7 @@ export default function ShopGuide({ page }: { page: ShopPage }) {
       <PageSEO title={page.title} description={page.description} path={page.path} />
       <section className="shop-mast">
         <div className="shop-wrap">
-          <p className="shop-eyebrow">{page.navLabel}</p>
           <h1 data-route-heading="true" tabIndex={-1}>{page.heading}</h1>
-          {page.path === '/faq' && <p>Start with one machine and one tech. See if a scan beats the walk back to the filing cabinet.</p>}
         </div>
       </section>
       <Content />

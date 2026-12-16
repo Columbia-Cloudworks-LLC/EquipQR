@@ -177,9 +177,9 @@ export function EquipmentMediaExplorer({
                   <p className="truncate text-sm font-medium">{selected.file_name}</p>
                   <p className="text-xs text-muted-foreground">
                     {sourceLabel(selected.source_type)}
-                    {selected.uploaded_by_name ? ` · ${selected.uploaded_by_name}` : ''}
+                    {selected.uploaded_by_name ? ` by ${selected.uploaded_by_name}` : ''}
                     {selected.created_at
-                      ? ` · ${formatDateTime(selected.created_at)}`
+                      ? `, ${formatDateTime(selected.created_at)}`
                       : ''}
                   </p>
                   {selected.note_content ? (

@@ -199,7 +199,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
             <p className="text-sm text-muted-foreground" data-testid="quick-form-ledger-count">
               Showing {submissions.length} of {totalCount} submissions
             </p>
-            <div className="divide-y rounded-md border">
+            <div className="divide-y">
             {submissions.map((submission) => (
               <div
                 key={submission.id}
@@ -216,7 +216,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
                   {(submission.field_values ?? [])
                     .slice(0, 3)
                     .map((field) => `${field.label}: ${formatQuickFormValue(field.value)}`)
-                    .join(' · ')}
+                    .join(', ')}
                 </span>
                 <Button
                   variant="ghost"

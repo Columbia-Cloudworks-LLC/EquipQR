@@ -396,7 +396,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
           )}
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-[11px] text-muted-foreground/70 md:inline" aria-hidden>
+            <span className="hidden text-[11px] text-muted-foreground md:inline" aria-hidden>
               Ctrl/⌘ + Enter
             </span>
             <Button type="submit" disabled={!canSubmit} size="sm" className="h-8">

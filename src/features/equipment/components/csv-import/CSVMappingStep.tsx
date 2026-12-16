@@ -129,7 +129,7 @@ export const CSVMappingStep: React.FC<CSVMappingStepProps> = ({
         <CardContent>
           <div className="space-y-4">
             {mappings.map((mapping, index) => (
-              <div key={index} className="flex items-center gap-4 p-3 border rounded-lg">
+              <div key={index} className="flex items-center gap-4 pb-4 border-b last:border-b-0">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium truncate">{mapping.header}</span>

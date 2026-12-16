@@ -191,7 +191,7 @@ const TeamDetails = () => {
   };
 
   const renderTeamInfoSection = () => (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Settings className="h-5 w-5" />
@@ -258,7 +258,7 @@ const TeamDetails = () => {
   );
 
   const renderMembersSection = () => (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
@@ -435,7 +435,7 @@ const TeamDetails = () => {
             }
             if (activeView === 'customer') {
               return (
-                <Card key={sectionKey} className="shadow-elevation-2">
+                <Card key={sectionKey}>
                   <CardContent className="py-8 text-center space-y-4">
                     <Handshake className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
                     <div>

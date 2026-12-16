@@ -109,7 +109,7 @@ describe('PMChecklistComponent', () => {
       const flaggedSummary = within(engineTrigger).getByText('2 flagged');
       expect(flaggedSummary).toBeInTheDocument();
       expect(flaggedSummary).toHaveClass('bg-warning/15', 'text-warning');
-      expect(engineTrigger.closest('.rounded-lg')).toHaveClass('border-warning/40');
+      expect(engineTrigger.closest('.border-t')).toHaveClass('border-warning', 'bg-warning/5');
 
       const decorativeProgress = engineTrigger.querySelector('[aria-hidden="true"] .relative');
       expect(decorativeProgress).toBeInTheDocument();

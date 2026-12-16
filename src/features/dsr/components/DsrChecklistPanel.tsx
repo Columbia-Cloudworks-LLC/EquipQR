@@ -19,7 +19,7 @@ export function DsrChecklistPanel({ request }: DsrChecklistPanelProps) {
           const info = progress[step];
           const done = Boolean(info?.completed_at);
           return (
-            <div key={step} className="rounded-md border p-2">
+            <div key={step} className="border-b py-2 last:border-b-0">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">{step}</p>
                 <span className={`text-xs ${done ? 'text-green-600' : 'text-muted-foreground'}`}>
