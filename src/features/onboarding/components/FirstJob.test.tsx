@@ -11,7 +11,7 @@ function show(count: number, scanned: boolean, order?: string, status = 'active'
   from.mockImplementation((table: string) => {
     let row = table === 'equipment' ? { id: 'loader' } : scanned ? { id: 'scan' } : null;
     const chain = {
-      select: () => chain, order: () => chain, limit: () => chain, abortSignal: () => chain,
+      is: () => chain, select: () => chain, order: () => chain, limit: () => chain, abortSignal: () => chain,
       eq: (column: string, value: string) => {
         if (table === 'equipment' && column === 'status' && value !== status) row = null;
         return chain;

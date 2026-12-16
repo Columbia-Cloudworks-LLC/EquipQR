@@ -21,6 +21,10 @@ interface TeamRelation {
   name: string;
 }
 
+interface QRTeamRow extends TeamRelation {
+  team_members?: { role: TeamRole }[];
+}
+
 interface EquipmentQRRow {
   id: string;
   organization_id: string;
@@ -33,7 +37,7 @@ interface EquipmentQRRow {
   working_hours: number | null;
   image_url: string | null;
   default_pm_template_id: string | null;
-  team: TeamRelation | TeamRelation[] | null;
+  team: QRTeamRow | QRTeamRow[] | null;
   organizations: OrganizationRelation | OrganizationRelation[];
 }
 
@@ -58,6 +62,7 @@ export interface EquipmentQRPayload {
     team: TeamRelation | null;
   };
   organization: OrganizationRelation;
+  teamRole?: TeamRole;
   userRole: string;
 }
 
@@ -159,7 +164,7 @@ const EQUIPMENT_QR_SELECT = `
   working_hours,
   image_url,
   default_pm_template_id,
-  team:team_id(id, name),
+  team:team_id(id, name, team_members(role)),
   organizations!inner(id, name, scan_location_collection_enabled)
 `;
 
@@ -184,6 +189,7 @@ function buildEquipmentQRPayloadFromRow(
 ): EquipmentQRPayload {
   const organization = firstRelation(row.organizations);
   if (!organization) throw new Error('Equipment organization not found');
+  const team = firstRelation(row.team);
 
   return {
     equipment: {
@@ -197,9 +203,10 @@ function buildEquipmentQRPayloadFromRow(
       workingHours: row.working_hours,
       imageReference: row.image_url,
       defaultPmTemplateId: row.default_pm_template_id,
-      team: firstRelation(row.team),
+      team: team && { id: team.id, name: team.name },
     },
     organization,
+    teamRole: team?.team_members?.[0]?.role,
     userRole,
   };
 }
@@ -226,6 +233,7 @@ export async function fetchEquipmentQRPayload(
     const { data, error } = await supabase
       .from('equipment')
       .select(EQUIPMENT_QR_SELECT)
+      .eq('team.team_members.user_id', userId)
       .eq('organization_id', organizationId)
       .eq('id', equipmentId)
       .maybeSingle();
@@ -233,7 +241,7 @@ export async function fetchEquipmentQRPayload(
     if (error) throw new Error(error.message);
     if (!data) throw new Error('Equipment not found');
 
-    const row = data as unknown as EquipmentQRRow;
+    const row: EquipmentQRRow = data;
     return buildEquipmentQRPayloadFromRow(row, membership.role);
   }
 
@@ -257,6 +265,7 @@ export async function fetchEquipmentQRPayload(
   const { data, error } = await supabase
     .from('equipment')
     .select(EQUIPMENT_QR_SELECT)
+    .eq('team.team_members.user_id', userId)
     .in('organization_id', scopedOrganizationIds)
     .eq('id', equipmentId)
     .maybeSingle();
@@ -264,7 +273,7 @@ export async function fetchEquipmentQRPayload(
   if (error) throw new Error(error.message);
   if (!data) throw new Error('Equipment not found');
 
-  const row = data as unknown as EquipmentQRRow;
+  const row: EquipmentQRRow = data;
   const scopedRole = membershipByOrganizationId.get(row.organization_id);
   if (!scopedRole) throw new Error('You do not have access to this equipment');
 

@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { z } from 'zod';
+import { inspectionSummary, ratings } from '@/features/equipment/passport/inspectionRatings';
 import type { Chapter } from '@/features/equipment/passport/servicePassport';
 
 const titles = {
@@ -28,10 +29,6 @@ const machine = z.object({
   jobs: z.array(order),
 });
 
-const ratings: Record<string, string> = {
-  '1': 'OK', '2': 'Adjusted', '3': 'Recommend repairs', '4': 'Requires immediate repairs',
-  '5': 'Unsafe condition present', '6': 'Not applicable',
-};
 const date = (value: string | null) => value ? new Date(value).toISOString().slice(0, 10) : 'Date unrecorded';
 const meter = (value: number | null) => value == null ? 'Meter unavailable' : value.toLocaleString() + ' h';
 
@@ -123,6 +120,7 @@ export function servicePdf(kind: keyof typeof titles, data: unknown, chapters: C
       if (!chapter.events.length) line('No completed service recorded in this period.', 11, false, 8);
       for (const event of chapter.events) {
         line([date(event.date), event.category, meter(event.hours), ...event.parts].join('   ·   '), 11, false, 8);
+        if (event.inspection) line('PM checklist    ' + inspectionSummary(event.inspection), 10, false, 8);
       }
       y += 12;
     }

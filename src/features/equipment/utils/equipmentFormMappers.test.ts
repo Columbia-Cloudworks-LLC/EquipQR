@@ -11,6 +11,7 @@ const source: EquipmentRecord = {
   manufacturer: 'Caterpillar',
   model: '320',
   serial_number: 'CAT-0012',
+  service_released_at: null,
   status: 'maintenance',
   location: 'Yard A',
   installation_date: '2023-04-01',

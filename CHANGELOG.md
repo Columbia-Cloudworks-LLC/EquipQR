@@ -17,6 +17,9 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **QR access** — Owners and admins can approve or decline verified requests from a machine or the Members page. Approval grants the requested Viewer or Requestor role on the assigned team.
+- **Released equipment** — Find released machines in a separate archive. Shops can include inspection counts in new service passports and PDFs without sharing checklist text.
+
 - **Search shop** — Find a unit, serial, part, work order, customer or team from the top bar. Use an asterisk between fragments.
 - **Equipment documents** — Owners and admins can attach private PDFs. Assigned technicians and managers can download them from the machine or its QR code.
 - **First job** — New shops can follow the dashboard checklist from the first machine and QR scan through the first completed work order.

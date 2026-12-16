@@ -11,6 +11,7 @@ export interface EquipmentTableRow {
   manufacturer: string;
   model: string;
   serial_number: string;
+  service_released_at?: string | null;
   status: string;
   location: string;
   last_maintenance?: string | null;

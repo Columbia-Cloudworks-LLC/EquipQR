@@ -17,7 +17,7 @@ import {
 import { getAuthClaims } from '@/lib/authClaims';
 import { logger } from '@/utils/logger';
 
-type QRWorkOrderIntent = 'issue' | 'pm';
+type QRWorkOrderIntent = 'issue' | 'pm' | 'request';
 
 /** The permission lookup never reached the server (not a refusal from it). */
 const CONNECTION_LOST_PATTERN = /Failed to fetch|Load failed|NetworkError|ERR_INTERNET|ERR_NETWORK|net::/i;
@@ -30,6 +30,7 @@ interface EquipmentQRQuickActionsProps {
   equipment: QRActionEquipment;
   userRole: Role;
   userDisplayName: string;
+  customerRole?: 'viewer' | 'requestor';
   /** Scan that this action set originated from; used to attribute follow-up events. */
   scanId?: string | null;
   onWorkingHoursUpdated?: (newHours: number) => void;
@@ -62,6 +63,7 @@ export default function EquipmentQRQuickActions({
   equipment,
   userRole,
   userDisplayName,
+  customerRole,
   scanId,
   onWorkingHoursUpdated,
   savedTeamMemberships,
@@ -121,6 +123,8 @@ export default function EquipmentQRQuickActions({
     }
   };
 
+  if (customerRole === 'viewer') return null;
+  const requesting = customerRole === 'requestor';
   const renderSpinner = (action: QRActionType) =>
     checkingAction === action ? <Loader2 className="h-4 w-4 animate-spin" /> : null;
 
@@ -162,44 +166,46 @@ export default function EquipmentQRQuickActions({
           size="lg"
           variant="outline"
           className="col-span-2 gap-2 touch-manipulation"
-          onClick={() => openAction('generic-work-order', { type: 'work-order', intent: 'issue' })}
+          onClick={() => openAction('generic-work-order', { type: 'work-order', intent: requesting ? 'request' : 'issue' })}
           disabled={checkingAction !== null}
         >
           {renderSpinner('generic-work-order') ?? <Wrench className="h-5 w-5" />}
-          Report Issue / New WO
+          {requesting ? 'Request service' : 'Report Issue / New WO'}
         </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="secondary"
-          className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
-          onClick={() => openAction('pm-work-order', { type: 'work-order', intent: 'pm' })}
-          disabled={checkingAction !== null}
-        >
-          {renderSpinner('pm-work-order') ?? <ClipboardCheck className="h-5 w-5" />}
-          Start PM
-        </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="secondary"
-          className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
-          onClick={() => openAction('update-hours', { type: 'hours' })}
-          disabled={checkingAction !== null}
-        >
-          {renderSpinner('update-hours') ?? <Clock className="h-5 w-5" />}
-          Update Hours
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="col-span-2 min-h-[44px] gap-2 touch-manipulation"
-          onClick={() => openAction('note-image', { type: 'note' })}
-          disabled={checkingAction !== null}
-        >
-          {renderSpinner('note-image') ?? <Camera className="h-4 w-4" />}
-          Add Note / Upload Image
-        </Button>
+        {!requesting && <>
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
+            onClick={() => openAction('pm-work-order', { type: 'work-order', intent: 'pm' })}
+            disabled={checkingAction !== null}
+          >
+            {renderSpinner('pm-work-order') ?? <ClipboardCheck className="h-5 w-5" />}
+            Start PM
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
+            onClick={() => openAction('update-hours', { type: 'hours' })}
+            disabled={checkingAction !== null}
+          >
+            {renderSpinner('update-hours') ?? <Clock className="h-5 w-5" />}
+            Update Hours
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="col-span-2 min-h-[44px] gap-2 touch-manipulation"
+            onClick={() => openAction('note-image', { type: 'note' })}
+            disabled={checkingAction !== null}
+          >
+            {renderSpinner('note-image') ?? <Camera className="h-4 w-4" />}
+            Add Note / Upload Image
+          </Button>
+        </>}
       </div>
 
       {dialog && (

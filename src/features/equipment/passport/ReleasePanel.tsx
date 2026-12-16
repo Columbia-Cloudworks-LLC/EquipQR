@@ -24,6 +24,7 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
   const [due, setDue] = useState(status.due ? localInputTime(status.due) : '');
   const [approved, setApproved] = useState(false);
   const [customerApproved, setCustomerApproved] = useState(false);
+  const [shareInspection, setShareInspection] = useState(!!status.inspection);
   const [showShop, setShowShop] = useState(!!status.badge);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,7 +53,7 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
         await manageTag({
           p_equipment: machine.id, p_org: machine.organization_id, p_action: action,
           p_expected_due: status.due ?? undefined, p_approved: approved,
-          p_customer_approved: customerApproved, p_badge: showShop,
+          p_customer_approved: customerApproved, p_badge: showShop, p_inspection: shareInspection,
           p_due: action === 'schedule' ? new Date(due).toISOString() : undefined,
           p_since: cancel ? undefined : status.since && since === localInputTime(status.since)
             ? status.since : new Date(since).toISOString(),
@@ -60,6 +61,12 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
         toast.success(cancel ? 'Release cancelled' : mode === 'release' ? 'Tag released' : 'Release scheduled');
         close();
         void client.invalidateQueries({ queryKey: keys.list(machine.organization_id) });
+        if (action === 'release') {
+          void client.invalidateQueries({ queryKey: ['equipment-access', machine.organization_id] });
+          for (const key of ['first-job', 'team-based-dashboard-stats', 'team-based-equipment', 'dashboard-equipment-by-status']) {
+            void client.invalidateQueries({ queryKey: [key, machine.organization_id] });
+          }
+        }
       } catch {
         setError('Could not change the release. Refresh the record and check the schedule and your permissions.');
       } finally {
@@ -98,6 +105,15 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
           )}
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={showShop}
             onChange={event => setShowShop(event.target.checked)} />Show “Serviced by {shop}” on this chapter</label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={shareInspection}
+              onChange={event => {
+                setShareInspection(event.target.checked);
+                setApproved(false);
+                setCustomerApproved(false);
+              }} />
+            Include PM inspection counts by rating, including repair and unsafe findings. Checklist text stays private.
+          </label>
           {status.customer && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" required
             checked={customerApproved} onChange={event => setCustomerApproved(event.target.checked)} />
             The customer authorized release of this machine’s service history.</label>}

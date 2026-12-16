@@ -159,7 +159,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
             case 'status':
               return (
                 <div className="flex items-center justify-center">
-                  <DotStatus status={item.status} className="mt-0" />
+                  {item.service_released_at ? 'Released' : <DotStatus status={item.status} className="mt-0" />}
                 </div>
               );
             case 'manufacturer':
@@ -220,7 +220,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
       header: () => null,
       cell: ({ row }) => (
         <div className="flex justify-end gap-0.5">
-          <Button
+          {!row.original.service_released_at && <Button
             type="button"
             variant="ghost"
             size="icon"
@@ -233,7 +233,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
             title="New work order"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          </Button>}
           <Button
             type="button"
             variant="ghost"

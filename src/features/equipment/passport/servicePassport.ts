@@ -17,6 +17,10 @@ const chapter = z.object({
     date: z.string(),
     category: z.enum(['Preventive maintenance', 'Service']),
     pmCompleted: z.boolean(),
+    inspection: z.object({
+      '1': z.number().int().positive(), '2': z.number().int().positive(), '3': z.number().int().positive(),
+      '4': z.number().int().positive(), '5': z.number().int().positive(), '6': z.number().int().positive(),
+    }).partial().nullish(),
     hours: z.number().nullable(),
     parts: z.array(z.string()),
   })),
@@ -39,6 +43,7 @@ const status = z.object({
   due: z.string().nullable().optional(),
   claimed: z.boolean().optional(),
   badge: z.boolean().optional(),
+  inspection: z.boolean().nullish(),
   customer: z.boolean().optional(),
   chapters: z.array(chapter).default([]),
 });

@@ -48,6 +48,7 @@ vi.mock('@/features/equipment/components/EquipmentDetailsTab', () => ({
 
 // The passport panel fetches through auth and React Query independently of tabs.
 vi.mock('@/features/pm-templates/automation/PMAutomation', () => ({ EquipmentAutomation: () => null }));
+vi.mock('../passport/AccessRequests', () => ({ AccessRequests: () => null }));
 vi.mock('../passport/useServiceTag', () => ({ useServiceTag: () => ({ data: undefined }) }));
 
 // Page chrome that is not under test.

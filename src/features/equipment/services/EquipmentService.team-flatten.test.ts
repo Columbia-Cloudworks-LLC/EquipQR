@@ -53,6 +53,7 @@ describe('EquipmentService team_name flattening', () => {
     const mockQuery = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
       order: vi.fn().mockResolvedValue({ data: mockRows, error: null }),
     };
     (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);

@@ -15,6 +15,7 @@ export type EquipmentStatusSelectLabels = {
   maintenance: string;
   inactive: string;
   out_of_service: string;
+  archived: string;
 };
 
 const DEFAULT_STATUS_LABELS: EquipmentStatusSelectLabels = {
@@ -23,6 +24,7 @@ const DEFAULT_STATUS_LABELS: EquipmentStatusSelectLabels = {
   maintenance: 'Maintenance',
   inactive: 'Inactive',
   out_of_service: 'Out of Service',
+  archived: 'Released archive',
 };
 
 type EquipmentStatusSelectProps = {

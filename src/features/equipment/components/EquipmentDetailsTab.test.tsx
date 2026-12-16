@@ -192,6 +192,7 @@ const forkliftEquipment: Tables<'equipment'> = {
   manufacturer: eqFixtures.forklift1.manufacturer,
   model: eqFixtures.forklift1.model,
   serial_number: eqFixtures.forklift1.serial_number,
+  service_released_at: null,
   status: eqFixtures.forklift1.status,
   location: eqFixtures.forklift1.location ?? null,
   organization_id: eqFixtures.forklift1.organization_id,

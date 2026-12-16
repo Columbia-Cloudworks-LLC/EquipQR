@@ -12,6 +12,7 @@
     "is_org_admin",
     "is_org_member",
     "is_org_operational_admin",
+    "customer_directory_access",
     "service_tag_team_access",
     "support_grant_is_live",
     "user_is_org_admin",
@@ -111,6 +112,7 @@
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
     "request_equipment_access",
+    "review_equipment_access",
     "request_workspace_personal_org_merge",
     "reserve_slot_for_invitation",
     "resolve_operator_checkin_by_token",
@@ -170,6 +172,7 @@
     "service_file",
     "monitoring_healthcheck",
     "request_equipment_access",
+    "review_equipment_access",
     "resolve_service_tag"
   ]
 }

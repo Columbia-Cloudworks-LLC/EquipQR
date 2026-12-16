@@ -450,6 +450,7 @@ export type Database = {
           notes: string | null
           organization_id: string
           serial_number: string
+          service_released_at: string | null
           status: Database["public"]["Enums"]["equipment_status"]
           team_id: string | null
           updated_at: string
@@ -482,6 +483,7 @@ export type Database = {
           notes?: string | null
           organization_id: string
           serial_number: string
+          service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
           team_id?: string | null
           updated_at?: string
@@ -514,6 +516,7 @@ export type Database = {
           notes?: string | null
           organization_id?: string
           serial_number?: string
+          service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
           team_id?: string | null
           updated_at?: string
@@ -6426,6 +6429,7 @@ export type Database = {
           p_due?: string
           p_equipment: string
           p_expected_due?: string
+          p_inspection?: boolean
           p_org: string
           p_since?: string
         }
@@ -6675,6 +6679,16 @@ export type Database = {
       }
       revert_work_order_status: {
         Args: { p_reason?: string; p_work_order_id: string }
+        Returns: Json
+      }
+      review_equipment_access: {
+        Args: {
+          p_action?: string
+          p_equipment?: string
+          p_org: string
+          p_request?: string
+          p_team?: string
+        }
         Returns: Json
       }
       review_estimate: {

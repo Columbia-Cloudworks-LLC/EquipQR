@@ -76,6 +76,7 @@ const toEquipmentRow = (fixture: TestEquipment): EquipmentWithTeam => ({
   manufacturer: fixture.manufacturer,
   model: fixture.model,
   serial_number: fixture.serial_number,
+  service_released_at: null,
   status: fixture.status,
   location: fixture.location ?? '',
   team_id: fixture.team_id,

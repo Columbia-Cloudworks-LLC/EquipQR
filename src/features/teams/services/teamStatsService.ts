@@ -53,6 +53,7 @@ export async function getTeamEquipmentStats(
     const { data, error } = await supabase
       .from('equipment')
       .select('status')
+      .is('service_released_at', null)
       .eq('organization_id', organizationId) // Explicit organization filter (defense-in-depth with RLS)
       .eq('team_id', teamId);
 
@@ -150,6 +151,7 @@ export async function getTeamRecentEquipment(
     const { data, error } = await supabase
       .from('equipment')
       .select('id, name, manufacturer, model, status, created_at')
+      .is('service_released_at', null)
       .eq('organization_id', organizationId)
       .eq('team_id', teamId)
       .order('created_at', { ascending: false })

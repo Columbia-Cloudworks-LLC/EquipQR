@@ -21,21 +21,21 @@ function signIn(path: string) {
 function RequestAccess({ tag }: { tag: string }) {
   const [role, setRole] = useState<'viewer' | 'requestor'>('viewer');
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
-  if (state === 'sent') return <p role="status">Request sent. A shop administrator will review your access.</p>;
+  if (state === 'sent') return <p role="status">Request sent. A shop administrator will review your access. Scan again after approval.</p>;
   return (
     <div className="space-y-4">
       <fieldset className="space-y-2 text-sm">
         <legend className="mb-2 font-semibold">What do you need to do?</legend>
         <label className="flex items-center gap-2">
-          <input type="radio" name="access" checked={role === 'viewer'} onChange={() => setRole('viewer')} />
+          <input type="radio" name="access" disabled={state === 'sending'} checked={role === 'viewer'} onChange={() => setRole('viewer')} />
           View service records
         </label>
         <label className="flex items-center gap-2">
-          <input type="radio" name="access" checked={role === 'requestor'} onChange={() => setRole('requestor')} />
+          <input type="radio" name="access" disabled={state === 'sending'} checked={role === 'requestor'} onChange={() => setRole('requestor')} />
           View records and request service
         </label>
       </fieldset>
-      <p className="text-sm text-muted-foreground">The shop will receive your account email and this tag for review.</p>
+      <p className="text-sm text-muted-foreground">The shop will receive your verified email and this tag. Approval adds you to the assigned team and gives you access to its machines.</p>
       <Button disabled={state === 'sending'} className="w-full" onClick={async () => {
         setState('sending');
         try {

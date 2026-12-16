@@ -1,3 +1,4 @@
+import { inspectionSummary } from './inspectionRatings';
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,7 @@ export function PassportHistory({ chapters }: { chapters: Chapter[] }) {
                   <span>{hourLabel(event.hours)}</span>
                 </div>
                 <p className="font-medium">{event.category} completed</p>
+                {event.inspection && <p>PM checklist · {inspectionSummary(event.inspection)}</p>}
                 {event.parts.length > 0 && <p>Parts and fluids · {event.parts.join(', ')}</p>}
               </li>
             ))}

@@ -94,6 +94,7 @@ const equipment: Tables<'equipment'> = {
   manufacturer: 'Toyota',
   model: '8FGU25',
   serial_number: 'SN-7',
+  service_released_at: null,
   status: 'active',
   location: 'Warehouse A',
   created_at: '2026-01-01',

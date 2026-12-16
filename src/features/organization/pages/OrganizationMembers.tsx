@@ -5,6 +5,7 @@ import { usePagePermissions } from '@/hooks/usePagePermissions';
 import { OrganizationHubPage } from '@/features/organization/components/OrganizationHubPage';
 import UnifiedMembersList from '@/features/organization/components/UnifiedMembersList';
 import { PendingProvisionedStaffCard } from '@/features/onboarding/components/PendingProvisionedStaffCard';
+import { AccessRequests } from '@/features/equipment/passport/AccessRequests';
 import { Users } from 'lucide-react';
 
 const OrganizationMembers = () => {
@@ -29,6 +30,9 @@ const OrganizationMembers = () => {
     >
       {(organization) => (
         <>
+          {currentUserRole !== 'member' && !organization.isSupportAccess && (
+            <AccessRequests key={organization.id} org={organization.id} />
+          )}
           <UnifiedMembersList
             members={members}
             organizationId={organization.id}

@@ -22,6 +22,7 @@ interface EquipmentCardGridViewProps {
   equipment: {
     id: string;
     name: string;
+    service_released_at?: string | null;
     image_url?: string | null;
     team_name?: string;
   };
@@ -205,11 +206,15 @@ export function EquipmentCardGridView({
         role="group"
         aria-label="Equipment actions"
       >
-        <EquipmentCardWorkOrderMenu
-          equipmentId={equipment.id}
-          pmStatus={pmStatus}
-          onQuickAction={onQuickAction}
-        />
+        {equipment.service_released_at ? (
+          <span className="text-xs font-medium text-muted-foreground">Released</span>
+        ) : (
+          <EquipmentCardWorkOrderMenu
+            equipmentId={equipment.id}
+            pmStatus={pmStatus}
+            onQuickAction={onQuickAction}
+          />
+        )}
         <Button
           variant="ghost"
           size="sm"
