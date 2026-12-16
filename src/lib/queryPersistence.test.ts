@@ -17,6 +17,7 @@ vi.mock('idb-keyval', () => ({
 
 import {
   attachOfflineReadCache,
+  createScopedQueryPersister,
   setActivePersistenceScope,
   setActivePersistenceUser,
 } from './queryPersistence';
@@ -181,6 +182,40 @@ describe('attachOfflineReadCache', () => {
     await flush();
 
     expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+  });
+
+  it('does not persist scan locations or a late result from another shop', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-2' });
+    queryClient.setQueryData(['equipment', 'org-2', 'eq-1', 'scan-history'], [{ address: 'private' }]);
+    queryClient.setQueryData(['inventory', 'org-1', 'offline-list'], [{ id: 'stock' }]);
+    queryClient.setQueryData(['parts-pricing', 'org-1'], [{ bps: 500 }]);
+    await flush();
+    expect(store.size).toBe(0);
+  });
+
+  it.each(['future', 'timestamp', 'hash', 'key', 'corrupt'])('evicts %s cache entries', async problem => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    const queryKey = ['work-orders', 'org-1'];
+    const key = await seedSavedCopy(queryClient, 'equipqr:tq:user-1:org-1', queryKey, ['private']);
+    const row = JSON.parse(openText('user-1', key, String(store.get(key))));
+    if (problem === 'future') row.state.dataUpdatedAt = Date.now() + 60000;
+    if (problem === 'timestamp') row.state.dataUpdatedAt = String(Date.now());
+    if (problem === 'hash') row.queryHash = 'different';
+    if (problem === 'key') row.queryKey = ['admin'];
+    store.set(key, problem === 'corrupt' ? 'eq1.damaged' : sealText('user-1', key, JSON.stringify(row)));
+    queryClient.getQueryCache().build(queryClient, { queryKey });
+    await flush();
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+    expect(store.has(key)).toBe(false);
+  });
+
+  it('checks age on the per-query restoration path too', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    const queryKey = ['equipment', 'org-1'];
+    const key = await seedSavedCopy(queryClient, 'equipqr:tq:user-1:org-1', queryKey, ['stale'], Date.now() + 60000);
+    const persister = createScopedQueryPersister();
+    expect(await persister.retrieveQuery(JSON.stringify(queryKey))).toBeUndefined();
+    expect(store.has(key)).toBe(false);
   });
 
   it('discards a saved copy older than the offline window', async () => {

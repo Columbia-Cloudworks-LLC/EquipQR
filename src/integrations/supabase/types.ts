@@ -5654,6 +5654,10 @@ export type Database = {
         }
         Returns: Json
       }
+      export_shop_page: {
+        Args: { p_after?: Json; p_org: string; p_section: string }
+        Returns: Json
+      }
       export_work_orders_csv_rows: {
         Args: {
           p_accessible_team_ids?: string[]
@@ -6218,6 +6222,10 @@ export type Database = {
         }
         Returns: Database["public"]["Enums"]["work_order_status"][]
       }
+      import_shop_rows: {
+        Args: { p_kind: string; p_org: string; p_rows: Json }
+        Returns: Json
+      }
       initiate_ownership_transfer: {
         Args: {
           p_organization_id: string
@@ -6706,6 +6714,10 @@ export type Database = {
           p_emails: string[]
           p_organization_id: string
         }
+        Returns: Json
+      }
+      service_file: {
+        Args: { p_equipment: string; p_org: string; p_ticket?: string }
         Returns: Json
       }
       set_bypass_triggers: { Args: { bypass?: boolean }; Returns: undefined }

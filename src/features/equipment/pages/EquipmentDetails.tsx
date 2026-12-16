@@ -1,3 +1,4 @@
+import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -420,6 +421,14 @@ const EquipmentDetails = () => {
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {isAdmin && !isOfflineEquipmentId(equipment.id) && (
+              <ServiceFiles
+                key={'file-' + equipment.id}
+                org={currentOrganization.id}
+                equipment={equipment.id}
+                prior={archived ? serviceTag?.chapters.slice(0, -1) : serviceTag?.chapters}
+              />
+            )}
             {isAdmin && !isOfflineEquipmentId(equipment.id) && !archived && (
               <EquipmentAutomation key={equipment.id} org={currentOrganization.id} id={equipment.id} />
             )}

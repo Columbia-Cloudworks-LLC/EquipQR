@@ -1,3 +1,4 @@
+import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useRef, useMemo } from 'react';
 import { useParams, useSearchParams, Navigate } from 'react-router-dom';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -413,6 +414,15 @@ const WorkOrderDetails = () => {
             }),
           )}
         >
+          {permissionLevels.exportAudience === 'admin' && workOrder.status === 'completed' && (
+            <ServiceFiles
+              key={'file-' + workOrder.id}
+              org={currentOrganization.id}
+              equipment={workOrder.equipment_id}
+              ticket={workOrder.id}
+              checked={pmData?.status === 'completed'}
+            />
+          )}
           {(canCaptureCosts || workTimer.entryId) && (
             <LaborTimer key={workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
           )}

@@ -44,16 +44,28 @@ async function signOut(userId: string) {
 
 let account: string | null = null;
 let transition = Promise.resolve();
+let failed = false;
 
 // Serialize a fast sign-out/sign-in and share a single startup across mounts.
 export function activateOfflineAccount(userId: string | null): Promise<void> {
-  if (account === userId) return transition;
-  const previous = account;
+  if (account === userId && !failed) return transition;
+  // A retry must not run sign-out cleanup against the same unsynced queue.
+  const previous = account === userId ? null : account;
+  failed = false;
   account = userId;
   lockOfflineStorage();
-  transition = transition.catch(() => {}).then(async () => {
+  const next: Promise<void> = transition.catch(() => {}).then(async () => {
     if (previous) await signOut(previous);
     if (userId && account === userId) await prepare(userId);
+  }).catch((error: unknown) => {
+    // Do not leave a partially prepared account unlocked or memoize a
+    // transient IndexedDB failure forever. A newer transition owns its key.
+    if (transition === next) {
+      lockOfflineStorage();
+      failed = true;
+    }
+    throw error;
   });
-  return transition;
+  transition = next;
+  return next;
 }

@@ -19,6 +19,14 @@ The following table lists the exports for each audience:
 | Organization Owner or Admin | **DOCX**, **PDF**, **XLSX**, and **CSV** downloads, plus Google Drive and QuickBooks options when you connect those integrations. |
 | Other team members | **Service Report PDF**, which never includes costs or labor. |
 
+## Print a completed job or a machine history
+
+Owners and admins can open a completed job and select **Work order PDF**. If the inspection is complete, select **PM checklist PDF** for the checklist and its ratings. Open the file in a PDF viewer and select **Print**.
+
+For a machine history, open **Equipment**, select the machine and choose **Service history PDF** on the details tab. The file lists completed jobs at this shop and any earlier history released with the tag. Shared orders omit part quantities for individual machines.
+
+These PDFs omit customer contact fields, private notes, photos and prices. They show the last four serial characters. Review checklist labels before sharing a file. Downloading a PDF leaves the QR release schedule unchanged.
+
 ## Download a file
 
 To download a work order, complete the following steps:
