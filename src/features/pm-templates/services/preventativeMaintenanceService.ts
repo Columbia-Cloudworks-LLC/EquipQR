@@ -1044,31 +1044,6 @@ export const getPMByWorkOrderAndEquipment = async (
   }
 };
 
-// Get all PMs for a work order (all equipment)
-export const getPMsByWorkOrderId = async (
-  workOrderId: string,
-  organizationId: string
-): Promise<PreventativeMaintenance[]> => {
-  try {
-    const { data, error } = await supabase
-      .from('preventative_maintenance')
-      .select('*')
-      .eq('work_order_id', workOrderId)
-      .eq('organization_id', organizationId)
-      .order('created_at');
-
-    if (error) {
-      logger.error('Error fetching PMs for work order:', error);
-      return [];
-    }
-
-    return data || [];
-  } catch (error) {
-    logger.error('Error in getPMsByWorkOrderId:', error);
-    return [];
-  }
-};
-
 /** Latest completed PM row for QR scan summary + joined work order title. */
 export interface LatestCompletedPMDetails {
   id: string;

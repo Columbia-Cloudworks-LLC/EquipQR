@@ -90,43 +90,6 @@ export const getPriorityTextColor = (priority: string): string => {
   }
 };
 
-/**
- * Get shadcn Badge variant for status
- */
-const getStatusBadgeVariant = (status: WorkOrderStatus): 'default' | 'secondary' | 'outline' | 'destructive' => {
-  switch (status) {
-    case 'completed':
-      return 'default';
-    case 'in_progress':
-      return 'secondary';
-    case 'submitted':
-    case 'accepted':
-    case 'assigned':
-    case 'on_hold':
-      return 'outline';
-    case 'cancelled':
-      return 'destructive';
-    default:
-      return 'outline';
-  }
-};
-
-/**
- * Get shadcn Badge variant for priority
- */
-const getPriorityBadgeVariant = (priority: WorkOrderPriority): 'default' | 'secondary' | 'outline' | 'destructive' => {
-  switch (priority) {
-    case 'high':
-      return 'destructive';
-    case 'medium':
-      return 'secondary';
-    case 'low':
-      return 'outline';
-    default:
-      return 'outline';
-  }
-};
-
 // ============================================
 // Formatting Utilities
 // ============================================

@@ -6,8 +6,6 @@ import {
   getInventoryListMetadata,
   getRecentlyAdjustedInventoryItemIds,
   getInventoryItemById,
-  createInventoryItem,
-  updateInventoryItem,
   deleteInventoryItem,
   adjustInventoryQuantity,
   getInventoryTransactions,

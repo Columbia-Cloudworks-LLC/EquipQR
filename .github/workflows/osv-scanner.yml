@@ -30,9 +30,10 @@ jobs:
         with:
           # Automatically detects lockfiles (package-lock.json, pnpm-lock.yaml, etc.)
           scan-args: |-
-            --skip-git
+            scan
+            source
             --recursive
-            --output=results.sarif
+            --output-file=results.sarif
             --format=sarif
             ./
 

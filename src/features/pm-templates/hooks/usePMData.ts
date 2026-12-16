@@ -8,7 +8,6 @@ import { createScopedQueryPersister } from '@/lib/queryPersistence';
 import {
   getPMByWorkOrderId,
   getPMByWorkOrderAndEquipment,
-  getPMsByWorkOrderId,
   getLatestCompletedPMDetails,
   UpdatePMData,
   type PreventativeMaintenance,
@@ -89,19 +88,6 @@ export const usePMByWorkOrderAndEquipment = (workOrderId: string, equipmentId: s
     placeholderData: (previousData) => previousData,
     persister: fieldReadPersister(),
     select: withQueuedUpdates,
-  });
-};
-
-// Get all PMs for a work order (all equipment)
-const usePMsByWorkOrderId = (workOrderId: string) => {
-  const { currentOrganization } = useOrganization();
-
-  return useQuery({
-    queryKey: ['preventativeMaintenance', 'all', workOrderId, currentOrganization?.id],
-    queryFn: () => getPMsByWorkOrderId(workOrderId, currentOrganization!.id),
-    enabled: !!workOrderId && !!currentOrganization?.id,
-    staleTime: 5 * 60 * 1000,  // 5 min (was 2 min)
-    gcTime: 30 * 60 * 1000,    // 30 min — survive offline
   });
 };
 
