@@ -119,7 +119,7 @@ export interface EquipmentListFilters {
    * One of `'active'`, `'maintenance'`, `'inactive'`, the sentinel
    * `'out_of_service'` (= maintenance + inactive), or `undefined` for "all".
    */
-  status?: Equipment['status'] | 'out_of_service';
+  status?: Equipment['status'] | 'out_of_service' | 'archived';
   manufacturer?: string;
   location?: string;
   /**
@@ -153,6 +153,7 @@ export type EquipmentListRow = Pick<
   | 'model'
   | 'serial_number'
   | 'status'
+  | 'service_released_at'
   | 'team_id'
   | 'location'
   | 'image_url'
@@ -289,9 +290,9 @@ function getEquipmentListRange(page: number, pageSize: number) {
   return { from, to: from + pageSize - 1 };
 }
 
-export type EquipmentCreateData = Omit<TablesInsert<'equipment'>, 'id' | 'created_at' | 'updated_at' | 'organization_id'>;
+export type EquipmentCreateData = Omit<TablesInsert<'equipment'>, 'id' | 'created_at' | 'updated_at' | 'organization_id' | 'service_released_at'>;
 
-export type EquipmentUpdateData = Partial<Omit<Equipment, 'id' | 'created_at' | 'updated_at' | 'organization_id'>>;
+export type EquipmentUpdateData = Partial<Omit<Equipment, 'id' | 'created_at' | 'updated_at' | 'organization_id' | 'service_released_at'>>;
 
 /**
  * Minimal data for quick equipment creation during work order creation.
@@ -365,7 +366,8 @@ export class EquipmentService {
       let query = supabase
         .from('equipment')
         .select('*, team:team_id(id, name)')
-        .eq('organization_id', organizationId);
+        .eq('organization_id', organizationId)
+        .is('service_released_at', null);
 
       // Apply team-based filtering if user is not org admin
       if (filters.userTeamIds !== undefined && !filters.isOrgAdmin) {
@@ -449,6 +451,7 @@ export class EquipmentService {
           'id, organization_id, name, manufacturer, model, serial_number, status, team_id, location, image_url, working_hours, last_maintenance, last_known_location, default_pm_template_id, team:team_id(id, name)'
         )
         .eq('organization_id', organizationId)
+        .is('service_released_at', null)
         .order('name', { ascending: true });
 
       if (teamIds) {
@@ -549,7 +552,7 @@ export class EquipmentService {
       let query = supabase
         .from('equipment')
         .select(
-          'id, organization_id, name, manufacturer, model, serial_number, status, team_id, location, image_url, working_hours, last_maintenance, installation_date, warranty_expiration, custom_attributes, created_at, updated_at, team:team_id(id, name)',
+          'id, organization_id, name, manufacturer, model, serial_number, status, service_released_at, team_id, location, image_url, working_hours, last_maintenance, installation_date, warranty_expiration, custom_attributes, created_at, updated_at, team:team_id(id, name)',
           { count: 'exact' },
         )
         .eq('organization_id', organizationId);
@@ -573,11 +576,13 @@ export class EquipmentService {
         query = query.or(buildEquipmentSearchFilter(searchPattern));
       }
 
-      // Status: handle the synthetic `out_of_service` sentinel that the UI
-      // uses for "anything that's not active" (maintenance OR inactive).
+      // Filter on the server so the total and every page match the selected fleet.
+      query = filters.status === 'archived'
+        ? query.not('service_released_at', 'is', null)
+        : query.is('service_released_at', null);
       if (filters.status === 'out_of_service') {
         query = query.in('status', ['maintenance', 'inactive']);
-      } else if (filters.status) {
+      } else if (filters.status && filters.status !== 'archived') {
         query = query.eq('status', filters.status);
       }
 

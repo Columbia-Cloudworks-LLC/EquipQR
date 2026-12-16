@@ -83,7 +83,7 @@ describe('fetchEquipmentQRPayload', () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({
-        data: baseEquipmentRow(),
+        data: baseEquipmentRow({ team: { id: 'team-1', name: 'Team A', team_members: [{ role: 'requestor' }] } }),
         error: null,
       }),
     };
@@ -98,6 +98,9 @@ describe('fetchEquipmentQRPayload', () => {
     const payload = await fetchEquipmentQRPayload('eq-id', 'org-1');
 
     expect(mockBatchResolve).not.toHaveBeenCalled();
+    expect(equipmentBuilder.eq).toHaveBeenCalledWith('team.team_members.user_id', expect.any(String));
+    expect(payload.teamRole).toBe('requestor');
+    expect(payload.equipment.team).toEqual({ id: 'team-1', name: 'Team A' });
     expect(payload.equipment.imageReference).toBe(canonicalPath);
   });
 

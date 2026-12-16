@@ -87,6 +87,7 @@ const createMockEquipment = (overrides: Partial<EquipmentRecord> = {}): Equipmen
   manufacturer: 'Test Manufacturer',
   model: 'Test Model',
   serial_number: 'TEST123',
+  service_released_at: null,
   status: 'active',
   location: 'Test Location',
   installation_date: '2025-01-01',

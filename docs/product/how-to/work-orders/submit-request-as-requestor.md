@@ -3,7 +3,7 @@ title: "Submit a work request as a Requestor"
 description: "Scan the QR code on a machine and send a work request to the team that services the machine."
 lastReviewed: 2026-05-01
 personas: ["requestor"]
-requirement: "A manager must add you to the equipment's team as a Requestor."
+requirement: "You need the Requestor role on the machine's team. A shop owner or admin can approve your request from a QR scan."
 ---
 
 # Submit a work request as a Requestor
@@ -12,7 +12,7 @@ requirement: "A manager must add you to the equipment's team as a Requestor."
 **Last reviewed:** 2026-05-01
 
 ::: info Requires
-A manager must add you to the equipment's team as a Requestor.
+You need the Requestor role on the machine's team. A shop owner or admin can approve your request from a QR scan.
 :::
 
 The Requestor role serves the person who owns a machine or answers for the machine. You scan the QR code and submit a request, so you do not need to call the shop.
@@ -22,7 +22,7 @@ The Requestor role serves the person who owns a machine or answers for the machi
 To submit a work request, complete the following steps:
 
 1. Point your phone's camera at the QR sticker on the equipment.
-2. Tap the banner. EquipQR opens a **Submit Request** form with the scanned equipment already selected.
+2. Tap the banner and select **Request service**. EquipQR fills in the machine name.
 3. Enter the required fields: title, priority, and description.
 4. Add photos when the photos help explain the problem.
 5. Submit the request.

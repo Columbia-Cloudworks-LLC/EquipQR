@@ -80,6 +80,7 @@ const mockRow = (id: string, overrides: Partial<EquipmentListRow> = {}): Equipme
   manufacturer: 'Caterpillar',
   model: '320',
   serial_number: `SN-${id}`,
+  service_released_at: null,
   location: 'Yard A',
   installation_date: '2024-01-01',
   organization_id: 'test-org',

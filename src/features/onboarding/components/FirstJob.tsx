@@ -12,9 +12,10 @@ interface Props {
 
 async function firstMachine(org: string, signal: AbortSignal) {
   const [machine, scan] = await Promise.all([
-    supabase.from('equipment').select('id').eq('organization_id', org)
+    supabase.from('equipment').select('id').eq('organization_id', org).is('service_released_at', null)
       .order('created_at').limit(1).abortSignal(signal).maybeSingle(),
     supabase.from('scans').select('id,equipment!inner(organization_id)').eq('equipment.organization_id', org)
+      .is('equipment.service_released_at', null)
       .limit(1).abortSignal(signal).maybeSingle(),
   ]);
   if (machine.error || scan.error) throw machine.error ?? scan.error;

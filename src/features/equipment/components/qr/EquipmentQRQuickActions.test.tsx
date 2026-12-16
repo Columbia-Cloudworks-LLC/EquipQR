@@ -283,6 +283,22 @@ describe('EquipmentQRQuickActions', () => {
     }
   });
 
+  it('leaves a known viewer in read-only mode', () => {
+    renderQuickActions({ customerRole: 'viewer' });
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers a requestor only the service request and rechecks the live role', async () => {
+    mockFetchMemberships.mockResolvedValue([{ teamId: 'team-1', role: 'requestor' }]);
+    renderQuickActions({ customerRole: 'requestor' });
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Request service' }));
+    expect(await screen.findByRole('button', { name: 'Submit request' })).toBeVisible();
+    expect(mockFetchMemberships).toHaveBeenCalled();
+    expect(screen.queryByLabelText(/pm template/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Description')).toHaveValue('');
+  });
+
   it('denies work order and note actions when the user is only a team viewer', async () => {
     mockFetchMemberships.mockResolvedValue([{ teamId: 'team-1', role: 'viewer' }]);
     renderQuickActions();

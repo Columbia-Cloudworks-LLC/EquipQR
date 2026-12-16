@@ -61,6 +61,24 @@ On the equipment details page, open **Manuals and documents**. Owners and admins
 
 Owners, admins and the assigned service crew can download an attached PDF from the machine or the signed-in QR page. Files require a connection. Viewers and requestors cannot read them. Documents stay private to the shop when you release a tag.
 
+## Review requests from a QR scan
+
+Owners and admins can open **QR access requests** on the machine or in **Organization** → **Members**. Pending requests expire after 30 days.
+
+Check the verified email address and the machine. Confirm the person's identity with the customer. Assign any unassigned machine to the correct customer team first.
+
+Select **Review access** and check the team. Approval gives the person access to **every machine on that team**. A Viewer can read service records. A Requestor can also request service.
+
+To add the person to the team, select **Approve access**. To turn down a request, choose **Decline** and confirm. Existing roles stay the same.
+
+If the customer or assigned team changes, ask the person to scan again and submit a new request. A person can send one request per machine each day.
+
+## Find a released machine
+
+Choose **Equipment** → **Filter** → **Released archive**. Open a machine. You can see your shop's records and the service history you released. The normal fleet list and **Out of Service** filter omit released machines. Use **Inactive** for a machine your shop still tracks.
+
+When you schedule or confirm a release, you can choose **Include PM inspection counts**. The passport and PDF then show how many items received each rating, including recommendations for repairs and unsafe conditions. Checklist text, notes and prices stay private. Earlier releases do not change.
+
 ## Related pages
 
 The following pages cover the next tasks for a new record:

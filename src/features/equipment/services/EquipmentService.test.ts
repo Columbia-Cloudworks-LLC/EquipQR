@@ -47,6 +47,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
 
@@ -67,6 +68,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
 
@@ -88,6 +90,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
         ilike: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
@@ -108,6 +111,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        is: vi.fn().mockReturnThis(),
         order: vi.fn().mockReturnThis(),
         range: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
@@ -353,6 +357,19 @@ describe('EquipmentService', () => {
   });
 
   describe('getFilteredList', () => {
+    it('selects only released records before pagination without filtering on an invalid status', async () => {
+      const query = {
+        select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        not: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+      };
+      (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(query);
+      const result = await EquipmentService.getFilteredList(organizationId, { status: 'archived' }, { page: 1, pageSize: 10 });
+      expect(result.success).toBe(true);
+      expect(query.not).toHaveBeenCalledWith('service_released_at', 'is', null);
+      expect(query.eq).not.toHaveBeenCalledWith('status', 'archived');
+    });
+
     it('select string omits the non-existent qr_code column', async () => {
       const mockSelect = vi.fn().mockReturnThis();
       const mockQuery = {
@@ -371,6 +388,7 @@ describe('EquipmentService', () => {
 
       await EquipmentService.getFilteredList(organizationId, {}, { page: 1, pageSize: 10 });
 
+      expect(mockQuery.is).toHaveBeenCalledWith('service_released_at', null);
       expect(mockSelect).toHaveBeenCalled();
       const selectArg = mockSelect.mock.calls[0][0] as string;
       expect(selectArg).not.toMatch(/\bqr_code\b/);

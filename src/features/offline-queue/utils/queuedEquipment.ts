@@ -54,6 +54,7 @@ export function buildQueuedEquipmentRecord(
     manufacturer: item.payload.manufacturer,
     model: item.payload.model,
     serial_number: item.payload.serial_number,
+    service_released_at: null,
     status: full?.status ?? 'active',
     location: full?.location ?? '',
     working_hours: item.payload.working_hours ?? null,

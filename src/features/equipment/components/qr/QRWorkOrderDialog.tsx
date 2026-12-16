@@ -37,18 +37,20 @@ interface QRWorkOrderDialogProps {
   permissionContext: QRActionPermissionContext | null;
   scanId?: string | null;
   /** 'pm' pre-fills a preventative maintenance work order ("Start PM"). */
-  intent?: 'issue' | 'pm';
+  intent?: 'issue' | 'pm' | 'request';
   /** `workOrder` is null when it was saved on the device to sync later. */
   onCreated: (workOrder: WorkOrder | null, title: string) => void;
 }
 
-function getDefaultTitle(equipmentName: string, intent: 'issue' | 'pm'): string {
+function getDefaultTitle(equipmentName: string, intent: 'issue' | 'pm' | 'request'): string {
+  if (intent === 'request') return 'Service request for ' + equipmentName;
   return intent === 'pm'
     ? `Preventative Maintenance - ${equipmentName}`
     : `Work order - ${equipmentName}`;
 }
 
-function getDefaultDescription(equipmentName: string, intent: 'issue' | 'pm'): string {
+function getDefaultDescription(equipmentName: string, intent: 'issue' | 'pm' | 'request'): string {
+  if (intent === 'request') return '';
   return intent === 'pm'
     ? `Preventative maintenance started from QR scan for ${equipmentName}.`
     : `Work order created from QR scan for ${equipmentName}.`;
@@ -133,7 +135,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
       return;
     }
 
-    const selectedTemplateId = pmTemplateId ?? undefined;
+    const selectedTemplateId = intent === 'request' ? undefined : pmTemplateId ?? undefined;
     // "Start PM" must create a PM record; without a checklist it would be a plain work order.
     if (intent === 'pm' && !selectedTemplateId) {
       setError('Choose a PM template to start PM.');
@@ -189,9 +191,9 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
     <Dialog open={open} onOpenChange={isSubmitting ? undefined : onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{intent === 'pm' ? 'Start PM' : 'New Work Order'}</DialogTitle>
+          <DialogTitle>{intent === 'request' ? 'Request service' : intent === 'pm' ? 'Start PM' : 'New Work Order'}</DialogTitle>
           <DialogDescription>
-            {intent === 'pm'
+            {intent === 'request' ? 'Describe what the shop should check on ' + equipment.name + '.' : intent === 'pm'
               ? `Start a preventative maintenance work order for ${equipment.name}.`
               : `Create a work order pre-populated with ${equipment.name} without opening the full dashboard.`}
           </DialogDescription>
@@ -211,14 +213,14 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
             />
           </div>
 
-          <WorkOrderPMChecklist
+          {intent !== 'request' && <WorkOrderPMChecklist
             key={`qr-pm-${open}-${equipment.id}`}
             values={pmValues}
             setValue={setPmValue}
             selectedEquipment={selectedEquipment}
             organizationId={equipment.organizationId}
             autoDefaultFromEquipment
-          />
+          />}
 
           <div className="space-y-2">
             <Label htmlFor="qr-work-order-description">Description</Label>
@@ -272,7 +274,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create Work Order
+              {intent === 'request' ? 'Submit request' : 'Create Work Order'}
             </Button>
           </DialogFooter>
         </form>

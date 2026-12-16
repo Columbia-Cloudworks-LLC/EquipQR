@@ -158,7 +158,7 @@ const Equipment = () => {
       const normalizedStatus =
         status === 'out_of_service'
           ? 'out_of_service'
-          : ['active', 'maintenance', 'inactive'].includes(status)
+          : ['active', 'maintenance', 'inactive', 'archived'].includes(status)
             ? status
             : null;
       if (normalizedStatus) {
@@ -301,8 +301,11 @@ const Equipment = () => {
       </div>
 
       <div className="space-y-4">
+        {filters.status === 'archived' && (
+          <p className="text-sm text-muted-foreground">Released archive · Select a machine to see the history your shop kept when it released the tag.</p>
+        )}
         <EquipmentGrid
-          equipment={mergedEquipment}
+          equipment={filters.status === 'archived' ? paginatedEquipment : mergedEquipment}
           searchQuery={filters.search}
           statusFilter={filters.status}
           organizationName={currentOrganization.name}

@@ -12,6 +12,7 @@ import type { EquipmentQRVariant } from '@/features/equipment/components/QRCodeD
 import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { EquipmentAutomation } from '@/features/pm-templates/automation/PMAutomation';
+import { AccessRequests } from '../passport/AccessRequests';
 import { ReleasePanel } from '../passport/ReleasePanel';
 import { useServiceTag } from '../passport/useServiceTag';
 import { useEquipmentById } from '@/features/equipment/hooks/useEquipment';
@@ -299,6 +300,9 @@ const EquipmentDetails = () => {
         className="space-y-3 md:space-y-6"
         style={getEquipmentViewTransitionStyle('shell', isTransitionActive)}
       >
+        {isAdmin && !currentOrganization.isSupportAccess && !archived && !isOfflineEquipmentId(equipment.id) && (
+          <AccessRequests key={equipment.id} org={currentOrganization.id} equipment={equipment.id} />
+        )}
         {serviceTag && (archived || serviceTag.due) && (
           <ReleasePanel key={equipment.id} machine={equipment} shop={currentOrganization.name} admin={isAdmin} status={serviceTag} />
         )}

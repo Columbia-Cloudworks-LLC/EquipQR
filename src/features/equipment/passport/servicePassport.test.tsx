@@ -111,6 +111,17 @@ describe('Servicing organization handoff', () => {
     expect(screen.queryByText('Download PDF')).not.toBeInTheDocument();
   });
 
+  it('strips unrecognized inspection fields and displays only structured counts', async () => {
+    const events = [{ ...chapter.events[0], inspection: { '1': 3, '4': 1, notes: 'secret' } }];
+    reply({ state: 'verified', proof: null, claimable: false, chapters: [{ ...chapter, events }] });
+    const result = await resolveTag('sticker', false, '5W81');
+    expect(JSON.stringify(result)).not.toContain('secret');
+    if (result.state !== 'verified') throw new Error('Missing chapter');
+    const { PassportHistory } = await import('./PassportHistory');
+    render(<PassportHistory chapters={result.chapters} />);
+    expect(screen.getByText(/OK \(3\)/)).toHaveTextContent('Requires immediate repairs (1)');
+  });
+
   it('exports verified chapters without a login and discards non-allowlisted keys', async () => {
     const data = { state: 'verified', proof: null, claimable: true, chapters: [{ ...chapter, notes: 'private', price: 999 }] };
     reply(data);
@@ -163,6 +174,22 @@ describe('Servicing organization handoff', () => {
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('manage_service_tag', expect.objectContaining({
       p_equipment: 'eq', p_org: 'shop', p_action: 'release', p_approved: true, p_customer_approved: true, p_badge: false,
     })));
+  });
+
+  it('requires renewed permission when adding checklist totals to a release', async () => {
+    controls();
+    fireEvent.click(button('Release tag'));
+    fireEvent.click(screen.getByLabelText('Release now'));
+    const counts = screen.getByLabelText(/Include PM inspection counts/);
+    expect(counts).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/I have permission/));
+    fireEvent.click(counts);
+    expect(screen.getByLabelText(/I have permission/)).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText(/I have permission/));
+    reply({ state: 'archived' });
+    fireEvent.click(button('Stop tracking and release now'));
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('manage_service_tag',
+      expect.objectContaining({ p_inspection: true, p_approved: true })));
   });
 
   it('uses a local date and refuses a past release', async () => {

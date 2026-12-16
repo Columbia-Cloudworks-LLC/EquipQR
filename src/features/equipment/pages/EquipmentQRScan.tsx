@@ -554,6 +554,10 @@ const EquipmentQRScan = ({ resolved }: {
   const currentYear = new Date().getFullYear();
   const heroImageSrc = heroImageUrl && !heroImageFailed ? heroImageUrl : null;
 
+  const teamRole = activePayload.userRole === 'member'
+    ? activePayload.teamRole ?? savedTeamMemberships?.find(m => m.teamId === equipment.team?.id)?.role
+    : undefined;
+  const customerRole = teamRole === 'viewer' || teamRole === 'requestor' ? teamRole : undefined;
   const quickActions = showQuickActions && (
     <Suspense fallback={<div className="h-44 rounded-lg border bg-muted/30" aria-hidden="true" />}>
       <EquipmentQRQuickActions
@@ -567,6 +571,7 @@ const EquipmentQRScan = ({ resolved }: {
         }}
         scanId={scanId}
         userRole={activePayload.userRole as Role}
+        customerRole={customerRole}
         savedTeamMemberships={savedTeamMemberships}
         userDisplayName={
           (user?.user_metadata?.name as string | undefined) || user?.email?.split('@')[0] || 'User'
@@ -693,7 +698,9 @@ const EquipmentQRScan = ({ resolved }: {
               <p className="mt-1 text-muted-foreground">
                 {scanStatus === 'saved-offline'
                   ? 'It will be recorded with the time of this scan when you are back online.'
-                  : 'Use the actions above for field updates, or continue to the full dashboard record for parts, scans, and history.'}
+                  : customerRole
+                    ? 'Open the full record to see service history for this machine.'
+                    : 'Use the actions above for field updates, or continue to the full dashboard record for parts, scans, and history.'}
               </p>
             </div>
 

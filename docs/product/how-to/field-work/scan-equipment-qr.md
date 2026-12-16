@@ -1,14 +1,14 @@
 ---
 title: "Scan an equipment QR code from your phone"
 description: "Open an equipment record in EquipQR with your phone's built-in camera app."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["technician","requestor"]
 ---
 
 # Scan an equipment QR code from your phone
 
 **For:** Technician, Requestor  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 An EquipQR QR code holds a plain web address, so you need no extra app. Your phone's camera opens the equipment record in the browser, or in the EquipQR app when you have the app installed.
 
@@ -29,6 +29,16 @@ To open an equipment record from its QR code, complete the following steps:
 ::: tip Several organizations
 When you belong to more than one organization, EquipQR switches you to the organization that owns the scanned equipment.
 :::
+
+## Ask for access
+
+If the scan shows **Private service records**, select **Request access**. Sign in or create an account and verify your email. Choose **View service records** or **View records and request service**. When you select **Request access**, the shop receives your verified email and the tag.
+
+After the shop approves your request, scan again. The team role covers every machine assigned to that team. Other teams keep their records private. As a Requestor, select **Request service**, describe the issue and choose **Submit request**. Viewers can read the service history.
+
+## Read a released passport
+
+Enter the last four letters or digits of the serial number on the machine. Read the tracking dates for each chapter. A shop can include counts by inspection rating. To save the history, select **Download PDF**.
 
 ## Related pages
 

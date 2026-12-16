@@ -1,3 +1,4 @@
+import { inspectionSummary } from './inspectionRatings';
 import { jsPDF } from 'jspdf';
 import { type Chapter, hourLabel } from './servicePassport';
 
@@ -42,6 +43,7 @@ export function passportPDF(chapters: Chapter[]) {
       doc.setDrawColor(213, 221, 228).line(16, y, 194, y);
       y += 6;
       line([event.date, event.category + ' completed', hourLabel(event.hours)].join('     /     '), true);
+      if (event.inspection) line('PM checklist    ' + inspectionSummary(event.inspection));
       if (event.parts.length) line('Parts / fluids    ' + event.parts.join(', '));
       y += 2;
     }

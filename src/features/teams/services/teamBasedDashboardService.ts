@@ -83,7 +83,7 @@ async function fetchEquipmentStatsForScope(
     return aggregateEquipmentStats([]);
   }
 
-  let equipmentQuery = supabase.from('equipment').select('status').eq('organization_id', organizationId);
+  let equipmentQuery = supabase.from('equipment').select('status').eq('organization_id', organizationId).is('service_released_at', null);
 
   if (equipmentScope.type === 'ids') {
     equipmentQuery = equipmentQuery.in('id', equipmentScope.ids);

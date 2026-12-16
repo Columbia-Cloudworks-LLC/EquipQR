@@ -54,6 +54,14 @@ describe('EquipmentCard', () => {
   });
 
   describe('Core Rendering', () => {
+    it('keeps history and removes work order actions on both layouts after release', () => {
+      render(<EquipmentCard equipment={{ ...mockEquipment, status: 'inactive', service_released_at: '2026-12-16T17:00:00Z' }}
+        onShowQRCode={mockOnShowQRCode} viewMode="grid" />);
+      expect(screen.getAllByText('Released')).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: /work order/i })).not.toBeInTheDocument();
+      expect(screen.getByText('History')).toBeInTheDocument();
+    });
+
     it('renders equipment name', () => {
       render(<EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} />);
 

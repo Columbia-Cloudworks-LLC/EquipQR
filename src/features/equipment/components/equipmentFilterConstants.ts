@@ -6,6 +6,7 @@ export const EQUIPMENT_STATUS_FILTER_VALUES = [
   'maintenance',
   'inactive',
   'out_of_service',
+  'archived',
 ] as const;
 
 export const EQUIPMENT_STATUS_FILTER_LABELS: Record<(typeof EQUIPMENT_STATUS_FILTER_VALUES)[number], string> & Record<string, string> = {
@@ -14,6 +15,7 @@ export const EQUIPMENT_STATUS_FILTER_LABELS: Record<(typeof EQUIPMENT_STATUS_FIL
   maintenance: 'Maintenance',
   inactive: 'Inactive',
   out_of_service: 'Out of Service',
+  archived: 'Released archive',
 };
 
 export const EQUIPMENT_QUICK_FILTERS = [

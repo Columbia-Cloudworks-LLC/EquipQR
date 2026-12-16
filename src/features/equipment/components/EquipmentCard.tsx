@@ -27,6 +27,7 @@ interface Equipment {
   manufacturer: string;
   model: string;
   serial_number: string;
+  service_released_at?: string | null;
   status: string;
   location: string;
   last_maintenance?: string | null;
@@ -211,12 +212,16 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
           </div>
 
           <div className="relative z-20 col-start-3 row-start-4 self-end">
-            <EquipmentCardWorkOrderMenu
-              equipmentId={equipment.id}
-              pmStatus={pmStatus}
-              onQuickAction={handleQuickAction}
-              variant="icon"
-            />
+            {equipment.service_released_at ? (
+              <span className="text-xs font-medium text-muted-foreground">Released</span>
+            ) : (
+              <EquipmentCardWorkOrderMenu
+                equipmentId={equipment.id}
+                pmStatus={pmStatus}
+                onQuickAction={handleQuickAction}
+                variant="icon"
+              />
+            )}
           </div>
         </div>
       </div>

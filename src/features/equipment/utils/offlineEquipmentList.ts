@@ -33,9 +33,10 @@ function matches(row: EquipmentListRow, filters: EquipmentListFilters, today: st
     return false;
   }
 
+  if (!!row.service_released_at !== (filters.status === 'archived')) return false;
   if (filters.status === 'out_of_service') {
     if (row.status !== 'maintenance' && row.status !== 'inactive') return false;
-  } else if (filters.status && row.status !== filters.status) {
+  } else if (filters.status && filters.status !== 'archived' && row.status !== filters.status) {
     return false;
   }
 

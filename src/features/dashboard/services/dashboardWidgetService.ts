@@ -127,6 +127,7 @@ export async function fetchEquipmentByStatus(
   let query = supabase
     .from('equipment')
     .select('status')
+    .is('service_released_at', null)
     .eq('organization_id', organizationId);
 
   if (isAllTeamsScope(selectedTeamId)) {

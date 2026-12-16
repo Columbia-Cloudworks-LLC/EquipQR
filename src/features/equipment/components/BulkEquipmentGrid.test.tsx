@@ -15,6 +15,7 @@ function buildRow(id: string, overrides: Partial<EquipmentListRow> = {}): Equipm
     manufacturer: 'Caterpillar',
     model: 'D6',
     serial_number: 'SN-1',
+    service_released_at: null,
     status: 'active',
     location: 'Yard A',
     working_hours: 100,
