@@ -17,6 +17,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Shop data** — Owners can download shop records as JSON or a ZIP of CSV files. Owners and admins can import customers and parts in Organization Settings.
+- **Service PDFs** — Owners and admins can download completed work orders, PM checklists and machine histories. The files omit customer contact fields, prices and notes.
+- **Offline storage** — Damaged or expired copies no longer load. The next sign-in can retry a failed unlock without clearing pending work.
+
 - **Repair estimates** — Share a link by text or email. Customers can review the items and sign on their phone. Each signed revision stays on the ticket.
 - **Core returns** — See overdue cores and outstanding credits in Work Orders. Track each part until the vendor credits you.
 - **Parts pricing** — Set markups by unit cost and preview the price before adding a part from inventory.

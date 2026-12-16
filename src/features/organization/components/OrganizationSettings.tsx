@@ -17,6 +17,7 @@ import { updateOrganization, uploadOrganizationLogo, deleteOrganizationLogo } fr
 import type { OrganizationUpdatePayload } from '@/features/organization/types/organization';
 import { organizationFormSchema, OrganizationFormData } from './organizationSettingsSchema';
 import { DangerZoneSection } from './DangerZoneSection';
+import { ShopFiles } from '@/features/shop-files/ShopFiles';
 import { SupportAccessCard } from './SupportAccessCard';
 import { OrganizationInventoryDefaultLocationSection } from './OrganizationInventoryDefaultLocationSection';
 import { useOrganizationMembersQuery } from '@/features/organization/hooks/useOrganizationMembers';
@@ -295,6 +296,10 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
           </div>
         </div>
       </div>
+
+      {canEdit && (
+        <ShopFiles key={organization.id} org={organization.id} name={organization.name} owner={currentUserRole === 'owner'} />
+      )}
 
       <OrganizationInventoryDefaultLocationSection
         organization={organization}

@@ -24,7 +24,7 @@ import { isSealed, opaqueHash, openText, sealText } from './offlineCipher';
 import { hasOfflineKey } from './offlineKeys';
 import { get, set, del, entries } from 'idb-keyval';
 import { experimental_createQueryPersister } from '@tanstack/react-query-persist-client';
-import type { Query, QueryClient } from '@tanstack/react-query';
+import { hashKey, type Query, type QueryClient } from '@tanstack/react-query';
 
 declare const __APP_VERSION__: string;
 
@@ -134,6 +134,10 @@ const FORBIDDEN_KEY_SEGMENTS: ReadonlySet<string> = new Set([
   'invitations',
   'export-artifacts',
   'tickets',
+  'scans',
+  'scan-follow-ups',
+  'scan-history',
+  'location-history',
 ]);
 
 function hasPersistableKey(key: readonly unknown[]): boolean {
@@ -150,6 +154,10 @@ function hasPersistableKey(key: readonly unknown[]): boolean {
   }
   return true;
 }
+
+// These families carry the organization ID in the key. A late response
+// after a shop switch must not be sealed under the next shop's address.
+const ORG_IN_KEY = new Set(['equipment', 'work-orders', 'inventory', 'parts-pricing']);
 
 function isPersistableQuery(query: Query): boolean {
   if (!hasPersistableKey(query.queryKey)) return false;
@@ -222,9 +230,22 @@ async function saveRead(address: string, value: string) {
   await set(address, sealText(owner(address), address, value));
 }
 
-async function loadRead(address: string) {
-  const stored = await get<string>(address);
-  return stored ? openText(owner(address), address, stored) : null;
+async function loadRead(prefix: string, key: string) {
+  const address = protectedAddress(prefix, key);
+  const stored = await get<unknown>(address);
+  const userId = owner(address);
+  if (stored == null || !hasOfflineKey(userId)) return null;
+  try {
+    const raw = typeof stored === 'string' ? openText(userId, address, stored) : null;
+    const record = parseRecord(raw);
+    if (record && isFreshRecord(record) && key === prefix + '-' + record.queryHash) {
+      return bucketPrefixForKey(record.queryKey) === prefix ? { raw, record } : null;
+    }
+  } catch {
+    // Authentication failures are a cache miss. Never touch the write queue.
+  }
+  await del(address);
+  return null;
 }
 
 /**
@@ -241,6 +262,8 @@ function bucketPrefixForKey(key: readonly unknown[]): string | null {
     return `${STORAGE_NAMESPACE}${currentUserId}:user`;
   }
   if (!currentScope || !hasPersistableKey(key)) return null;
+  if (currentUserId && currentScope.userId !== currentUserId) return null;
+  if (typeof head === 'string' && ORG_IN_KEY.has(head) && !key.includes(currentScope.orgId)) return null;
   return `${STORAGE_NAMESPACE}${currentScope.userId}:${currentScope.orgId}`;
 }
 
@@ -254,8 +277,10 @@ interface PersistedQueryRecord {
 
 function isFreshRecord(record: PersistedQueryRecord): boolean {
   const updatedAt = record.state?.dataUpdatedAt;
-  if (!updatedAt || record.buster !== APP_VERSION) return false;
-  return Date.now() - updatedAt <= OFFLINE_READ_MAX_AGE_MS;
+  if (typeof updatedAt !== 'number' || !Number.isSafeInteger(updatedAt) || updatedAt <= 0) return false;
+  const age = Date.now() - updatedAt;
+  return age >= 0 && age <= OFFLINE_READ_MAX_AGE_MS && record.buster === APP_VERSION &&
+    record.state.data !== undefined && Array.isArray(record.queryKey) && record.queryHash === hashKey(record.queryKey);
 }
 
 function parseRecord(raw: unknown): PersistedQueryRecord | null {
@@ -287,13 +312,9 @@ async function readQueryRecord(
   queryHash: string,
 ): Promise<{ data: unknown; dataUpdatedAt: number } | null> {
   try {
-    const storageKey = protectedAddress(prefix, `${prefix}-${queryHash}`);
-    const record = parseRecord(await loadRead(storageKey));
-    if (!record) return null;
-    if (!isFreshRecord(record) || record.state.data === undefined) {
-      await del(storageKey);
-      return null;
-    }
+    const saved = await loadRead(prefix, prefix + '-' + queryHash);
+    if (!saved) return null;
+    const { record } = saved;
     return { data: record.state.data, dataUpdatedAt: record.state.dataUpdatedAt ?? 0 };
   } catch {
     return null;
@@ -358,7 +379,7 @@ export function attachOfflineReadCache(queryClient: QueryClient): () => void {
         // IndexedDB was being read.
         if (query.state.data !== undefined) return;
         if (bucketPrefixForKey(query.queryKey) !== prefix) return;
-        if (!queryClient.getQueryCache().get(query.queryHash)) return;
+        if (queryClient.getQueryCache().get(query.queryHash) !== query) return;
 
         applying.add(query.queryHash);
         try {
@@ -451,14 +472,18 @@ export function createScopedQueryPersister() {
       // instead of falling through to the normal network fetch.
       getItem: async (key) => {
         try {
-          return scope ? await loadRead(protectedAddress(prefix, key)) : null;
+          if (!scope) return null;
+          return (await loadRead(prefix, key))?.raw ?? null;
         } catch {
           return null;
         }
       },
       setItem: async (key, value) => {
         try {
-          if (scope) await saveRead(protectedAddress(prefix, key), value);
+          const record = parseRecord(value);
+          if (scope && record && isFreshRecord(record) && bucketPrefixForKey(record.queryKey) === prefix) {
+            await saveRead(protectedAddress(prefix, key), value);
+          }
         } catch {
           // Silently swallow write failures — the cache is best-effort.
         }
@@ -478,7 +503,7 @@ export function createScopedQueryPersister() {
     buster: APP_VERSION,
     // The filter runs on write; it accepts the live Query and decides
     // whether to persist its cache entry.
-    filters: { predicate: isPersistableQuery },
+    filters: { predicate: query => isPersistableQuery(query) && bucketPrefixForKey(query.queryKey) === prefix },
   });
   return cachedPersister;
 }
