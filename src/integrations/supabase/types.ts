@@ -5338,6 +5338,15 @@ export type Database = {
           realm_id: string
         }[]
       }
+      claim_service_tag: {
+        Args: {
+          p_accepted: boolean
+          p_org: string
+          p_proof: string
+          p_tag: string
+        }
+        Returns: string
+      }
       cleanup_expired_export_results: {
         Args: { p_retention_days?: number }
         Returns: number
@@ -6377,6 +6386,20 @@ export type Database = {
         Args: { p_hours: number; p_notes?: string; p_work_order_id: string }
         Returns: Json
       }
+      manage_service_tag: {
+        Args: {
+          p_action?: string
+          p_approved?: boolean
+          p_badge?: boolean
+          p_customer_approved?: boolean
+          p_due?: string
+          p_equipment: string
+          p_expected_due?: string
+          p_org: string
+          p_since?: string
+        }
+        Returns: Json
+      }
       migrate_personal_org_to_workspace_for_user: {
         Args: { p_user_id: string; p_workspace_org_id: string }
         Returns: Json
@@ -6557,6 +6580,10 @@ export type Database = {
         }
         Returns: Json
       }
+      request_equipment_access: {
+        Args: { p_role: string; p_tag: string }
+        Returns: undefined
+      }
       request_workspace_personal_org_merge: {
         Args: {
           p_reason?: string
@@ -6584,6 +6611,10 @@ export type Database = {
       }
       resolve_quick_form_by_token: {
         Args: { p_token_hash: string }
+        Returns: Json
+      }
+      resolve_service_tag: {
+        Args: { p_history?: boolean; p_suffix?: string; p_tag: string }
         Returns: Json
       }
       respond_to_ownership_transfer: {

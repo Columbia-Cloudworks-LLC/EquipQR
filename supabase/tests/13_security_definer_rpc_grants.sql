@@ -14,8 +14,8 @@ SELECT is(
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
       AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  3,
-  'exactly three public functions are executable by anon'
+  4,
+  'exactly four public functions are executable by anon'
 );
 
 SELECT is(

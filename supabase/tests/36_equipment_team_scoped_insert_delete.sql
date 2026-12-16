@@ -150,15 +150,15 @@ SELECT throws_ok(
 
 SELECT is(
   (SELECT count(*)::int FROM public.equipment WHERE organization_id = '36000000-aaaa-0000-0000-000000000001'),
-  4,
-  'member without a team role can still read equipment in their org'
+  0,
+  'member without a team role cannot read equipment in their org'
 );
 
 WITH u AS (
   UPDATE public.equipment SET location = 'Yard 2'
   WHERE id = '36000000-cccc-0000-0000-000000000004' RETURNING 1
 )
-SELECT is((SELECT count(*)::int FROM u), 1, 'member UPDATE behavior is unchanged');
+SELECT is((SELECT count(*)::int FROM u), 0, 'member without a team cannot update unassigned equipment');
 
 WITH d AS (
   DELETE FROM public.equipment WHERE id = '36000000-cccc-0000-0000-000000000004' RETURNING 1

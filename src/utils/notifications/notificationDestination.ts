@@ -122,6 +122,12 @@ const DESTINATION_RULES: DestinationRule[] = [
     build: () => go('/dashboard', null, VIEW('Click to go to dashboard')),
   },
   {
+    match: ({ type, data }) => type === 'general' && typeof data.equipment_id === 'string',
+    build: ({ data }) => typeof data.equipment_id === 'string'
+      ? go('/dashboard/equipment/' + encodeURIComponent(data.equipment_id), dataOrgSwitchId(data), VIEW('Click to view equipment'))
+      : null,
+  },
+  {
     match: (notification) => Boolean(notification.data.work_order_id),
     build: (notification) => {
       const workOrderId = notification.data.work_order_id;

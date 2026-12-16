@@ -9,6 +9,8 @@ import { EquipmentServiceSummaryBadge } from '@/features/equipment/components/Eq
 import type { EquipmentQRVariant } from '@/features/equipment/components/QRCodeDisplay';
 import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { ReleasePanel } from '../passport/ReleasePanel';
+import { useServiceTag } from '../passport/useServiceTag';
 import { useEquipmentById } from '@/features/equipment/hooks/useEquipment';
 import { isOfflineEquipmentId } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import { useSaveEquipmentAssignedLocation } from '@/features/equipment/hooks/useSaveEquipmentAssignedLocation';
@@ -75,6 +77,8 @@ const EquipmentDetails = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
+  const { data: serviceTag } = useServiceTag(currentOrganization?.id, equipmentId);
+  const archived = serviceTag?.state === 'archived';
   const { getUserTeamIds, isLoading: teamsLoading } = useTeamMembership();
   const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
   const teamsReady = isOrgAdmin || !teamsLoading;
@@ -144,7 +148,7 @@ const EquipmentDetails = () => {
   ]);
 
   useEffect(() => {
-    if (!equipment) return;
+    if (!equipment || archived) return;
 
     const createParam = searchParams.get('createWorkOrder');
     if (!createParam) return;
@@ -154,7 +158,7 @@ const EquipmentDetails = () => {
     const nextSearchParams = new URLSearchParams(searchParams);
     nextSearchParams.delete('createWorkOrder');
     setSearchParams(nextSearchParams, { replace: true });
-  }, [equipment, searchParams, setSearchParams]);
+  }, [equipment, searchParams, setSearchParams, archived]);
 
   useEquipmentScanLogger({
     equipmentId,
@@ -168,7 +172,7 @@ const EquipmentDetails = () => {
 
   const assignedTeam = (equipment?.team ?? null) as EquipmentTeamSummary | null;
   const permissions = useUnifiedPermissions();
-  const canEditLocation = equipment
+  const canEditLocation = equipment && !archived
     ? permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit
     : false;
   const { saveAssignedLocation, isSavingLocation: isSavingSummaryLocation } =
@@ -237,6 +241,20 @@ const EquipmentDetails = () => {
     );
   }
 
+  if (archived && !isAdmin) {
+    return (
+      <Page maxWidth="7xl" padding="responsive">
+        <Card>
+          <CardContent className="space-y-4 p-6">
+            <h1 className="text-xl font-semibold">No longer tracked by {currentOrganization.name}</h1>
+            <p>This shop has stopped tracking this machine. Use the last four serial characters to view its released history.</p>
+            <Button asChild><a href={`/qr/equipment/${equipmentId}?history=1`}>View service passport</a></Button>
+          </CardContent>
+        </Card>
+      </Page>
+    );
+  }
+
   if (
     !equipment ||
     !isRecordOnAccessibleTeam(isOrgAdmin, getUserTeamIds(), equipment.team_id)
@@ -271,12 +289,15 @@ const EquipmentDetails = () => {
         className="space-y-6"
         style={getEquipmentViewTransitionStyle('shell', isTransitionActive)}
       >
+        {serviceTag && (archived || serviceTag.due) && (
+          <ReleasePanel key={equipment.id} machine={equipment} shop={currentOrganization.name} admin={isAdmin} status={serviceTag} />
+        )}
         {isMobile ? (
           <>
             <MobileEquipmentHeader
               equipment={equipment}
               onShowQRCode={() => handleOpenQrCode()}
-              onShowWorkingHours={() => setIsWorkingHoursModalOpen(true)}
+              onShowWorkingHours={archived ? undefined : () => setIsWorkingHoursModalOpen(true)}
               onAddAnotherLikeThis={handleOpenCloneForm}
             />
             <EquipmentServiceSummaryBadge
@@ -327,7 +348,7 @@ const EquipmentDetails = () => {
                     equipmentId={equipment.id}
                     organizationId={currentOrganization.id}
                   />
-                  <Button size="sm" variant="secondary" onClick={() => setIsWorkOrderFormOpen(true)}>
+                  <Button disabled={archived} size="sm" variant="secondary" onClick={() => setIsWorkOrderFormOpen(true)}>
                     <Plus className="h-4 w-4 mr-2" />
                     Work Order
                   </Button>
@@ -369,7 +390,7 @@ const EquipmentDetails = () => {
           </>
         )}
 
-        {isMobile && (
+        {isMobile && !archived && (
           <>
             <MobileEquipmentActionBar
               equipmentId={equipment.id}
@@ -398,6 +419,11 @@ const EquipmentDetails = () => {
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {serviceTag?.state === 'active' && (
+              <div className="mt-4">
+                <ReleasePanel key={equipment.id} machine={equipment} shop={currentOrganization.name} admin={isAdmin} status={serviceTag} />
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value="notes">
@@ -417,6 +443,7 @@ const EquipmentDetails = () => {
             {activeTab === 'work-orders' && (
               <Suspense fallback={<TabContentSkeleton />}>
                 <EquipmentWorkOrdersTab
+                  archived={archived}
                   equipmentId={equipment.id}
                   organizationId={currentOrganization.id}
                   onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
@@ -486,7 +513,7 @@ const EquipmentDetails = () => {
           </TabsContent>
         </ResponsiveEquipmentTabs>
 
-        {isAdmin && (
+        {isAdmin && !archived && !serviceTag?.claimed && !serviceTag?.due && (
           <div className="mt-8 space-y-4">
             <Card className="border-destructive/80 bg-destructive/[0.06] dark:bg-destructive/10">
               <CardHeader>

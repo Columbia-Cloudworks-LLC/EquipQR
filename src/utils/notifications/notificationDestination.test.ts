@@ -319,3 +319,11 @@ describe('navigateForNotification', () => {
     expect(navigate).toHaveBeenCalledWith(ORGANIZATION_MEMBERS_PATH);
   });
 });
+
+it('opens the right shop and machine for an access request', () => {
+  expect(resolveNotificationDestination(buildNotification({
+    data: { organization_id: 'shop-a', equipment_id: 'machine-a' },
+  }))).toMatchObject({
+    navigable: true, path: '/dashboard/equipment/machine-a', switchToOrganizationId: 'shop-a',
+  });
+});
