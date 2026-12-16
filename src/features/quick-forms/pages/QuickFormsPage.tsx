@@ -213,7 +213,7 @@ export default function QuickFormsPage() {
                       <CardContent className="space-y-3">
                         <p className="text-xs text-muted-foreground">
                           {parsed.fields.length} field{parsed.fields.length === 1 ? '' : 's'}
-                          {parsed.collectLocation ? ' · asks for GPS location' : ''}
+                          {parsed.collectLocation ? ', asks for GPS location' : ''}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <Button

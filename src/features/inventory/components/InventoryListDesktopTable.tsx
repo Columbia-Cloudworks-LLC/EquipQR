@@ -322,7 +322,7 @@ export function InventoryListDesktopTable({
         <ResizableTableSurface
           table={table}
           tableWidth={tableWidth}
-          scrollClassName="w-full overflow-x-auto rounded-sm border"
+          scrollClassName="w-full overflow-x-auto"
           emptyMessage="No inventory items match your filters."
           emptyColSpan={dataColumns.length}
           emptyCellClassName={cn('py-8 text-center text-muted-foreground', cellDensityClass)}

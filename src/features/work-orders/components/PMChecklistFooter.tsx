@@ -107,7 +107,7 @@ export function PMChecklistFooter({
             onChange={(e) => onNotesChange(e.target.value)}
             disabled={notesDisabled}
             rows={3}
-            className="text-[15px] text-foreground placeholder:text-muted-foreground/70"
+            className="text-[15px] text-foreground placeholder:text-muted-foreground"
           />
         )}
       </div>

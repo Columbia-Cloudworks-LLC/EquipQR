@@ -68,7 +68,7 @@ export function AlternateGroupMembersSection({
               {inventoryMembers.map((member) => (
                 <div
                   key={member.id}
-                  className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50"
+                  className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0 hover:bg-muted/50"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     {member.is_primary && (
@@ -146,7 +146,7 @@ export function AlternateGroupMembersSection({
               {identifierMembers.map((member) => (
                 <div
                   key={member.id}
-                  className="flex items-center justify-between p-3 border rounded-lg"
+                  className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="min-w-0">

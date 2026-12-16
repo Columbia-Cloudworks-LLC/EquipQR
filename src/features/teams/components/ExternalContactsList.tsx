@@ -178,7 +178,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
 
   return (
     <>
-      <Card className="shadow-elevation-2" data-clarity-mask="true">
+      <Card data-clarity-mask="true">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
@@ -217,7 +217,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                 return (
                   <div
                     key={c.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border p-3"
+                    className="flex items-start justify-between gap-2 border-b pb-3 last:border-b-0"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">

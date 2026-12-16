@@ -61,6 +61,6 @@ describe('ProvisionYardPage', () => {
     renderPage();
     expect(screen.getByTestId('new-yard-form')).toBeInTheDocument();
     expect(await screen.findByText('Acme Heavy')).toBeInTheDocument();
-    expect(screen.getByText('3 staff · 12 equipment')).toBeInTheDocument();
+    expect(screen.getByText('3 staff, 12 equipment')).toBeInTheDocument();
   });
 });

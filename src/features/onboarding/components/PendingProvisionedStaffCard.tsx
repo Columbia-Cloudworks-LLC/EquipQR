@@ -39,7 +39,7 @@ export function PendingProvisionedStaffCard({ organizationId, canRevoke = true }
         {pending.map((person) => (
           <div
             key={person.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-2 border-b last:border-b-0 py-2"
           >
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{person.email}</div>

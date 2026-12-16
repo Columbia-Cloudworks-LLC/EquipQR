@@ -1,6 +1,6 @@
 import React from 'react';
 import { Forklift } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useEquipmentByStatus } from '@/features/dashboard/hooks/useDashboardWidgets';
@@ -82,7 +82,6 @@ const EquipmentByStatusWidget: React.FC = () => {
           <Forklift className="h-4 w-4" />
           Equipment by Status
         </CardTitle>
-        <CardDescription className="opacity-75">Fleet breakdown by equipment status</CardDescription>
       </CardHeader>
       <CardContent className="pb-4">
         {isLoading ? (
@@ -96,7 +95,7 @@ const EquipmentByStatusWidget: React.FC = () => {
               onSliceClick={handleSliceClick}
               mobileSummary={
                 <p className="text-sm text-muted-foreground">
-                  <span className="font-semibold text-foreground">{totalCount}</span> assets · tap a row to filter
+                  <span className="font-semibold text-foreground">{totalCount}</span> assets
                 </p>
               }
             />

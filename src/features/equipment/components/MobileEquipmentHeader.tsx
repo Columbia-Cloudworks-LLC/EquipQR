@@ -121,7 +121,7 @@ const MobileEquipmentHeader: React.FC<MobileEquipmentHeaderProps> = ({
               <p className="text-sm font-medium">Working Hours</p>
               <p className="text-sm text-muted-foreground">
                 {equipment.working_hours?.toLocaleString() || '0'} hours
-                <span className="text-muted-foreground/80"> · Tap to log</span>
+                <span className="ml-2 text-muted-foreground">Tap to log</span>
               </p>
             </div>
             <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />

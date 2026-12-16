@@ -7,7 +7,6 @@ import type { CalendarItem } from './placement';
 import type { CalendarRange } from './url';
 import { localeFirstDay } from './adapter/toFullCalendar';
 import { formatStatus, getWorkOrderStatusColor } from '@/features/work-orders/utils/workOrderHelpers';
-import { cn } from '@/lib/utils';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 
 interface WorkOrderAgendaProps {
@@ -95,7 +94,7 @@ export function WorkOrderAgenda({ items, range, anchor, onDateChange, onRangeCha
               <ul className="space-y-2">
                 {rows.map(item => (
                   <li key={item.workOrderId}>
-                    <button type="button" onClick={() => onSelect(item.workOrderId)} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', item.status === 'cancelled' && 'opacity-60')}>
+                    <button type="button" onClick={() => onSelect(item.workOrderId)} className="w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <span className="block break-words font-medium">{item.title}</span>
                       <span className="my-1 block text-sm">
                         {item.placement.kind === 'timed' ? `Due ${formatTime(new Date(item.placement.dueAt.epochMs))}` : item.placement.kind === 'unscheduled' ? 'Unscheduled' : 'All-day due date'}

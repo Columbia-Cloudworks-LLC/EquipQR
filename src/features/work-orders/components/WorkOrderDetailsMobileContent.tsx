@@ -9,7 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -505,9 +504,9 @@ export function WorkOrderDetailsMobileContent({
       )}
 
       <div {...stagger(6)}>
-        <Card className="shadow-elevation-2">
+        <section className="border-t pt-2">
           <Collapsible open={mobileReviewOpen} onOpenChange={onMobileReviewOpenChange}>
-            <CardHeader>
+            <h2>
               <CollapsibleTrigger asChild>
                 <button
                   type="button"
@@ -516,7 +515,7 @@ export function WorkOrderDetailsMobileContent({
                     MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS,
                   )}
                 >
-                  <CardTitle className="text-lg">Events & Times</CardTitle>
+                  <span className="text-lg font-semibold">Events &amp; Times</span>
                   <ChevronDown
                     className={cn(
                       'h-5 w-5 text-muted-foreground transition-transform',
@@ -526,9 +525,9 @@ export function WorkOrderDetailsMobileContent({
                   />
                 </button>
               </CollapsibleTrigger>
-            </CardHeader>
+            </h2>
             <CollapsibleContent>
-              <CardContent className="space-y-4 pt-0">
+              <div className="space-y-4 pt-2">
                 <WorkOrderDetailsPMInfo
                   workOrder={{ has_pm: workOrder.has_pm }}
                   pmData={pmData}
@@ -544,10 +543,10 @@ export function WorkOrderDetailsMobileContent({
                 {permissionLevels.isManager && (
                   <WorkOrderAuditLogLink workOrderId={workOrder.id} />
                 )}
-              </CardContent>
+              </div>
             </CollapsibleContent>
           </Collapsible>
-        </Card>
+        </section>
       </div>
     </>
   );

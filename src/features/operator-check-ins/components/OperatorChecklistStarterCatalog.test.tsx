@@ -44,7 +44,7 @@ describe('OperatorChecklistStarterCatalog', () => {
 
     expect(screen.getByText('Starter Template Catalog')).toBeInTheDocument();
     expect(screen.getByText('2 available')).toBeInTheDocument();
-    expect(screen.getByText('Clone a ready-made checklist to get started quickly.')).toBeInTheDocument();
+    expect(screen.getByText('Clone a checklist to customize the fields and inspection items.')).toBeInTheDocument();
   });
 
   it('collapses and expands the grid when the header is toggled', () => {

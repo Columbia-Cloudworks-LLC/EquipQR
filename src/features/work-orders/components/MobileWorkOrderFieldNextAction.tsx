@@ -114,7 +114,7 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
     ) : null;
 
   return (
-    <Card className="border-primary/25 shadow-elevation-2 lg:hidden" aria-label="Next field actions">
+    <Card className="border-primary/25 lg:hidden" aria-label="Next field actions">
       <CardHeader className="pb-2">
         <CardTitle className="text-base font-semibold">Next step</CardTitle>
       </CardHeader>

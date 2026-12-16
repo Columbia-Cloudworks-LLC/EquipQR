@@ -134,7 +134,7 @@ const WorkOrderImagesSection: React.FC<WorkOrderImagesSectionProps> = ({
   );
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
         <CardHeader className="pb-2">
           <CollapsibleTrigger asChild>
@@ -206,7 +206,7 @@ const WorkOrderImagesSection: React.FC<WorkOrderImagesSectionProps> = ({
                   <CarouselContent>
                     {visibleImages.map((image) => (
                       <CarouselItem key={image.id}>
-                        <div className="space-y-3 rounded-lg border bg-card p-3">
+                        <div className="space-y-3">
                           <div className="relative aspect-video w-full overflow-hidden rounded-md bg-muted">
                             {primaryImageId === image.id ? (
                               <Badge

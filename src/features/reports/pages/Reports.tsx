@@ -211,7 +211,7 @@ const Reports: React.FC = () => {
           <section aria-labelledby="featured-export-heading">
             <h2
               id="featured-export-heading"
-              className="mb-3 font-tabular text-xs font-medium uppercase tracking-wider text-muted-foreground"
+              className="mb-3 text-lg font-semibold"
             >
               Primary Export
             </h2>
@@ -225,7 +225,7 @@ const Reports: React.FC = () => {
           <section key={group.category} aria-labelledby={`export-section-${group.category}`}>
             <h2
               id={`export-section-${group.category}`}
-              className="mb-3 font-tabular text-xs font-medium uppercase tracking-wider text-muted-foreground"
+              className="mb-3 text-lg font-semibold"
             >
               {group.label}
             </h2>

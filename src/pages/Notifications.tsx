@@ -181,7 +181,7 @@ const Notifications: React.FC = () => {
                     isActionRequired
                       ? 'bg-primary/5 border-primary/40 border-l-4'
                       : notification.read 
-                        ? 'bg-background opacity-75' 
+                        ? 'bg-background'
                         : 'bg-muted/30 border-primary/20'
                   }`}
                   onClick={() => handleNotificationClick(notification)}

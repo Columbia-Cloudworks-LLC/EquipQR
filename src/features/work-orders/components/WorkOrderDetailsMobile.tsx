@@ -158,7 +158,7 @@ export const WorkOrderDetailsMobile: React.FC<WorkOrderDetailsMobileProps> = ({
 
   return (
     <div className="space-y-3">
-      <Card className="shadow-elevation-2 border-l-4 border-l-primary">
+      <Card className="border-l-4 border-l-primary">
         <CardContent className="p-4">
           <div className="divide-y divide-border/50">
             {equipment ? (
@@ -224,7 +224,7 @@ export const WorkOrderDetailsMobile: React.FC<WorkOrderDetailsMobileProps> = ({
       </Card>
 
       {workOrder.description || canEditDescription ? (
-        <Card className="shadow-elevation-2">
+        <Card>
           <CardContent standalone>
             <Collapsible open={isDescriptionExpanded} onOpenChange={setIsDescriptionExpanded}>
               <CollapsibleTrigger asChild>
@@ -270,7 +270,7 @@ export const WorkOrderDetailsMobile: React.FC<WorkOrderDetailsMobileProps> = ({
       ) : null}
 
       {equipment ? (
-        <Card className="shadow-elevation-2">
+        <Card>
           <CardContent standalone>
             <Collapsible open={isEquipmentDetailsExpanded} onOpenChange={setIsEquipmentDetailsExpanded}>
               <CollapsibleTrigger asChild>
@@ -290,7 +290,7 @@ export const WorkOrderDetailsMobile: React.FC<WorkOrderDetailsMobileProps> = ({
                 </button>
               </CollapsibleTrigger>
               <CollapsibleContent className="pm-collapsible-animate mt-3 space-y-3 overflow-hidden text-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:slide-in-from-top-2 data-[state=closed]:slide-out-to-top-2 data-[state=open]:duration-200 data-[state=closed]:duration-150">
-                <div className="overflow-hidden rounded-lg border p-2">
+                <div className="overflow-hidden">
                   <EquipmentPrimaryMediaPanel
                     equipmentId={equipment.id}
                     organizationId={organizationId}

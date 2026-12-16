@@ -38,8 +38,8 @@ export function DsrQueueRail({ requests, selectedRequestId }: DsrQueueRailProps)
             <Link
               key={request.id}
               to={`/dashboard/dsr/${request.id}`}
-              className={`block rounded-md border p-3 transition-colors ${
-                isSelected ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
+              className={`block border-l-2 p-3 transition-colors ${
+                isSelected ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">

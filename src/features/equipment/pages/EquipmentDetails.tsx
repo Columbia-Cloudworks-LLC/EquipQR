@@ -283,7 +283,7 @@ const EquipmentDetails = () => {
               equipmentId={equipment.id}
               organizationId={currentOrganization.id}
             />
-            <Card className="shadow-elevation-2">
+            <Card>
               <EquipmentLocationMapPanel
                 layout="card"
                 equipment={equipment}

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Clock, Forklift, MapPin, WifiOff } from 'lucide-react';
+import { AlertCircle, Clock, Forklift, MapPin, WifiOff } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -617,22 +617,18 @@ const EquipmentQRScan = (): React.JSX.Element => {
           </div>
           <CardHeader className="space-y-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 {organization.name}
               </p>
               <CardTitle className="mt-1 text-2xl leading-tight">{equipment.name}</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                {equipment.manufacturer} {equipment.model} • {equipment.serialNumber}
+                {equipment.manufacturer} {equipment.model} S/N {equipment.serialNumber}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <EquipmentServiceSummaryBadge
                   equipmentId={equipment.id}
                   organizationId={organization.id}
                 />
-                <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                  <Clock className="h-3.5 w-3.5" aria-hidden />
-                  {equipment.workingHours == null ? 'Hours not recorded' : `${equipment.workingHours.toLocaleString()} hrs`}
-                </span>
               </div>
             </div>
           </CardHeader>
@@ -654,35 +650,32 @@ const EquipmentQRScan = (): React.JSX.Element => {
               equipmentId={equipment.id}
             />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
+            <dl className="flex flex-wrap gap-x-10 gap-y-4 border-y py-4 text-sm">
+              <div>
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="h-4 w-4" aria-hidden />
                   Location
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {equipment.location || 'No location set'}
-                </p>
+                </dt>
+                <dd className="mt-1 break-words">{equipment.location || 'No location set'}</dd>
               </div>
-              <div className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Clock className="h-4 w-4 text-muted-foreground" />
+              <div>
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <Clock className="h-4 w-4" aria-hidden />
                   Working Hours
+                </dt>
+                <dd className="mt-1">
+                  {equipment.workingHours == null ? 'Not recorded' : `${equipment.workingHours.toLocaleString()} hours`}
+                </dd>
+              </div>
+              {equipment.team && (
+                <div>
+                  <dt className="text-muted-foreground">Assigned Team</dt>
+                  <dd className="mt-1 break-words">{equipment.team.name}</dd>
                 </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {equipment.workingHours == null ? 'Not recorded' : `${equipment.workingHours} hours`}
-                </p>
-              </div>
-            </div>
+              )}
+            </dl>
 
-            {equipment.team && (
-              <div className="rounded-lg border bg-card p-3">
-                <p className="text-sm font-medium">Assigned Team</p>
-                <p className="mt-1 text-sm text-muted-foreground">{equipment.team.name}</p>
-              </div>
-            )}
-
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+            <div className="text-sm" role="status">
               <p className="font-medium">
                 {scanStatus === 'logged'
                   ? 'Scan recorded'
@@ -708,7 +701,6 @@ const EquipmentQRScan = (): React.JSX.Element => {
 
             <Button className="w-full" size="lg" variant="outline" onClick={openDashboardRecord}>
               Open Full Dashboard Record
-              <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </CardContent>
         </Card>

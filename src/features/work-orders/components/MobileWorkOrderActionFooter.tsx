@@ -106,7 +106,7 @@ export const MobileWorkOrderActionFooter: React.FC<MobileWorkOrderActionFooterPr
   }
 
   return (
-    <div className="fixed bottom-17.5 left-0 right-0 z-fixed border-t bg-background/95 backdrop-blur-sm shadow-elevation-2 lg:hidden">
+    <div className="fixed bottom-17.5 left-0 right-0 z-fixed border-t bg-background/95 backdrop-blur-sm lg:hidden">
       <div
         className={cn(
           'flex min-h-9 items-center justify-center gap-1.5 px-3 py-1.5 pb-safe-bottom text-xs',

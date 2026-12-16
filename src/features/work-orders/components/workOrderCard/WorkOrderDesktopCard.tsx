@@ -49,7 +49,6 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
         'transition-all duration-normal',
         statusBorderClass,
         statusTintClass,
-        isTerminal && 'opacity-70',
         onNavigate && WORK_ORDER_CARD_NAVIGABLE_CLASS,
       )}
       {...navigationProps}

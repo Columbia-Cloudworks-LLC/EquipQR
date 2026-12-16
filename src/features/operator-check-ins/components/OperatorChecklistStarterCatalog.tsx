@@ -1,11 +1,9 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Gauge, Sparkles, Truck } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ChevronDown, ChevronRight, ClipboardList, Gauge, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useWhenPreferenceStorageAllowed } from '@/contexts/CookieConsentContext';
-import { cn } from '@/lib/utils';
 import { OPERATOR_CHECKLIST_STARTER_TEMPLATES } from '@/features/operator-check-ins/data/operatorChecklistStarterTemplates';
 import {
   getStarterCatalogExpandedPreference,
@@ -18,7 +16,7 @@ const STARTER_ICON_MAP: Record<string, ReactNode> = {
 };
 
 function resolveStarterIcon(iconKey: string): ReactNode {
-  return STARTER_ICON_MAP[iconKey] ?? <Sparkles className="h-5 w-5" aria-hidden />;
+  return STARTER_ICON_MAP[iconKey] ?? <ClipboardList className="h-5 w-5" aria-hidden />;
 }
 
 function resolveInitialExpanded(organizationId: string, hasExistingTemplates: boolean): boolean {
@@ -77,14 +75,11 @@ export function OperatorChecklistStarterCatalog({
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <CardTitle className="text-base">Starter Template Catalog</CardTitle>
-                  <Badge variant="secondary" className="font-normal">
-                    {starterCount} available
-                  </Badge>
+                  <span className="text-sm text-muted-foreground">{starterCount} available</span>
                 </div>
                 <CardDescription>
-                  Clone a ready-made checklist to get started quickly.
+                  Clone a checklist to customize the fields and inspection items.
                 </CardDescription>
               </div>
               {expanded ? (
@@ -98,53 +93,33 @@ export function OperatorChecklistStarterCatalog({
 
         <CollapsibleContent>
           <CardContent className="pt-0">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <ul className="divide-y">
               {OPERATOR_CHECKLIST_STARTER_TEMPLATES.map((starter) => (
-                <Card
-                  key={starter.id}
-                  className={cn('flex flex-col border-dashed bg-muted/20')}
-                >
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-                        aria-hidden
-                      >
-                        {resolveStarterIcon(starter.icon)}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <CardTitle className="text-base leading-tight">{starter.name}</CardTitle>
-                        <CardDescription className="text-xs leading-snug">
-                          {starter.description}
-                        </CardDescription>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="mt-auto flex flex-col gap-3 pt-0">
-                    <div className="flex flex-wrap gap-2">
-                      <Badge variant="secondary" className="font-normal">
-                        {starter.templateData.dataFields.length} data field
-                        {starter.templateData.dataFields.length === 1 ? '' : 's'}
-                      </Badge>
-                      <Badge variant="outline" className="font-normal">
-                        {starter.templateData.checklistItems.length} checklist item
-                        {starter.templateData.checklistItems.length === 1 ? '' : 's'}
-                      </Badge>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full sm:w-auto sm:self-end"
-                      disabled={isCloning}
-                      onClick={() => onClone(starter.id)}
-                    >
-                      {cloningStarterId === starter.id ? 'Cloning…' : 'Clone template'}
-                    </Button>
-                  </CardContent>
-                </Card>
+                <li key={starter.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center">
+                  <span className="hidden text-muted-foreground sm:block" aria-hidden>
+                    {resolveStarterIcon(starter.icon)}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3 className="font-semibold">{starter.name}</h3>
+                    <p className="text-sm">{starter.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {starter.templateData.dataFields.length} data field{starter.templateData.dataFields.length === 1 ? '' : 's'},{' '}
+                      {starter.templateData.checklistItems.length} checklist item{starter.templateData.checklistItems.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    disabled={isCloning}
+                    onClick={() => onClone(starter.id)}
+                  >
+                    {cloningStarterId === starter.id ? 'Cloning…' : 'Clone template'}
+                  </Button>
+                </li>
               ))}
-            </div>
+            </ul>
           </CardContent>
         </CollapsibleContent>
       </Collapsible>

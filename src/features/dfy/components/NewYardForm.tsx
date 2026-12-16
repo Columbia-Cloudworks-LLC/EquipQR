@@ -168,9 +168,9 @@ export function NewYardForm({ onCreated }: NewYardFormProps) {
         )}
 
         {reviewed && (
-          <div className="space-y-3 rounded-md border p-3 text-sm" data-testid="dfy-review">
+          <div className="space-y-3 border-t pt-3 text-sm" data-testid="dfy-review">
             <p>
-              <strong>{reviewed.name}</strong> · {reviewed.staff.length} staff · {reviewed.equipment.length} equipment
+              <strong>{reviewed.name}</strong> with {reviewed.staff.length} staff and {reviewed.equipment.length} equipment
             </p>
             {existingEmails.length > 0 && (
               <Alert>

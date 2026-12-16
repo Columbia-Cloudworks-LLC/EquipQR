@@ -87,7 +87,7 @@ export const LogCompletedPMChecklist: React.FC<LogCompletedPMChecklistProps> = (
             <span className="min-w-0 flex-1">
               <span className="font-medium">PM checklist</span>{' '}
               <span className="text-muted-foreground">
-                {items.length} items ·{' '}
+                {items.length} items,{' '}
                 {exceptionCount > 0 ? (
                   <span className="font-medium text-warning">
                     {exceptionCount} need{exceptionCount === 1 ? 's' : ''} attention

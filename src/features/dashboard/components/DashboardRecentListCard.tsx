@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
 const ROW_LINK_CLASS = cn(
@@ -15,7 +15,6 @@ const ROW_LINK_CLASS = cn(
 export interface DashboardRecentListCardProps<T> {
   sectionId: string;
   heading: string;
-  description: string;
   icon: LucideIcon;
   items: T[];
   isLoading: boolean;
@@ -34,7 +33,6 @@ export interface DashboardRecentListCardProps<T> {
 export function DashboardRecentListCard<T>({
   sectionId,
   heading,
-  description,
   icon: Icon,
   items,
   isLoading,
@@ -57,7 +55,6 @@ export function DashboardRecentListCard<T>({
             <Icon className="h-4 w-4" />
             {heading}
           </CardTitle>
-          <CardDescription className="opacity-75">{description}</CardDescription>
         </CardHeader>
         <CardContent className="pt-0">
           {isLoading ? (

@@ -137,8 +137,8 @@ const GettingStartedOnboarding = () => {
   return (
     <Page maxWidth="2xl" padding="responsive" data-testid="getting-started-onboarding">
       <PageHeader
-        title="Welcome to EquipQR"
-        description="Complete these steps to connect your equipment to the field."
+        title="Set up your first machine"
+        description="Create a team, add the machine, then attach its QR label."
       />
 
       <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -153,7 +153,7 @@ const GettingStartedOnboarding = () => {
                 'flex items-center gap-2 text-sm',
                 isActive && 'font-medium text-foreground',
                 isComplete && 'text-muted-foreground',
-                !isActive && !isComplete && 'text-muted-foreground/70',
+                !isActive && !isComplete && 'text-muted-foreground',
               )}
             >
               <span

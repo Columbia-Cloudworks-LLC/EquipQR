@@ -8,7 +8,7 @@ import CustomerContactActions from '@/features/teams/components/CustomerContactA
 
 export function WorkOrderPMChecklistLoadingCard() {
   return (
-    <Card className="shadow-elevation-2" role="status" aria-label="Loading PM checklist">
+    <Card role="status" aria-label="Loading PM checklist">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Clipboard className="h-5 w-5" />

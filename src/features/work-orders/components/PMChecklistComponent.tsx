@@ -798,7 +798,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
   }
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
         {isMobile ? (
           // Mobile: Multi-row layout with stacked elements

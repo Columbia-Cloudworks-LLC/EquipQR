@@ -57,14 +57,7 @@ interface ModuleHeaderProps {
 
 const ModuleHeader: React.FC<ModuleHeaderProps> = ({ config, icon, featured }) => (
   <div className="flex min-w-0 items-start gap-3">
-    <div
-      className={cn(
-        'shrink-0 border border-primary/20 bg-primary/10 p-2 text-primary transition-transform duration-200 group-hover:scale-105',
-        featured && 'p-3',
-      )}
-    >
-      {icon}
-    </div>
+    <div className="shrink-0 text-primary" aria-hidden>{icon}</div>
     <div className="min-w-0 flex-1">
       <CardTitle className={cn('text-lg', featured && 'text-xl')}>{config.title}</CardTitle>
     </div>
@@ -234,8 +227,8 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
   return (
     <Card
       className={cn(
-        'group flex h-full flex-col border-border/60 transition-all duration-200 hover:border-primary/50 hover:shadow-md texture-grain',
-        featured && 'gradient-primary border-primary/30',
+        'flex h-full flex-col',
+        featured && 'border-l-4 border-l-primary',
       )}
     >
       {/* Desktop */}
@@ -273,12 +266,12 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
       {/* Mobile compact */}
       <div className="flex flex-1 flex-col p-4 sm:hidden">
         <div className="flex items-start gap-3">
-          <div className="shrink-0 border border-primary/20 bg-primary/10 p-2 text-primary">
+          <div className="shrink-0 text-primary" aria-hidden>
             <Icon className="h-6 w-6" />
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="truncate font-semibold text-sm">{config.title}</h3>
-            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{config.description}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{config.description}</p>
             {fieldSelector}
             {worksheetSelector}
             <div className="mt-2">

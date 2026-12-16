@@ -63,7 +63,7 @@ function toCardProps(
 }
 
 /**
- * A grid of dashboard stats cards displaying key metrics.
+ * Pairs each operational alert with its fleet or work order total.
  * Handles both loading and loaded states internally.
  */
 export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
@@ -83,60 +83,61 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
   const naProps = toCardProps(trends?.needsAttention, { invertDirection: true });
 
   return (
-    <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
-      <StatsCard
-        icon={<Forklift className="h-4 w-4" />}
-        label="Total Equipment"
-        value={totalEquipment}
-        sublabel={`${stats?.activeEquipment ?? 0} active`}
-        to={isLoading ? undefined : "/dashboard/equipment"}
-        ariaDescription="View all equipment in the fleet"
-        loading={isLoading}
-        sparkline={teProps.sparkline}
-        trend={teProps.trend}
-        trendNote={teProps.trendNote}
-      />
-
-      <StatsCard
-        icon={<AlertTriangle className="h-4 w-4" />}
-        label="Overdue Work"
-        value={overdueCount}
-        sublabel="Past due — open list to reprioritize"
-        to={isLoading ? undefined : "/dashboard/work-orders?date=overdue"}
-        ariaDescription="View overdue work orders"
-        variant={overdueCount > 0 ? 'danger' : 'default'}
-        loading={isLoading}
-        sparkline={owProps.sparkline}
-        trend={owProps.trend}
-        trendNote={owProps.trendNote}
-      />
-
-      <StatsCard
-        icon={<ClipboardList className="h-4 w-4" />}
-        label="Total Work Orders"
-        value={totalWorkOrders}
-        sublabel={`${activeWorkOrdersCount} active`}
-        to={isLoading ? undefined : "/dashboard/work-orders"}
-        ariaDescription="View all work orders"
-        loading={isLoading}
-        sparkline={twoProps.sparkline}
-        trend={twoProps.trend}
-        trendNote={twoProps.trendNote}
-      />
-
-      <StatsCard
-        icon={<Wrench className="h-4 w-4" />}
-        label="Needs attention"
-        value={needsAttentionCount}
-        sublabel="Maintenance or inactive"
-        to={isLoading ? undefined : "/dashboard/equipment?status=out_of_service"}
-        ariaDescription="View equipment that needs attention"
-        variant={needsAttentionCount > 0 ? 'warning' : 'default'}
-        loading={isLoading}
-        sparkline={naProps.sparkline}
-        trend={naProps.trend}
-        trendNote={naProps.trendNote}
-      />
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section aria-label="Work order summary" className="grid min-w-0 grid-cols-2 divide-x border-y">
+        <StatsCard
+          icon={<AlertTriangle className="h-4 w-4" />}
+          label="Overdue Work"
+          value={overdueCount}
+          sublabel="Past the due date"
+          to={isLoading ? undefined : "/dashboard/work-orders?date=overdue"}
+          ariaDescription="View overdue work orders"
+          variant={overdueCount > 0 ? 'danger' : 'default'}
+          loading={isLoading}
+          sparkline={owProps.sparkline}
+          trend={owProps.trend}
+          trendNote={owProps.trendNote}
+        />
+        <StatsCard
+          icon={<ClipboardList className="h-4 w-4" />}
+          label="Total Work Orders"
+          value={totalWorkOrders}
+          sublabel={`${activeWorkOrdersCount} active`}
+          to={isLoading ? undefined : "/dashboard/work-orders"}
+          ariaDescription="View all work orders"
+          loading={isLoading}
+          sparkline={twoProps.sparkline}
+          trend={twoProps.trend}
+          trendNote={twoProps.trendNote}
+        />
+      </section>
+      <section aria-label="Equipment summary" className="grid min-w-0 grid-cols-2 divide-x border-y">
+        <StatsCard
+          icon={<Wrench className="h-4 w-4" />}
+          label="Needs attention"
+          value={needsAttentionCount}
+          sublabel="Maintenance or inactive"
+          to={isLoading ? undefined : "/dashboard/equipment?status=out_of_service"}
+          ariaDescription="View equipment that needs attention"
+          variant={needsAttentionCount > 0 ? 'warning' : 'default'}
+          loading={isLoading}
+          sparkline={naProps.sparkline}
+          trend={naProps.trend}
+          trendNote={naProps.trendNote}
+        />
+        <StatsCard
+          icon={<Forklift className="h-4 w-4" />}
+          label="Total Equipment"
+          value={totalEquipment}
+          sublabel={`${stats?.activeEquipment ?? 0} active`}
+          to={isLoading ? undefined : "/dashboard/equipment"}
+          ariaDescription="View all equipment in the fleet"
+          loading={isLoading}
+          sparkline={teProps.sparkline}
+          trend={teProps.trend}
+          trendNote={teProps.trendNote}
+        />
+      </section>
     </div>
   );
 };

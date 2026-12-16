@@ -5,81 +5,31 @@
  */
 
 import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuditStats } from '@/hooks/useAuditLog';
 
 export function AuditStatsCards({ organizationId }: { organizationId: string }) {
   const { data: stats, isLoading } = useAuditStats(organizationId);
 
-  if (isLoading) {
-    return (
-      <div className="grid gap-4 md:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Card key={i}>
-            <CardHeader className="pb-2">
-              <Skeleton className="h-4 w-24" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-8 w-16" />
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    );
-  }
+  if (isLoading) return <Skeleton className="h-16 w-full" />;
 
   if (!stats) return null;
 
-  const createdCount = stats.byAction?.INSERT || 0;
-  const updatedCount = stats.byAction?.UPDATE || 0;
-  const deletedCount = stats.byAction?.DELETE || 0;
+  const counts = [
+    { label: 'Total Entries', count: stats.totalEntries },
+    { label: 'Records Created', count: stats.byAction?.INSERT ?? 0 },
+    { label: 'Records Updated', count: stats.byAction?.UPDATE ?? 0 },
+    { label: 'Records Deleted', count: stats.byAction?.DELETE ?? 0 },
+  ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-4" data-testid="audit-stats-cards">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Total Entries
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">{stats.totalEntries.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Created
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-success">{createdCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Updated
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-info">{updatedCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Deleted
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-destructive">{deletedCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-    </div>
+    <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b pb-4" data-testid="audit-stats-cards">
+      {counts.map(({ label, count }, index) => (
+        <div key={label} className="flex items-baseline gap-2">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className={index === 0 ? 'text-2xl font-bold' : 'font-semibold'}>{count.toLocaleString()}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

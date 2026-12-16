@@ -90,7 +90,6 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
         'transition-all duration-normal',
         statusBorderClass,
         statusTintClass,
-        isTerminal && 'opacity-70',
         isInteractive && 'hover:shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       )}
       role={isInteractive ? 'button' : undefined}

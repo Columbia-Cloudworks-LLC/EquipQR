@@ -44,7 +44,7 @@ export function OperatorTemplateEquipmentAssignmentMenu({
       equipment.map((item) => ({
         id: item.id,
         label: item.name,
-        sublabel: `${item.serial_number ? `Unit ${item.serial_number}` : 'No serial number'} · ${item.team_name ?? 'Unassigned'}`,
+        sublabel: `${item.serial_number ? `Unit ${item.serial_number}` : 'No serial number'}, ${item.team_name ?? 'Unassigned'}`,
         searchText: item.location ?? '',
         lockedNote: assignedEquipmentIds.has(item.id) ? 'Assigned' : undefined,
       })),

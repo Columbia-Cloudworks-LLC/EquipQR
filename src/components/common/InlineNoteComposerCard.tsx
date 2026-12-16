@@ -1,5 +1,4 @@
 import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import InlineNoteComposer from '@/components/common/InlineNoteComposer';
 import { OfflineFormBanner } from '@/features/offline-queue/components/OfflineFormBanner';
@@ -44,34 +43,32 @@ export const InlineNoteComposerCard: React.FC<InlineNoteComposerCardProps> = ({
   userDisplayName,
   requestAttachTrigger,
 }) => (
-  <Card className={cardClassName}>
-    <CardHeader>
-      <CardTitle className="flex items-center justify-between">
-        <span>{title}</span>
+  <section className={cardClassName}>
+    <header className="mb-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">{title}</h2>
         {showCancel && (
           <Button variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
         )}
-      </CardTitle>
+      </div>
       <OfflineFormBanner />
-    </CardHeader>
-    <CardContent>
-      <InlineNoteComposer
-        value={value}
-        onChange={onChange}
-        onSubmit={onSubmit}
-        attachedImages={attachedImages}
-        onImagesAdd={onImagesAdd}
-        onImageRemove={onImageRemove}
-        showPrivateToggle={showPrivateToggle}
-        showMachineHours={showMachineHours}
-        disabled={disabled}
-        isSubmitting={isSubmitting}
-        placeholder={placeholder}
-        userDisplayName={userDisplayName}
-        requestAttachTrigger={requestAttachTrigger}
-      />
-    </CardContent>
-  </Card>
+    </header>
+    <InlineNoteComposer
+      value={value}
+      onChange={onChange}
+      onSubmit={onSubmit}
+      attachedImages={attachedImages}
+      onImagesAdd={onImagesAdd}
+      onImageRemove={onImageRemove}
+      showPrivateToggle={showPrivateToggle}
+      showMachineHours={showMachineHours}
+      disabled={disabled}
+      isSubmitting={isSubmitting}
+      placeholder={placeholder}
+      userDisplayName={userDisplayName}
+      requestAttachTrigger={requestAttachTrigger}
+    />
+  </section>
 );

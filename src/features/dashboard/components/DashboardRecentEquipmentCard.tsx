@@ -37,7 +37,6 @@ export const DashboardRecentEquipmentCard: React.FC<DashboardRecentEquipmentCard
   <DashboardRecentListCard
     sectionId="recent-equipment-heading"
     heading="Recent Equipment"
-    description="Latest equipment in your fleet"
     icon={Forklift}
     items={equipment}
     isLoading={isLoading}

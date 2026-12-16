@@ -26,7 +26,7 @@ const InventoryItemTransactionsTab: React.FC<InventoryItemTransactionsTabProps> 
             {transactions.map((transaction) => (
               <div
                 key={transaction.id}
-                className="flex items-start justify-between p-4 border rounded-lg"
+                className="flex items-start justify-between gap-3 py-3 border-b last:border-b-0"
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">

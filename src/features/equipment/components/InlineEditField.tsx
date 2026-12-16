@@ -23,7 +23,7 @@ import {
 function EmptyFieldDisplay({ className }: { className?: string }) {
   return (
     <span
-      className={cn('text-muted-foreground/50 not-italic font-sans', className)}
+      className={cn('text-muted-foreground not-italic font-sans', className)}
       aria-label="No value set"
     >
       —

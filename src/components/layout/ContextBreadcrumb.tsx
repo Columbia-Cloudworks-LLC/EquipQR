@@ -100,12 +100,7 @@ const ContextBreadcrumb: React.FC = () => {
 
           {showTeamSegment && (
             <>
-              <BreadcrumbSeparator className="inline-flex shrink-0 items-center px-0.5 text-muted-foreground/70 sm:hidden">
-                <span aria-hidden="true" className="text-sm leading-none">
-                  ·
-                </span>
-              </BreadcrumbSeparator>
-              <BreadcrumbSeparator className="hidden sm:inline-flex" />
+              <BreadcrumbSeparator className="shrink-0" />
               <BreadcrumbItem className="min-w-0 flex-1 sm:flex-initial flex justify-start">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -185,12 +180,7 @@ const ContextBreadcrumb: React.FC = () => {
 
           {!suppressSectionOnMobile && sectionLabel && (
             <>
-              <BreadcrumbSeparator className="inline-flex shrink-0 items-center px-0.5 text-muted-foreground/70 sm:hidden">
-                <span aria-hidden="true" className="text-sm leading-none">
-                  ·
-                </span>
-              </BreadcrumbSeparator>
-              <BreadcrumbSeparator className="hidden sm:inline-flex" />
+              <BreadcrumbSeparator className="shrink-0" />
               <BreadcrumbItem className="min-w-0">
                 <BreadcrumbPage className="text-sm sm:text-base font-medium truncate max-w-32 sm:max-w-none text-center sm:text-left">
                   {sectionLabel}

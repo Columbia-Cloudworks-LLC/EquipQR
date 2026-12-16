@@ -148,10 +148,10 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
               lastUpdatedInfo.isStale ? (
                 <div className="inline-flex items-center gap-1 bg-warning/15 text-warning border border-warning/30 rounded-md px-1.5 py-0.5 text-[10px] font-medium">
                   <AlertTriangle className="h-2.5 w-2.5 flex-shrink-0" />
-                  <span>Stale · {lastUpdatedInfo.label}</span>
+                  <span>Stale, {lastUpdatedInfo.label}</span>
                 </div>
               ) : (
-                <div className="flex items-center gap-1 text-[10px] text-muted-foreground/60">
+                <div className="flex items-center gap-1 text-xs text-muted-foreground">
                   <RefreshCw className="h-2.5 w-2.5" />
                   <span>Updated {lastUpdatedInfo.label}</span>
                 </div>
@@ -214,7 +214,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold truncate">{equip.name}</p>
-                          <p className="text-[11px] text-muted-foreground/70 truncate mt-0.5">
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">
                             {equip.manufacturer} {equip.model}
                           </p>
                         </div>
@@ -229,13 +229,13 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                       </div>
                       <div className="flex items-center gap-2.5 mt-2">
                         {equip.team_name && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground/70">
+                          <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
                             <Users className="h-2.5 w-2.5 opacity-70" />
                             {equip.team_name}
                           </span>
                         )}
                         {equip.formatted_address && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground/55 truncate">
+                          <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground truncate">
                             <MapPin className="h-2.5 w-2.5 flex-shrink-0 opacity-50" />
                             {equip.formatted_address}
                           </span>

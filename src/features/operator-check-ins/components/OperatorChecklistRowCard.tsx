@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 
@@ -35,9 +34,9 @@ export function OperatorChecklistRowCard({
   const isPlaceholder = !title.trim();
 
   return (
-    <Card className="overflow-hidden">
+    <div className="border-b last:border-b-0">
       <Collapsible open={isOpen} onOpenChange={onOpenChange}>
-        <div className="flex items-start gap-2 p-3">
+        <div className="flex items-start gap-2 py-3">
           <CollapsibleTrigger asChild>
             <Button
               type="button"
@@ -81,10 +80,10 @@ export function OperatorChecklistRowCard({
           </Button>
         </div>
         <CollapsibleContent>
-          <div className="space-y-4 border-t px-4 pb-4 pt-3">{children}</div>
+          <div className="space-y-4 px-2 pb-4">{children}</div>
         </CollapsibleContent>
       </Collapsible>
-    </Card>
+    </div>
   );
 }
 

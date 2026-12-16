@@ -123,7 +123,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               const matchTypeLabel = getCompatibilityRuleMatchTypeLabel(rule);
 
               return (
-                <div key={rule.id} className="flex items-center justify-between p-2 border rounded-md">
+                <div key={rule.id} className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium">{rule.manufacturer}</span>
                     <span className="text-muted-foreground">→</span>
@@ -187,7 +187,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                   key={equipment.equipment_id}
                   role="button"
                   tabIndex={0}
-                  className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 cursor-pointer"
+                  className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
                   onClick={() => onNavigateToEquipment(equipment.equipment_id)}
                   onKeyDown={(e) =>
                     handleKeyboardActivation(e, () => onNavigateToEquipment(equipment.equipment_id))
@@ -259,7 +259,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
         ) : (
           <div className="space-y-2">
             {compatibleEquipment.map((equipment) => (
-              <div key={equipment.id} className="flex items-center justify-between p-3 border rounded-lg">
+              <div key={equipment.id} className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0">
                 <div
                   role="button"
                   tabIndex={0}
@@ -360,7 +360,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               const inStockParts = parts.filter((p) => p.is_in_stock);
 
               return (
-                <div key={groupId} className="border rounded-lg p-4 space-y-3">
+                <div key={groupId} className="border-t py-4 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
@@ -393,10 +393,10 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                           key={idx}
                           role={part.inventory_item_id && !isCurrentItem ? 'button' : undefined}
                           tabIndex={part.inventory_item_id && !isCurrentItem ? 0 : undefined}
-                          className={`flex items-center justify-between p-2 rounded border ${
+                          className={`flex items-center justify-between p-2 border-l-2 ${
                             isCurrentItem
                               ? 'border-primary bg-primary/5'
-                              : 'border-border hover:bg-muted/50'
+                              : 'border-transparent hover:bg-muted/50'
                           } ${part.inventory_item_id && !isCurrentItem ? 'cursor-pointer' : ''}`}
                           onClick={() => {
                             if (part.inventory_item_id && !isCurrentItem) {

@@ -227,7 +227,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                   <span className="min-w-0 flex-1 break-words">
                     <span className="block font-medium">{item.name}</span>
                     <span className="block text-sm text-muted-foreground">
-                      {[item.sku, item.external_id, item.location].filter(Boolean).join(' · ')}
+                      {[item.sku, item.external_id, item.location].filter(Boolean).join(', ')}
                     </span>
                     {item.hasAlternates && (
                       <Badge variant="outline" className="mr-1 mt-1 text-xs text-info">

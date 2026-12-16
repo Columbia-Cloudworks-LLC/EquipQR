@@ -101,9 +101,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
               return (
                 <DropdownMenuItem
                   key={notification.id}
-                  className={`p-2.5 cursor-pointer ${
-                    notification.read ? 'opacity-60' : ''
-                  } ${isTransferRequest && !notification.read ? 'bg-primary/5 border-l-2 border-primary' : ''}`}
+                  className={`p-2.5 cursor-pointer ${isTransferRequest && !notification.read ? 'bg-primary/5 border-l-2 border-primary' : ''}`}
                   onClick={() => handleNotificationClick(notification)}
                 >
                   <div className="flex gap-2.5 w-full">
@@ -112,7 +110,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-medium truncate">{notification.title}</p>
+                        <p className={`text-sm truncate ${notification.read ? 'font-normal' : 'font-semibold'}`}>{notification.title}</p>
                         {!notification.read && (
                           <div className="h-2 w-2 bg-primary rounded-full shrink-0 mt-1.5" />
                         )}
