@@ -1,4 +1,4 @@
-import { parseCostDecimal } from '@/features/work-orders/utils/workOrderCostFormatters';
+import { useLaborEntry } from './useLaborEntry';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { downloadInventoryForOffline } from '@/features/offline-queue/services/offlineWorkDataDownload';
 import { useCallback, useState } from 'react';
@@ -65,15 +65,19 @@ export function useInlineWorkOrderCostActions({
   const { toast } = useAppToast();
   const queryClient = useQueryClient();
   const offlineCtx = useOfflineQueueOptional();
-  const [savingLabor, setSavingLabor] = useState(false);
   const createCostMutation = useCreateWorkOrderCost();
   const updateCostWithInventoryMutation = useUpdateWorkOrderCostWithInventory();
   const deleteCostWithInventoryMutation = useDeleteWorkOrderCostWithInventoryRestore();
 
-  const [laborDialogOpen, setLaborDialogOpen] = useState(false);
-  const [laborHours, setLaborHours] = useState('');
-  const [laborRate, setLaborRate] = useState('');
-  const [laborNote, setLaborNote] = useState('');
+  const {
+    laborDialogOpen, setLaborDialogOpen, laborHours, setLaborHours, laborRate, setLaborRate,
+    laborNote, setLaborNote, resetLaborForm, handleConfirmLabor, savingLabor,
+  } = useLaborEntry(workOrderId, line => {
+    if (isEditing) {
+      setCostValidationPhase('dirty');
+      addFilledCost(line);
+    }
+  });
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [costToDelete, setCostToDelete] = useState<{
     id: string;
@@ -165,12 +169,6 @@ export function useInlineWorkOrderCostActions({
     setIsEditing(false);
   }, [costs, resetCosts, setCostValidationPhase, setIsEditing]);
 
-  const resetLaborForm = useCallback(() => {
-    setLaborHours('');
-    setLaborRate('');
-    setLaborNote('');
-  }, []);
-
   const handleAddFromInventory = useCallback(
     async (itemId: string, quantity: number, unitCost: number) => {
       if (!currentOrganization || !user) return;
@@ -261,71 +259,6 @@ export function useInlineWorkOrderCostActions({
       workOrderId,
     ],
   );
-
-  const handleConfirmLabor = useCallback(async () => {
-    const hours = parseCostDecimal(laborHours);
-    const rate = parseCostDecimal(laborRate);
-    if (hours === null || hours <= 0) {
-      toast({
-        title: 'Invalid hours',
-        description: 'Enter positive hours with up to two decimal places.',
-        variant: 'error',
-      });
-      return;
-    }
-    if (rate === null) {
-      toast({
-        title: 'Invalid rate',
-        description: 'Enter a rate of zero or more with up to two decimal places.',
-        variant: 'error',
-      });
-      return;
-    }
-
-    const unitPriceCents = Math.round(rate * 100);
-    const trimmedNote = laborNote.trim();
-    const description = trimmedNote ? `Labor - ${trimmedNote}` : 'Labor';
-
-    if (!currentOrganization || !user || savingLabor) return;
-    setSavingLabor(true);
-    try {
-      const costId = crypto.randomUUID();
-      const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
-      const result = await service.saveCharge({ costId, workOrderId, description, quantity: hours, unitPriceCents });
-      if (result.queuedOffline) {
-        offlineCtx?.refresh();
-        toast({ title: 'Labor saved offline', description: 'Your hours will sync when you reconnect.' });
-      } else {
-        void queryClient.invalidateQueries({ queryKey: ['work-order-costs', workOrderId] });
-        void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
-        toast({ title: 'Labor added' });
-      }
-      if (isEditing) {
-        setCostValidationPhase('dirty');
-        addFilledCost({
-          id: costId, work_order_id: workOrderId, description, quantity: hours, unit_price_cents: unitPriceCents,
-          inventory_item_id: null, original_quantity: null,
-        });
-      }
-      setLaborDialogOpen(false);
-      resetLaborForm();
-    } catch (error) {
-      toast({ title: 'Cannot save labor', description: getErrorMessage(error), variant: 'error' });
-    } finally {
-      setSavingLabor(false);
-    }
-  }, [
-    addFilledCost,
-    currentOrganization, user, savingLabor, offlineCtx, queryClient,
-    isEditing,
-    laborHours,
-    laborNote,
-    laborRate,
-    resetLaborForm,
-    setCostValidationPhase,
-    toast,
-    workOrderId,
-  ]);
 
   const handleRemoveCost = useCallback(
     (id: string) => {

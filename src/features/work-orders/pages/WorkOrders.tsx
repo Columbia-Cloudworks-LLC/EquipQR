@@ -37,6 +37,7 @@ import { usePMTemplates } from '@/features/pm-templates/hooks/usePMTemplates';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
+import { DraftInbox } from '@/features/pm-templates/automation/PMAutomation';
 import { MobileListGlanceCount } from '@/components/common/MobileListGlanceCount';
 import {
   applyCalendarDrag,
@@ -448,6 +449,8 @@ const WorkOrders = () => {
             ) : undefined
           }
         />
+
+        {canDeleteWorkOrders && currentOrganization && <DraftInbox key={currentOrganization.id} org={currentOrganization.id} />}
 
         {isSingleUserOrg && (
           <AutoAssignmentBanner

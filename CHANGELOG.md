@@ -17,6 +17,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Automatic PM drafts** — Owners and admins can review a work order when a machine reaches a calendar or engine-hour limit. Pause or change the schedule from Equipment.
+- **Labor timer** — Start, pause and resume on the work order. Review hours and rate before saving a labor charge, including offline.
+- **Open repairs** — Scans and work orders show other tickets, flagged PM items and failed operator checks on the same machine.
+
 - **Service passports** — Schedule a QR tag release or stop tracking now. The next shop can verify the serial, download completed history and claim the tag without seeing private records.
 
 - **Work order costs** — Parts Consumers see compatible stock first. Choose **Add custom item** to start typing in the new description field.

@@ -6387,6 +6387,19 @@ export type Database = {
         Args: { p_hours: number; p_notes?: string; p_work_order_id: string }
         Returns: Json
       }
+      machine_open_work: {
+        Args: { p_equipment: string; p_exclude?: string; p_org: string }
+        Returns: Json
+      }
+      manage_pm_drafts: {
+        Args: {
+          p_action: string
+          p_equipment?: string
+          p_org: string
+          p_params?: Json
+        }
+        Returns: Json
+      }
       manage_service_tag: {
         Args: {
           p_action?: string

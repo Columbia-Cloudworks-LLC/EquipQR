@@ -97,7 +97,6 @@ export function useWorkOrderDetailsMobileWorkflow({
 
   const completeMobileWorkOrder = useCallback(() => {
     if (!workOrder) return;
-    const hoursWorked = Math.round((workTimer.elapsedSeconds / 3600) * 100) / 100;
     mobileStatusMutation.mutate(
       {
         workOrderId: workOrder.id,
@@ -106,15 +105,11 @@ export function useWorkOrderDetailsMobileWorkflow({
       },
       {
         onSuccess: () => {
-          workTimer.stopAndGetHours();
           setShowMobileCompleteDialog(false);
-          if (hoursWorked > 0) {
-            toast.success(`Timer stopped: ${hoursWorked.toFixed(2)} hours worked`);
-          }
         },
       },
     );
-  }, [mobileStatusMutation, workOrder, workTimer]);
+  }, [mobileStatusMutation, workOrder]);
 
   return {
     showMobileActionSheet,

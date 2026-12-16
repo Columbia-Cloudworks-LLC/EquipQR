@@ -51,6 +51,9 @@ export const useUpdateEquipmentWorkingHours = () => {
         offlineCtx?.refresh();
       } else {
         toast.success('Equipment working hours updated successfully');
+        if (currentOrganization?.id) {
+          void queryClient.invalidateQueries({ queryKey: ['pm-drafts', currentOrganization.id] });
+        }
         queryClient.invalidateQueries({
           queryKey: equipmentWorkingHours.historyRoot(variables.equipmentId),
           exact: false,
