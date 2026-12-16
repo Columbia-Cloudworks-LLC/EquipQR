@@ -4,8 +4,8 @@ export const LANDING_IMAGE_KEYS = [
   'scan-sample.svg',
   'scan-sample-preview.svg',
   'ex014-record.webp',
-  'scan-excavator-800.webp',
-  'scan-excavator-1536.webp',
+  'scan-ex014-800.webp',
+  'scan-ex014-1536.webp',
   'stock/equipment-yard-640.webp',
   'stock/equipment-yard-1200.webp',
   'stock/workshop-tools-640.webp',
@@ -69,9 +69,11 @@ export function sampleTag(hostname: string): SitePath {
     : 'scan-sample-preview.svg');
 }
 
-// Shared by the prerendered preload hint and the responsive React image.
+// The service worker caches WebPs by URL for 30 days. Keep a new filename
+// for each composition so the live tag never covers an older baked-in code.
+// The prerendered preload and responsive React image share these URLs.
 export const scanPhoto = {
-  src: landingImage('scan-excavator-1536.webp'),
-  srcSet: landingImage('scan-excavator-800.webp') + ' 800w, ' + landingImage('scan-excavator-1536.webp') + ' 1536w',
+  src: landingImage('scan-ex014-1536.webp'),
+  srcSet: landingImage('scan-ex014-800.webp') + ' 800w, ' + landingImage('scan-ex014-1536.webp') + ' 1536w',
   sizes: '(max-width: 760px) 100vw, 72vw',
 };

@@ -64,9 +64,10 @@ describe('prerenderMarketingHtmlTemplate', () => {
     const generate = (path: string) => prerenderMarketingHtmlTemplate(MINIMAL_DIST_TEMPLATE, requireMarketingRoute(path));
     const home = generate('/');
     expect(home).toContain('as="font"');
-    expect(home).toContain('imagesrcset="/images/landing/scan-excavator-800.webp 800w, /images/landing/scan-excavator-1536.webp 1536w"');
+    expect(home).toContain('imagesrcset="/images/landing/scan-ex014-800.webp 800w, /images/landing/scan-ex014-1536.webp 1536w"');
+    expect(home).not.toContain('scan-excavator-');
     expect(generate('/field-proof')).toContain('equipment-yard-1200.webp');
-    expect(generate('/pricing')).not.toContain('scan-excavator');
+    expect(generate('/pricing')).not.toContain('scan-ex014');
     expect(generate('/privacy-policy')).not.toContain('rel="preload"');
   });
 
