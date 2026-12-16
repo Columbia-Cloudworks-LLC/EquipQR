@@ -17,6 +17,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Service passports** — Schedule a QR tag release or stop tracking now. The next shop can verify the serial, download completed history and claim the tag without seeing private records.
+
 - **Work order costs** — Parts Consumers see compatible stock first. Choose **Add custom item** to start typing in the new description field.
 
 - **Offline labor** — Record billable hours and rates on a work order without a connection. Check the charge on the ticket after sync.

@@ -45,6 +45,9 @@ vi.mock('@/features/equipment/components/EquipmentDetailsTab', () => ({
   default: () => <div data-testid="details-tab" />,
 }));
 
+// The passport panel fetches through auth and React Query independently of tabs.
+vi.mock('../passport/useServiceTag', () => ({ useServiceTag: () => ({ data: undefined }) }));
+
 // Page chrome that is not under test.
 vi.mock('@/features/equipment/components/EquipmentDetailsDesktopSummary', () => ({
   EquipmentDetailsDesktopSummary: () => null,

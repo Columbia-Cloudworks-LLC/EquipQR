@@ -254,6 +254,7 @@ async function runExportAndStore(
     },
     columns,
     accessibleTeamIds,
+    exportJobId: message.export_log_id,
   });
 
   const built = buildReportCsv(message.report_type as FleetReportType, rows, columns);

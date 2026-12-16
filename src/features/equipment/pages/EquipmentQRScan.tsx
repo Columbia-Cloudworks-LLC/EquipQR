@@ -128,10 +128,13 @@ function QrPendingSyncNotice(): React.JSX.Element | null {
   );
 }
 
-const EquipmentQRScan = (): React.JSX.Element => {
-  const { equipmentId } = useParams<{ equipmentId: string }>();
+const EquipmentQRScan = ({ resolved }: {
+  resolved?: { equipmentId: string; organizationId: string };
+}): React.JSX.Element => {
+  const { equipmentId: stickerId } = useParams<{ equipmentId: string }>();
   const [searchParams] = useSearchParams();
-  const orgIdFromUrl = searchParams.get('org') ?? undefined;
+  const equipmentId = resolved?.equipmentId ?? stickerId;
+  const orgIdFromUrl = resolved?.organizationId ?? searchParams.get('org') ?? undefined;
   const { user, isLoading: authLoading } = useAuth();
   const orgContext = useSimpleOrganizationSafe();
   const currentOrganization = orgContext?.currentOrganization ?? null;

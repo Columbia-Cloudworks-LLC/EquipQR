@@ -14,6 +14,7 @@ import { HistoricalWorkOrderBadge } from '@/features/work-orders/components/Hist
 import EquipmentPMInfo from './EquipmentPMInfo';
 
 interface EquipmentWorkOrdersTabProps {
+  archived?: boolean;
   equipmentId: string;
   organizationId: string;
   onCreateWorkOrder?: () => void;
@@ -26,6 +27,7 @@ interface EquipmentWorkOrdersTabProps {
 }
 
 const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
+  archived = false,
   equipmentId,
   organizationId,
   onCreateWorkOrder,
@@ -78,7 +80,7 @@ const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {equipment ? (
+      {equipment && !archived ? (
         <EquipmentPMInfo
           equipment={equipment}
           canEdit={canEdit}
@@ -95,7 +97,7 @@ const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
             {workOrders.length} {workOrders.length === 1 ? 'work order' : 'work orders'}
           </p>
         </div>
-        <Button onClick={handleCreateWorkOrder} size={isMobile ? 'sm' : 'default'} className={isMobile ? 'w-full' : ''}>
+        <Button disabled={archived} onClick={handleCreateWorkOrder} size={isMobile ? 'sm' : 'default'} className={isMobile ? 'w-full' : ''}>
           <Plus className="h-4 w-4 mr-2" />
           {isMobile ? 'Create' : 'Create Work Order'}
         </Button>
@@ -111,7 +113,7 @@ const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
               <p className="text-muted-foreground mb-4">
                 No work orders have been created for this equipment yet.
               </p>
-              <Button onClick={handleCreateWorkOrder}>
+              <Button disabled={archived} onClick={handleCreateWorkOrder}>
                 <Plus className="h-4 w-4 mr-2" />
                 Create First Work Order
               </Button>

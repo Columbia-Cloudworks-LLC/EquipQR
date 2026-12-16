@@ -231,6 +231,7 @@ async function fetchWorkOrderRows(
   filters: ReportExportFilters,
   columns: string[],
   accessibleTeamIds: string[] | undefined,
+  exportJobId: string | undefined,
   limit: number,
   offset?: number,
 ): Promise<ExportRow[]> {
@@ -238,8 +239,13 @@ async function fetchWorkOrderRows(
     return [];
   }
 
+  // A service-role table fallback would ignore the requester's access.
+  if (exportJobId !== undefined && !client.rpc) {
+    throw new Error("Queued work orders require a scoped export");
+  }
   if (client.rpc) {
     const { data, error } = await client.rpc("export_work_orders_csv_rows", {
+      ...(exportJobId !== undefined ? { p_export_job_id: exportJobId } : {}),
       p_organization_id: organizationId,
       p_columns: columns,
       p_status: filters.status ?? null,
@@ -255,6 +261,9 @@ async function fetchWorkOrderRows(
       return (Array.isArray(data) ? data : []) as ExportRow[];
     }
 
+    if (exportJobId !== undefined) {
+      throw new Error("Cannot verify work-order export access");
+    }
     console.warn("[reports/fetch-rows] work-orders RPC unavailable, using table select", {
       message: error.message,
     });
@@ -503,6 +512,7 @@ export async function fetchReportRows(
         filters,
         allowedColumns,
         accessibleTeamIds,
+        params.exportJobId,
         rowLimit,
         offset,
       );

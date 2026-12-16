@@ -41,11 +41,16 @@ COMMENT ON SCHEMA "public" IS 'EquipQR application schema. SECURITY DEFINER EXEC
 
 
 
+CREATE SCHEMA IF NOT EXISTS "service_passport";
+
+
+ALTER SCHEMA "service_passport" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "stripe";
 
 
 ALTER SCHEMA "stripe" OWNER TO "postgres";
-
 
 
 CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
@@ -610,7 +615,6 @@ $$;
 
 
 ALTER FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") OWNER TO "postgres";
-
 
 
 CREATE OR REPLACE FUNCTION "public"."anonymize_audit_changes"("p_changes" "jsonb", "p_email" "text") RETURNS "jsonb"
@@ -2029,6 +2033,7 @@ CREATE OR REPLACE FUNCTION "public"."can_access_work_order_costs"("p_work_order_
         public.is_org_operational_admin(p_user_id, wo.organization_id)
         OR (
           public.is_org_member(p_user_id, wo.organization_id)
+          AND service_passport.is_live_equipment(wo.equipment_id)
           AND (
             wo.assignee_id = p_user_id
             OR (
@@ -2947,6 +2952,17 @@ ALTER FUNCTION "public"."claim_quickbooks_invoice_status_events"("p_batch_size" 
 
 COMMENT ON FUNCTION "public"."claim_quickbooks_invoice_status_events"("p_batch_size" integer) IS 'SECURITY DEFINER with SET search_path = empty string for search_path hardening. Claim RPC behavior is defined by the latest applied claim migration. Callable only by service_role.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."claim_service_tag"("p_tag" "uuid", "p_org" "uuid", "p_proof" "uuid", "p_accepted" boolean) RETURNS "uuid"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select service_passport.claim_service_tag(p_tag,p_org,p_proof,p_accepted)
+$$;
+
+
+ALTER FUNCTION "public"."claim_service_tag"("p_tag" "uuid", "p_org" "uuid", "p_proof" "uuid", "p_accepted" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."cleanup_expired_export_results"("p_retention_days" integer DEFAULT 7) RETURNS integer
@@ -5847,27 +5863,39 @@ COMMENT ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uu
 
 
 
-CREATE OR REPLACE FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000) RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000, "p_export_job_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 DECLARE
   v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
+  v_actor uuid := auth.uid();
   v_is_admin boolean;
   v_team_ids uuid[];
   v_rows jsonb;
 BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
+  -- The queue worker has no user session. Resolve the original requester
+  -- from a running job and recheck their membership at execution time.
+  IF p_export_job_id IS NOT NULL THEN
+    IF auth.role() IS DISTINCT FROM 'service_role' THEN
+      RAISE EXCEPTION 'Worker access required' USING ERRCODE = '42501';
+    END IF;
+    SELECT j.user_id INTO v_actor FROM public.export_request_log j
+    WHERE j.id=p_export_job_id AND j.organization_id=p_organization_id
+      AND j.job_mode='async' AND j.report_type='work-orders' AND j.status='processing';
+  END IF;
+
+  IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authentication required'
       USING ERRCODE = '42501';
   END IF;
 
-  IF NOT public.is_org_member((SELECT auth.uid()), p_organization_id) THEN
+  IF NOT public.is_org_member(v_actor, p_organization_id) THEN
     RAISE EXCEPTION 'Access denied: not an active organization member'
       USING ERRCODE = '42501';
   END IF;
 
-  v_is_admin := public.is_org_admin((SELECT auth.uid()), p_organization_id);
+  v_is_admin := public.is_org_admin(v_actor, p_organization_id);
 
   IF NOT v_is_admin THEN
     -- Scoped exporters (requestor/viewer) — intersect client team list with
@@ -5876,7 +5904,7 @@ BEGIN
     INTO v_team_ids
     FROM public.team_members tm
     JOIN public.teams t ON t.id = tm.team_id
-    WHERE tm.user_id = (SELECT auth.uid())
+    WHERE tm.user_id = v_actor
       AND t.organization_id = p_organization_id
       AND tm.role IN ('requestor'::public.team_member_role, 'viewer'::public.team_member_role);
 
@@ -5916,7 +5944,8 @@ BEGIN
     LEFT JOIN public.equipment eq ON eq.id = wo.equipment_id
     LEFT JOIN public.teams t ON t.id = eq.team_id
     WHERE wo.organization_id = p_organization_id
-      AND wo.equipment_id IS NOT NULL
+      AND eq.organization_id = p_organization_id
+      AND (v_is_admin OR service_passport.is_live_equipment(eq.id))
       AND (v_team_ids IS NULL OR eq.team_id = ANY (v_team_ids))
       AND (p_status IS NULL OR wo.status::text = p_status)
       AND (p_team_id IS NULL OR eq.team_id = p_team_id)
@@ -5941,10 +5970,10 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) OWNER TO "postgres";
+ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) IS 'Returns pre-shaped work-order export rows as JSONB with only requested columns; enforces admin vs team scope (#1193).';
+COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") IS 'Exports authorized work orders. Queued exports recheck the request owner and current custody.';
 
 
 
@@ -6795,7 +6824,7 @@ COMMENT ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" 
 
 
 CREATE OR REPLACE FUNCTION "public"."get_effective_pm_interval_policy_for_equipment"("p_equipment_id" "uuid") RETURNS TABLE("interval_value" integer, "interval_type" "text", "template_name" "text", "source" "text", "schedule_mode" "text")
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "plpgsql" STABLE
     SET "search_path" TO 'public'
     AS $$
 DECLARE
@@ -6997,7 +7026,8 @@ BEGIN
 
   SELECT e.organization_id INTO v_equipment_org_id
   FROM public.equipment e
-  WHERE e.id = p_equipment_id;
+  WHERE e.id = p_equipment_id
+    AND service_passport.service_tag_team_access(e.organization_id,e.team_id,e.id);
 
   IF v_equipment_org_id IS NULL THEN
     RETURN;
@@ -7487,7 +7517,7 @@ ALTER FUNCTION "public"."get_invitations_bypass_optimized"("user_uuid" "uuid", "
 
 
 CREATE OR REPLACE FUNCTION "public"."get_latest_completed_pm"("equipment_uuid" "uuid") RETURNS TABLE("id" "uuid", "work_order_id" "uuid", "completed_at" timestamp with time zone, "completed_by" "uuid", "work_order_title" "text")
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public'
     AS $$
   SELECT 
@@ -10903,6 +10933,17 @@ COMMENT ON FUNCTION "public"."log_work_order_status_change"() IS 'Trigger functi
 
 
 
+CREATE OR REPLACE FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text" DEFAULT 'status'::"text", "p_due" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_since" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_approved" boolean DEFAULT false, "p_customer_approved" boolean DEFAULT false, "p_badge" boolean DEFAULT false, "p_expected_due" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select service_passport.manage_service_tag(p_equipment,p_org,p_action,p_due,p_since,p_approved,p_customer_approved,p_badge,p_expected_due)
+$$;
+
+
+ALTER FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."migrate_personal_org_to_workspace_for_user"("p_workspace_org_id" "uuid", "p_user_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -13339,7 +13380,6 @@ $$;
 ALTER FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") OWNER TO "postgres";
 
 
-
 CREATE OR REPLACE FUNCTION "public"."refresh_quickbooks_tokens_manual"() RETURNS TABLE("credentials_count" integer, "message" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -13945,6 +13985,17 @@ COMMENT ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_or
 
 
 
+CREATE OR REPLACE FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "text") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select service_passport.request_equipment_access(p_tag,p_role)
+$$;
+
+
+ALTER FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -14379,6 +14430,17 @@ $$;
 
 
 ALTER FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text" DEFAULT NULL::"text", "p_history" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select service_passport.resolve_service_tag(p_tag,p_suffix,p_history)
+$$;
+
+
+ALTER FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text", "p_history" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text" DEFAULT 'admin'::"text", "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -15698,15 +15760,19 @@ CREATE OR REPLACE FUNCTION "public"."sync_equipment_customer_from_team"() RETURN
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-BEGIN
-  IF NEW.customer_id IS DISTINCT FROM OLD.customer_id THEN
-    UPDATE public.equipment
-    SET customer_id = NEW.customer_id
-    WHERE team_id = NEW.id
-      AND (customer_id IS NULL OR customer_id = OLD.customer_id);
-  END IF;
-  RETURN NEW;
-END;
+begin
+  if new.customer_id is distinct from old.customer_id then
+    update public.equipment e
+    set customer_id = new.customer_id
+    where e.organization_id = new.organization_id and e.team_id = new.id
+      and (e.customer_id is null or e.customer_id = old.customer_id)
+      and not exists (
+        select 1 from service_passport.custody c
+        where c.equipment_id = e.id and (c.released_at is not null or c.scheduled_at is not null)
+      );
+  end if;
+  return new;
+end;
 $$;
 
 
@@ -17098,6 +17164,459 @@ ALTER FUNCTION "public"."validate_work_order_assignee"() OWNER TO "postgres";
 
 COMMENT ON FUNCTION "public"."validate_work_order_assignee"() IS 'Trigger function that enforces work order assignee validation rules and syncs team_id from equipment.';
 
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."claim_service_tag"("sticker" "uuid", "org" "uuid", "proof" "uuid", "accepted" boolean) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  last_record service_passport.custody;
+  next_id uuid;
+  tag uuid;
+  hours numeric;
+begin
+  if auth.uid() is null or not public.is_org_admin(auth.uid(),org) or accepted is not true then
+    raise exception 'An administrator must accept responsibility' using errcode='42501';
+  end if;
+  select tag_id into tag from service_passport.custody where equipment_id=sticker;
+  perform pg_advisory_xact_lock(hashtextextended(tag::text,0));
+  select * into last_record from service_passport.custody where tag_id=tag and abandoned_at is null
+    order by released_at desc nulls first limit 1 for update;
+  if last_record.released_at is null or last_record.organization_id=org then
+    raise exception 'This tag is unavailable to this organization';
+  end if;
+  delete from service_passport.verifications where equipment_id=last_record.equipment_id
+    and user_id=auth.uid() and token=proof and expires_at>clock_timestamp();
+  if not found then raise exception 'Verify the serial again' using errcode='42501'; end if;
+  -- Invalidate other approvals from before this claim, including on later abandonment.
+  delete from service_passport.verifications where equipment_id=last_record.equipment_id;
+  hours := (last_record.chapter->>'endHours')::numeric;
+  insert into public.equipment(organization_id,name,manufacturer,model,serial_number,working_hours,location,installation_date)
+    values(org,concat_ws(' ',last_record.reviewed_make,last_record.reviewed_model),last_record.reviewed_make,
+      last_record.reviewed_model,last_record.reviewed_serial,hours,'',current_date) returning id into next_id;
+  insert into service_passport.custody(equipment_id,tag_id,organization_id,tracked_since,start_hours,claimed_by,acknowledged_at)
+    values(next_id,tag,org,clock_timestamp(),hours,auth.uid(),clock_timestamp());
+  return next_id;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."claim_service_tag"("sticker" "uuid", "org" "uuid", "proof" "uuid", "accepted" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."finish_release"("target" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+  c service_passport.custody;
+  e public.equipment;
+  cutoff timestamptz;
+  snapshot jsonb;
+  unfinished integer;
+  final_hours numeric;
+begin
+  select * into c from service_passport.custody where equipment_id=target for update;
+  cutoff := c.scheduled_at;
+  if cutoff is null or cutoff > clock_timestamp() or c.released_at is not null then return; end if;
+  select * into strict e from public.equipment where id=target and organization_id=c.organization_id for update;
+  if row(c.reviewed_serial,c.reviewed_make,c.reviewed_model,c.reviewed_customer)
+      is distinct from row(e.serial_number,e.manufacturer,e.model,e.customer_id) then
+    raise exception 'The reviewed machine identity changed';
+  end if;
+
+  select h.old_hours into final_hours from public.equipment_working_hours_history h
+  where h.equipment_id=target and h.created_at>cutoff order by h.created_at limit 1;
+  if not found then final_hours := e.working_hours; end if;
+
+  select jsonb_build_object(
+    'make', e.manufacturer, 'model', e.model, 'serialEnding', right(btrim(e.serial_number),4),
+    'since', c.tracked_since, 'until', cutoff, 'startHours', c.start_hours, 'endHours', final_hours,
+    'shop', case when c.show_shop then (select name from public.organizations where id=e.organization_id) end,
+    'events', coalesce(jsonb_agg(jsonb_build_object(
+      'date', (w.completed_date at time zone 'UTC')::date,
+      'category', case when pm.id is not null then 'Preventive maintenance' else 'Service' end,
+      'hours', coalesce(pm.equipment_working_hours_at_completion,
+        (select h.new_hours from public.equipment_working_hours_history h
+         where h.equipment_id=target and h.created_at<=w.completed_date order by h.created_at desc limit 1),
+        case when w.equipment_id=target then w.equipment_working_hours_at_creation end),
+      'pmCompleted', pm.id is not null,
+      'parts', case when not exists (select 1 from public.work_order_equipment x
+                  where x.work_order_id=w.id and x.equipment_id<>target)
+        then coalesce((select jsonb_agg(distinct i.sku order by i.sku)
+              from public.work_order_costs cost join public.inventory_items i on i.id=cost.inventory_item_id
+              where cost.work_order_id=w.id and i.organization_id=e.organization_id and cost.created_at<=cutoff
+                and i.sku ~ '^[A-Za-z0-9][A-Za-z0-9./_-]{1,39}$'), '[]'::jsonb)
+        else '[]'::jsonb end
+    ) order by w.completed_date,w.id), '[]'::jsonb))
+    into snapshot
+  from public.work_orders w
+  left join lateral (
+    select p.id,p.equipment_working_hours_at_completion from public.preventative_maintenance p
+    where p.organization_id=e.organization_id and p.equipment_id=target and p.work_order_id=w.id
+      and p.status='completed' and p.completed_at<=cutoff order by p.completed_at desc limit 1
+  ) pm on true
+  where w.organization_id=e.organization_id
+    and (w.equipment_id=target or exists (select 1 from public.work_order_equipment x
+         where x.work_order_id=w.id and x.equipment_id=target and x.created_at<=cutoff))
+    and w.status='completed' and w.completed_date between c.tracked_since and cutoff
+    and w.created_date<=cutoff
+    and not exists (select 1 from public.work_order_status_history h
+                    where h.work_order_id=w.id and h.new_status='completed' and h.created_at>cutoff);
+
+  select count(*) into unfinished from public.work_orders w
+  where w.organization_id=e.organization_id and w.created_date<=cutoff
+    and (w.equipment_id=target or exists (select 1 from public.work_order_equipment x
+         where x.work_order_id=w.id and x.equipment_id=target and x.created_at<=cutoff))
+    and (w.status not in ('completed','cancelled') or w.completed_date>cutoff
+      or exists (select 1 from public.work_order_status_history h
+                 where h.work_order_id=w.id and h.new_status='completed' and h.created_at>cutoff));
+
+  update public.equipment set status='inactive' where id=target and organization_id=c.organization_id;
+  update service_passport.custody set chapter=snapshot,released_at=cutoff,scheduled_at=null
+  where equipment_id=target;
+  if unfinished>0 then
+    perform service_passport.notify_admins(e.organization_id,target,'Open work excluded from service passport',
+      format('%s had %s unfinished work order(s) at release. Review them in the archived record.',e.name,unfinished));
+  end if;
+end $_$;
+
+
+ALTER FUNCTION "service_passport"."finish_release"("target" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."guard_equipment"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  c service_passport.custody;
+  archived boolean;
+  identity_frozen boolean;
+begin
+  select * into c from service_passport.custody where equipment_id=old.id;
+  if not found then return new; end if;
+  archived := c.released_at is not null;
+  identity_frozen := archived or c.scheduled_at is not null;
+  if new.organization_id <> old.organization_id or new.id <> old.id
+     or (archived and new.team_id is not null and new.team_id is distinct from old.team_id)
+     or (archived and (new.working_hours is distinct from old.working_hours or new.status <> 'inactive'))
+     or (c.acknowledged_at is not null and new.serial_number <> old.serial_number)
+     or (identity_frozen and row(new.serial_number,new.manufacturer,new.model)
+          is distinct from row(old.serial_number,old.manufacturer,old.model))
+     or (identity_frozen and new.customer_id is distinct from old.customer_id and (
+           not archived or new.customer_id is not null
+           or exists (select 1 from public.customers where id=old.customer_id))) then
+    raise exception 'Cannot change the identity of a scheduled or released tag';
+  end if;
+  return new;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."guard_equipment"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."guard_new_work"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op='UPDATE' and new.equipment_id=old.equipment_id then return new; end if;
+  if exists (select 1 from service_passport.custody c where c.equipment_id=new.equipment_id
+             and (c.released_at is not null or c.scheduled_at<=clock_timestamp())) then
+    raise exception 'This equipment is no longer tracked by the shop';
+  end if;
+  return new;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."guard_new_work"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select not exists (
+    select 1 from service_passport.custody c
+    where c.equipment_id=equipment and (c.released_at is not null or c.scheduled_at<=now() or c.abandoned_at is not null)
+  )
+$$;
+
+
+ALTER FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "org" "uuid", "action" "text", "due" timestamp with time zone, "since_time" timestamp with time zone, "approved" boolean, "customer_approved" boolean, "badge" boolean, "expected_due" timestamp with time zone) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  e public.equipment;
+  c service_passport.custody;
+  started timestamptz;
+  initial_hours numeric;
+  admin boolean := public.is_org_admin(auth.uid(),org);
+  prior jsonb;
+begin
+  if auth.uid() is null or not public.is_org_member(auth.uid(),org) then
+    raise exception 'Access denied' using errcode='42501';
+  end if;
+  if action is distinct from 'status' then
+    if not admin then raise exception 'Administrator required' using errcode='42501'; end if;
+    perform pg_advisory_xact_lock(hashtextextended(target::text,0));
+    perform 1 from service_passport.custody where equipment_id=target for update;
+    perform 1 from public.equipment where id=target and organization_id=org for update;
+  end if;
+  select * into e from public.equipment where id=target and organization_id=org;
+  if not found or not (public.is_org_operational_admin(auth.uid(),org) or exists (
+    select 1 from public.team_members m join public.teams t on t.id=m.team_id
+    where m.team_id=e.team_id and t.organization_id=org and m.user_id=auth.uid()
+  )) then raise exception 'Access denied' using errcode='42501'; end if;
+  select * into c from service_passport.custody where equipment_id=target;
+  if action='status' then
+    if c.scheduled_at<=clock_timestamp() then
+      perform service_passport.finish_release(target);
+      select * into c from service_passport.custody where equipment_id=target;
+    end if;
+    if c.released_at is not null and not admin then return jsonb_build_object('state','archived'); end if;
+    select coalesce(jsonb_agg(chapter order by released_at),'[]'::jsonb) into prior
+    from service_passport.custody where tag_id=c.tag_id and released_at<=coalesce(c.released_at,clock_timestamp());
+    return jsonb_build_object('state',case when c.released_at is not null then 'archived'
+                                    when c.scheduled_at is not null then 'scheduled' else 'active' end,
+      'due',c.scheduled_at, 'since',coalesce(c.tracked_since,
+         (select min(s.scanned_at) from public.scans s where s.equipment_id=e.id),e.created_at),
+      'claimed',c.claimed_by is not null,'customer',e.customer_id is not null,
+      'badge',coalesce(c.show_shop,false),'chapters',prior);
+  end if;
+  if c.released_at is not null or c.scheduled_at<=clock_timestamp()
+    or c.scheduled_at is distinct from expected_due then raise exception 'Release state changed. Refresh and try again.'; end if;
+  if action='cancel' and c.scheduled_at is not null then
+    if c.claimed_by is null then
+      delete from service_passport.custody where equipment_id=target;
+    else
+      update service_passport.custody set scheduled_at=null,scheduled_by=null where equipment_id=target;
+    end if;
+    return jsonb_build_object('state','active');
+  end if;
+  if action is null or action not in ('schedule','release') or approved is not true
+     or (e.customer_id is not null and customer_approved is not true) then
+    raise exception 'Confirm permission to release this service history';
+  end if;
+  if right(btrim(e.serial_number),4) !~ '^[a-zA-Z0-9]{4}$' then
+    raise exception 'The serial must end in four letters or digits';
+  end if;
+  if action='schedule' and (due is null or due<=clock_timestamp() or not isfinite(due)) then
+    raise exception 'Select a future release time';
+  end if;
+  started := case when c.claimed_by is not null then c.tracked_since else since_time end;
+  if started is null or started>clock_timestamp() or not isfinite(started) then
+    raise exception 'Confirm the date the tag was placed';
+  end if;
+  select old_hours into initial_hours from public.equipment_working_hours_history
+    where equipment_id=target and created_at>=started order by created_at limit 1;
+  -- A current reading is not evidence of the reading on the placement date.
+  if not found then
+    select new_hours into initial_hours from public.equipment_working_hours_history
+    where equipment_id=target and created_at<=started order by created_at desc limit 1;
+  end if;
+  insert into service_passport.custody(equipment_id,tag_id,organization_id,tracked_since,start_hours,
+      scheduled_at,scheduled_by,reviewed_serial,reviewed_make,reviewed_model,reviewed_customer,show_shop)
+    values (target,coalesce(c.tag_id,target),org,started,initial_hours,
+      case when action='release' then clock_timestamp() else due end,auth.uid(),
+      e.serial_number,e.manufacturer,e.model,e.customer_id,coalesce(badge,false))
+    on conflict(equipment_id) do update set scheduled_at=excluded.scheduled_at,scheduled_by=excluded.scheduled_by,
+      tracked_since=excluded.tracked_since,
+      start_hours=case when c.claimed_by is null then excluded.start_hours else c.start_hours end,
+      reviewed_serial=e.serial_number,reviewed_make=e.manufacturer,reviewed_model=e.model,
+      reviewed_customer=e.customer_id,show_shop=excluded.show_shop;
+  if action='release' then perform service_passport.finish_release(target); end if;
+  return jsonb_build_object('state',case when action='release' then 'archived' else 'scheduled' end);
+end $_$;
+
+
+ALTER FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "org" "uuid", "action" "text", "due" timestamp with time zone, "since_time" timestamp with time zone, "approved" boolean, "customer_approved" boolean, "badge" boolean, "expected_due" timestamp with time zone) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."notify_admins"("org" "uuid", "equipment" "uuid", "heading" "text", "body" "text") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  insert into public.notifications(organization_id,user_id,type,title,message,data)
+  select org, m.user_id, 'general', heading, body,
+    jsonb_build_object('equipment_id',equipment,'organization_id',org, 'url','/dashboard/equipment/'||equipment)
+  from public.organization_members m
+  where m.organization_id=org and m.role in ('owner','admin') and m.status='active'
+$$;
+
+
+ALTER FUNCTION "service_passport"."notify_admins"("org" "uuid", "equipment" "uuid", "heading" "text", "body" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."protect_sticker_alias"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  c service_passport.custody;
+begin
+  if tg_op <> 'DELETE' then
+    if tg_op='UPDATE' and old.id=new.id then return new; end if;
+    if exists (select 1 from service_passport.custody where equipment_id=new.id) then
+      raise exception 'This identifier is reserved for an existing sticker';
+    end if;
+    return new;
+  end if;
+
+  select * into c from service_passport.custody where equipment_id=old.id for update;
+  if not found then return old; end if;
+
+  -- A direct equipment delete cannot break a sticker or destroy an archive.
+  -- On an organization cascade the parent row has already been deleted.
+  if exists (select 1 from public.organizations where id=old.organization_id) then
+    raise exception 'This equipment has a scheduled, claimed or released tag' using errcode='23503';
+  end if;
+  if c.released_at is not null then
+    update service_passport.custody set reviewed_customer=null where equipment_id=old.id;
+  elsif c.claimed_by is null then
+    -- A first release was only scheduled. No history was ever published.
+    delete from service_passport.custody where equipment_id=old.id;
+  else
+    -- Keep only the alias and claim audit. No implicit release of private work.
+    update service_passport.custody set abandoned_at=clock_timestamp(),
+      scheduled_at=null, scheduled_by=null, reviewed_customer=null, reviewed_serial=null,
+      reviewed_make=null, reviewed_model=null, show_shop=false
+    where equipment_id=old.id;
+  end if;
+  return old;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."protect_sticker_alias"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."request_equipment_access"("sticker" "uuid", "requested_role" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  e public.equipment;
+  email_address text;
+begin
+  if auth.uid() is null or requested_role is null or requested_role not in ('viewer','requestor') then
+    raise exception 'Sign in and choose an access level' using errcode='42501';
+  end if;
+  select email into email_address from auth.users where id=auth.uid() and email_confirmed_at is not null;
+  if email_address is null then raise exception 'Verify your account email first'; end if;
+  select * into e from public.equipment where id=coalesce((
+    select current_record.equipment_id from service_passport.custody original join service_passport.custody current_record
+      on current_record.tag_id=original.tag_id and current_record.released_at is null
+      and current_record.abandoned_at is null
+    where original.equipment_id=sticker),sticker);
+  if e.id is null or exists (select 1 from service_passport.custody c where c.equipment_id=e.id
+      and (c.released_at is not null or c.scheduled_at<=clock_timestamp())) then return; end if;
+  insert into service_passport.requests(user_id,equipment_id) values(auth.uid(),e.id)
+    on conflict(user_id,equipment_id) do update set requested_at=now()
+      where service_passport.requests.requested_at<=now()-interval '1 day';
+  if found then
+    perform service_passport.notify_admins(e.organization_id,e.id,'Equipment access requested',
+      format('%s requested %s access to %s. Verify their identity and invite them to the assigned team.',email_address,requested_role,e.name));
+  end if;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."request_equipment_access"("sticker" "uuid", "requested_role" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."resolve_service_tag"("sticker" "uuid", "suffix" "text", "history_only" boolean) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  tag uuid;
+  c service_passport.custody;
+  e public.equipment;
+  unclaimed boolean;
+  proof uuid;
+  recent boolean;
+begin
+  select coalesce((select tag_id from service_passport.custody where equipment_id=sticker),sticker) into tag;
+  select * into c from service_passport.custody where tag_id=tag and released_at is null and abandoned_at is null;
+  if c.scheduled_at<=clock_timestamp() then
+    perform service_passport.finish_release(c.equipment_id);
+    select * into c from service_passport.custody where tag_id=tag and released_at is null and abandoned_at is null;
+  end if;
+  select * into e from public.equipment where id=coalesce(c.equipment_id,tag);
+  unclaimed := c.equipment_id is null and exists (select 1 from service_passport.custody where tag_id=tag);
+  if not unclaimed and (not coalesce(history_only,false) or c.claimed_by is null) then
+    if auth.uid() is not null and e.id is not null and service_passport.service_tag_team_access(e.organization_id,e.team_id,e.id) then
+      return jsonb_build_object('state','tracked','equipmentId',e.id,'organizationId',e.organization_id);
+    end if;
+    return jsonb_build_object('state','private');
+  end if;
+  if suffix is null then return jsonb_build_object('state','locked'); end if;
+  select * into strict c from service_passport.custody where tag_id=tag and released_at is not null
+    order by released_at desc limit 1 for update;
+  recent := coalesce(c.attempts_since>clock_timestamp()-interval '15 minutes',false);
+  if recent and c.failed_attempts>=5 then return jsonb_build_object('state','limited'); end if;
+  if length(suffix)<>4 or upper(suffix)<>upper(right(btrim(c.reviewed_serial),4)) then
+    update service_passport.custody set
+      failed_attempts=case when recent then failed_attempts+1 else 1 end,
+      attempts_since=case when recent then attempts_since else clock_timestamp() end
+    where equipment_id=c.equipment_id;
+    return jsonb_build_object('state',case when recent and c.failed_attempts>=4 then 'limited' else 'invalid' end);
+  end if;
+  if unclaimed and auth.uid() is not null then
+    insert into service_passport.verifications(user_id,equipment_id,expires_at)
+    values(auth.uid(),c.equipment_id,clock_timestamp()+interval '15 minutes')
+    on conflict(user_id,equipment_id) do update set token=gen_random_uuid(),expires_at=excluded.expires_at
+    returning token into proof;
+  end if;
+  return jsonb_build_object('state','verified','claimable',unclaimed,'proof',proof,'chapters',
+    (select jsonb_agg(chapter order by released_at) from service_passport.custody
+     where tag_id=tag and released_at<=c.released_at));
+end $$;
+
+
+ALTER FUNCTION "service_passport"."resolve_service_tag"("sticker" "uuid", "suffix" "text", "history_only" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."run_due_releases"() RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare r record;
+begin
+  for r in select equipment_id from service_passport.custody
+           where scheduled_at<=now() order by scheduled_at limit 100 for update skip locked
+  loop
+    begin
+      perform service_passport.finish_release(r.equipment_id);
+    exception when others then
+      raise warning 'Scheduled service release failed for % [%]',r.equipment_id,sqlstate;
+    end;
+  end loop;
+  delete from service_passport.verifications where expires_at<now();
+  delete from service_passport.requests where requested_at<now()-interval '1 day';
+end $$;
+
+
+ALTER FUNCTION "service_passport"."run_due_releases"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "service_passport"."service_tag_team_access"("org" "uuid", "team" "uuid", "equipment" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.is_org_operational_admin(auth.uid(), org)
+    or (public.is_org_member(auth.uid(), org)
+      and exists (select 1 from public.team_members m join public.teams t on t.id=m.team_id
+                  where m.user_id=auth.uid() and t.organization_id=org and t.id=team)
+      and service_passport.is_live_equipment(equipment))
+$$;
+
+
+ALTER FUNCTION "service_passport"."service_tag_team_access"("org" "uuid", "team" "uuid", "equipment" "uuid") OWNER TO "postgres";
 
 
 CREATE FOREIGN DATA WRAPPER "stripe_wrapper" HANDLER "extensions"."stripe_fdw_handler" VALIDATOR "extensions"."stripe_fdw_validator";
@@ -19521,6 +20040,56 @@ COMMENT ON TABLE "public"."workspace_personal_org_merge_requests" IS 'Tracks pen
 
 
 
+CREATE TABLE IF NOT EXISTS "service_passport"."custody" (
+    "equipment_id" "uuid" NOT NULL,
+    "tag_id" "uuid" NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "tracked_since" timestamp with time zone NOT NULL,
+    "start_hours" numeric,
+    "claimed_by" "uuid",
+    "acknowledged_at" timestamp with time zone,
+    "scheduled_at" timestamp with time zone,
+    "scheduled_by" "uuid",
+    "reviewed_serial" "text",
+    "reviewed_make" "text",
+    "reviewed_model" "text",
+    "reviewed_customer" "uuid",
+    "show_shop" boolean DEFAULT false NOT NULL,
+    "released_at" timestamp with time zone,
+    "chapter" "jsonb",
+    "failed_attempts" integer DEFAULT 0 NOT NULL,
+    "attempts_since" timestamp with time zone,
+    "abandoned_at" timestamp with time zone,
+    CONSTRAINT "abandoned_tag_unpublished" CHECK ((("abandoned_at" IS NULL) OR (("scheduled_at" IS NULL) AND ("released_at" IS NULL) AND ("claimed_by" IS NOT NULL)))),
+    CONSTRAINT "custody_check" CHECK ((("released_at" IS NULL) = ("chapter" IS NULL))),
+    CONSTRAINT "custody_check1" CHECK ((("claimed_by" IS NULL) = ("acknowledged_at" IS NULL)))
+);
+
+
+ALTER TABLE "service_passport"."custody" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "service_passport"."requests" (
+    "user_id" "uuid" NOT NULL,
+    "equipment_id" "uuid" NOT NULL,
+    "requested_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "service_passport"."requests" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "service_passport"."verifications" (
+    "user_id" "uuid" NOT NULL,
+    "equipment_id" "uuid" NOT NULL,
+    "token" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE "service_passport"."verifications" OWNER TO "postgres";
+
+
 ALTER TABLE ONLY "public"."audit_log"
     ADD CONSTRAINT "audit_log_pkey" PRIMARY KEY ("id");
 
@@ -20028,6 +20597,21 @@ ALTER TABLE ONLY "public"."workspace_domains"
 
 ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
     ADD CONSTRAINT "workspace_personal_org_merge_requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "service_passport"."custody"
+    ADD CONSTRAINT "custody_pkey" PRIMARY KEY ("equipment_id");
+
+
+
+ALTER TABLE ONLY "service_passport"."requests"
+    ADD CONSTRAINT "requests_pkey" PRIMARY KEY ("user_id", "equipment_id");
+
+
+
+ALTER TABLE ONLY "service_passport"."verifications"
+    ADD CONSTRAINT "verifications_pkey" PRIMARY KEY ("user_id", "equipment_id");
 
 
 
@@ -21011,6 +21595,18 @@ CREATE UNIQUE INDEX "workspace_merge_unique_pending" ON "public"."workspace_pers
 
 
 
+CREATE INDEX "due_releases" ON "service_passport"."custody" USING "btree" ("scheduled_at") WHERE ("scheduled_at" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "one_active_custodian" ON "service_passport"."custody" USING "btree" ("tag_id") WHERE (("released_at" IS NULL) AND ("abandoned_at" IS NULL));
+
+
+
+CREATE INDEX "passport_chapters" ON "service_passport"."custody" USING "btree" ("tag_id", "released_at" DESC);
+
+
+
 CREATE OR REPLACE TRIGGER "audit_equipment_trigger" AFTER INSERT OR DELETE OR UPDATE ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."audit_equipment_changes"();
 
 
@@ -21048,6 +21644,14 @@ CREATE OR REPLACE TRIGGER "broadcast_notification_trigger" AFTER INSERT ON "publ
 
 
 COMMENT ON TRIGGER "broadcast_notification_trigger" ON "public"."notifications" IS 'Broadcasts a real-time signal to the target user when a notification is created.';
+
+
+
+CREATE OR REPLACE TRIGGER "check_service_custody" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_order_equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_new_work"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_service_custody" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_new_work"();
 
 
 
@@ -21144,6 +21748,14 @@ CREATE OR REPLACE TRIGGER "pm_status_change_trigger" AFTER UPDATE ON "public"."p
 
 
 CREATE OR REPLACE TRIGGER "prevent_invoice_details_reassignment" BEFORE UPDATE ON "public"."work_order_invoice_details" FOR EACH ROW EXECUTE FUNCTION "public"."prevent_invoice_details_reassignment"();
+
+
+
+CREATE OR REPLACE TRIGGER "protect_service_tag" BEFORE UPDATE ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_equipment"();
+
+
+
+CREATE OR REPLACE TRIGGER "protect_sticker_alias" BEFORE INSERT OR DELETE OR UPDATE OF "id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."protect_sticker_alias"();
 
 
 
@@ -22286,6 +22898,16 @@ ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
 
 
 
+ALTER TABLE ONLY "service_passport"."requests"
+    ADD CONSTRAINT "requests_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "service_passport"."verifications"
+    ADD CONSTRAINT "verifications_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "service_passport"."custody"("equipment_id");
+
+
+
 CREATE POLICY "Admins can delete work orders" ON "public"."work_orders" FOR DELETE USING (("organization_id" IN ( SELECT "organization_members"."organization_id"
    FROM "public"."organization_members"
   WHERE (("organization_members"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("organization_members"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("organization_members"."status" = 'active'::"text")))));
@@ -22633,14 +23255,18 @@ CREATE POLICY "equipment_part_compatibility_update" ON "public"."equipment_part_
 
 
 
-CREATE POLICY "equipment_select" ON "public"."equipment" FOR SELECT USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "equipment_select" ON "public"."equipment" FOR SELECT USING ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id"));
 
 
 
 ALTER TABLE "public"."equipment_status_history" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "equipment_update" ON "public"."equipment" FOR UPDATE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "equipment_update" ON "public"."equipment" FOR UPDATE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
+   FROM "public"."team_members" "tm"
+  WHERE (("tm"."team_id" = "equipment"."team_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"])))))))) WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
+   FROM "public"."team_members" "tm"
+  WHERE (("tm"."team_id" = "equipment"."team_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"]))))))));
 
 
 
@@ -23342,7 +23968,9 @@ CREATE POLICY "preventative_maintenance_insert_consolidated" ON "public"."preven
 
 
 
-CREATE POLICY "preventative_maintenance_select_consolidated" ON "public"."preventative_maintenance" FOR SELECT USING ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "preventative_maintenance_select_consolidated" ON "public"."preventative_maintenance" FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM "public"."equipment" "e"
+  WHERE (("e"."id" = "preventative_maintenance"."equipment_id") AND ("e"."organization_id" = "preventative_maintenance"."organization_id")))));
 
 
 
@@ -23871,7 +24499,9 @@ CREATE POLICY "work_orders_insert_consolidated" ON "public"."work_orders" FOR IN
 
 
 
-CREATE POLICY "work_orders_select_consolidated" ON "public"."work_orders" FOR SELECT USING ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "work_orders_select_consolidated" ON "public"."work_orders" FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM "public"."equipment" "e"
+  WHERE (("e"."id" = "work_orders"."equipment_id") AND ("e"."organization_id" = "work_orders"."organization_id")))));
 
 
 
@@ -23909,13 +24539,18 @@ CREATE POLICY "workspace_merge_requests_service_update" ON "public"."workspace_p
 ALTER TABLE "public"."workspace_personal_org_merge_requests" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "service_passport"."custody" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "service_passport"."requests" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "service_passport"."verifications" ENABLE ROW LEVEL SECURITY;
+
+
 
 
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
-
-
-
-
 
 
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."organization_members";
@@ -23943,21 +24578,8 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+GRANT USAGE ON SCHEMA "service_passport" TO "anon";
+GRANT USAGE ON SCHEMA "service_passport" TO "authenticated";
 
 
 
@@ -24618,6 +25240,12 @@ GRANT ALL ON FUNCTION "public"."claim_quickbooks_invoice_status_events"("p_batch
 
 
 
+REVOKE ALL ON FUNCTION "public"."claim_service_tag"("p_tag" "uuid", "p_org" "uuid", "p_proof" "uuid", "p_accepted" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."claim_service_tag"("p_tag" "uuid", "p_org" "uuid", "p_proof" "uuid", "p_accepted" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "public"."claim_service_tag"("p_tag" "uuid", "p_org" "uuid", "p_proof" "uuid", "p_accepted" boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."cleanup_expired_export_results"("p_retention_days" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cleanup_expired_export_results"("p_retention_days" integer) TO "service_role";
 
@@ -24894,9 +25522,9 @@ GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "
 
 
 
-REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "service_role";
-GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "authenticated";
 
 
 
@@ -25418,6 +26046,12 @@ GRANT ALL ON FUNCTION "public"."log_work_order_status_change"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."migrate_personal_org_to_workspace_for_user"("p_workspace_org_id" "uuid", "p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."migrate_personal_org_to_workspace_for_user"("p_workspace_org_id" "uuid", "p_user_id" "uuid") TO "service_role";
 
@@ -25606,6 +26240,12 @@ GRANT ALL ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_
 
 
 
+REVOKE ALL ON FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "text") TO "service_role";
+GRANT ALL ON FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "authenticated";
@@ -25634,6 +26274,13 @@ REVOKE ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "te
 GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text", "p_history" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text", "p_history" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text", "p_history" boolean) TO "anon";
+GRANT ALL ON FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text", "p_history" boolean) TO "authenticated";
 
 
 
@@ -25942,6 +26589,57 @@ GRANT ALL ON FUNCTION "public"."validate_work_order_assignee"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "service_passport"."claim_service_tag"("sticker" "uuid", "org" "uuid", "proof" "uuid", "accepted" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "service_passport"."claim_service_tag"("sticker" "uuid", "org" "uuid", "proof" "uuid", "accepted" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."finish_release"("target" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."guard_equipment"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."guard_new_work"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "org" "uuid", "action" "text", "due" timestamp with time zone, "since_time" timestamp with time zone, "approved" boolean, "customer_approved" boolean, "badge" boolean, "expected_due" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "org" "uuid", "action" "text", "due" timestamp with time zone, "since_time" timestamp with time zone, "approved" boolean, "customer_approved" boolean, "badge" boolean, "expected_due" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."notify_admins"("org" "uuid", "equipment" "uuid", "heading" "text", "body" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."protect_sticker_alias"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."request_equipment_access"("sticker" "uuid", "requested_role" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "service_passport"."request_equipment_access"("sticker" "uuid", "requested_role" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."resolve_service_tag"("sticker" "uuid", "suffix" "text", "history_only" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "service_passport"."resolve_service_tag"("sticker" "uuid", "suffix" "text", "history_only" boolean) TO "anon";
+GRANT ALL ON FUNCTION "service_passport"."resolve_service_tag"("sticker" "uuid", "suffix" "text", "history_only" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."run_due_releases"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."service_tag_team_access"("org" "uuid", "team" "uuid", "equipment" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "service_passport"."service_tag_team_access"("org" "uuid", "team" "uuid", "equipment" "uuid") TO "authenticated";
 
 
 

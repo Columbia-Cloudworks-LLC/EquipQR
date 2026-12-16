@@ -2,7 +2,8 @@
   "anonPublicRpc": [
     "get_invitation_by_token_secure",
     "resolve_operator_checkin_by_token",
-    "resolve_quick_form_by_token"
+    "resolve_quick_form_by_token",
+    "resolve_service_tag"
   ],
   "rlsPredicateHelpers": [
     "can_user_manage_quickbooks",
@@ -10,6 +11,7 @@
     "is_org_admin",
     "is_org_member",
     "is_org_operational_admin",
+    "service_tag_team_access",
     "support_grant_is_live",
     "user_is_org_admin",
     "user_is_org_member"
@@ -29,6 +31,7 @@
     "cancel_ownership_transfer",
     "check_admin_permission_safe",
     "check_storage_limit",
+    "claim_service_tag",
     "complete_product_onboarding",
     "convert_work_order_to_historical",
     "count_equipment_matching_pm_rules",
@@ -94,13 +97,16 @@
     "log_equipment_location_change",
     "log_invitation_performance",
     "log_work_order_service_hours",
+    "manage_service_tag",
     "record_work_order_charge",
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
+    "request_equipment_access",
     "request_workspace_personal_org_merge",
     "reserve_slot_for_invitation",
     "resolve_operator_checkin_by_token",
     "resolve_quick_form_by_token",
+    "resolve_service_tag",
     "respond_to_ownership_transfer",
     "respond_to_workspace_personal_org_merge",
     "restore_operator_checklist_template",
@@ -126,6 +132,7 @@
     "can_access_inventory",
     "can_manage_inventory",
     "check_export_rate_limit",
+    "claim_service_tag",
     "count_equipment_matching_pm_rules",
     "count_equipment_matching_rules",
     "get_alternates_for_inventory_item",
@@ -143,6 +150,9 @@
     "is_parts_manager",
     "latest_scans_for_equipment_ids",
     "list_pm_templates",
-    "monitoring_healthcheck"
+    "manage_service_tag",
+    "monitoring_healthcheck",
+    "request_equipment_access",
+    "resolve_service_tag"
   ]
 }
