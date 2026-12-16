@@ -1,7 +1,7 @@
 import { useEffect, useReducer } from 'react';
 import { useWhenPreferenceStorageAllowed } from '@/contexts/CookieConsentContext';
 import { getPreferenceLocalStorage } from '@/lib/cookieConsent';
-import { elapsedMs, pauseClock, readClock, timerEvent, timerKey, writeClock } from '../services/laborClock';
+import { elapsedMs, hasLegacyTimer, pauseClock, readClock, recoverLegacyTimer, timerEvent, timerKey, writeClock } from '../services/laborClock';
 
 export function useWorkTimer(workOrderId?: string, organizationId?: string, userId?: string, enabled = true) {
   const key = timerKey(organizationId, userId, workOrderId);
@@ -31,6 +31,8 @@ export function useWorkTimer(workOrderId?: string, organizationId?: string, user
   return {
     isRunning, displayTime, elapsedSeconds,
     entryId: clock?.id,
+    canRecover: !!key && enabled && !clock && !!workOrderId && hasLegacyTimer(workOrderId),
+    recover: () => enabled && !!workOrderId && recoverLegacyTimer(key, workOrderId),
     inMemory: !!clock && !getPreferenceLocalStorage(key),
     start() {
       if (!key || !enabled) return;

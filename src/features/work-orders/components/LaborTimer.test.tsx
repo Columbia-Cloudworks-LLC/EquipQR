@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { useWorkTimer } from '../hooks/useWorkTimer';
-import { elapsedMs, pauseClock, readClock, timerKey, writeClock } from '../services/laborClock';
+import { elapsedMs, pauseClock, readClock, recoverLegacyTimer, timerKey, writeClock } from '../services/laborClock';
 import { LaborTimer } from './LaborTimer';
 
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrganization: { id: 'org' } }) }));
@@ -22,6 +22,7 @@ describe('Labor timer', () => {
     vi.restoreAllMocks();
     writeClock(key, null);
     localStorage.removeItem(consent);
+    localStorage.removeItem('eqr_work_timer_order');
   });
 
   it('keeps time in memory without consent and isolates it by organization, technician and ticket', () => {
@@ -59,6 +60,40 @@ describe('Labor timer', () => {
     click('Discard');
     click('Discard time');
     expect(readClock(key)).toBeNull();
+  });
+
+  it.each([true, false])('requires confirmation before recovering an older timer (running %s)', running => {
+    localStorage.setItem(consent, 'accepted');
+    vi.spyOn(Date, 'now').mockReturnValue(100000);
+    const legacy = 'eqr_work_timer_order';
+    localStorage.setItem(legacy, JSON.stringify({
+      workOrderId: 'order', startTime: running ? 40000 : 0, accumulatedSeconds: 30, isRunning: running,
+    }));
+    render(<Ticket />);
+    expect(readClock(key)).toBeNull();
+    click('Recover previous timer');
+    click('Leave it');
+    expect(localStorage.getItem(legacy)).not.toBeNull();
+    expect(readClock(key)).toBeNull();
+    click('Recover previous timer');
+    click('I started this timer');
+    expect(readClock(key)).toMatchObject({ elapsedMs: running ? 90000 : 30000, startedAt: null });
+    expect(localStorage.getItem(legacy)).toBeNull();
+    expect(readClock(timerKey('org', 'other', 'order'))).toBeNull();
+    expect(screen.getByRole('button', { name: 'Resume timer' })).toBeVisible();
+  });
+
+  it('ignores a mismatched old ticket and does not replace a live timer', () => {
+    localStorage.setItem(consent, 'accepted');
+    const legacy = 'eqr_work_timer_order';
+    const saved = { workOrderId: 'other', startTime: 0, accumulatedSeconds: 42, isRunning: false };
+    localStorage.setItem(legacy, JSON.stringify(saved));
+    expect(recoverLegacyTimer(key, 'order')).toBe(false);
+    writeClock(key, { id: 'mine', elapsedMs: 3500, startedAt: null });
+    localStorage.setItem(legacy, JSON.stringify({ ...saved, workOrderId: 'order' }));
+    expect(recoverLegacyTimer(key, 'order')).toBe(false);
+    expect(readClock(key)?.id).toBe('mine');
+    localStorage.removeItem(legacy);
   });
 
   it('retains edited hours and the same charge ID across cancel, failure and offline retry', async () => {

@@ -53,3 +53,40 @@ export function pauseClock(key: string) {
   writeClock(key, paused);
   return paused;
 }
+
+// Earlier versions recorded the ticket but no user or organization. A shared
+// browser must never assign that time to whichever user opens the ticket first.
+function legacyTimer(workOrderId: string) {
+  const legacyKey = 'eqr_work_timer_' + workOrderId;
+  const raw = getPreferenceLocalStorage(legacyKey);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (value?.workOrderId !== workOrderId || typeof value.isRunning !== 'boolean' ||
+        !Number.isSafeInteger(value.accumulatedSeconds) || value.accumulatedSeconds < 0 ||
+        (value.isRunning && (!Number.isSafeInteger(value.startTime) || value.startTime <= 0))) return null;
+    const elapsed = value.accumulatedSeconds * 1000 + (value.isRunning ? Math.max(0, Date.now() - value.startTime) : 0);
+    return Number.isSafeInteger(elapsed) && elapsed > 0 ? { legacyKey, elapsed, raw } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasLegacyTimer(workOrderId: string) {
+  return legacyTimer(workOrderId) !== null;
+}
+
+/** Call only after the user confirms ownership. Never replace a scoped clock. */
+export function recoverLegacyTimer(key: string, workOrderId: string) {
+  if (!key || readClock(key) || !key.endsWith(':' + workOrderId)) return false;
+  const previous = legacyTimer(workOrderId);
+  if (!previous) return false;
+  const restored: LaborClock = { id: crypto.randomUUID(), startedAt: null, elapsedMs: previous.elapsed };
+  if (!setPreferenceLocalStorage(key, JSON.stringify(restored))) return false;
+  if (readClock(key)?.id !== restored.id) return false;
+  if (getPreferenceLocalStorage(previous.legacyKey) === previous.raw) {
+    removePreferenceLocalStorage(previous.legacyKey);
+  }
+  window.dispatchEvent(new Event(timerEvent));
+  return true;
+}

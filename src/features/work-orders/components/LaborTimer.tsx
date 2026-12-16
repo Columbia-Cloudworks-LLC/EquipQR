@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Pause, Play, Timer } from 'lucide-react';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { LaborCostDialog } from './LaborCostDialog';
 import { useLaborEntry } from '../hooks/useLaborEntry';
@@ -8,6 +12,7 @@ import type { useWorkTimer } from '../hooks/useWorkTimer';
 type Props = { timer: ReturnType<typeof useWorkTimer>; workOrderId: string; editable: boolean };
 
 export function LaborTimer({ timer, workOrderId, editable }: Props) {
+  const [failedRecovery, setFailedRecovery] = useState(false);
   const [discard, setDiscard] = useState(false);
   const entry = useLaborEntry(workOrderId, timer.reset);
   const { entryId, isRunning, pause } = timer;
@@ -56,6 +61,29 @@ export function LaborTimer({ timer, workOrderId, editable }: Props) {
           )}
         </div>
       </div>
+      {editable && timer.canRecover && (
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="link" size="sm" className="px-0">Recover previous timer</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Did you start this timer?</AlertDialogTitle>
+              <AlertDialogDescription>
+                An older timer on this device matches this work order. It has no technician name.
+                Only recover it if it belongs to you. It will be paused so you can review the hours before logging labor.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Leave it</AlertDialogCancel>
+              <AlertDialogAction onClick={() => setFailedRecovery(!timer.recover())}>I started this timer</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+      {failedRecovery && timer.canRecover && <p role="alert" className="text-sm text-destructive">
+        Could not recover the timer. Check browser storage and try again.
+      </p>}
       {entryId && <p className="mt-2 text-xs text-muted-foreground">
         {editable ? 'Review hours and rate before closing this ticket.' : 'This ticket is locked. Keep this time for your records or discard it.'}
         {timer.inMemory && ' This timer is only in this tab. Save before reloading.'}
