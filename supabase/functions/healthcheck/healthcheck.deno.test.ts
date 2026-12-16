@@ -1,4 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
+import { createClient } from "npm:@supabase/supabase-js@2.45.0";
 import { __testables } from "./index.ts";
 
 // ---------------------------------------------------------------------------
@@ -57,4 +58,48 @@ Deno.test("healthy and unhealthy responses share the same top-level keys", () =>
     .filter((k) => k !== "error_code")
     .sort();
   assertEquals(healthyDbKeys, unhealthyDbKeys);
+});
+
+function testClient(fetch: typeof globalThis.fetch) {
+  return createClient("https://healthcheck.test", "test-key", {
+    global: { fetch },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+Deno.test("runDbCheck requests one health row and accepts a true boolean", async () => {
+  const client = testClient((input, init) => {
+    assertEquals(String(input), "https://healthcheck.test/rest/v1/rpc/monitoring_healthcheck");
+    assertEquals(new Headers(init?.headers).get("accept"), "application/vnd.pgrst.object+json");
+    return Promise.resolve(Response.json({ ok: true, checked_at: new Date().toISOString() }));
+  });
+  const result = await __testables.runDbCheck(client);
+  assertEquals(result.ok, true);
+  assertEquals(result.error_code, undefined);
+});
+
+Deno.test("runDbCheck reports unsuccessful or malformed responses as rpc_failed", async () => {
+  for (const response of [
+    Response.json({ ok: false }),
+    Response.json({ ok: "false" }),
+    Response.json({ message: "unavailable" }, { status: 503 }),
+  ]) {
+    const result = await __testables.runDbCheck(testClient(() => Promise.resolve(response)));
+    assertEquals(result.ok, false);
+    assertEquals(result.error_code, "rpc_failed");
+  }
+});
+
+Deno.test("runDbCheck aborts a stalled PostgREST request and reports timeout", async () => {
+  const client = testClient((_input, init) => {
+    const signal = init?.signal;
+    if (!signal) return Promise.reject(new Error("Missing RPC abort signal"));
+    return new Promise<Response>((_resolve, reject) => {
+      signal.throwIfAborted();
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+  const result = await __testables.runDbCheck(client, 25);
+  assertEquals(result.ok, false);
+  assertEquals(result.error_code, "timeout");
 });

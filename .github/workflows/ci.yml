@@ -191,6 +191,9 @@ jobs:
         bash dev/linux/install-deno.sh
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+    - name: Type check Edge Function entry points
+      run: npm run type-check:edge
+
     - name: Run Edge Function Deno tests
       run: npm run test:edge
 

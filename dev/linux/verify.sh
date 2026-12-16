@@ -9,6 +9,7 @@ npm run verify:docs-index
 npm run verify:root-layout
 npm run lint:all
 npm run type-check
+npm run type-check:edge
 npm run test:ci
 npm run build
 npm run verify:spa-routing

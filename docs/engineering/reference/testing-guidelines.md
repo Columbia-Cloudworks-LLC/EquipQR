@@ -37,7 +37,9 @@ As the product and test suite scale:
 
 Shared Vitest harness (setup, fixtures, mocks, journey renderers) lives at repo-root **`vitest/`** and is imported as `@vitest-harness/...`. The harness folder is not a place for product suites.
 
-Playwright end-to-end specs stay under `e2e/` (separate from Vitest). Deno edge tests use `*.deno.test.ts` next to edge modules; `npm run test:edge` runs all of them and CI runs it in the `Edge Function & Script Tests` job of `ci.yml`.
+Playwright end-to-end specs stay under `e2e/` (separate from Vitest).
+
+Run `npm run type-check:edge` to check all Edge Function entry points, including handlers without tests. The command allows Deno to import the existing SheetJS, esm.sh and JSR dependencies. Run `npm run test:edge` to execute the `*.deno.test.ts` files next to the modules. The `Edge Function & Script Tests` job in `ci.yml` runs both commands.
 
 ## Test infrastructure
 

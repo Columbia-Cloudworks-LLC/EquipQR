@@ -32,33 +32,37 @@ function buildHealthResponse(dbCheck: DbCheck): HealthResponse {
   };
 }
 
-async function runDbCheck(): Promise<DbCheck> {
-  const supabase = createAdminSupabaseClient();
-
+async function runDbCheck(
+  supabase = createAdminSupabaseClient(),
+  timeoutMs = RPC_TIMEOUT_MS,
+): Promise<DbCheck> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const start = performance.now();
   try {
-    const { data, error } = await supabase
-      .rpc("monitoring_healthcheck", {}, { signal: controller.signal })
-      .single();
+    const { data } = await supabase
+      .rpc("monitoring_healthcheck")
+      .abortSignal(controller.signal)
+      .single<{ ok: boolean }>()
+      .throwOnError();
 
     const latency_ms = Math.round(performance.now() - start);
 
-    if (error || !data?.ok) {
-      console.error("[HEALTHCHECK] RPC error:", error?.message ?? "no data");
+    if (data?.ok !== true) {
+      console.error("[HEALTHCHECK] RPC returned no healthy result");
       return { ok: false, latency_ms, error_code: "rpc_failed" };
     }
 
     return { ok: true, latency_ms };
   } catch (err: unknown) {
     const latency_ms = Math.round(performance.now() - start);
-    const isAbort =
-      err instanceof DOMException && err.name === "AbortError";
-    const code = isAbort ? "timeout" : "rpc_failed";
-    console.error(`[HEALTHCHECK] ${code}:`, isAbort ? "exceeded timeout" : (err as Error)?.message);
-    return { ok: false, latency_ms, error_code: code };
+    if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      console.error("[HEALTHCHECK] timeout: exceeded timeout");
+      return { ok: false, latency_ms, error_code: "timeout" };
+    }
+    console.error("[HEALTHCHECK] rpc_failed:", err instanceof Error ? err.message : "RPC error");
+    return { ok: false, latency_ms, error_code: "rpc_failed" };
   } finally {
     clearTimeout(timer);
   }

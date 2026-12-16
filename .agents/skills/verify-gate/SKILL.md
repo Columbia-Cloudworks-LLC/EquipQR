@@ -38,7 +38,7 @@ npm test -- src/path/to/file.test.ts
 ### 3. Supabase Edge Functions (Deno)
 ```bash
 # Type-check edge function entrypoints
-deno check --config supabase/functions/deno.json supabase/functions/*/index.ts
+npm run type-check:edge
 
 # Run Edge Function tests (every *.deno.test.ts; CI runs the same script)
 npm run test:edge

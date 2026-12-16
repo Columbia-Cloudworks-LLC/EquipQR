@@ -29,6 +29,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Inventory scans** — When a part matches another organization, the scanner shows its name for both single and multiple matches.
+
 - **Equipment demo** — Returning visitors see the updated EX-014 record. Scan or tap the sample tag to try the repair ticket.
 
 - **Data entry** — Clear and retype hours, prices and stock quantities without the previous digit snapping back. Labor and cost fields accept a decimal point or comma.

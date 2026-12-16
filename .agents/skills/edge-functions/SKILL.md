@@ -81,7 +81,7 @@ Run tests from the repository root:
 
 ```bash
 # Type check edge function entrypoints
-deno check --config supabase/functions/deno.json supabase/functions/*/index.ts
+npm run type-check:edge
 
 # Run tests for a specific function
 deno test --config supabase/functions/deno.json --allow-env --allow-net supabase/functions/quickbooks-export-invoice/
