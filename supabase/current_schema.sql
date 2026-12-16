@@ -17167,13 +17167,16 @@ begin
   end if;
   select tag_id into tag from service_passport.custody where equipment_id=sticker;
   perform pg_advisory_xact_lock(hashtextextended(tag::text,0));
-  select * into last_record from service_passport.custody where tag_id=tag order by released_at desc nulls first limit 1 for update;
+  select * into last_record from service_passport.custody where tag_id=tag and abandoned_at is null
+    order by released_at desc nulls first limit 1 for update;
   if last_record.released_at is null or last_record.organization_id=org then
     raise exception 'This tag is unavailable to this organization';
   end if;
   delete from service_passport.verifications where equipment_id=last_record.equipment_id
     and user_id=auth.uid() and token=proof and expires_at>clock_timestamp();
   if not found then raise exception 'Verify the serial again' using errcode='42501'; end if;
+  -- Invalidate other approvals from before this claim, including on later abandonment.
+  delete from service_passport.verifications where equipment_id=last_record.equipment_id;
   hours := (last_record.chapter->>'endHours')::numeric;
   insert into public.equipment(organization_id,name,manufacturer,model,serial_number,working_hours,location,installation_date)
     values(org,concat_ws(' ',last_record.reviewed_make,last_record.reviewed_model),last_record.reviewed_make,
@@ -17280,9 +17283,12 @@ begin
   if (c.released_at is not null and (new.team_id is distinct from old.team_id or new.working_hours is distinct from old.working_hours))
      or new.organization_id <> old.organization_id or new.id <> old.id
      or (c.acknowledged_at is not null and new.serial_number <> old.serial_number)
-     or ((c.scheduled_at is not null or c.released_at is not null) and
-         row(new.serial_number,new.manufacturer,new.model,new.customer_id)
-          is distinct from row(old.serial_number,old.manufacturer,old.model,old.customer_id))
+     or ((c.scheduled_at is not null or c.released_at is not null) and (
+         row(new.serial_number,new.manufacturer,new.model)
+          is distinct from row(old.serial_number,old.manufacturer,old.model)
+         or (new.customer_id is distinct from old.customer_id and (
+           c.released_at is null or new.customer_id is not null
+           or exists (select 1 from public.customers where id=old.customer_id)))))
      or (c.released_at is not null and new.status <> 'inactive') then
     raise exception 'Cannot change the identity of a scheduled or released tag';
   end if;
@@ -17416,6 +17422,48 @@ $$;
 ALTER FUNCTION "service_passport"."notify_admins"("org" "uuid", "equipment" "uuid", "heading" "text", "body" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "service_passport"."protect_sticker_alias"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  c service_passport.custody;
+begin
+  if tg_op <> 'DELETE' then
+    if tg_op='UPDATE' and old.id=new.id then return new; end if;
+    if exists (select 1 from service_passport.custody where equipment_id=new.id) then
+      raise exception 'This identifier is reserved for an existing sticker';
+    end if;
+    return new;
+  end if;
+
+  select * into c from service_passport.custody where equipment_id=old.id for update;
+  if not found then return old; end if;
+
+  -- A direct equipment delete cannot break a sticker or destroy an archive.
+  -- On an organization cascade the parent row has already been deleted.
+  if exists (select 1 from public.organizations where id=old.organization_id) then
+    raise exception 'This equipment has a scheduled, claimed or released tag' using errcode='23503';
+  end if;
+  if c.released_at is not null then
+    update service_passport.custody set reviewed_customer=null where equipment_id=old.id;
+  elsif c.claimed_by is null then
+    -- A first release was only scheduled. No history was ever published.
+    delete from service_passport.custody where equipment_id=old.id;
+  else
+    -- Keep only the alias and claim audit. No implicit release of private work.
+    update service_passport.custody set abandoned_at=clock_timestamp(),
+      scheduled_at=null, scheduled_by=null, reviewed_customer=null, reviewed_serial=null,
+      reviewed_make=null, reviewed_model=null, show_shop=false
+    where equipment_id=old.id;
+  end if;
+  return old;
+end $$;
+
+
+ALTER FUNCTION "service_passport"."protect_sticker_alias"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "service_passport"."request_equipment_access"("sticker" "uuid", "requested_role" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -17432,6 +17480,7 @@ begin
   select * into e from public.equipment where id=coalesce((
     select current_record.equipment_id from service_passport.custody original join service_passport.custody current_record
       on current_record.tag_id=original.tag_id and current_record.released_at is null
+      and current_record.abandoned_at is null
     where original.equipment_id=sticker),sticker);
   if e.id is null or exists (select 1 from service_passport.custody c where c.equipment_id=e.id
       and (c.released_at is not null or c.scheduled_at<=clock_timestamp())) then return; end if;
@@ -17461,10 +17510,10 @@ declare
   recent boolean;
 begin
   select coalesce((select tag_id from service_passport.custody where equipment_id=sticker),sticker) into tag;
-  select * into c from service_passport.custody where tag_id=tag and released_at is null;
+  select * into c from service_passport.custody where tag_id=tag and released_at is null and abandoned_at is null;
   if c.scheduled_at<=clock_timestamp() then
     perform service_passport.finish_release(c.equipment_id);
-    select * into c from service_passport.custody where tag_id=tag and released_at is null;
+    select * into c from service_passport.custody where tag_id=tag and released_at is null and abandoned_at is null;
   end if;
   select * into e from public.equipment where id=coalesce(c.equipment_id,tag);
   unclaimed := c.equipment_id is null and exists (select 1 from service_passport.custody where tag_id=tag);
@@ -19980,6 +20029,8 @@ CREATE TABLE IF NOT EXISTS "service_passport"."custody" (
     "chapter" "jsonb",
     "failed_attempts" integer DEFAULT 0 NOT NULL,
     "attempts_since" timestamp with time zone,
+    "abandoned_at" timestamp with time zone,
+    CONSTRAINT "abandoned_tag_unpublished" CHECK ((("abandoned_at" IS NULL) OR (("scheduled_at" IS NULL) AND ("released_at" IS NULL) AND ("claimed_by" IS NOT NULL)))),
     CONSTRAINT "custody_check" CHECK ((("released_at" IS NULL) = ("chapter" IS NULL))),
     CONSTRAINT "custody_check1" CHECK ((("claimed_by" IS NULL) = ("acknowledged_at" IS NULL)))
 );
@@ -21518,7 +21569,7 @@ CREATE INDEX "due_releases" ON "service_passport"."custody" USING "btree" ("sche
 
 
 
-CREATE UNIQUE INDEX "one_active_custodian" ON "service_passport"."custody" USING "btree" ("tag_id") WHERE ("released_at" IS NULL);
+CREATE UNIQUE INDEX "one_active_custodian" ON "service_passport"."custody" USING "btree" ("tag_id") WHERE (("released_at" IS NULL) AND ("abandoned_at" IS NULL));
 
 
 
@@ -21671,6 +21722,10 @@ CREATE OR REPLACE TRIGGER "prevent_invoice_details_reassignment" BEFORE UPDATE O
 
 
 CREATE OR REPLACE TRIGGER "protect_service_tag" BEFORE UPDATE ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_equipment"();
+
+
+
+CREATE OR REPLACE TRIGGER "protect_sticker_alias" BEFORE INSERT OR DELETE OR UPDATE OF "id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."protect_sticker_alias"();
 
 
 
@@ -22810,11 +22865,6 @@ ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
 
 ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
     ADD CONSTRAINT "workspace_personal_org_merge_requests_workspace_org_id_fkey" FOREIGN KEY ("workspace_org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-
-
-
-ALTER TABLE ONLY "service_passport"."custody"
-    ADD CONSTRAINT "custody_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE RESTRICT;
 
 
 
@@ -26532,6 +26582,10 @@ GRANT ALL ON FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "
 
 
 REVOKE ALL ON FUNCTION "service_passport"."notify_admins"("org" "uuid", "equipment" "uuid", "heading" "text", "body" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."protect_sticker_alias"() FROM PUBLIC;
 
 
 

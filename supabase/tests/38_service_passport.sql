@@ -123,6 +123,34 @@ set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000001';
 set local role authenticated;
 select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001')->>'state','private','first shop cannot scan into successor');
 reset role;
+-- Removing a current servicing shop must not publish its private chapter.
+savepoint shop_removed_during_service;
+update public.organization_members set role='owner'
+where organization_id='38000000-aaaa-0000-0000-000000000002' and user_id='38000000-0000-0000-0000-000000000003';
+set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000003';
+set local role authenticated;
+select public.manage_service_tag(current_setting('test.claimed')::uuid,'38000000-aaaa-0000-0000-000000000002',
+  'schedule',now()+interval '1 day',null,true);
+select set_config('test.deleted',public.delete_organization('38000000-aaaa-0000-0000-000000000002','Next shop',true)::text,true);
+select is(current_setting('test.deleted')::jsonb->>'success','true','owner may delete a shop with a scheduled claim '||current_setting('test.deleted'));
+reset role;
+select is((select count(*)::int from public.equipment where id=current_setting('test.claimed')::uuid),0,'deleted shop keeps no equipment');
+select ok((select abandoned_at is not null and scheduled_at is null and chapter is null
+           from service_passport.custody where equipment_id=current_setting('test.claimed')::uuid),'an abandoned claim never publishes a chapter');
+set local role anon;
+select is(public.resolve_service_tag(current_setting('test.claimed')::uuid,'A7B9')->'chapters',
+  current_setting('test.passport')::jsonb->'chapters','a reprinted sticker still resolves only the original chapter');
+reset role;
+insert into public.organizations(id,name) values ('38000000-aaaa-0000-0000-000000000003','Another shop');
+insert into public.organization_members(user_id,organization_id,role) values
+  ('38000000-0000-0000-0000-000000000003','38000000-aaaa-0000-0000-000000000003','owner');
+set local role authenticated;
+select set_config('test.proof',public.resolve_service_tag(current_setting('test.claimed')::uuid,'A7B9')->>'proof',true);
+select set_config('test.reclaimed',public.claim_service_tag(current_setting('test.claimed')::uuid,'38000000-aaaa-0000-0000-000000000003',current_setting('test.proof')::uuid,true)::text,true);
+select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001')->>'equipmentId',current_setting('test.reclaimed'),'the original tag follows a fresh claim on an abandoned sticker');
+reset role;
+rollback to shop_removed_during_service;
+
 set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000003';
 set local role authenticated;
 select public.manage_service_tag(current_setting('test.claimed')::uuid,'38000000-aaaa-0000-0000-000000000002','release',null,null,true,false,true);
@@ -145,5 +173,29 @@ select is((select customer_id from public.equipment where id='38000000-cccc-0000
   null::uuid,'active machines follow customer changes');
 select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000001'),
   '38000000-ffff-0000-0000-000000000001'::uuid,'the archived customer remains unchanged');
+-- An archive cannot be removed directly. A forced shop deletion may remove
+-- private records without cancelling previously published chapters.
+select throws_ok($$delete from public.equipment where id='38000000-cccc-0000-0000-000000000001'$$,
+  '23503',null,'a standalone equipment deletion cannot destroy the archive');
+-- The existing customers FK requires removing the customer before deleting a shop.
+select throws_ok($$update public.equipment set customer_id=null where id='38000000-cccc-0000-0000-000000000001'$$,
+  'P0001',null,'a live customer cannot be silently detached from an archive');
+delete from public.customers where id='38000000-ffff-0000-0000-000000000001';
+select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000001'),
+  null::uuid,'customer deletion still clears the archived foreign key');
+set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select public.manage_service_tag('38000000-cccc-0000-0000-000000000002','38000000-aaaa-0000-0000-000000000001',
+  'schedule',now()+interval '1 day',now(),true,true);
+select set_config('test.deleted',public.delete_organization('38000000-aaaa-0000-0000-000000000001','Private shop',true)::text,true);
+select is(current_setting('test.deleted')::jsonb->>'success','true','owner may delete a shop with an archive '||current_setting('test.deleted'));
+reset role;
+select is((select count(*)::int from service_passport.custody where equipment_id='38000000-cccc-0000-0000-000000000002'),0,'unpublished first schedule is cancelled on shop deletion');
+select throws_ok($$insert into public.equipment(id,organization_id,name,manufacturer,model,serial_number,location,installation_date)
+  values ('38000000-cccc-0000-0000-000000000001','38000000-aaaa-0000-0000-000000000002','Different','ACME','ZX','OTHER-0001','Yard',current_date)$$,
+  'P0001','This identifier is reserved for an existing sticker','a deleted equipment ID cannot be reused to impersonate the tag');
+set local role anon;
+select is(jsonb_array_length(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001','A7B9')->'chapters'),2,'published chapters survive shop deletion');
+reset role;
 select * from finish();
 rollback;
