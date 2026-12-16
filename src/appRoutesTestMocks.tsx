@@ -186,6 +186,7 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   Auth: () => <div data-testid="auth-page">Auth</div>,
   DebugAuth: null,
   DebugScanFeedback: null,
+  ReviewEstimate: () => <div>Review estimate</div>,
   RepairShops: () => null,
   PMTemplatesFeature: () => null,
   InventoryManagementFeature: () => null,

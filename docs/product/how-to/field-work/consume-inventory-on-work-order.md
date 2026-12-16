@@ -15,7 +15,7 @@ requirement: "You need permission to edit work order costs and view inventory. P
 You need permission to edit work order costs and view inventory. Parts Consumers see compatible parts first.
 :::
 
-When you record a part on a work order, EquipQR deducts the quantity from stock on hand. EquipQR also adds the unit cost to the work order total, and the cost carries into the invoice.
+When you record a part on a work order, EquipQR deducts the quantity from stock on hand. The charge uses the [parts pricing tiers](../work-orders/estimate-a-repair) that your shop sets. If your shop has no tiers, the charge uses inventory cost. Check the displayed amount before adding the part.
 
 ## Record the part
 

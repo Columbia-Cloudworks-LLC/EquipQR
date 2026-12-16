@@ -100,6 +100,8 @@ const PERSISTABLE_KEY_PREFIXES: ReadonlySet<string> = new Set([
   // Parts are looked up in the field too. Org-scoped like everything above.
   'inventory',
   'inventory-item',
+  // Cache only the price brackets. Ticket estimates, signatures and links stay online.
+  'parts-pricing',
   // The user's own yes/no parts-role answers, which gate the inventory
   // screens. The lists of who holds those roles are not saved.
   'is-parts-manager',

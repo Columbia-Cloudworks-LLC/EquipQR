@@ -16,6 +16,7 @@ This category contains the following guides:
 - [Manage a PM template on an active work order](./manage-pm-template-on-work-order): add, change, or remove a preventative maintenance (PM) checklist.
 - [Submit a work request as a Requestor](./submit-request-as-requestor): scan a machine's QR code and send a request to the right team.
 - [Add follow-up notes as a Requestor](./add-follow-up-notes-as-requestor): attach a purchase order number or more context to a work order.
+- [Estimate a repair and track core credits](./estimate-a-repair) covers parts pricing, customer signatures, and overdue returns.
 - [Export a work order](./export-a-work-order): download a PDF, DOCX, XLSX, or CSV file, or send the work order to Google Drive.
 - [Review work order reports](./read-reports): see throughput, backlog, and overdue work across your teams.
 

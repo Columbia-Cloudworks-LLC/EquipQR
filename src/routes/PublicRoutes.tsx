@@ -35,6 +35,7 @@ import {
   RightToRepair,
   OperatorCheckInPublicPage,
   QuickFormPublicPage,
+  ReviewEstimate,
 } from '@/routes/lazyPublicPages';
 import { shopPages } from '@/lib/shopPages';
 import { LazyRoute } from '@/routes/LazyRoute';
@@ -43,6 +44,7 @@ import { qrRouteFallback } from '@/routes/routerConfig';
 
 export const publicRouteElements = (
   <>
+    <Route path="/estimate" element={<LazyRoute><ReviewEstimate /></LazyRoute>} />
     <Route path="/" element={<SmartLanding />} />
     {shopPages.map(page => (
       <Route key={page.path} path={page.path} element={<LazyRoute><ShopGuide page={page} /></LazyRoute>} />

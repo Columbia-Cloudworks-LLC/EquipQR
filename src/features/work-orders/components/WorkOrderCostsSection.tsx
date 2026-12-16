@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DollarSign } from 'lucide-react';
 import { useWorkOrderCosts } from '@/features/work-orders/hooks/useWorkOrderCosts';
 import { useWorkOrderEquipment } from '@/features/work-orders/hooks/useWorkOrderEquipment';
+import { OrderCommercial } from '../commercial/OrderCommercial';
 import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 
 interface WorkOrderCostsSectionProps {
@@ -76,6 +77,7 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           canEdit={canAddCosts || canEditCosts}
           compactMobile={isMobileField}
         />
+        <OrderCommercial ticket={workOrderId} costs={costs} />
       </CardContent>
     </Card>
   );

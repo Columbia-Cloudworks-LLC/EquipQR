@@ -3,7 +3,10 @@
 -- (validated by dev/validate-security-definer-allowlist-sync.mjs).
 
 BEGIN;
-SELECT plan(25);
+SELECT plan(26);
+
+SELECT ok(has_function_privilege('anon','public.review_estimate(text,text,text,boolean)','EXECUTE'),
+  'anon may review an estimate through its link');
 
 -- 1. Only intentional pre-auth / token RPCs remain callable by anon
 --    (covers INVOKER + DEFINER — not DEFINER-only).
@@ -14,8 +17,8 @@ SELECT is(
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
       AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  4,
-  'exactly four public functions are executable by anon'
+  5,
+  'exactly five public functions are executable by anon'
 );
 
 SELECT is(

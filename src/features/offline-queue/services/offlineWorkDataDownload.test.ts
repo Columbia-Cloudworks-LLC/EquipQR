@@ -75,6 +75,9 @@ import {
   downloadTeamsForOffline,
   downloadWorkOrdersForOffline,
 } from './offlineWorkDataDownload';
+vi.mock('@/features/work-orders/commercial/api', () => ({
+  pricingQuery: (org: string) => ({ queryKey: ['parts-pricing', org], queryFn: async () => [{ from: 0, bps: 2500 }] }),
+}));
 import { offlineSavedKeys } from '@/features/offline-queue/utils/offlineSavedData';
 import { workOrders as workOrderKeys, inventory as inventoryKeys, queryKeys } from '@/lib/queryKeys';
 import { partsRoles } from '@/lib/queryKeys/misc';
@@ -242,6 +245,7 @@ describe('downloadInventoryForOffline', () => {
 
     expect(complete).toBe(true);
     expect(queryClient.getQueryData(offlineSavedKeys.inventoryList(ORG_ID))).toEqual(items);
+    await vi.waitFor(() => expect(queryClient.getQueryData(['parts-pricing', ORG_ID])).toEqual([{ from: 0, bps: 2500 }]));
     expect(queryClient.getQueryData(['inventory-item', ORG_ID, 'item-2'])).toEqual(items[1]);
     expect(queryClient.getQueryData(inventoryKeys.metadata(ORG_ID))).toEqual({ totalCount: 2 });
     // The inventory screens check these before showing anything.
@@ -253,6 +257,7 @@ describe('downloadInventoryForOffline', () => {
     await downloadInventoryForOffline(queryClient, ORG_ID, USER_ID, { isOrgAdmin: true });
 
     expect(queryClient.getQueryData(offlineSavedKeys.inventoryList(ORG_ID))).toEqual(items);
+    await vi.waitFor(() => expect(queryClient.getQueryData(['parts-pricing', ORG_ID])).toEqual([{ from: 0, bps: 2500 }]));
   });
 
   it('counts as done without fetching inventory for a user who cannot open it', async () => {
@@ -261,6 +266,7 @@ describe('downloadInventoryForOffline', () => {
     expect(complete).toBe(true);
     expect(mocks.getInventoryItems).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(offlineSavedKeys.inventoryList(ORG_ID))).toBeUndefined();
+    expect(queryClient.getQueryData(['parts-pricing', ORG_ID])).toBeUndefined();
   });
 
   it('reports failure when the connection drops, so it is tried again', async () => {

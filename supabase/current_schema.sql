@@ -41,6 +41,12 @@ COMMENT ON SCHEMA "public" IS 'EquipQR application schema. SECURITY DEFINER EXEC
 
 
 
+CREATE SCHEMA IF NOT EXISTS "repair_desk";
+
+
+ALTER SCHEMA "repair_desk" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "service_passport";
 
 
@@ -10961,6 +10967,17 @@ $$;
 ALTER FUNCTION "public"."manage_pm_drafts"("p_org" "uuid", "p_action" "text", "p_equipment" "uuid", "p_params" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid" DEFAULT NULL::"uuid", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.manage_repairs(p_org,p_action,p_ticket,p_params)
+$$;
+
+
+ALTER FUNCTION "public"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text" DEFAULT 'status'::"text", "p_due" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_since" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_approved" boolean DEFAULT false, "p_customer_approved" boolean DEFAULT false, "p_badge" boolean DEFAULT false, "p_expected_due" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "jsonb"
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -14978,6 +14995,17 @@ $$;
 ALTER FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text" DEFAULT NULL::"text", "p_signer" "text" DEFAULT NULL::"text", "p_consent" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.review_estimate(p_token,p_decision,p_signer,p_consent)
+$$;
+
+
+ALTER FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -17192,6 +17220,370 @@ ALTER FUNCTION "public"."validate_work_order_assignee"() OWNER TO "postgres";
 
 COMMENT ON FUNCTION "public"."validate_work_order_assignee"() IS 'Trigger function that enforces work order assignee validation rules and syncs team_id from equipment.';
 
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."close_pending"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  update repair_desk.estimates set state='withdrawn',withdrawn_by=auth.uid(),link_hash=null
+    where work_order_id=new.id and state='pending';
+  return new;
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."close_pending"() OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."work_orders" (
+    "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "equipment_id" "uuid" NOT NULL,
+    "title" "text" NOT NULL,
+    "description" "text" NOT NULL,
+    "priority" "public"."work_order_priority" DEFAULT 'medium'::"public"."work_order_priority" NOT NULL,
+    "status" "public"."work_order_status" DEFAULT 'submitted'::"public"."work_order_status" NOT NULL,
+    "assignee_id" "uuid",
+    "created_by" "uuid" NOT NULL,
+    "created_date" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "due_date" timestamp with time zone,
+    "estimated_hours" integer,
+    "completed_date" timestamp with time zone,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "acceptance_date" timestamp with time zone,
+    "has_pm" boolean DEFAULT false NOT NULL,
+    "pm_required" boolean DEFAULT false NOT NULL,
+    "created_by_name" "text",
+    "assignee_name" "text",
+    "is_historical" boolean DEFAULT false NOT NULL,
+    "historical_start_date" timestamp with time zone,
+    "historical_notes" "text",
+    "created_by_admin" "uuid",
+    "equipment_working_hours_at_creation" numeric,
+    "primary_image_id" "uuid",
+    "quickbooks_invoice_id" "text",
+    "quickbooks_invoice_number" "text",
+    "quickbooks_invoice_environment" "text",
+    "quickbooks_realm_id" "text",
+    "invoice_status" "text",
+    "invoice_sent_at" timestamp with time zone,
+    "invoice_paid_at" timestamp with time zone,
+    "invoice_balance_cents" integer,
+    "invoice_due_date" "date",
+    "invoice_last_synced_at" timestamp with time zone,
+    "invoice_sync_error" "text",
+    "due_date_has_time" boolean DEFAULT false NOT NULL,
+    "quickbooks_sync_excluded" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "work_orders_invoice_status_check" CHECK ((("invoice_status" IS NULL) OR ("invoice_status" = ANY (ARRAY['draft'::"text", 'sent'::"text", 'viewed'::"text", 'paid'::"text", 'partially_paid'::"text", 'overdue'::"text", 'voided'::"text"])))),
+    CONSTRAINT "work_orders_quickbooks_invoice_environment_check" CHECK ((("quickbooks_invoice_environment" IS NULL) OR ("quickbooks_invoice_environment" = ANY (ARRAY['sandbox'::"text", 'production'::"text"]))))
+);
+
+
+ALTER TABLE "public"."work_orders" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."work_orders"."equipment_id" IS 'DEPRECATED: Use work_order_equipment join table for equipment associations. This column is maintained for backward compatibility and contains the primary equipment ID. Will be kept in sync via trigger.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."equipment_working_hours_at_creation" IS 'Equipment working hours at the time this work order was created. Used as a historical KPI for maintenance scheduling and equipment usage tracking.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."primary_image_id" IS 'Optional pointer to work_order_images; the first photo uploaded during work order creation is set automatically as the primary visual evidence.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_id" IS 'QuickBooks Invoice.Id mirrored from the latest successful export.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_number" IS 'QuickBooks Invoice.DocNumber mirrored from the latest successful export.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_environment" IS 'QuickBooks environment used for the mirrored invoice: sandbox or production.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."quickbooks_realm_id" IS 'QuickBooks company realm id for the mirrored invoice.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."invoice_status" IS 'Mirrored QBO invoice lifecycle status for Work Order payment visibility.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."invoice_balance_cents" IS 'Mirrored QBO invoice Balance in cents.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."invoice_last_synced_at" IS 'Timestamp when QBO invoice mirror fields were last refreshed.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."invoice_sync_error" IS 'Last non-secret invoice status sync error, cleared on successful sync.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."due_date_has_time" IS 'When false, due_date is a calendar day (all-day). When true, due_date includes a local clock time.';
+
+
+
+COMMENT ON COLUMN "public"."work_orders"."quickbooks_sync_excluded" IS 'When true the work order is a historical/already-billed record: it is hidden from the "not exported" invoice queue and the QuickBooks export function refuses it.';
+
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."issue"("ticket" "public"."work_orders", "payload" "jsonb") RETURNS "text"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  entry jsonb;
+  item text;
+  qty numeric;
+  price integer;
+  amount bigint := 0;
+  details jsonb := '[]';
+  description text := btrim(payload->>'scope');
+  latest repair_desk.estimates;
+  secret text := encode(extensions.gen_random_bytes(32),'hex');
+begin
+  if jsonb_typeof(payload->'scope') is distinct from 'string' or length(description) not between 1 and 1500
+     or jsonb_typeof(payload->'lines') is distinct from 'array'
+     or jsonb_array_length(payload->'lines') not between 1 and 60 then
+    raise exception 'Provide a scope and 1 to 60 items';
+  end if;
+  -- Rebuild every line and compute totals using the same rounding as work_order_costs.
+  for entry in select * from jsonb_array_elements(payload->'lines') loop
+    item := btrim(entry->>'description');
+    if jsonb_typeof(entry->'description') is distinct from 'string' or length(item) not between 1 and 300
+      or jsonb_typeof(entry->'quantity') is distinct from 'number'
+      or jsonb_typeof(entry->'cents') is distinct from 'number' then
+      raise exception 'Invalid estimate item';
+    end if;
+    qty := (entry->>'quantity')::numeric;
+    price := (entry->>'cents')::integer;
+    if qty not between 0.01 and 99999.99 or qty <> round(qty,2) or price not between 0 and 99999999 then
+      raise exception 'Invalid quantity or price';
+    end if;
+    amount := amount + round(qty*price);
+    details := details || jsonb_build_object('description',item,'quantity',qty,'cents',price);
+  end loop;
+  if amount not between 1 and 2147483647 then raise exception 'Invalid estimate total'; end if;
+  select * into latest from repair_desk.estimates where work_order_id=ticket.id
+    order by revision desc limit 1;
+  if (payload->>'revision')::integer is distinct from coalesce(latest.revision,0)
+    or latest.state='pending' and latest.expires_at>now() then
+    raise exception 'Review the latest estimate before issuing a revision';
+  end if;
+  update repair_desk.estimates set link_hash=null,state='withdrawn',withdrawn_by=auth.uid()
+    where work_order_id=ticket.id and state='pending';
+  insert into repair_desk.estimates(organization_id,work_order_id,revision,issued_by,
+    shop,scope,lines,total,link_hash)
+  select ticket.organization_id,ticket.id,coalesce(latest.revision,0)+1,auth.uid(),
+    o.name,description,details,amount,extensions.digest(secret,'sha256')
+    from public.organizations o where o.id=ticket.organization_id;
+  return secret;
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."issue"("ticket" "public"."work_orders", "payload" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  ticket public.work_orders;
+  tiers jsonb;
+  cores jsonb;
+  estimates jsonb;
+  secret text;
+  locked boolean;
+begin
+  if auth.uid() is null then raise exception 'Sign in first'; end if;
+  if p_action='pricing' and public.can_access_inventory(p_org,auth.uid()) then
+    return coalesce((select p.tiers from repair_desk.pricing p where organization_id=p_org),'[]');
+  end if;
+  if public.is_org_admin(auth.uid(),p_org) is not true then raise exception 'Shop administrator required'; end if;
+  if p_action in ('desk','save_pricing') then
+    if p_action='save_pricing' then perform repair_desk.save_pricing(p_org,p_params); end if;
+    select p.tiers into tiers from repair_desk.pricing p where organization_id=p_org;
+  else
+    if p_action='order' then
+      select * into ticket from public.work_orders where id=p_ticket and organization_id=p_org;
+    else
+      select * into ticket from public.work_orders where id=p_ticket and organization_id=p_org for update;
+    end if;
+    if not found then raise exception 'Work order unavailable'; end if;
+    locked := ticket.status in ('completed','cancelled') or exists (
+      select 1 from service_passport.custody c where c.equipment_id=ticket.equipment_id
+        and (c.released_at is not null or c.scheduled_at<=clock_timestamp()));
+    if p_action='issue' then
+      if locked then raise exception 'Work order closed'; end if;
+      secret := repair_desk.issue(ticket,p_params);
+    elsif p_action='withdraw' then
+      update repair_desk.estimates set link_hash=null,state='withdrawn',withdrawn_by=auth.uid()
+        where work_order_id=ticket.id and organization_id=p_org
+          and revision=(p_params->>'revision')::integer and state='pending';
+      if not found then raise exception 'Estimate already closed'; end if;
+    elsif p_action='core' then
+      perform repair_desk.track_core(ticket,p_params);
+    elsif p_action is distinct from 'order' then
+      raise exception 'Unknown action';
+    end if;
+    select jsonb_agg(repair_desk.summary(e) order by revision desc) into estimates
+      from repair_desk.estimates e where work_order_id=ticket.id and organization_id=p_org;
+  end if;
+  select jsonb_agg(jsonb_build_object(
+      'id',c.id,'part',c.part,'vendor',c.vendor,'cents',c.cents,'due',c.due,
+      'stage',c.stage,'changedAt',c.changed_at,'ticket',w.id,'title',w.title)
+      order by c.due,c.id) into cores
+    from repair_desk.cores c join public.work_orders w on w.id=c.work_order_id and w.organization_id=p_org
+    where c.organization_id=p_org and case when ticket.id is null then c.stage<3 else c.work_order_id=ticket.id end;
+  return jsonb_build_object('estimates',coalesce(estimates,'[]'),'cores',coalesce(cores,'[]'),
+    'locked',coalesce(locked,false),'tiers',coalesce(tiers,'[]'),'token',secret);
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  quote repair_desk.estimates;
+begin
+  if p_token is null or p_token !~ '^[a-f0-9]{64}$' then return null; end if;
+  select e.* into quote from repair_desk.estimates e
+    join public.work_orders w on w.id=e.work_order_id and w.organization_id=e.organization_id
+    where e.link_hash=extensions.digest(p_token,'sha256') and e.state='pending'
+      and w.status not in ('completed','cancelled')
+      and not exists (select 1 from service_passport.custody c where c.equipment_id=w.equipment_id
+        and (c.released_at is not null or c.scheduled_at<=clock_timestamp()))
+    for update of e;
+  if not found or quote.expires_at<=clock_timestamp() then return null; end if;
+  if p_decision is not null then
+    if p_decision not in ('approved','declined') or p_consent is not true
+      or p_signer is null or length(btrim(p_signer)) not between 2 and 100
+      or btrim(p_signer) !~ '[^[:space:]]' or p_signer ~ '[[:cntrl:]]' then
+      raise exception 'Enter your name and confirm your decision';
+    end if;
+    update repair_desk.estimates set state=p_decision,decided_at=clock_timestamp(),
+      signer=btrim(p_signer),link_hash=null where id=quote.id returning * into quote;
+  end if;
+  return repair_desk.summary(quote);
+end $_$;
+
+
+ALTER FUNCTION "repair_desk"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."save_pricing"("org" "uuid", "params" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  tier jsonb;
+  floor_cents integer;
+  rate integer;
+  prev integer;
+  result jsonb := '[]';
+begin
+  if jsonb_typeof(params->'tiers') is distinct from 'array' or jsonb_array_length(params->'tiers')>12 then
+    raise exception 'Use up to 12 cost tiers';
+  end if;
+  for tier in select * from jsonb_array_elements(params->'tiers') loop
+    floor_cents := (tier->>'from')::integer;
+    rate := (tier->>'bps')::integer;
+    if floor_cents is null or floor_cents not between 0 and 99999999 or rate is null or rate not between 0 and 100000
+       or (prev is null and floor_cents<>0) or floor_cents<=prev then
+      raise exception 'Use increasing costs starting at zero and markups from 0 to 1000 percent';
+    end if;
+    prev := floor_cents;
+    result := result || jsonb_build_object('from',floor_cents,'bps',rate);
+  end loop;
+  insert into repair_desk.pricing(organization_id,tiers,changed_by) values(org,result,auth.uid())
+    on conflict (organization_id) do update set tiers=excluded.tiers,changed_by=auth.uid();
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."save_pricing"("org" "uuid", "params" "jsonb") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "revision" integer NOT NULL,
+    "shop" "text" NOT NULL,
+    "scope" "text" NOT NULL,
+    "lines" "jsonb" NOT NULL,
+    "total" bigint NOT NULL,
+    "issued_by" "uuid" NOT NULL,
+    "issued_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "expires_at" timestamp with time zone DEFAULT ("now"() + '7 days'::interval) NOT NULL,
+    "link_hash" "bytea",
+    "state" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "signer" "text",
+    "decided_at" timestamp with time zone,
+    "withdrawn_by" "uuid",
+    CONSTRAINT "estimates_state_check" CHECK (("state" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'declined'::"text", 'withdrawn'::"text"]))),
+    CONSTRAINT "estimates_total_check" CHECK (("total" > 0))
+);
+
+
+ALTER TABLE "repair_desk"."estimates" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."summary"("e" "repair_desk"."estimates") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'shop',e.shop,'scope',e.scope,'lines',e.lines,'total',e.total,'revision',e.revision,
+    'state',case when e.state='pending' and e.expires_at<=now() then 'expired' else e.state end,
+    'issuedAt',e.issued_at,'expiresAt',e.expires_at,'decidedAt',e.decided_at,'signer',e.signer)
+$$;
+
+
+ALTER FUNCTION "repair_desk"."summary"("e" "repair_desk"."estimates") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."track_core"("ticket" "public"."work_orders", "params" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  label text := btrim(params->>'part');
+  supplier text := btrim(params->>'vendor');
+  price integer := (params->>'cents')::integer;
+  deadline date := (params->>'due')::date;
+begin
+  if params->>'id' is not null then
+    update repair_desk.cores set stage=(params->>'stage')::integer,
+      changed_at=clock_timestamp(),changed_by=auth.uid()
+      where id=(params->>'id')::uuid and organization_id=ticket.organization_id and work_order_id=ticket.id
+        and changed_at=(params->>'changedAt')::timestamptz
+        and abs(stage-(params->>'stage')::integer)=1;
+    if not found then raise exception 'Check the latest core status'; end if;
+    return;
+  end if;
+  if length(coalesce(label,'')) not between 1 and 160 or length(coalesce(supplier,'')) not between 1 and 120
+     or price is null or price<=0 or deadline is null or not isfinite(deadline) then
+    raise exception 'Enter a part, vendor, positive core charge and due date';
+  end if;
+  insert into repair_desk.cores(organization_id,work_order_id,part,vendor,cents,due,changed_by)
+    values(ticket.organization_id,ticket.id,label,supplier,price,deadline,auth.uid());
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."track_core"("ticket" "public"."work_orders", "params" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "service_passport"."claim_service_tag"("sticker" "uuid", "org" "uuid", "proof" "uuid", "accepted" boolean) RETURNS "uuid"
@@ -20239,105 +20631,6 @@ COMMENT ON COLUMN "public"."work_order_status_history"."changed_by_name" IS 'Den
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."work_orders" (
-    "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
-    "organization_id" "uuid" NOT NULL,
-    "equipment_id" "uuid" NOT NULL,
-    "title" "text" NOT NULL,
-    "description" "text" NOT NULL,
-    "priority" "public"."work_order_priority" DEFAULT 'medium'::"public"."work_order_priority" NOT NULL,
-    "status" "public"."work_order_status" DEFAULT 'submitted'::"public"."work_order_status" NOT NULL,
-    "assignee_id" "uuid",
-    "created_by" "uuid" NOT NULL,
-    "created_date" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "due_date" timestamp with time zone,
-    "estimated_hours" integer,
-    "completed_date" timestamp with time zone,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "acceptance_date" timestamp with time zone,
-    "has_pm" boolean DEFAULT false NOT NULL,
-    "pm_required" boolean DEFAULT false NOT NULL,
-    "created_by_name" "text",
-    "assignee_name" "text",
-    "is_historical" boolean DEFAULT false NOT NULL,
-    "historical_start_date" timestamp with time zone,
-    "historical_notes" "text",
-    "created_by_admin" "uuid",
-    "equipment_working_hours_at_creation" numeric,
-    "primary_image_id" "uuid",
-    "quickbooks_invoice_id" "text",
-    "quickbooks_invoice_number" "text",
-    "quickbooks_invoice_environment" "text",
-    "quickbooks_realm_id" "text",
-    "invoice_status" "text",
-    "invoice_sent_at" timestamp with time zone,
-    "invoice_paid_at" timestamp with time zone,
-    "invoice_balance_cents" integer,
-    "invoice_due_date" "date",
-    "invoice_last_synced_at" timestamp with time zone,
-    "invoice_sync_error" "text",
-    "due_date_has_time" boolean DEFAULT false NOT NULL,
-    "quickbooks_sync_excluded" boolean DEFAULT false NOT NULL,
-    CONSTRAINT "work_orders_invoice_status_check" CHECK ((("invoice_status" IS NULL) OR ("invoice_status" = ANY (ARRAY['draft'::"text", 'sent'::"text", 'viewed'::"text", 'paid'::"text", 'partially_paid'::"text", 'overdue'::"text", 'voided'::"text"])))),
-    CONSTRAINT "work_orders_quickbooks_invoice_environment_check" CHECK ((("quickbooks_invoice_environment" IS NULL) OR ("quickbooks_invoice_environment" = ANY (ARRAY['sandbox'::"text", 'production'::"text"]))))
-);
-
-
-ALTER TABLE "public"."work_orders" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."work_orders"."equipment_id" IS 'DEPRECATED: Use work_order_equipment join table for equipment associations. This column is maintained for backward compatibility and contains the primary equipment ID. Will be kept in sync via trigger.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."equipment_working_hours_at_creation" IS 'Equipment working hours at the time this work order was created. Used as a historical KPI for maintenance scheduling and equipment usage tracking.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."primary_image_id" IS 'Optional pointer to work_order_images; the first photo uploaded during work order creation is set automatically as the primary visual evidence.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_id" IS 'QuickBooks Invoice.Id mirrored from the latest successful export.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_number" IS 'QuickBooks Invoice.DocNumber mirrored from the latest successful export.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."quickbooks_invoice_environment" IS 'QuickBooks environment used for the mirrored invoice: sandbox or production.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."quickbooks_realm_id" IS 'QuickBooks company realm id for the mirrored invoice.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."invoice_status" IS 'Mirrored QBO invoice lifecycle status for Work Order payment visibility.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."invoice_balance_cents" IS 'Mirrored QBO invoice Balance in cents.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."invoice_last_synced_at" IS 'Timestamp when QBO invoice mirror fields were last refreshed.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."invoice_sync_error" IS 'Last non-secret invoice status sync error, cleared on successful sync.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."due_date_has_time" IS 'When false, due_date is a calendar day (all-day). When true, due_date includes a local clock time.';
-
-
-
-COMMENT ON COLUMN "public"."work_orders"."quickbooks_sync_excluded" IS 'When true the work order is a historical/already-billed record: it is hidden from the "not exported" invoice queue and the QuickBooks export function refuses it.';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."workspace_domains" (
     "domain" "text" NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -20371,6 +20664,35 @@ ALTER TABLE "public"."workspace_personal_org_merge_requests" OWNER TO "postgres"
 
 COMMENT ON TABLE "public"."workspace_personal_org_merge_requests" IS 'Tracks pending and completed requests to merge a user''s personal organization into a Workspace organization. Consent-based, per-user only.';
 
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."cores" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "part" "text" NOT NULL,
+    "vendor" "text" NOT NULL,
+    "cents" integer NOT NULL,
+    "due" "date" NOT NULL,
+    "stage" integer DEFAULT 0 NOT NULL,
+    "changed_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    "changed_by" "uuid" NOT NULL,
+    CONSTRAINT "cores_cents_check" CHECK (("cents" > 0)),
+    CONSTRAINT "cores_stage_check" CHECK ((("stage" >= 0) AND ("stage" <= 3)))
+);
+
+
+ALTER TABLE "repair_desk"."cores" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."pricing" (
+    "organization_id" "uuid" NOT NULL,
+    "tiers" "jsonb" NOT NULL,
+    "changed_by" "uuid" NOT NULL
+);
+
+
+ALTER TABLE "repair_desk"."pricing" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "service_passport"."custody" (
@@ -20967,6 +21289,31 @@ ALTER TABLE ONLY "public"."workspace_domains"
 
 ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
     ADD CONSTRAINT "workspace_personal_org_merge_requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."cores"
+    ADD CONSTRAINT "cores_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."estimates"
+    ADD CONSTRAINT "estimates_link_hash_key" UNIQUE ("link_hash");
+
+
+
+ALTER TABLE ONLY "repair_desk"."estimates"
+    ADD CONSTRAINT "estimates_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."estimates"
+    ADD CONSTRAINT "estimates_work_order_id_revision_key" UNIQUE ("work_order_id", "revision");
+
+
+
+ALTER TABLE ONLY "repair_desk"."pricing"
+    ADD CONSTRAINT "pricing_pkey" PRIMARY KEY ("organization_id");
 
 
 
@@ -21980,6 +22327,22 @@ CREATE UNIQUE INDEX "workspace_merge_unique_pending" ON "public"."workspace_pers
 
 
 
+CREATE INDEX "cores_due" ON "repair_desk"."cores" USING "btree" ("organization_id", "due") WHERE ("stage" < 3);
+
+
+
+CREATE INDEX "cores_order" ON "repair_desk"."cores" USING "btree" ("work_order_id");
+
+
+
+CREATE INDEX "estimates_shop" ON "repair_desk"."estimates" USING "btree" ("organization_id");
+
+
+
+CREATE UNIQUE INDEX "one_pending_estimate" ON "repair_desk"."estimates" USING "btree" ("work_order_id") WHERE ("state" = 'pending'::"text");
+
+
+
 CREATE INDEX "due_releases" ON "service_passport"."custody" USING "btree" ("scheduled_at") WHERE ("scheduled_at" IS NOT NULL);
 
 
@@ -22041,6 +22404,10 @@ CREATE OR REPLACE TRIGGER "broadcast_notification_trigger" AFTER INSERT ON "publ
 
 
 COMMENT ON TRIGGER "broadcast_notification_trigger" ON "public"."notifications" IS 'Broadcasts a real-time signal to the target user when a notification is created.';
+
+
+
+CREATE OR REPLACE TRIGGER "cancel_pending_estimate" AFTER UPDATE OF "status" ON "public"."work_orders" FOR EACH ROW WHEN (("new"."status" = ANY (ARRAY['completed'::"public"."work_order_status", 'cancelled'::"public"."work_order_status"]))) EXECUTE FUNCTION "repair_desk"."close_pending"();
 
 
 
@@ -23296,6 +23663,31 @@ ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
 
 ALTER TABLE ONLY "public"."workspace_personal_org_merge_requests"
     ADD CONSTRAINT "workspace_personal_org_merge_requests_workspace_org_id_fkey" FOREIGN KEY ("workspace_org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."cores"
+    ADD CONSTRAINT "cores_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."cores"
+    ADD CONSTRAINT "cores_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."estimates"
+    ADD CONSTRAINT "estimates_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."estimates"
+    ADD CONSTRAINT "estimates_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."pricing"
+    ADD CONSTRAINT "pricing_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -24965,6 +25357,15 @@ CREATE POLICY "workspace_merge_requests_service_update" ON "public"."workspace_p
 ALTER TABLE "public"."workspace_personal_org_merge_requests" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "repair_desk"."cores" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."estimates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."pricing" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "service_passport"."custody" ENABLE ROW LEVEL SECURITY;
 
 
@@ -25007,6 +25408,11 @@ GRANT USAGE ON SCHEMA "public" TO "postgres";
 GRANT USAGE ON SCHEMA "public" TO "anon";
 GRANT USAGE ON SCHEMA "public" TO "authenticated";
 GRANT USAGE ON SCHEMA "public" TO "service_role";
+
+
+
+GRANT USAGE ON SCHEMA "repair_desk" TO "anon";
+GRANT USAGE ON SCHEMA "repair_desk" TO "authenticated";
 
 
 
@@ -26494,6 +26900,12 @@ GRANT ALL ON FUNCTION "public"."manage_pm_drafts"("p_org" "uuid", "p_action" "te
 
 
 
+REVOKE ALL ON FUNCTION "public"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) TO "service_role";
 GRANT ALL ON FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid", "p_action" "text", "p_due" timestamp with time zone, "p_since" timestamp with time zone, "p_approved" boolean, "p_customer_approved" boolean, "p_badge" boolean, "p_expected_due" timestamp with time zone) TO "authenticated";
@@ -26759,6 +27171,13 @@ GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reaso
 REVOKE ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) TO "anon";
 
 
 
@@ -27034,6 +27453,43 @@ GRANT ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_to
 
 REVOKE ALL ON FUNCTION "public"."validate_work_order_assignee"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_work_order_assignee"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."close_pending"() FROM PUBLIC;
+
+
+
+GRANT ALL ON TABLE "public"."work_orders" TO "anon";
+GRANT ALL ON TABLE "public"."work_orders" TO "authenticated";
+GRANT ALL ON TABLE "public"."work_orders" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."issue"("ticket" "public"."work_orders", "payload" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) TO "anon";
+GRANT ALL ON FUNCTION "repair_desk"."review_estimate"("p_token" "text", "p_decision" "text", "p_signer" "text", "p_consent" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."save_pricing"("org" "uuid", "params" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."summary"("e" "repair_desk"."estimates") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."track_core"("ticket" "public"."work_orders", "params" "jsonb") FROM PUBLIC;
 
 
 
@@ -27638,12 +28094,6 @@ GRANT ALL ON TABLE "public"."work_order_notes" TO "service_role";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "anon";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."work_orders" TO "anon";
-GRANT ALL ON TABLE "public"."work_orders" TO "authenticated";
-GRANT ALL ON TABLE "public"."work_orders" TO "service_role";
 
 
 
