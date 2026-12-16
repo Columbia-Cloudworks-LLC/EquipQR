@@ -710,3 +710,20 @@
     font-size: max(16px, 1rem) !important;
   }
 }
+
+/* List controls align even when an action uses the compact variant. */
+.list-toolbar :is(input, button:not([role="switch"])) {
+  min-height: var(--toolbar-target, 2.5rem);
+}
+.list-toolbar button:has(> svg:only-child) {
+  min-width: var(--toolbar-target, 2.5rem);
+}
+@media (pointer: coarse) {
+  .list-toolbar { --toolbar-target: 2.75rem; }
+}
+
+/* The document scrolls on these screens. An overflow:auto ancestor makes
+   sticky controls follow the full height of main instead of the viewport. */
+#main-content:has([data-sticky-workspace]) {
+  overflow: clip visible;
+}

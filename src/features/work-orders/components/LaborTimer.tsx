@@ -25,7 +25,10 @@ export function LaborTimer({ timer, workOrderId, editable }: Props) {
     <section aria-label="Labor timer" className="rounded-lg border bg-card p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Timer className={isRunning ? 'h-5 w-5 text-success' : 'h-5 w-5 text-muted-foreground'} />
+          <Timer
+            className={isRunning ? 'size-5 text-success max-[360px]:hidden' : 'size-5 text-muted-foreground max-[360px]:hidden'}
+            aria-hidden
+          />
           <div>
             <h2 className="text-xs font-medium text-muted-foreground">
               Labor timer{isRunning ? ' · Running' : entryId ? ' · Paused' : ''}
@@ -45,7 +48,7 @@ export function LaborTimer({ timer, workOrderId, editable }: Props) {
               {entryId && <Button size="sm" variant="ghost" onClick={() => { pause(); setDiscard(true); }}>Discard</Button>}
               {editable && (
                 <>
-                  <Button size="sm" variant={entryId ? 'outline' : 'default'} onClick={isRunning ? pause : timer.start}>
+                  <Button size="sm" variant="outline" onClick={isRunning ? pause : timer.start}>
                     {isRunning ? <Pause className="mr-1 h-4 w-4" /> : <Play className="mr-1 h-4 w-4" />}
                     {isRunning ? 'Pause timer' : entryId ? 'Resume timer' : 'Start timer'}
                   </Button>

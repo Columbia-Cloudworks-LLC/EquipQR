@@ -329,7 +329,7 @@ describe('EquipmentCard', () => {
 
       const workOrderButtons = screen.getAllByRole('button', { name: /new work order/i });
       const mobileButton = workOrderButtons.find(
-        (button) => button.classList.contains('h-8') && button.classList.contains('w-8'),
+        (button) => button.classList.contains('h-12') && button.classList.contains('w-12'),
       );
       expect(mobileButton).toBeDefined();
 

@@ -48,8 +48,8 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
           {/* Search */}
           <ToolbarSearchInput
             value={filters.search}
@@ -83,7 +83,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
           {columnPicker}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {showRightControls && (
             <>
               {canImport && (

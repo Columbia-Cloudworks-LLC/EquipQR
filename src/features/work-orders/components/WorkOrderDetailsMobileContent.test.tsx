@@ -115,7 +115,6 @@ function renderMobileContent(
       shouldAutoOpenNoteForm={false}
       openNoteFormTrigger={0}
       openCaptureTrigger={0}
-      showMobileActionFooter={true}
       footerRoleEligible={true}
       syncState={{
         isOnline: true,
@@ -148,7 +147,6 @@ describe('WorkOrderDetailsMobileContent', () => {
   it('enables mobile Start work when the accepted work order has an assignee', () => {
     renderMobileContent({
       workOrder: { ...workOrder, status: 'accepted', assignee_id: 'user-1' },
-      showMobileActionFooter: true,
     });
 
     expect(screen.getByRole('button', { name: /^start work$/i })).toBeEnabled();
@@ -158,27 +156,28 @@ describe('WorkOrderDetailsMobileContent', () => {
   it('disables mobile Start work with guidance when the accepted work order is unassigned', () => {
     renderMobileContent({
       workOrder: { ...workOrder, status: 'accepted', assignee_id: null },
-      showMobileActionFooter: true,
     });
 
     expect(screen.getByRole('button', { name: /^start work$/i })).toBeDisabled();
     expect(screen.getByText('Select an assignee to enable starting work')).toBeInTheDocument();
   });
 
-  it('keeps Next step on the canvas in field mode without capture buttons', () => {
-    renderMobileContent({ showMobileActionFooter: true });
+  it('keeps next step, note, photo, and parts directly reachable in field mode', () => {
+    const onParts = vi.fn();
+    renderMobileContent({ onParts });
 
     expect(screen.getByRole('heading', { name: /next step/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue checklist/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /add note/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^photo$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add note/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^photo$/i })).toBeEnabled();
+    screen.getByRole('button', { name: /^parts$/i }).click();
+    expect(onParts).toHaveBeenCalledTimes(1);
   });
 
   it('shows Reopen work order on a locked completed work order', () => {
     renderMobileContent({
       workOrder: { ...workOrder, status: 'completed' },
       baseCanAddNotes: true,
-      showMobileActionFooter: false,
       footerRoleEligible: false,
     }, { isWorkOrderLocked: true });
 
@@ -193,10 +192,10 @@ describe('WorkOrderDetailsMobileContent', () => {
     expect(screen.getByText('No QuickBooks contacts synced yet.')).toBeInTheDocument();
   });
 
-  it('adds a right-side avoid zone to the Events & Times trigger on mobile', () => {
+  it('lets Events & Times use the full width on mobile', () => {
     renderMobileContent();
 
-    expect(screen.getByRole('button', { name: /events & times/i })).toHaveClass('pr-12');
+    expect(screen.getByRole('button', { name: /events & times/i })).not.toHaveClass('pr-12');
   });
 
   it('hides Customer Contacts from requestors', () => {
@@ -212,7 +211,6 @@ describe('WorkOrderDetailsMobileContent', () => {
       workOrder: { ...workOrder, status: 'submitted' },
       permissionLevels: { isManager: false, isTechnician: false },
       footerRoleEligible: true,
-      showMobileActionFooter: false,
     });
 
     expect(screen.queryByRole('button', { name: /accept work order/i })).not.toBeInTheDocument();

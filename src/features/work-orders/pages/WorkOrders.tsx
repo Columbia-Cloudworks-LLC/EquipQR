@@ -73,6 +73,7 @@ const VALID_SORT_FIELDS: readonly SortField[] = ['created', 'due_date', 'priorit
 const VALID_SORT_DIRECTIONS: readonly SortDirection[] = ['asc', 'desc'];
 
 const WorkOrders = () => {
+  const [showCards, setShowCards] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [createPrefill, setCreatePrefill] = useState<CreateDuePrefill | null>(null);
   const [calendarEpoch, setCalendarEpoch] = useState(0);
@@ -433,25 +434,29 @@ const WorkOrders = () => {
         <PageHeader 
           title="Work Orders" 
           description={accessDescription}
-          meta={getAccessBadge()}
+          meta={isMobile ? undefined : getAccessBadge()}
           hideDescriptionOnMobile={Boolean(accessDescription)}
           inlineMetaOnMobile
+          inlineActions
           actions={
-            !isMobile ? (
+            <>
+              {!isMobile && canDeleteWorkOrders && currentOrganization && (
+                <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />
+              )}
               <Button
                 type="button"
                 data-testid="create-work-order-button"
                 onClick={() => openCreate(null)}
-                className="w-full sm:w-auto"
+                aria-label={isMobile ? 'Create work order' : undefined}
               >
-                <Plus className="mr-2 h-4 w-4" />
-                <span>Create Work Order</span>
+                <Plus aria-hidden />
+                {isMobile ? 'New order' : 'Create Work Order'}
               </Button>
-            ) : undefined
+            </>
           }
         />
 
-        {canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
+        {isMobile && canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
         {canDeleteWorkOrders && currentOrganization && <DraftInbox key={currentOrganization.id} org={currentOrganization.id} />}
 
         {isSingleUserOrg && (
@@ -462,7 +467,7 @@ const WorkOrders = () => {
           />
         )}
 
-        <div className={cn(isMobile && 'space-y-2.5 pb-24', !isMobile && 'space-y-4')}>
+        <div className={cn(isMobile && 'space-y-2.5', !isMobile && 'space-y-4')}>
           <div
             className={
               isMobile
@@ -515,6 +520,8 @@ const WorkOrders = () => {
                 isMobile ? undefined : (
                   <WorkOrdersViewToggle
                     surface={chrome.surface}
+                    showCards={showCards}
+                    onShowCardsChange={setShowCards}
                     onChange={(surface) => {
                       setPreferenceLocalStorage(WORK_ORDERS_VIEW_MODE_KEY, surface);
                       writeChrome({ surface, selectedWorkOrderId: surface === 'list' ? null : selectedWorkOrderId });
@@ -544,6 +551,7 @@ const WorkOrders = () => {
             )}
             {(workOrders.length > 0 || (!isSearchUpdating && !listError && !offlineCoverage)) && (
               <WorkOrdersList
+                showCards={showCards}
                 workOrders={workOrders}
                 onAcceptClick={handleAcceptClick}
                 onStatusUpdate={handleStatusUpdate}
@@ -634,19 +642,6 @@ const WorkOrders = () => {
             />
           )}
         </div>
-
-        {isMobile && (
-          <Button
-            type="button"
-            data-testid="create-work-order-button"
-            size="icon"
-            className="fixed bottom-[78px] right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3"
-            onClick={() => openCreate(null)}
-            aria-label="Create work order"
-          >
-            <Plus className="h-6 w-6" />
-          </Button>
-        )}
 
       {selectedCalendarWorkOrder ? (
         <WorkOrderCalendarPanel

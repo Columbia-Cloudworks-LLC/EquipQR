@@ -50,6 +50,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Changed
 
+- **Work orders** — Review jobs side by side with the queue or switch to cards. On a phone, open **Actions** to add a note, attach a photo or find exports.
+
 - **Sidebar colors** — Choose a personal sidebar color in Settings or follow your organization’s default. The dashboard now uses the same yellow and charcoal palette as the website.
 
 - **Try a repair before signing up** — Walk through a sample equipment repair, compare the $0 plan with paper records, and see how to take your shop data with you.

@@ -602,28 +602,27 @@ const EquipmentQRScan = ({ resolved }: {
         </div>
 
         <Card className="overflow-hidden">
-          {/* Short hero on phones so the primary actions stay above the fold. */}
-          <div className="aspect-[16/6] bg-muted sm:aspect-[16/8]">
-            {heroImageSrc ? (
-              <img
-                src={heroImageSrc}
-                alt={equipment.name}
-                className="h-full w-full object-cover"
-                decoding="async"
-                onError={() => setHeroImageFailed(true)}
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center">
-                <Forklift className="h-12 w-12 text-muted-foreground/60" />
-              </div>
-            )}
-          </div>
-          <CardHeader className="space-y-3">
-            <div>
+          <CardHeader className="flex flex-row items-start gap-3 space-y-0 pb-3">
+            <div className="size-16 shrink-0 overflow-hidden rounded-lg bg-muted sm:size-24">
+              {heroImageSrc ? (
+                <img
+                  src={heroImageSrc}
+                  alt={equipment.name}
+                  className="h-full w-full object-cover"
+                  decoding="async"
+                  onError={() => setHeroImageFailed(true)}
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <Forklift className="size-8 text-muted-foreground/60" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 break-words">
               <p className="text-xs font-medium text-muted-foreground">
                 {organization.name}
               </p>
-              <CardTitle className="mt-1 text-2xl leading-tight">{equipment.name}</CardTitle>
+              <CardTitle className="mt-1 text-xl leading-tight">{equipment.name}</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
                 {equipment.manufacturer} {equipment.model} S/N {equipment.serialNumber}
               </p>
@@ -635,7 +634,7 @@ const EquipmentQRScan = ({ resolved }: {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent className="space-y-3">
             {isOfflineView ? (
               <Alert>
                 <WifiOff className="h-4 w-4" />
@@ -646,14 +645,7 @@ const EquipmentQRScan = ({ resolved }: {
               </Alert>
             ) : null}
             <QrPendingSyncNotice />
-            {quickActions}
-
-            <EquipmentQROpenWorkOrders
-              organizationId={organization.id}
-              equipmentId={equipment.id}
-            />
-
-            <dl className="flex flex-wrap gap-x-10 gap-y-4 border-y py-4 text-sm">
+            <dl className="flex flex-wrap gap-x-5 gap-y-2 border-y py-3 text-sm">
               <div>
                 <dt className="flex items-center gap-2 text-muted-foreground">
                   <MapPin className="h-4 w-4" aria-hidden />
@@ -666,7 +658,7 @@ const EquipmentQRScan = ({ resolved }: {
                   <Clock className="h-4 w-4" aria-hidden />
                   Working Hours
                 </dt>
-                <dd className="mt-1">
+                <dd className="mt-1 font-semibold tabular-nums">
                   {equipment.workingHours == null ? 'Not recorded' : `${equipment.workingHours.toLocaleString()} hours`}
                 </dd>
               </div>
@@ -677,6 +669,13 @@ const EquipmentQRScan = ({ resolved }: {
                 </div>
               )}
             </dl>
+
+            <EquipmentQROpenWorkOrders
+              organizationId={organization.id}
+              equipmentId={equipment.id}
+            />
+
+            {quickActions}
 
             <div className="text-sm" role="status">
               <p className="font-medium">

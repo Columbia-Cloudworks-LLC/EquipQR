@@ -79,7 +79,7 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
 
         {(canDelete && onDeleteClick) || !isTerminal ? (
           <div
-            className="flex items-center justify-end gap-2 mt-3 pt-3 border-t"
+            className="flex flex-wrap items-center justify-end gap-2 mt-3 pt-3 border-t"
             role="group"
             aria-label="Work order actions"
           >

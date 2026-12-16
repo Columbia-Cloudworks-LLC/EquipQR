@@ -623,7 +623,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                             aria-pressed={isActive}
                             onClick={() => setServiceDate(presetDate)}
                             className={cn(
-                              'touch-manipulation rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                              'min-h-9 min-w-9 max-md:min-h-11 pointer-coarse:min-h-11 touch-manipulation rounded-md border px-3 py-1 text-xs font-medium transition-colors',
                               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
                               isActive
                                 ? 'border-primary/40 bg-primary/10 text-primary'

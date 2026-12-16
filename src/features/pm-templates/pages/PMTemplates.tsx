@@ -11,7 +11,6 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Plus, Copy, Edit, Trash2, Wrench, Users, Shield, Globe, Lock, Settings2, Search, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { PMTemplateEquipmentAssignmentMenu } from '@/features/pm-templates/components/PMTemplateEquipmentAssignmentMenu';
 import { PMTemplateRulesDialog } from '@/features/pm-templates/components/PMTemplateRulesDialog';
@@ -283,7 +282,6 @@ const CollapsibleTemplateSection: React.FC<CollapsibleTemplateSectionProps> = ({
 
 const PMTemplates = () => {
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
@@ -307,7 +305,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               Please select an organization to manage PM templates.
             </p>
@@ -322,7 +320,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               You need administrator permissions to access this page.
             </p>
@@ -391,15 +389,14 @@ const PMTemplates = () => {
   
   const showUpgradeMessage = !canCreateCustomTemplates && isAdmin;
 
-  const showMobileFab = isMobile && isAdmin && canCreateCustomTemplates;
 
   return (
     <Page maxWidth="7xl" padding="responsive">
-      <div className={cn('space-y-6', showMobileFab && 'pb-28')}>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
-            <p className="text-muted-foreground mt-1">
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
+            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
               <span className="hidden sm:inline">
                 Manage PM checklist templates and assign them as the default on equipment in bulk.
               </span>
@@ -411,7 +408,7 @@ const PMTemplates = () => {
               onClick={handleCreateTemplate}
               disabled={!canCreateCustomTemplates}
               title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}
-              className="hidden sm:inline-flex"
+              className="shrink-0"
             >
               {!canCreateCustomTemplates && <Lock className="mr-2 h-4 w-4" />}
               <Plus className="mr-2 h-4 w-4" />
@@ -577,22 +574,6 @@ const PMTemplates = () => {
         />
       )}
 
-      {showMobileFab && (
-        <Button
-          type="button"
-          size="icon"
-          onClick={handleCreateTemplate}
-          aria-label="New template"
-          className={cn(
-            'fixed bottom-19.5 right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-            'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-            'motion-reduce:active:scale-100',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-          )}
-        >
-          <Plus className="h-6 w-6" aria-hidden />
-        </Button>
-      )}
       </div>
     </Page>
   );

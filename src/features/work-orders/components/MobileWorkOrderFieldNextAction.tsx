@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Camera,
+  Package,
   MessageSquare,
   Play,
   Ban,
@@ -13,6 +14,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
+import { isTerminalStatus } from '../utils/workOrderHelpers';
+import { getPMActionLabel } from '../utils/pmChecklistStats';
 import { START_WORK_ASSIGNEE_REQUIRED_COPY } from '@/features/work-orders/utils/startWorkActionCopy';
 export interface MobileWorkOrderFieldNextActionProps {
   workOrder: {
@@ -44,8 +47,10 @@ export interface MobileWorkOrderFieldNextActionProps {
   onContinueChecklist: () => void;
   onAddNote: () => void;
   onAddPhoto: () => void;
+  onParts?: () => void;
   onComplete: () => void;
   onRetrySync?: () => void;
+  isActionPending?: boolean;
   hideCaptureActions?: boolean;
 }
 
@@ -79,47 +84,59 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
   onContinueChecklist,
   onAddNote,
   onAddPhoto,
+  onParts,
   onComplete,
   onRetrySync,
+  isActionPending = false,
   hideCaptureActions = false,
 }) => {
   const syncBanner = syncBannerCopy(sync);
   const pmIncomplete =
-    !!workOrder.has_pm && pm.status !== 'completed' && (pm.total > 0 ? pm.progress < pm.total : true);
+    !!workOrder.has_pm && pm.status !== 'completed';
+  const pmAction = getPMActionLabel(pm);
+  const canCapture = !hideCaptureActions && (permissions.canAddNotes || permissions.canUpload || !!onParts);
+  const hasActions = !isTerminalStatus(workOrder.status) && (permissions.canWork || canCapture);
+  if (!syncBanner && !hasActions) return null;
   const canStartWork = Boolean(workOrder.assignee_id);
 
   const noteAndPhotoRow = hideCaptureActions ? null : (
     <div className="flex flex-wrap gap-2">
       {permissions.canAddNotes ? (
-        <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={onAddNote}>
-          <MessageSquare className="mr-2 h-4 w-4 shrink-0" aria-hidden />
+        <Button type="button" variant="outline" className="min-h-11 flex-1 gap-1 px-2 max-[360px]:px-1 max-[360px]:[&_svg]:hidden" onClick={onAddNote}>
+          <MessageSquare className="h-4 w-4 shrink-0" aria-hidden />
           Add note
         </Button>
       ) : null}
       {permissions.canUpload ? (
-        <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={onAddPhoto}>
-          <Camera className="mr-2 h-4 w-4 shrink-0" aria-hidden />
+        <Button type="button" variant="outline" className="min-h-11 flex-1 gap-1 px-2 max-[360px]:px-1 max-[360px]:[&_svg]:hidden" onClick={onAddPhoto}>
+          <Camera className="h-4 w-4 shrink-0" aria-hidden />
           Photo
         </Button>
       ) : null}
+      {onParts && (
+        <Button type="button" variant="outline" className="min-h-11 flex-1 gap-1 px-2 max-[360px]:px-1 max-[360px]:[&_svg]:hidden" onClick={onParts}>
+          <Package className="size-4 shrink-0" aria-hidden />
+          Parts
+        </Button>
+      )}
     </div>
   );
 
   const noteOnlyRow =
     !hideCaptureActions && permissions.canAddNotes ? (
       <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onAddNote}>
-        <MessageSquare className="mr-2 h-4 w-4 shrink-0" aria-hidden />
+        <MessageSquare className="h-4 w-4 shrink-0" aria-hidden />
         Add note
       </Button>
     ) : null;
 
   return (
-    <Card className="border-primary/25 lg:hidden" aria-label="Next field actions">
+    <Card className="border-primary/25 lg:hidden" aria-label={hasActions ? 'Next field actions' : 'Sync status'}>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base font-semibold">Next step</CardTitle>
+        <CardTitle className="text-base font-semibold">{hasActions ? 'Next step' : 'Sync status'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div aria-live="polite" className="min-h-5 text-sm text-muted-foreground">
+        <div aria-live="polite" className="empty:hidden text-sm text-muted-foreground">
           {syncBanner ? (
             <div
               className={cn(
@@ -148,23 +165,9 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
           ) : null}
         </div>
 
-        {workOrder.status === 'completed' ? (
-          <div className="flex min-h-11 items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-success">
-            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
-            <span className="font-medium">Completed</span>
-          </div>
-        ) : null}
-
-        {workOrder.status === 'cancelled' ? (
-          <div className="flex min-h-11 items-center gap-2 rounded-lg border bg-muted px-3 py-2">
-            <Ban className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="font-medium">Cancelled</span>
-          </div>
-        ) : null}
-
         {workOrder.status === 'submitted' && permissions.canWork ? (
           <>
-            <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onAcceptWorkOrder}>
+            <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onAcceptWorkOrder} disabled={isActionPending}>
               Accept work order
             </Button>
             {noteOnlyRow}
@@ -177,7 +180,7 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
               type="button"
               className="h-12 min-h-11 w-full text-base font-semibold"
               onClick={onStartWork}
-              disabled={!canStartWork}
+              disabled={!canStartWork || isActionPending}
             >
               <Play className="mr-2 h-5 w-5" aria-hidden />
               Start work
@@ -199,17 +202,28 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
                     {pm.progress} of {pm.total} items
                   </span>
                 </p>
+                {pm.total > 0 && (
+                  <progress
+                    className="block h-1.5 w-full accent-primary"
+                    value={pm.progress}
+                    max={pm.total}
+                    aria-label="PM checklist progress"
+                  />
+                )}
+                {pm.total > 0 && pm.progress >= pm.total && (
+                  <p className="text-sm text-muted-foreground">Review the results and finish this PM before closing the order.</p>
+                )}
                 <Button
                   type="button"
                   className="h-12 min-h-11 w-full text-base font-semibold"
                   onClick={onContinueChecklist}
                 >
                   <ClipboardList className="mr-2 h-5 w-5" aria-hidden />
-                  Continue checklist
+                  {pmAction}
                 </Button>
               </>
             ) : (
-              <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onComplete}>
+              <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onComplete} disabled={isActionPending}>
                 <CheckCircle2 className="mr-2 h-5 w-5" aria-hidden />
                 Complete work order
               </Button>
@@ -220,7 +234,7 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
 
         {workOrder.status === 'on_hold' && permissions.canWork ? (
           <>
-            <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onResumeWork}>
+            <Button type="button" className="h-12 min-h-11 w-full text-base font-semibold" onClick={onResumeWork} disabled={isActionPending}>
               <Play className="mr-2 h-5 w-5" aria-hidden />
               Resume work
             </Button>
@@ -228,11 +242,7 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
           </>
         ) : null}
 
-        {!hideCaptureActions &&
-        !permissions.canWork &&
-        workOrder.status !== 'completed' &&
-        workOrder.status !== 'cancelled' &&
-        (permissions.canAddNotes || permissions.canUpload) ? (
+        {hasActions && !permissions.canWork && canCapture ? (
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">View-only — capture only</p>
             {noteAndPhotoRow}

@@ -15,7 +15,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import type { EquipmentRecord } from '@/features/equipment/types/equipment';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -62,6 +61,7 @@ const Equipment = () => {
   const { currentOrganization } = useOrganization();
   const { canCreateEquipment, canCreateEquipmentForAnyTeam, hasRole } = usePermissions();
   const isMobile = useIsMobile();
+  const useSingleAdd = useIsMobile(640);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const initializedFromUrl = useRef(false);
@@ -233,18 +233,23 @@ const Equipment = () => {
   return (
     <Page maxWidth="7xl" padding="responsive">
       <EquipmentListTransitionRoot
-        className={cn('space-y-4 md:space-y-6', isMobile && canCreate && 'pb-28')}
+        className="space-y-4"
       >
         <div data-equipment-list-chrome="">
           <PageHeader 
             title="Equipment" 
             description={`Manage equipment for ${currentOrganization.name}`}
+            inlineActions
             hideDescriptionOnMobile
             actions={
-              canCreate && (
+              canCreate && (useSingleAdd ? (
+                <Button data-equipment-list-chrome="" onClick={handleAddEquipment} aria-label="Add equipment">
+                  <Plus aria-hidden /> Add equipment
+                </Button>
+              ) : (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button className="hidden sm:inline-flex">
+                    <Button>
                       <Plus className="h-4 w-4 mr-2" />
                       Add Equipment
                       <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
@@ -259,7 +264,7 @@ const Equipment = () => {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              )
+              ))
             }
           />
         </div>
@@ -355,23 +360,6 @@ const Equipment = () => {
         </Suspense>
       )}
 
-      {isMobile && canCreate && (
-        <Button
-          type="button"
-          size="icon"
-          data-equipment-list-chrome=""
-          onClick={handleAddEquipment}
-          aria-label="Add equipment"
-          className={cn(
-            'fixed bottom-[78px] right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-            'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-            'motion-reduce:active:scale-100',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-          )}
-        >
-          <Plus className="h-6 w-6" aria-hidden />
-        </Button>
-      )}
       </EquipmentListTransitionRoot>
     </Page>
   );

@@ -91,9 +91,8 @@ describe('EquipmentGrid', () => {
       expect(grid).toHaveClass('min-w-0');
       expect(grid).toHaveClass('w-full');
       expect(grid).toHaveClass('md:grid');
-      expect(grid).toHaveClass('md:gap-6');
-      expect(grid).toHaveClass('md:grid-cols-2');
-      expect(grid).toHaveClass('lg:grid-cols-3');
+      expect(grid).toHaveClass('md:gap-4');
+      expect(grid).toHaveClass('md:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]');
     });
   });
 

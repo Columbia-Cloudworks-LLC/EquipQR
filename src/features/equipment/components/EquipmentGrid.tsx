@@ -78,7 +78,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   }
 
   return (
-    <div className="flex min-w-0 w-full flex-col gap-2 md:grid md:grid-cols-2 md:gap-6 lg:grid-cols-3">
+    <div className="flex min-w-0 w-full flex-col gap-2 md:grid md:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] md:gap-4">
       {equipment.map((item, index) => (
         <div key={item.id} className="min-w-0 md:cv-auto-lg md:h-full">
           <EquipmentCard

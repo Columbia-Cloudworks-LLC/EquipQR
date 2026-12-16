@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleDollarSign, ChevronDown, Plus, Trash2, SlidersHorizontal } from 'lucide-react';
+import { CircleDollarSign, Plus, Trash2, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -85,20 +85,23 @@ export function PartsDesk({ org }: { org: string }) {
   const busy = mutation.isPending;
 
   return (
-    <section aria-label="Parts and core returns" className="rounded-lg border bg-card px-3 text-card-foreground sm:px-4" data-clarity-mask="true">
-      <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-        <button className="flex min-h-10 flex-wrap items-center gap-2 text-sm font-medium" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <section aria-label="Parts and core returns" className="min-w-0" data-clarity-mask="true">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" className="h-auto flex-wrap px-2" aria-haspopup="dialog" onClick={() => setExpanded(true)}>
           <CircleDollarSign className="size-4" />
-          Core returns{cores.length > 0 && ' · ' + money(outstanding) + ' open'}
+          Core returns{cores.length > 0 && ' (' + cores.length + ')'}
           {overdue.length > 0 && <span className="text-destructive">{overdue.length} overdue</span>}
-          <ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} />
-        </button>
-        <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+        </Button>
+        <Button variant="outline" onClick={() => setEditing(true)}>
           <SlidersHorizontal className="size-4" />Parts pricing
         </Button>
       </div>
-      {expanded && (
-        <div className="border-t py-2">
+      <Dialog open={expanded} onOpenChange={setExpanded}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl" data-clarity-mask="true">
+          <DialogHeader>
+            <DialogTitle>Core returns</DialogTitle>
+            <DialogDescription>{money(outstanding)} open · {overdue.length} overdue</DialogDescription>
+          </DialogHeader>
           {cores.length ? (
             <>
               <label className="flex items-center gap-2 py-2 text-sm">
@@ -113,8 +116,8 @@ export function PartsDesk({ org }: { org: string }) {
                 })} />
             </>
           ) : <p className="py-2 text-sm text-muted-foreground">No outstanding credits. Choose Track core under Itemized Costs on a work order.</p>}
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
       {editing && <TierEditor existing={tiers} busy={busy} onClose={() => setEditing(false)}
         onSave={rows => mutation.mutate({ action: 'save_pricing', params: { tiers: rows } }, {
           onSuccess: () => { setEditing(false); toast.success('Parts pricing saved'); },

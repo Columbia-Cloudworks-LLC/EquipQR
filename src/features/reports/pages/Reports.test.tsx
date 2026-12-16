@@ -149,7 +149,8 @@ describe('Reports page (Fleet Export Console)', () => {
     setupMocks({ isGoogleConnected: true });
     render(<Reports />);
 
-    expect(screen.getByRole('heading', { name: /fleet export console/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    expect(screen.getByText('Fleet Export Console')).toBeInTheDocument();
     const statusStrip = screen.getByLabelText(/export console status/i);
     expect(statusStrip).toBeInTheDocument();
     expect(within(statusStrip).getByText('Connected')).toBeInTheDocument();
@@ -211,7 +212,8 @@ describe('Reports page (Fleet Export Console)', () => {
     setupMocks({ isScopedViewer: true });
     render(<Reports />);
 
-    expect(screen.getByRole('heading', { name: /work order exports/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    expect(screen.getByText('Work Order Exports')).toBeInTheDocument();
     expect(screen.getAllByText('Work Order Summary').length).toBeGreaterThan(0);
     expect(screen.queryByText('Fleet Asset Register')).not.toBeInTheDocument();
     expect(screen.queryByText(/primary export/i)).not.toBeInTheDocument();

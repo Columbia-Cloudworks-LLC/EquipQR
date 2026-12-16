@@ -288,7 +288,7 @@ const EquipmentDetails = () => {
   return (
     <Page maxWidth="7xl" padding="responsive">
       <div
-        className="space-y-6"
+        className="space-y-3 md:space-y-6"
         style={getEquipmentViewTransitionStyle('shell', isTransitionActive)}
       >
         {serviceTag && (archived || serviceTag.due) && (
@@ -306,31 +306,54 @@ const EquipmentDetails = () => {
               equipmentId={equipment.id}
               organizationId={currentOrganization.id}
             />
-            <Card>
-              <EquipmentLocationMapPanel
-                layout="card"
-                equipment={equipment}
-                assignedTeam={assignedTeam}
-                organizationId={currentOrganization.id}
-                scanLocationCollectionEnabled={currentOrganization.scanLocationCollectionEnabled}
-                canEditLocation={canEditLocation}
-                isEditingAddress={isEditingSummaryLocation}
-                isSavingAddress={isSavingSummaryLocation}
-                isPlacesLoaded={isPlacesLoadedForSummary}
-                onStartAddressEdit={() => setIsEditingSummaryLocation(true)}
-                onCancelAddressEdit={() => setIsEditingSummaryLocation(false)}
-                onSaveAddress={async (data) => {
-                  try {
-                    await saveAssignedLocation(data);
-                    setIsEditingSummaryLocation(false);
-                  } catch (error) {
-                    logger.error('Error updating equipment location from map card', error);
-                    toast.error('Failed to update equipment location');
-                  }
-                }}
-                mapHeight="180px"
+            {!archived && (
+              <MobileEquipmentActionBar
+                equipmentId={equipment.id}
+                onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                onAddNote={() => setActiveTab('notes')}
+                moreActions={
+                  <EquipmentQuickAccessDrawer
+                    equipmentId={equipment.id}
+                    equipmentName={equipment.name}
+                    organizationId={currentOrganization.id}
+                    onShowQrCode={(variant) => handleOpenQrCode(variant)}
+                    onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                    onAddNote={() => setActiveTab('notes')}
+                    onAddAnotherLikeThis={handleOpenCloneForm}
+                  />
+                }
               />
-            </Card>
+            )}
+            <details className="rounded-lg border bg-card">
+              <summary className="cursor-pointer px-3 py-3 text-sm font-medium">
+                Location &amp; map
+              </summary>
+              <Card>
+                <EquipmentLocationMapPanel
+                  layout="card"
+                  equipment={equipment}
+                  assignedTeam={assignedTeam}
+                  organizationId={currentOrganization.id}
+                  scanLocationCollectionEnabled={currentOrganization.scanLocationCollectionEnabled}
+                  canEditLocation={canEditLocation}
+                  isEditingAddress={isEditingSummaryLocation}
+                  isSavingAddress={isSavingSummaryLocation}
+                  isPlacesLoaded={isPlacesLoadedForSummary}
+                  onStartAddressEdit={() => setIsEditingSummaryLocation(true)}
+                  onCancelAddressEdit={() => setIsEditingSummaryLocation(false)}
+                  onSaveAddress={async (data) => {
+                    try {
+                      await saveAssignedLocation(data);
+                      setIsEditingSummaryLocation(false);
+                    } catch (error) {
+                      logger.error('Error updating equipment location from map card', error);
+                      toast.error('Failed to update equipment location');
+                    }
+                  }}
+                  mapHeight="180px"
+                />
+              </Card>
+            </details>
           </>
         ) : (
           <>
@@ -345,22 +368,22 @@ const EquipmentDetails = () => {
                 { label: equipment.name },
               ]}
               actions={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <EquipmentServiceSummaryBadge
                     equipmentId={equipment.id}
                     organizationId={currentOrganization.id}
                   />
-                  <Button disabled={archived} size="sm" variant="secondary" onClick={() => setIsWorkOrderFormOpen(true)}>
+                  <Button disabled={archived} variant="default" onClick={() => setIsWorkOrderFormOpen(true)}>
                     <Plus className="h-4 w-4 mr-2" />
                     Work Order
                   </Button>
                   {handleOpenCloneForm && (
-                    <Button size="sm" variant="outline" onClick={handleOpenCloneForm}>
+                    <Button variant="outline" onClick={handleOpenCloneForm}>
                       <CopyPlus className="h-4 w-4 mr-2" />
                       Add Another Like This
                     </Button>
                   )}
-                  <Button size="sm" onClick={() => handleOpenQrCode()}>
+                  <Button variant="outline" onClick={() => handleOpenQrCode()}>
                     <QrCode className="h-4 w-4 mr-2" />
                     QR Code
                   </Button>
@@ -388,25 +411,6 @@ const EquipmentDetails = () => {
                   toast.error('Failed to update equipment location');
                 }
               }}
-            />
-          </>
-        )}
-
-        {isMobile && !archived && (
-          <>
-            <MobileEquipmentActionBar
-              equipmentId={equipment.id}
-              onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
-              onAddNote={() => setActiveTab('notes')}
-            />
-            <EquipmentQuickAccessDrawer
-              equipmentId={equipment.id}
-              equipmentName={equipment.name}
-              organizationId={currentOrganization.id}
-              onShowQrCode={(variant) => handleOpenQrCode(variant)}
-              onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
-              onAddNote={() => setActiveTab('notes')}
-              onAddAnotherLikeThis={handleOpenCloneForm}
             />
           </>
         )}
