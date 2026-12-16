@@ -31,7 +31,7 @@ export const WorkOrderSymptomChips: React.FC<WorkOrderSymptomChipsProps> = ({
             aria-pressed={isUsed}
             onClick={() => onSelect(chip)}
             className={cn(
-              'touch-manipulation rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+              'min-h-9 min-w-9 max-md:min-h-11 pointer-coarse:min-h-11 touch-manipulation rounded-md border px-3 py-1 text-xs font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
               'disabled:pointer-events-none disabled:opacity-50',
               isUsed

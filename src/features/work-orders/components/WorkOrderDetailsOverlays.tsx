@@ -1,14 +1,8 @@
 import React from 'react';
-import { Button } from '@/components/ui/button';
-import { Zap } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { WorkOrderPDFExportDialog } from '@/features/work-orders/components/WorkOrderPDFExportDialog';
 import { MobileWorkOrderActionSheet } from '@/features/work-orders/components/MobileWorkOrderActionSheet';
 import { MobileWorkOrderActionFooter } from '@/features/work-orders/components/MobileWorkOrderActionFooter';
 import { buildWorkOrderSheetQuickActions } from '@/features/work-orders/utils/buildWorkOrderSheetQuickActions';
-import {
-  MOBILE_WO_FAB_BOTTOM_CLASS,
-} from '@/features/work-orders/utils/workOrderDetailsViewModel';
 import type { WorkOrderExportAudience } from '@/features/work-orders/utils/workOrderExportAccess';
 import { WorkOrderCompleteConfirmDialog } from '@/features/work-orders/components/WorkOrderCompleteConfirmDialog';
 import WorkOrderAcceptanceModal from '@/features/work-orders/components/WorkOrderAcceptanceModal';
@@ -24,13 +18,14 @@ type WorkOrderDetailsOverlaysProps = {
   equipmentTeamId?: string | null;
   permissionLevels: {
     isManager: boolean;
+    isTechnician: boolean;
     exportAudience?: WorkOrderExportAudience;
   };
   canAddNotes: boolean;
   canCaptureCosts: boolean;
   canCompletePmGate: boolean;
   showMobileActionFooter: boolean;
-  showMobileSyncBanner: boolean;
+  pmActionLabel: string;
   syncState: ReturnType<typeof import('@/features/work-orders/utils/workOrderDetailsViewModel').buildOfflineSyncState>;
   workTimer: {
     displayTime: string;
@@ -85,7 +80,7 @@ export function WorkOrderDetailsOverlays({
   canCaptureCosts,
   canCompletePmGate,
   showMobileActionFooter,
-  showMobileSyncBanner,
+  pmActionLabel,
   syncState,
   workTimer,
   showMobilePDFDialog,
@@ -137,10 +132,11 @@ export function WorkOrderDetailsOverlays({
   const quickActions = buildWorkOrderSheetQuickActions({
     workOrderStatus: workOrder.status,
     assigneeId: workOrder.assignee_id,
-    showMobileActionFooter,
+    showMobileActionFooter: showMobileActionFooter && (permissionLevels.isManager || permissionLevels.isTechnician),
     canAddNotes,
     canCaptureCosts,
     canCompletePmGate,
+    pmActionLabel,
     isActionPending: mobileStatusMutation.isPending || fieldAcceptanceMutation.isPending,
     onRequestAccept,
     onStartMobileWorkOrder,
@@ -232,26 +228,6 @@ export function WorkOrderDetailsOverlays({
           syncState={syncState}
           onRetrySync={onRetrySync}
         />
-      )}
-
-      {isMobile && (
-        <Button
-          type="button"
-          size="icon"
-          onClick={() => onMobileActionSheetOpenChange(true)}
-          aria-label="Open work order quick actions"
-          className={cn(
-            'fixed right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-            showMobileSyncBanner
-              ? MOBILE_WO_FAB_BOTTOM_CLASS.withSyncBanner
-              : MOBILE_WO_FAB_BOTTOM_CLASS.default,
-            'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-            'motion-reduce:active:scale-100',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-          )}
-        >
-          <Zap className="h-6 w-6" aria-hidden />
-        </Button>
       )}
     </>
   );

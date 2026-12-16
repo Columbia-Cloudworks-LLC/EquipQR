@@ -42,12 +42,15 @@ describe('AppSidebar', () => {
     });
   });
 
-  it('renders the three operational group labels for an admin', () => {
+  it('groups daily destinations first and keeps tools and management available', () => {
     renderAsPersona(<AppSidebar />, 'admin');
 
-    expect(screen.getByText('Fleet')).toBeInTheDocument();
-    expect(screen.getByText('Operations')).toBeInTheDocument();
-    expect(screen.getByText('Infrastructure')).toBeInTheDocument();
+    expect(screen.getAllByRole('link').slice(0, 5).map(link => link.textContent)).toEqual([
+      'Dashboard', 'Work Orders', 'Equipment', 'Inventory', 'Reports',
+    ]);
+    expect(screen.getByText('Fleet & parts')).toBeInTheDocument();
+    expect(screen.getByText('Shop tools')).toBeInTheDocument();
+    expect(screen.getByText('Manage')).toBeInTheDocument();
     expect(screen.queryByText('Audit')).not.toBeInTheDocument();
   });
 

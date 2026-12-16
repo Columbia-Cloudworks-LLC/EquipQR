@@ -146,7 +146,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
+                className="h-12 w-12 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
                 onClick={handleQRClick}
                 aria-label={`Show QR code and print options for ${workOrder.title}`}
               >

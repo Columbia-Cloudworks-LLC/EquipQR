@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Package, Plus } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Layers, Package, Plus, Search } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import {
   useAdjustInventoryQuantity,
@@ -46,7 +46,6 @@ import {
   sortInventoryViewModels,
 } from '@/features/inventory/utils/inventoryListViewModel';
 import { useAppToast } from '@/hooks/useAppToast';
-import { cn } from '@/lib/utils';
 import ListPaginationFooter from '@/components/common/ListPaginationFooter';
 import {
   clampListPage,
@@ -360,14 +359,11 @@ const InventoryList = () => {
 
   return (
     <Page maxWidth="7xl" padding="responsive">
-      <div
-        className={cn(
-          'space-y-4 md:space-y-6',
-          isMobile && canCreate && 'pb-28',
-        )}
-      >
+      <div className="space-y-4">
         <PageHeader
           title="Inventory"
+          inlineActions
+          hideDescriptionOnMobile
           description={`Manage inventory items for ${currentOrganization.name}`}
           actions={
             <InventoryListPageActions
@@ -379,6 +375,15 @@ const InventoryList = () => {
             />
           }
         />
+
+        <nav className="flex flex-wrap items-center gap-2" aria-label="Parts tools">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/dashboard/part-lookup"><Search aria-hidden />Part Lookup</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/dashboard/alternate-groups"><Layers aria-hidden />Part Alternates</Link>
+          </Button>
+        </nav>
 
         <InventoryListFilterToolbar
           isMobile={isMobile}
@@ -505,15 +510,12 @@ const InventoryList = () => {
           showQRCode={showQRCode}
           selectedQRCodeItem={selectedQRCodeItem}
           editingItem={editingItem}
-          isMobile={isMobile}
-          canCreate={canCreate}
           onCloseForm={handleCloseForm}
           onCloseQRCode={() => {
             setShowQRCode(false);
             setSelectedQRCodeItem(null);
           }}
           onManagersSheetOpenChange={setShowManagersSheet}
-          onAddItem={handleAddItem}
         />
       </div>
     </Page>

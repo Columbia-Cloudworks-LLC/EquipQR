@@ -193,11 +193,13 @@ const Reports: React.FC = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title={isScopedConsole ? 'Work Order Exports' : 'Fleet Export Console'}
+          title="Reports"
+          inlineMetaOnMobile
+          meta={<span className="text-sm text-muted-foreground">{isScopedConsole ? 'Work Order Exports' : 'Fleet Export Console'}</span>}
           description={
             isScopedConsole
               ? 'Download CSV summaries for work orders on equipment you can view. Private notes and costs are never included.'
-              : 'Export fleet, maintenance, inventory, and scan data. Expand each module to choose fields, then export.'
+              : 'Choose a report and select the fields you want to export.'
           }
         />
 

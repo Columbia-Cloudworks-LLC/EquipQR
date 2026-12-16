@@ -34,7 +34,6 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { resolveSidebarColor, sidebarInk } from "@/lib/sidebarColor";
 import { useOrganization } from "@/contexts/OrganizationContext";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { useSidebar } from "@/components/ui/sidebar-context";
 import Logo from "@/components/ui/Logo";
 import { ORGANIZATION_INTEGRATIONS_PATH, ORGANIZATION_MEMBERS_PATH } from "@/features/organization/constants/routes";
@@ -55,43 +54,45 @@ interface NavigationGroup {
 
 const navigationGroups: NavigationGroup[] = [
   {
-    label: "Fleet",
+    label: "Workspace",
     items: [
+      { title: "Dashboard", url: "/dashboard", icon: Home },
+      { title: "Work Orders", url: "/dashboard/work-orders", icon: ClipboardList },
       { title: "Equipment", url: "/dashboard/equipment", icon: Forklift },
-      { title: "Fleet Map", url: "/dashboard/fleet-map", icon: Map },
       { title: "Inventory", url: "/dashboard/inventory", icon: Warehouse, inventoryAccessRequired: true },
+      { title: "Reports", url: "/dashboard/reports", icon: FileText },
+    ],
+  },
+  {
+    label: "Fleet & parts",
+    items: [
+      { title: "Fleet Map", url: "/dashboard/fleet-map", icon: Map },
       { title: "Part Lookup", url: "/dashboard/part-lookup", icon: Search, inventoryAccessRequired: true },
       { title: "Part Alternates", url: "/dashboard/alternate-groups", icon: Layers, inventoryAccessRequired: true },
     ],
   },
   {
-    label: "Operations",
+    label: "Shop tools",
     items: [
-      { title: "Dashboard", url: "/dashboard", icon: Home },
-      { title: "Work Orders", url: "/dashboard/work-orders", icon: ClipboardList },
       { title: "PM Templates", url: "/dashboard/pm-templates", icon: ClipboardCheck, adminOnly: true },
       { title: "Daily Check-Ins", url: "/dashboard/operator-check-ins", icon: ClipboardSignature, adminOnly: true },
       { title: "Quick Forms", url: "/dashboard/quick-forms", icon: FileSignature, adminOnly: true },
-      { title: "Reports", url: "/dashboard/reports", icon: FileText },
     ],
   },
   {
-    label: "Infrastructure",
+    label: "Manage",
     items: [
       { title: "Teams", url: "/dashboard/teams", icon: Users },
       { title: "Organization", url: ORGANIZATION_MEMBERS_PATH, icon: Building },
       { title: "Integrations", url: ORGANIZATION_INTEGRATIONS_PATH, icon: Plug, adminOnly: true },
     ],
   },
-  // Audit Log lives under Organization settings (#1122).
-  // DSR Cockpit lives in the Legal footer drawer + Settings → Privacy (admin-only).
 ];
 
 const AppSidebar = () => {
   const location = useLocation();
   const { currentOrganization } = useOrganization();
-  const isMobile = useIsMobile();
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
 
   const handleNavClick = () => {
     if (isMobile) {
@@ -113,14 +114,15 @@ const AppSidebar = () => {
       item.url === ORGANIZATION_MEMBERS_PATH
         ? location.pathname.startsWith('/dashboard/organization') &&
           !location.pathname.startsWith(ORGANIZATION_INTEGRATIONS_PATH)
-        : location.pathname === item.url;
+        : location.pathname === item.url ||
+          (item.url !== '/dashboard' && location.pathname.startsWith(item.url + '/'));
     return (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
           asChild
           style={isActive ? highlight : undefined}
           className={cn(
-            "text-sm transition-colors duration-fast",
+            "min-h-9 text-sm transition-colors duration-fast pointer-coarse:min-h-11",
             isActive && "font-semibold ring-1 ring-inset ring-current/20"
           )}
         >
@@ -149,19 +151,21 @@ const AppSidebar = () => {
       <div
         className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow"
       >
-        <SidebarHeader className="p-3 sm:p-4" style={highlight}>
+        <SidebarHeader className="border-b border-sidebar-border px-3 py-2">
           <div className="flex items-center gap-2 px-1 py-1 sm:px-2 sm:py-2">
-            <Logo size="sm" title="" className="[&_*]:fill-current" />
+            <span className="rounded-md p-1" style={highlight}>
+              <Logo size="sm" title="" className="[&_*]:fill-current" />
+            </span>
             <span className="font-semibold text-base sm:text-lg">EquipQR</span>
           </div>
         </SidebarHeader>
 
-        <SidebarContent className="px-2 sm:px-3 overflow-x-hidden" role="navigation" aria-label="Main navigation">
+        <SidebarContent className="gap-1 px-2 overflow-x-hidden" role="navigation" aria-label="Main navigation">
           {visibleGroups.map((group, idx) => (
             <React.Fragment key={group.label}>
-              {idx > 0 && <Separator className="mx-1 my-1 opacity-30" />}
-              <SidebarGroup>
-                <SidebarGroupLabel className="text-[10px] uppercase tracking-widest font-semibold text-muted-foreground">
+              {idx > 0 && <Separator className="my-1 opacity-50" />}
+              <SidebarGroup className="px-1 py-0">
+                <SidebarGroupLabel className="h-7 font-mono text-[11px] uppercase tracking-wider font-medium text-muted-foreground">
                   {group.label}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>

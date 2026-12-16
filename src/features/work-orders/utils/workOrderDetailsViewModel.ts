@@ -122,17 +122,11 @@ export function shouldShowMobileActionFooter({
 }
 
 export const MOBILE_WO_CONTENT_BOTTOM_PADDING_CLASS = {
-  default: 'pb-[calc(var(--mobile-bottom-nav-height)+5.5rem)]',
-  withSyncBanner: 'pb-[calc(var(--mobile-bottom-nav-height)+8rem)]',
+  default: 'pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)]',
+  withSyncBanner: 'pb-[calc(var(--mobile-bottom-nav-height)+5rem)]',
 } as const;
 
-/**
- * Reserve a narrow mobile gutter under the fixed work-order FAB so right-edge
- * labels and timestamps stay tappable instead of sitting under the button.
- */
-export const MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS = 'pr-12 md:pr-0';
-
-/** Scroll clearance for mobile work-order details fixed chrome (QAB FAB; optional sync banner). */
+/** Leave room for navigation and any pending sync notice. */
 export function getMobileWorkOrderDetailsBottomPaddingClass({
   isMobile,
   showSyncBanner,
@@ -234,11 +228,6 @@ export function shouldShowMobileSyncBanner(syncState: MobileFooterSyncState): bo
   if (!syncState.isOnline) return true;
   return false;
 }
-
-export const MOBILE_WO_FAB_BOTTOM_CLASS = {
-  default: 'bottom-[calc(78px+env(safe-area-inset-bottom,0px))]',
-  withSyncBanner: 'bottom-[calc(120px+env(safe-area-inset-bottom,0px))]',
-} as const;
 
 export function shouldHideInlineNoteAddButton(showMobileActionFooter: boolean): boolean {
   return showMobileActionFooter;

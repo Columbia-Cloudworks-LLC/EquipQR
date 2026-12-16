@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { getPMActionLabel, getPMChecklistStats } from '../utils/pmChecklistStats';
 import { buildWorkOrderStatusActions } from '@/features/work-orders/utils/buildWorkOrderStatusActions';
 import { useId } from 'react';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
@@ -37,6 +39,7 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
     isTechnician,
     canPerformStatusActions,
     canCompleteWorkOrder,
+    pmData,
     handleStatusChange,
     handleAcceptanceComplete,
   } = useWorkOrderStatusChangeHandlers(
@@ -61,6 +64,17 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
 
   if (!primaryAction) {
     return null;
+  }
+
+  if (primaryAction.disabled && workOrder.has_pm && workOrder.status === 'in_progress') {
+    return (
+      <Button asChild size="sm" onClick={event => event.stopPropagation()}>
+        <Link to={'/dashboard/work-orders/' + workOrder.id + '?action=pm'}>
+          <ClipboardList aria-hidden />
+          {getPMActionLabel(getPMChecklistStats(pmData?.checklist_data))}
+        </Link>
+      </Button>
+    );
   }
 
   const IconComponent = primaryAction.icon;
@@ -88,11 +102,6 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
           <p id={descriptionId} className="mt-1 max-w-64 text-xs text-muted-foreground">
             {primaryAction.description}
           </p>
-        )}
-        {primaryAction.disabled && workOrder.has_pm && workOrder.status === 'in_progress' && (
-          <div className="absolute -top-1 -right-1">
-            <AlertTriangle className="h-3 w-3 text-warning" />
-          </div>
         )}
       </div>
 

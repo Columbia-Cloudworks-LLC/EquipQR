@@ -26,16 +26,16 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
   const equipmentLine = [workOrder.equipmentModel, machineHours].filter(Boolean).join(' \u2022 ');
 
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex flex-wrap items-start gap-3">
       <WorkOrderEquipmentThumbnail
         imageUrl={workOrder.equipmentImageUrl}
         equipmentName={workOrder.equipmentName}
         equipmentAltContext={workOrder.title}
-        className="h-24 w-24 rounded-xl shrink-0"
+        className="h-16 w-16 rounded-lg shrink-0"
         iconClassName="h-10 w-10"
         isAboveTheFold={isAboveTheFold}
       />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-36 break-words">
         <CardTitle className="text-lg font-semibold leading-tight">
           {workOrder.title}
         </CardTitle>
@@ -51,7 +51,7 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
           </p>
         )}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <WorkOrderQuickActions
           workOrderId={workOrder.id}
           workOrderStatus={workOrder.status}

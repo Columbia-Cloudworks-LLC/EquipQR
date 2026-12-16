@@ -355,7 +355,7 @@ describe('WorkOrderDetailsDesktopHeader', () => {
 
   it('aligns wrapper with page shell horizontal padding', () => {
     const { container } = render(<WorkOrderDetailsDesktopHeader {...baseProps} />);
-    const wrapper = container.querySelector('.lg\\:block');
+    const wrapper = container.querySelector('.md\\:block');
     expect(wrapper?.className).toContain('px-4');
     expect(wrapper?.className).toContain('lg:px-6');
   });

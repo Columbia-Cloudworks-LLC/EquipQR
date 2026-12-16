@@ -60,7 +60,8 @@ const SidebarProvider = React.forwardRef<
     },
     ref
   ) => {
-    const isMobile = useIsMobile()
+    // Tablets keep the full workspace width while retaining the navigation trigger.
+    const isMobile = useIsMobile(1024)
     const [openMobile, setOpenMobile] = React.useState(false)
 
     // This is the internal state of the sidebar.

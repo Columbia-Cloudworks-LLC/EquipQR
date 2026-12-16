@@ -418,7 +418,9 @@ describe('Dashboard', () => {
     it('shows work orders the team is responsible for', async () => {
       render(<Dashboard />);
       await waitFor(() => {
-        expect(screen.getByText(woFixtures.submitted.title)).toBeInTheDocument();
+        const queue = screen.getByRole('region', { name: 'Priority open work' });
+        expect(queue).toHaveTextContent(woFixtures.submitted.title);
+        expect(queue.querySelector('li a')).toHaveAttribute('href', '/dashboard/work-orders/' + woFixtures.submitted.id);
       });
     });
   });

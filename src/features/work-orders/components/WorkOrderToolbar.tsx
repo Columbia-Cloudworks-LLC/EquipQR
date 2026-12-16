@@ -36,10 +36,10 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
         {showSearchAndSort ? (
           <>
-            <div className="relative flex-1 max-w-65">
+            <div className="relative min-w-48 flex-1 max-w-96">
               <WorkOrderSearchInput
                 value={filters.searchQuery}
                 onChange={(value) => onFilterChange('searchQuery', value)}
@@ -90,6 +90,23 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
           </>
         ) : null}
       </div>
+
+      {showSearchAndSort && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Quick filters">
+          {([['my-work', 'My work'], ['overdue', 'Overdue'], ['unassigned', 'Unassigned'], ['urgent', 'Urgent']] as const)
+            .map(([preset, label]) => (
+              <Button
+                key={preset}
+                type="button"
+                size="sm"
+                variant={activePresets.has(preset) ? 'secondary' : 'ghost'}
+                aria-pressed={activePresets.has(preset)}
+                className="border border-transparent aria-pressed:border-primary aria-pressed:bg-primary/10"
+                onClick={() => onQuickFilter(preset)}
+              >{label}</Button>
+            ))}
+        </div>
+      )}
 
       {/* Active filter badges row */}
       {hasActiveFilters && (

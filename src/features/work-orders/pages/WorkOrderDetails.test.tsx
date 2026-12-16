@@ -409,8 +409,12 @@ describe('WorkOrderDetails', () => {
     expect(screen.getByText('Next action')).toBeInTheDocument();
 
     const pageText = document.body.textContent ?? '';
-    expect(pageText.indexOf('Compact summary')).toBeLessThan(pageText.indexOf('Next action'));
-    expect(pageText.indexOf('Next action')).toBeLessThan(pageText.indexOf('Job card'));
+    // The equipment selection hydrates after first paint. It must not remount
+    // the timer or leave a second set of controls next to the open orders.
+    expect(screen.getAllByRole('region', { name: 'Labor timer' })).toHaveLength(1);
+    expect(pageText.indexOf('Next action')).toBeLessThan(pageText.indexOf('Labor timer'));
+    expect(pageText.indexOf('Labor timer')).toBeLessThan(pageText.indexOf('Compact summary'));
+    expect(pageText.indexOf('Compact summary')).toBeLessThan(pageText.indexOf('Job card'));
     expect(pageText.indexOf('Job card')).toBeLessThan(pageText.indexOf('PM checklist'));
     expect(pageText.indexOf('Images section')).toBeLessThan(pageText.indexOf('Notes section'));
     expect(pageText.indexOf('Notes section')).toBeLessThan(pageText.indexOf('Costs section'));

@@ -26,6 +26,8 @@ interface PageHeaderProps {
   hideDescriptionOnMobile?: boolean;
   /** Show meta badges inline with the title on mobile (default: below title) */
   inlineMetaOnMobile?: boolean;
+  /** Allow a short list action alongside the mobile heading. */
+  inlineActions?: boolean;
   /** Vertical gap between breadcrumbs and title row.
    *  'default' = space-y-4 everywhere.
    *  'compact' = space-y-4 on mobile, space-y-2 on lg+. Ideal for detail pages with breadcrumbs. */
@@ -50,6 +52,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   className,
   hideDescriptionOnMobile = false,
   inlineMetaOnMobile = false,
+  inlineActions = false,
   density = 'default',
   titleStyle,
   descriptionStyle,
@@ -96,7 +99,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
       )}
 
       {/* Header content - responsive layout: stacks on mobile, side-by-side on larger screens */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className={cn("flex gap-3 sm:flex-row sm:items-start sm:justify-between", inlineActions ? "flex-row flex-wrap items-center justify-between" : "flex-col")}>
         <div className="min-w-0 flex-1 space-y-1">
           {/* Title row with inline meta on desktop */}
           <div className="flex flex-wrap items-center gap-2">
@@ -138,7 +141,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
         
         {/* Actions - full width on mobile, auto on larger screens */}
         {actions && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             {actions}
           </div>
         )}

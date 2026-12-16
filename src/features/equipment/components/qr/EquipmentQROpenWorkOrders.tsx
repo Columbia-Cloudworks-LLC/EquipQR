@@ -55,7 +55,7 @@ export default function EquipmentQROpenWorkOrders({ organizationId, equipmentId,
         </Link>
       )}
       {total > 0 && <ul className="divide-y divide-border/50 border-t">
-        {(expanded ? items : items.slice(0, 3)).map(order => (
+        {(expanded ? items : items.slice(0, 3)).map((order, position) => (
           <li key={order.id}>
             <Link to={`/dashboard/work-orders/${order.id}`} reloadDocument={!currentOrderId} onClick={goToShop}
               className="flex min-h-[44px] items-center gap-2 px-3 py-2 text-sm hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -72,7 +72,13 @@ export default function EquipmentQROpenWorkOrders({ organizationId, equipmentId,
                   </span>
                 ))}
               </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              {!currentOrderId && position === 0 ? (
+                <span className="flex min-h-11 shrink-0 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground">
+                  Open <ChevronRight className="size-4" aria-hidden />
+                </span>
+              ) : (
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
             </Link>
           </li>
         ))}

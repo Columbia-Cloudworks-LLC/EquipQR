@@ -1,6 +1,9 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { formatStatus, isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
+import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import {
   useTeamBasedDashboardAccess,
@@ -48,6 +51,7 @@ type DashboardRoleBucket = 'technician_requestor' | 'manager_admin' | 'viewer';
 const Dashboard = () => {
   useDocumentTitle('Dashboard');
   const isMobile = useIsMobile();
+  const { user } = useAuth();
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
   const { toast } = useToast();
   const organizationId = currentOrganization?.id;
@@ -91,16 +95,22 @@ const Dashboard = () => {
   const needsAttentionCount =
     (dashboardStats?.maintenanceEquipment ?? 0) + (dashboardStats?.inactiveEquipment ?? 0);
 
-  const prioritizedOpenWorkOrders = useMemo(() => {
+  const focus = useMemo(() => {
     const rows = recentWorkOrders as WorkOrder[];
-    const open = rows.filter((w) => w.status !== 'completed' && w.status !== 'cancelled');
-    return prioritizeWorkOrdersForDashboard(open, 5);
-  }, [recentWorkOrders]);
-
-  const mobileWorkOrderPreview = useMemo(
-    () => prioritizedOpenWorkOrders.slice(0, 3),
-    [prioritizedOpenWorkOrders]
-  );
+    const open = rows.filter(order => order.status !== 'completed' && order.status !== 'cancelled');
+    const personal = roleBucket === 'technician_requestor' && user?.id
+      ? open.filter(order => isTechnician
+        ? resolveWorkOrderAssignment(order).id === user.id
+        : order.created_by === user.id)
+      : [];
+    const title = personal.length
+      ? (isTechnician ? 'Assigned to me' : 'My open requests')
+      : roleBucket === 'manager_admin' ? 'Priority work orders' : 'Open team work';
+    return {
+      title,
+      orders: prioritizeWorkOrdersForDashboard(personal.length ? personal : open, isMobile ? 3 : 5),
+    };
+  }, [isMobile, isTechnician, recentWorkOrders, roleBucket, user?.id]);
 
   // Requestors/viewers must stay oblivious to cost data — strip cost widgets
   // from the grid, the reorder manager, and the catalog for those roles.
@@ -128,7 +138,7 @@ const Dashboard = () => {
     if (overdueCount > 0) parts.push(`${overdueCount} overdue work order${overdueCount === 1 ? '' : 's'}`);
     if (needsAttentionCount > 0) {
       parts.push(
-        `${needsAttentionCount} equipment need${needsAttentionCount === 1 ? 's' : ''} attention (maintenance or inactive)`
+        `${needsAttentionCount} ${needsAttentionCount === 1 ? 'machine needs' : 'machines need'} attention (maintenance or inactive)`
       );
     }
     if (pmOverdueCount > 0) {
@@ -287,10 +297,10 @@ const Dashboard = () => {
                 <>
                   <PageHeader title="Dashboard" />
                   {alertInfo && (
-                    <div className="flex items-start gap-2 text-sm font-medium text-destructive">
+                    <Link to={alertHref} className="flex items-start gap-2 text-sm font-medium text-destructive hover:underline">
                       <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" aria-hidden />
                       <span className="min-w-0 whitespace-normal break-words">{alertInfo}</span>
-                    </div>
+                    </Link>
                   )}
                 </>
               )}
@@ -319,36 +329,47 @@ const Dashboard = () => {
                   <ChevronRight className="h-5 w-5 flex-shrink-0 opacity-70" aria-hidden />
                 </Link>
               )}
-              {mobileWorkOrderPreview.length > 0 && (
-                <section aria-label="Priority open work" className="space-y-2">
-                  <h2 className="text-sm font-semibold text-foreground">Priority work orders</h2>
-                  <ul className="divide-y">
-                    {mobileWorkOrderPreview.map((wo) => {
-                      const eqName = wo.equipment?.name;
-                      return (
-                        <li key={wo.id}>
-                          <Link
-                            to={`/dashboard/work-orders/${wo.id}`}
-                            className={cn(
-                              'flex flex-col gap-0.5 px-1 py-2.5 text-left transition-colors',
-                              'hover:bg-muted/60 active:scale-[0.99] touch-manipulation min-h-[48px]',
-                              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                            )}
-                          >
-                            <span className="font-medium text-foreground leading-snug break-words">{wo.title}</span>
-                            {eqName ? (
-                              <span className="text-xs text-muted-foreground">{eqName}</span>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">Work order</span>
-                            )}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
             </>
+          )}
+
+          {focus.orders.length > 0 && (
+            <section aria-label="Priority open work" className="overflow-hidden rounded-lg border bg-card">
+              <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 md:px-4">
+                <h2 className="text-sm font-semibold">{focus.title}</h2>
+                <Button asChild variant="ghost" size="sm" className="-mr-2 gap-1">
+                  <Link to="/dashboard/work-orders">All orders <ChevronRight aria-hidden /></Link>
+                </Button>
+              </div>
+              <ul className="divide-y">
+                {focus.orders.map(order => {
+                  const assignment = resolveWorkOrderAssignment(order);
+                  const late = isOverdue(order.due_date, order.status);
+                  return (
+                    <li key={order.id}>
+                      <Link
+                        to={'/dashboard/work-orders/' + order.id}
+                        className="flex min-h-12 items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-4"
+                      >
+                        <span className="min-w-0 flex-1 md:grid md:grid-cols-2 md:gap-3">
+                          <span className="block truncate font-medium">{order.title}</span>
+                          <span className="block truncate text-xs text-muted-foreground md:text-sm">
+                            {order.equipmentName || order.equipment?.name || 'Work order'}
+                          </span>
+                        </span>
+                        <span className="hidden w-36 truncate text-muted-foreground lg:block">
+                          {assignment.id ? assignment.name || 'Assigned' : 'Unassigned'}
+                        </span>
+                        <span className="text-right text-xs font-medium sm:w-28">
+                          {formatStatus(order.status)}
+                          {late && <span className="block text-destructive">Overdue</span>}
+                        </span>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
 
           <DashboardGrid activeWidgets={displayWidgets} />

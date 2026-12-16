@@ -42,7 +42,7 @@ export function EquipmentCardWorkOrderMenu({
         <Button
           variant={isPmOverdue ? 'destructive' : 'secondary'}
           size="icon"
-          className="h-8 w-8 flex-shrink-0"
+          className="h-12 w-12 flex-shrink-0"
           aria-label="New work order"
           onClick={handleCreateWorkOrder}
         >

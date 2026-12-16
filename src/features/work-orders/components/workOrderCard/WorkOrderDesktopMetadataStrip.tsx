@@ -97,7 +97,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
       </WorkOrderAssignmentHover>
 
       {workOrder.effectiveLocation && (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1">
           <MapPin className="h-3.5 w-3.5 shrink-0" />
           <ClickableAddress
             address={workOrder.effectiveLocation.formattedAddress}

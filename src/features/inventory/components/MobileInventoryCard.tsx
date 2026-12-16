@@ -82,7 +82,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
             <Button
               variant="ghost"
               size="icon"
-              className="relative z-20 h-8 w-8 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
+              className="relative z-20 h-12 w-12 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
               onClick={handleQRClick}
               aria-label={`Show QR code for ${item.name}`}
             >
@@ -132,7 +132,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="relative z-20 h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="relative z-20 h-12 w-12 shrink-0 text-muted-foreground hover:text-foreground"
                   aria-label={`More actions for ${item.name}`}
                   onClick={(e) => e.stopPropagation()}
                 >

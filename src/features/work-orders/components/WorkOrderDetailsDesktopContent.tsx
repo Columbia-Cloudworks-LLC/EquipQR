@@ -47,6 +47,7 @@ export interface WorkOrderDetailsDesktopContentProps {
   openNoteFormTrigger: number;
   teamData?: { name?: string | null };
   assigneeData?: { name?: string | null };
+  costsSectionRef?: React.RefObject<HTMLDivElement | null>;
   pmSectionRef: React.RefObject<HTMLDivElement | null>;
   notesSectionRef: React.RefObject<HTMLDivElement | null>;
   stagger: StaggerProps;
@@ -80,6 +81,7 @@ export function WorkOrderDetailsDesktopContent({
   openNoteFormTrigger,
   teamData,
   assigneeData,
+  costsSectionRef,
   pmSectionRef,
   notesSectionRef,
   stagger,
@@ -107,7 +109,7 @@ export function WorkOrderDetailsDesktopContent({
       </div>
 
       {canViewWorkOrderCosts && (
-        <div {...stagger(1)}>
+        <div {...stagger(1)} ref={costsSectionRef} className="scroll-mt-4">
           <WorkOrderCostsSection
             workOrderId={workOrder.id}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
@@ -125,7 +127,7 @@ export function WorkOrderDetailsDesktopContent({
       />
 
       {workOrder.has_pm && (permissionLevels.isManager || permissionLevels.isTechnician) && (
-        <div ref={pmSectionRef}>
+        <div ref={pmSectionRef} className="scroll-mt-4">
           {pmData && (
             <div {...stagger(2)}>
               <PMChecklistComponent

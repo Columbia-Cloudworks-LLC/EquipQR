@@ -178,7 +178,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
             <Button
               variant="ghost"
               size="icon"
-              className="relative z-20 h-8 w-8 flex-shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
+              className="relative z-20 h-12 w-12 flex-shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
               onClick={handleQRClick}
               aria-label={`Show QR code for ${equipment.name}`}
             >

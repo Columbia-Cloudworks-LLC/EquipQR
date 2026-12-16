@@ -156,12 +156,12 @@ export default function EquipmentQRQuickActions({
         </Alert>
       )}
 
-      {/* Primary, thumb-sized actions first; the secondary note action sits below. */}
       <div className="grid grid-cols-2 gap-2">
         <Button
           type="button"
           size="lg"
-          className="col-span-2 min-h-14 gap-2 text-base touch-manipulation"
+          variant="outline"
+          className="col-span-2 gap-2 touch-manipulation"
           onClick={() => openAction('generic-work-order', { type: 'work-order', intent: 'issue' })}
           disabled={checkingAction !== null}
         >
@@ -172,7 +172,7 @@ export default function EquipmentQRQuickActions({
           type="button"
           size="lg"
           variant="secondary"
-          className="min-h-14 gap-2 px-3 touch-manipulation"
+          className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
           onClick={() => openAction('pm-work-order', { type: 'work-order', intent: 'pm' })}
           disabled={checkingAction !== null}
         >
@@ -183,7 +183,7 @@ export default function EquipmentQRQuickActions({
           type="button"
           size="lg"
           variant="secondary"
-          className="min-h-14 gap-2 px-3 touch-manipulation"
+          className="h-auto min-h-12 gap-1 whitespace-normal px-2 py-2 touch-manipulation"
           onClick={() => openAction('update-hours', { type: 'hours' })}
           disabled={checkingAction !== null}
         >

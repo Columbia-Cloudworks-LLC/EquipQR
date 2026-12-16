@@ -106,14 +106,14 @@ const MobileEquipmentHeader: React.FC<MobileEquipmentHeaderProps> = ({
       </div>
 
       {/* Quick Info Cards */}
-      <div className="grid grid-cols-1 gap-3">
+      <div className="grid grid-cols-2 gap-2">
         {/* Working Hours KPI */}
         {onShowWorkingHours && (
           <button
             type="button"
             onClick={onShowWorkingHours}
             aria-label={`Working hours: ${equipment.working_hours?.toLocaleString() || '0'}. Tap to log hours.`}
-            className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg hover:bg-muted/70 transition-colors text-left w-full min-h-[44px] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="col-span-2 flex items-center gap-3 p-3 bg-muted/50 rounded-lg hover:bg-muted/70 transition-colors text-left w-full min-h-[44px] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             style={getEquipmentViewTransitionStyle('hours', isTransitionActive)}
           >
             <Clock className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -129,20 +129,20 @@ const MobileEquipmentHeader: React.FC<MobileEquipmentHeaderProps> = ({
         )}
         
         <div
-          className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg"
+          className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg"
           style={getEquipmentViewTransitionStyle('location', isTransitionActive)}
         >
           <MapPin className="h-4 w-4 text-muted-foreground flex-shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Location</p>
-            <p className="text-sm text-muted-foreground truncate">{equipment.location}</p>
+            <p className="text-xs font-medium">Location</p>
+            <p className="text-sm text-muted-foreground break-words">{equipment.location}</p>
           </div>
         </div>
         
-        <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
+        <div className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg">
           <Calendar className="h-4 w-4 text-muted-foreground flex-shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Last Maintenance</p>
+            <p className="text-xs font-medium">Last Maintenance</p>
             <p className="text-sm text-muted-foreground">
               {equipment.last_maintenance ? formatDate(equipment.last_maintenance) : '—'}
             </p>

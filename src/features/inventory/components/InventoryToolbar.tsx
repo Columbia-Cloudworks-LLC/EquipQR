@@ -49,9 +49,9 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
     <div className="flex flex-col gap-2">
       {healthSummary}
 
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="relative max-w-[300px] flex-1">
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
+          <div className="relative min-w-48 max-w-[320px] flex-1">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Search by name, SKU, or external ID..."
@@ -89,7 +89,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <InventoryDownloadMenu
             canExport={canExport}
             items={items}

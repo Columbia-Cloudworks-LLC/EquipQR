@@ -24,6 +24,11 @@ export function InventoryListPageActions({
 }: InventoryListPageActionsProps) {
   return (
     <div className="flex items-center gap-2">
+      {canCreate && (
+        <Button className="sm:hidden" onClick={onAddItem} aria-label="Add inventory item">
+          <Plus aria-hidden /> Add item
+        </Button>
+      )}
       {canManage && (
         <Button
           variant="outline"

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ClipboardSignature, CopyPlus, MessageSquarePlus, Plus, QrCode } from 'lucide-react';
+import { ClipboardSignature, CopyPlus, MessageSquarePlus, MoreHorizontal, Plus, QrCode } from 'lucide-react';
 import {
   QuickAccessDrawer,
   type QuickAccessSection,
@@ -107,8 +107,8 @@ export function EquipmentQuickAccessDrawer({
 
   return (
     <QuickAccessDrawer
-      fabIcon={QrCode}
-      fabAriaLabel={`Quick actions for ${equipmentName}`}
+      triggerIcon={MoreHorizontal}
+      triggerAriaLabel={`Quick actions for ${equipmentName}`}
       title={equipmentName}
       description="Quick actions for this equipment"
       sections={sections}

@@ -68,7 +68,7 @@ export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
         <Button 
           variant="ghost" 
           size="icon"
-          className="h-8 w-8"
+          className="size-12 md:size-9"
           aria-label="Quick actions"
           onClick={stopCardNavigation}
           onPointerDown={stopCardNavigation}

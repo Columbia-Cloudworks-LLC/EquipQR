@@ -18,6 +18,7 @@ export interface BuildWorkOrderSheetQuickActionsInput {
   canAddNotes: boolean;
   canCaptureCosts: boolean;
   canCompletePmGate: boolean;
+  pmActionLabel?: string;
   isActionPending?: boolean;
   onRequestAccept: () => void;
   onStartMobileWorkOrder: () => void;
@@ -97,7 +98,7 @@ export function buildWorkOrderSheetQuickActions(
         if (!canCompletePmGate) {
           actions.push({
             id: 'checklist',
-            label: 'Continue checklist',
+            label: input.pmActionLabel ?? 'Continue checklist',
             icon: ClipboardCheck,
             tone: 'primary',
             onSelect: onScrollToChecklist,

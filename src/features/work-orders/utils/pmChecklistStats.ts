@@ -25,3 +25,8 @@ export function getPMChecklistStats(checklistData: unknown): PMChecklistStats {
     return { progress: 0, total: 0 };
   }
 }
+
+/** Answering every question still requires a separate PM sign-off. */
+export function getPMActionLabel({ progress, total }: PMChecklistStats) {
+  return total > 0 && progress >= total ? 'Review PM' : 'Continue checklist';
+}

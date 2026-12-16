@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import WorkOrderCard from './WorkOrderCard';
+import { WorkOrderQueue } from './WorkOrderQueue';
 import { WorkOrdersEmptyState } from './WorkOrdersEmptyState';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrderFilters';
 
 interface WorkOrdersListProps {
   workOrders: WorkOrder[];
+  showCards?: boolean;
   onAcceptClick: (workOrder: WorkOrder) => void;
   onStatusUpdate: (workOrderId: string, newStatus: string) => void;
   isUpdating: boolean;
@@ -25,6 +27,7 @@ interface WorkOrdersListProps {
 
 export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
   workOrders,
+  showCards = false,
   onAcceptClick,
   onStatusUpdate,
   isUpdating,
@@ -51,6 +54,17 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
         hasActiveFilters={hasActiveFilters}
         activePresets={activePresets}
         onCreateClick={onCreateClick}
+      />
+    );
+  }
+
+  if (!isMobile && !showCards) {
+    return (
+      <WorkOrderQueue
+        workOrders={workOrders}
+        onNavigate={handleNavigate}
+        canDelete={canDelete}
+        onDeleteClick={onDeleteClick}
       />
     );
   }
@@ -88,4 +102,3 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
     </div>
   );
 };
-
