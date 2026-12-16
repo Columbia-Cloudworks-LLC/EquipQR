@@ -1,14 +1,14 @@
-import { ArrowRight, Check, CirclePlay, HardHat, MonitorSmartphone, ScanLine, ShieldCheck, WifiOff } from 'lucide-react';
+import { CirclePlay, MonitorSmartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { landingImage, sampleTag, scanPhoto } from '@/lib/landingImage';
 import { StartFree } from './ShopSections';
 
-const benefits = [
-  { icon: ScanLine, title: 'Scan any machine', detail: 'History in one scan', path: '/how-it-works' },
-  { icon: WifiOff, title: 'Works offline', detail: 'Syncs back in range', path: '/how-it-works#offline' },
-  { icon: ShieldCheck, title: 'You own your data', detail: 'CSV & Excel exports', path: '/security-and-data#export' },
-  { icon: HardHat, title: 'US-based support', detail: 'Talk to the founder', path: '/field-proof#founder' },
+const shopLinks = [
+  { title: 'Scan a machine', path: '/how-it-works' },
+  { title: 'Work offline', path: '/how-it-works#offline' },
+  { title: 'Export shop records', path: '/security-and-data#export' },
+  { title: 'Talk to the founder', path: '/field-proof#founder' },
 ];
 
 export function ScannedRecord() {
@@ -38,12 +38,12 @@ export default function ShopHero() {
               <span className="shop-preview"><MonitorSmartphone size={18} aria-hidden /> View scanned record</span>
             </DialogTrigger>
             <DialogContent className="shop-screen-dialog">
-              <DialogTitle>EX-014 · Sample record</DialogTitle>
+              <DialogTitle>Sample record for EX-014</DialogTitle>
               <DialogDescription>
                 The tech checks the last service before reporting a leaking hydraulic hose.
               </DialogDescription>
               <ScannedRecord />
-              <Link className="shop-link" to="/how-it-works#how-it-works">Try the repair ticket <ArrowRight aria-hidden /></Link>
+              <Link className="shop-link" to="/how-it-works#how-it-works">Try the repair ticket</Link>
             </DialogContent>
           </Dialog>
         </div>
@@ -54,7 +54,7 @@ export default function ShopHero() {
               Ditch the paper <span>work orders.</span>
             </h1>
             <p className="shop-lead">
-              Scan a QR tag to pull up a machine’s history. Log work orders, parts and preventive maintenance from your phone. No IT overhaul.
+              Scan a QR tag for service history. Log repairs, parts and inspections on your phone.
             </p>
             <div className="shop-actions">
               <StartFree />
@@ -62,24 +62,17 @@ export default function ShopHero() {
                 <CirclePlay size={20} aria-hidden /> See how it works
               </Link>
             </div>
-            <ul className="shop-checks">
-              {['$0 per month', 'No credit card', 'No lock-in'].map(term => (
-                <li key={term}><Check size={16} strokeWidth={3} aria-hidden />{term}</li>
-              ))}
-            </ul>
+            <p className="shop-terms">$0 per month. No card or contract required.</p>
           </div>
         </div>
       </section>
-      <div className="shop-strip">
+      <nav className="shop-strip" aria-label="Shop resources">
         <div className="shop-wrap">
-          {benefits.map(({ icon: Icon, title, detail, path }) => (
-            <Link key={title} to={path}>
-              <Icon aria-hidden strokeWidth={1.7} />
-              <span><strong>{title}</strong>{detail}</span>
-            </Link>
+          {shopLinks.map(({ title, path }) => (
+            <Link key={path} to={path}>{title}</Link>
           ))}
         </div>
-      </div>
+      </nav>
     </>
   );
 }

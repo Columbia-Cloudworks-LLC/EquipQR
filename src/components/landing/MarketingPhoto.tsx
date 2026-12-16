@@ -39,10 +39,10 @@ export function MarketingPhoto({
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
         decoding="async"
-        className="aspect-4/3 w-full rounded-2xl border border-border object-cover"
+        className="aspect-4/3 w-full object-cover"
       />
       <figcaption className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        Stock photography ·{' '}
+        Stock photo by{' '}
         <a
           href={image.source}
           target="_blank"

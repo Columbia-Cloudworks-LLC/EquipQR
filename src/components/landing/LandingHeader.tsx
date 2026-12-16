@@ -1,4 +1,4 @@
-import { ArrowRight, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger,
@@ -22,7 +22,7 @@ export default function LandingHeader() {
         <nav aria-label="Main navigation">{links}</nav>
         <Link className="shop-signin" to="/auth?tab=signin">Sign in</Link>
         <Link className="shop-button" to="/auth?tab=signup">
-          Start Free <ArrowRight size={17} aria-hidden />
+          Start Free
         </Link>
         <Sheet>
           <SheetTrigger className="shop-menu" aria-label="Open navigation menu">
@@ -37,7 +37,7 @@ export default function LandingHeader() {
               {links.map(link => <SheetClose key={link.key} asChild>{link}</SheetClose>)}
               <SheetClose asChild><Link to="/auth?tab=signin">Sign in</Link></SheetClose>
               <SheetClose asChild>
-                <Link className="shop-button" to="/auth?tab=signup">Start Free <ArrowRight aria-hidden /></Link>
+                <Link className="shop-button" to="/auth?tab=signup">Start Free</Link>
               </SheetClose>
             </nav>
           </SheetContent>

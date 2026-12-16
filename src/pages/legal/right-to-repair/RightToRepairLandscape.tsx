@@ -2,7 +2,6 @@ import { useMemo, useState, type JSX } from 'react';
 import { ExternalLink } from '@/components/ui/external-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import EmptyState from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import {
@@ -84,7 +83,7 @@ function FilterRow<T extends string>({
   );
 }
 
-function CaseCard({
+function CaseSummary({
   item,
   onOpen,
 }: {
@@ -92,31 +91,22 @@ function CaseCard({
   onOpen: (item: LandscapeCase) => void;
 }): JSX.Element {
   return (
-    <Card className="flex h-full flex-col">
-      <CardHeader>
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.vendor}</p>
-        <CardTitle className="text-lg">{item.title}</CardTitle>
-        <CardDescription>{item.period}</CardDescription>
-      </CardHeader>
-      <CardContent className="mt-auto flex flex-1 flex-col gap-3">
-        <p className="text-sm text-muted-foreground line-clamp-3">{item.practice}</p>
-        <div className="flex flex-wrap gap-1">
-          {item.lenses.map((lens) => (
-            <Badge key={lens} variant="secondary">
-              {LENS_LABELS[lens]}
-            </Badge>
-          ))}
-          {item.mechanisms.map((mechanism) => (
-            <Badge key={mechanism} variant="outline">
-              {MECHANISM_LABELS[mechanism]}
-            </Badge>
-          ))}
-        </div>
-        <Button type="button" variant="outline" className="mt-auto w-full" onClick={() => onOpen(item)}>
-          Read the case
-        </Button>
-      </CardContent>
-    </Card>
+    <article className="flex flex-col items-start gap-4 py-6 md:flex-row md:items-center md:gap-8">
+      <div className="min-w-0 flex-1">
+        <h3 className="text-lg font-semibold">{item.title}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{item.vendor}, {item.period}</p>
+        <p className="mt-3 max-w-prose">{item.practice}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {[
+            ...item.lenses.map((lens) => LENS_LABELS[lens]),
+            ...item.mechanisms.map((mechanism) => MECHANISM_LABELS[mechanism]),
+          ].join(', ')}
+        </p>
+      </div>
+      <Button type="button" variant="outline" onClick={() => onOpen(item)}>
+        Read the case
+      </Button>
+    </article>
   );
 }
 
@@ -199,10 +189,10 @@ export function RightToRepairLandscape(): JSX.Element {
           }
         />
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="divide-y border-y">
           {visibleCases.map((item) => (
             <li key={item.id}>
-              <CaseCard item={item} onOpen={setOpenCase} />
+              <CaseSummary item={item} onOpen={setOpenCase} />
             </li>
           ))}
         </ul>
@@ -215,7 +205,7 @@ export function RightToRepairLandscape(): JSX.Element {
               <SheetHeader>
                 <SheetTitle>{openCase.title}</SheetTitle>
                 <SheetDescription>
-                  {openCase.vendor} · {openCase.period}
+                  {openCase.vendor}, {openCase.period}
                 </SheetDescription>
               </SheetHeader>
               <div className="mt-6 space-y-4 text-sm">

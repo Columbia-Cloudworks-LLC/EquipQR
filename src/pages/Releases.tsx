@@ -60,29 +60,19 @@ export function Releases(): JSX.Element {
           tabIndex={-1}
           className="flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <section className="border-b border-border/50 bg-linear-to-br from-background via-background to-primary/5 pb-10 pt-32">
+          <section className="border-b border-border/50 pb-10 pt-32">
             <div className="container mx-auto max-w-5xl px-4">
               <PageBackButton className="mb-6" />
               <div className="space-y-4">
-                <p className="text-sm font-medium uppercase tracking-wide text-primary">
-                  Public release history
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <h1
-                    data-route-heading="true"
-                    tabIndex={-1}
-                    className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl"
-                  >
-                    Releases
-                  </h1>
-                  <Badge variant="secondary" className="text-xs uppercase tracking-wide">
-                    Build-time from `CHANGELOG.md`
-                  </Badge>
-                </div>
+                <h1
+                  data-route-heading="true"
+                  tabIndex={-1}
+                  className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl"
+                >
+                  Releases
+                </h1>
                 <p className="max-w-3xl text-base text-muted-foreground sm:text-lg">
-                  Customer-facing changes in each published EquipQR release. We omit the in-progress
-                  Unreleased section and collapse internal-only maintenance so this page stays useful
-                  to operators, admins, and evaluators.
+                  Browse published changes to EquipQR by version or filter by features, fixes and security.
                 </p>
               </div>
             </div>
@@ -169,7 +159,7 @@ export function Releases(): JSX.Element {
                   type="multiple"
                   value={openReleases}
                   onValueChange={setOpenReleases}
-                  className="space-y-4"
+              className="border-t"
                 >
                   {visibleReleases.map((release) => {
                     const visibleSections = getVisibleSections(release, selectedFilter);
@@ -180,7 +170,7 @@ export function Releases(): JSX.Element {
                         key={release.version}
                         value={release.version}
                         id={release.version}
-                        className={`overflow-hidden rounded-2xl border border-border/60 bg-card shadow-xs ${
+                        className={`overflow-hidden border-b ${
                           release.isLatest ? 'border-primary/50 bg-primary/5' : ''
                         }`}
                       >

@@ -1,5 +1,4 @@
 import {
-  FileCheck,
   CheckCircle2,
   ClipboardCheck,
   Settings2,
@@ -13,8 +12,8 @@ import type { Benefit, FeaturePageContent, ShowcaseItem, Step } from './featureP
 export const content: FeaturePageContent = {
   benefitsTitle: 'Same checklist on every machine',
   benefitsDescription:
-    'Attach a PM template to the work order. Every tech works the same items. The finished checklist stays on that machine.',
-  stepsTitle: 'How it works',
+    'Attach a checklist to a PM work order. The completed inspection stays with the machine.',
+  stepsTitle: 'Run a scheduled inspection',
   stepsDescription: 'Pick a template, work the checklist, keep the record on the closed job.',
   stepsClassName: 'bg-muted/30',
   showcaseTitle: 'PM templates',
@@ -29,33 +28,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: CheckCircle2,
-    iconColor: 'success',
-    title: 'Same items every time',
-    subtitle: 'No forgotten checkboxes',
+    title: 'Standardize an inspection',
     description:
-      'Every technician follows the same checklist. No guesswork, no forgotten items. The inspection looks the same on every machine.',
-    benefits: ['Standardized procedures', 'Training simplified'],
-    benefitColor: 'success',
+      'Technicians working on the same model follow the same sequence of checks.',
   },
   {
     icon: ClipboardCheck,
-    iconColor: 'info',
-    title: 'Complete Records',
-    subtitle: 'Permanent maintenance history',
+    title: 'Review a completed PM',
     description:
-      'Every completed checklist is saved on the work order. Track what was inspected, who did it, and when. Use it for compliance, audits, and warranty documentation.',
-    benefits: ['Audit-ready records', 'Warranty protection', 'Compliance tracking'],
-    benefitColor: 'info',
+      'The work order shows what was inspected, who completed it, and when. Keep that record for warranty claims or audits.',
   },
   {
     icon: Settings2,
-    iconColor: 'warning',
-    title: 'Clone and edit items',
-    subtitle: 'Built-ins stay as-is until you clone',
+    title: 'Adapt the checklist',
     description:
-      'Start with built-in templates and edit them, or create new ones from scratch. Add sections, items, and descriptions that match how your shop inspects.',
-    benefits: ['Custom templates', 'Flexible sections', 'Equipment-specific'],
-    benefitColor: 'warning',
+      'Clone a built-in template or start from scratch. Add sections and instructions for the equipment your shop maintains.',
   },
 ];
 
@@ -160,5 +147,3 @@ export const showcases: ShowcaseItem[] = [
       'Drill into any template to see the full structure. The Forklift PM template includes 12 sections with 103 total items covering visual inspection, engine, hydraulics, brakes, electrical systems, and more.',
   },
 ];
-
-export const heroIcon = FileCheck;

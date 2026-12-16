@@ -1,5 +1,5 @@
 import { StandardFeaturePage } from '@/components/landing/features/StandardFeaturePage';
-import { benefits, content, heroIcon, showcases, steps } from './data/googleWorkspaceData';
+import { benefits, content, showcases, steps } from './data/googleWorkspaceData';
 
 const GoogleWorkspaceFeature = () => (
   <StandardFeaturePage
@@ -8,7 +8,6 @@ const GoogleWorkspaceFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
   />
 );
 

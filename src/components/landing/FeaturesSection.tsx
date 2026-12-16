@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { FEATURE_SEO_BY_PATH } from '@/lib/featureSeoContent';
 
 export default function FeaturesSection() {
@@ -9,7 +9,7 @@ export default function FeaturesSection() {
       <summary>Browse all features <Plus aria-hidden /></summary>
       <nav aria-label="Feature guides">
         {Object.values(FEATURE_SEO_BY_PATH).map(({ path, breadcrumbLabel }) => (
-          <Link key={path} to={path}>{breadcrumbLabel} <ArrowRight size={16} aria-hidden /></Link>
+          <Link key={path} to={path}>{breadcrumbLabel}</Link>
         ))}
       </nav>
     </details>

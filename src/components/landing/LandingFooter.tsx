@@ -128,12 +128,12 @@ const LandingFooter = () => {
         aria-label="Footer navigation"
       >
         <p className="text-sm text-muted-foreground max-w-xl mb-8">
-          EquipQR · Work orders and service records for heavy equipment shops.
+          EquipQR tracks work orders and service records for heavy equipment shops.
         </p>
         <div className="sm:hidden">
           <Accordion
             type="multiple"
-            className="rounded-2xl border border-border/60 bg-background/30 px-4"
+            className="border-t border-border/60"
           >
             {footerSections.map((section) => (
               <AccordionItem key={section.title} value={section.title}>

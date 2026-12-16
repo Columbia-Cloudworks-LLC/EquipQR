@@ -1,5 +1,5 @@
 import { StandardFeaturePage } from '@/components/landing/features/StandardFeaturePage';
-import { benefits, content, heroIcon, showcases, steps } from './data/quickBooksData';
+import { benefits, content, showcases, steps } from './data/quickBooksData';
 
 const QuickBooksFeature = () => (
   <StandardFeaturePage
@@ -8,7 +8,6 @@ const QuickBooksFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
   />
 );
 

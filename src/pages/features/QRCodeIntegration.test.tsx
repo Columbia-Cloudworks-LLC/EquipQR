@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import QRCodeIntegration from './QRCodeIntegration';
 import { TestProviders } from '@vitest-harness/utils/TestProviders';
@@ -45,29 +45,6 @@ vi.mock('@/components/landing/features/FeatureSection', () => ({
       <p>{description}</p>
       {children}
     </section>
-  ),
-}));
-
-vi.mock('@/components/landing/features/BenefitCard', () => ({
-  BenefitCard: ({ title, subtitle, description, benefits: benefitList }: {
-    title: string;
-    subtitle: string;
-    description: string;
-    benefits: string[];
-    icon?: React.ComponentType;
-    iconColor?: string;
-    benefitColor?: string;
-  }) => (
-    <div data-testid="benefit-card">
-      <h3>{title}</h3>
-      <h4>{subtitle}</h4>
-      <p>{description}</p>
-      <ul>
-        {benefitList.map((benefit, index) => (
-          <li key={index}>{benefit}</li>
-        ))}
-      </ul>
-    </div>
   ),
 }));
 
@@ -120,7 +97,7 @@ describe('QRCodeIntegration Feature Page', () => {
   });
 
   describe('Benefits Section', () => {
-    it('renders all benefit cards with correct data', () => {
+    it('renders one list entry for each field task', () => {
       render(
         <TestProviders>
           <QRCodeIntegration />
@@ -131,20 +108,11 @@ describe('QRCodeIntegration Feature Page', () => {
       expect(screen.getByText(content.benefitsTitle)).toBeInTheDocument();
       expect(screen.getByText(content.benefitsDescription)).toBeInTheDocument();
 
-      // Check all benefits are rendered
-      const benefitCards = screen.getAllByTestId('benefit-card');
-      expect(benefitCards).toHaveLength(benefits.length);
-
-      // Verify each benefit's content
-      benefits.forEach((benefit) => {
-        expect(screen.getByText(benefit.title)).toBeInTheDocument();
-        expect(screen.getByText(benefit.subtitle)).toBeInTheDocument();
-        expect(screen.getByText(benefit.description)).toBeInTheDocument();
-        
-        // Check benefit list items
-        benefit.benefits.forEach((benefitItem) => {
-          expect(screen.getByText(benefitItem)).toBeInTheDocument();
-        });
+      const tasks = screen.getByRole('list', { name: content.benefitsTitle });
+      expect(within(tasks).getAllByRole('listitem')).toHaveLength(benefits.length);
+      benefits.forEach(({ title, description }) => {
+        expect(within(tasks).getByRole('heading', { name: title })).toBeInTheDocument();
+        expect(within(tasks).getByText(description)).toBeInTheDocument();
       });
     });
 
@@ -156,7 +124,7 @@ describe('QRCodeIntegration Feature Page', () => {
       );
 
       expect(screen.getByText('Scan the sticker')).toBeInTheDocument();
-      expect(screen.getByText('Every scan is logged')).toBeInTheDocument();
+      expect(screen.getByText('Check scan history')).toBeInTheDocument();
       expect(screen.getByText('Print labels')).toBeInTheDocument();
     });
   });

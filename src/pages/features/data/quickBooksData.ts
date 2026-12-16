@@ -1,12 +1,12 @@
-import { Receipt, FileSpreadsheet, Link2, RefreshCw } from 'lucide-react';
+import { FileSpreadsheet, Link2, RefreshCw } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ShowcaseItem, Step } from './featurePageTypes';
 
 export const content: FeaturePageContent = {
   benefitsTitle: 'Finished jobs become draft invoices',
   benefitsDescription:
-    'Export a completed work order to QuickBooks Online. Map teams to customers once. Stop re-entering billable hours into your accounting software.',
-  stepsTitle: 'How it works',
+    'Match teams to customers once, then export billable hours and parts from completed work orders.',
+  stepsTitle: 'Send a job to QuickBooks',
   stepsDescription: 'Connect QuickBooks, map teams to customers, export a completed job as a draft.',
   showcaseTitle: 'QuickBooks export',
   showcaseDescription:
@@ -21,33 +21,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: FileSpreadsheet,
-    iconColor: 'success',
-    title: 'Export to Invoices',
-    subtitle: 'Work orders to draft invoices',
+    title: 'Review the draft',
     description:
-      'Export completed work orders to QuickBooks Online as draft invoices. Work order details, labor, and parts flow into the invoice. Review and send from QuickBooks when ready.',
-    benefits: ['One-click export', 'Draft invoices in QuickBooks', 'Export history & status'],
-    benefitColor: 'success',
+      'Check labor, parts, and job details in QuickBooks Online before sending the invoice. EquipQR retains the export status.',
   },
   {
     icon: Link2,
-    iconColor: 'info',
-    title: 'Team-customer mapping',
-    subtitle: 'Map teams to QuickBooks customers',
+    title: 'Choose the customer',
     description:
-      'Equipment belongs to teams. Teams map to QuickBooks customers. When you export a work order, the invoice is created for the customer linked to that equipment\'s team. Set up mappings once in team settings.',
-    benefits: ['Team to QuickBooks customer', 'Search & select customers', 'Mappings preserved on disconnect'],
-    benefitColor: 'info',
+      'Search for the QuickBooks customer in team settings. Work orders use the customer linked to the equipment’s team.',
   },
   {
     icon: RefreshCw,
-    iconColor: 'warning',
-    title: 'Connect in Organization Settings',
-    subtitle: 'Sign in with Intuit, then map customers',
+    title: 'Authorize the connection',
     description:
-      'Connect QuickBooks via OAuth in Organization Settings. Sign in with your Intuit account, authorize EquipQR, and you\'re done. Tokens refresh automatically. Reconnect only if needed.',
-    benefits: ['Connect in Organization Settings', 'Auto token refresh', 'Sandbox & production'],
-    benefitColor: 'warning',
+      'Sign in to Intuit from Organization Settings and authorize EquipQR. The connection refreshes automatically.',
   },
 ];
 
@@ -105,5 +93,3 @@ export const showcases: ShowcaseItem[] = [
       'Once a work order is marked Completed, use the Export to QuickBooks action from the work order detail page. The draft invoice is created in your QuickBooks company, linked to the customer mapped to that equipment\'s team.',
   },
 ];
-
-export const heroIcon = Receipt;

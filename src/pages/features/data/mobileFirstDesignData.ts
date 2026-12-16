@@ -1,12 +1,12 @@
-import { Smartphone, WifiOff, Hand, MonitorSmartphone } from 'lucide-react';
+import { WifiOff, Hand, MonitorSmartphone } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageGridScreenshot, Step } from './featurePageTypes';
 
 export const content: FeaturePageContent = {
   benefitsTitle: 'The shop floor runs on a phone',
   benefitsDescription:
-    'Technicians get a fast, touch-friendly layout on phones and tablets, including when signal drops.',
-  stepsTitle: 'How it works',
+    'A technician can update a job on a phone and return to the same record on a larger screen.',
+  stepsTitle: 'Take a job into the field',
   stepsDescription: 'Log in on a phone, work the job, pick it up later on another screen.',
   showcaseTitle: 'Mobile work orders',
   showcaseDescription: 'Work orders, details, and PM checklists sized for a phone.',
@@ -20,33 +20,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: WifiOff,
-    iconColor: 'success',
-    title: 'Work when signal drops',
-    subtitle: 'Updates sync when you are back',
+    title: 'Work when the signal drops',
     description:
-      'Open saved equipment, work orders and PM checklists in the same browser. Record updates and check sync status when you reconnect.',
-    benefits: ['Saved records on your device', 'Sync when connected', 'See pending changes'],
-    benefitColor: 'success',
+      'Open saved equipment, jobs, and checklists in the same browser. Check pending changes when you reconnect.',
   },
   {
     icon: Hand,
-    iconColor: 'info',
-    title: 'Built for a gloved thumb',
-    subtitle: 'Buttons and lists sized for a phone',
+    title: 'Scan at the machine',
     description:
-      'Buttons, lists, and forms are sized for touch. Navigate quickly between equipment, work orders, and PM checklists. QR scanning, form entry, and checklist completion feel natural on a phone.',
-    benefits: ['Tap-friendly controls', 'Mobile-friendly forms', 'Fast navigation'],
-    benefitColor: 'info',
+      'Scan the label, enter a reading, and check off inspection items using touch controls.',
   },
   {
     icon: MonitorSmartphone,
-    iconColor: 'warning',
-    title: 'Phone in the yard, desktop in the office',
-    subtitle: 'Same account on every screen',
+    title: 'Review at the desk',
     description:
-      'Use EquipQR on any device. iOS, Android, or desktop. The same account and data everywhere. Technicians work on phones in the field. Admins manage from larger screens.',
-    benefits: ['Works on all devices', 'Responsive layout', 'One app, any screen'],
-    benefitColor: 'warning',
+      'After the phone syncs, the office can review the job from a desktop browser.',
   },
 ];
 
@@ -99,5 +87,3 @@ export const showcases: ImageGridScreenshot[] = [
       'View and complete work orders on any phone. PM checklists are easy to work through with large touch-friendly controls. See work order status, equipment details, team assignment, and checklist progress, all on one screen.',
   },
 ];
-
-export const heroIcon = Smartphone;

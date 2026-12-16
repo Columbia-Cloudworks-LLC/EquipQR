@@ -22,27 +22,27 @@ function renderShowcaseItem(item: ShowcaseItem): ReactNode {
       );
     case 'demo-video':
       return (
-        <div key={item.title} className="bg-muted/50 rounded-xl p-8 border border-border">
-          <div className="mb-4">
-            <DemoVideo baseName={item.baseName} buildUrl={landingVideo} alt={item.alt} />
-          </div>
-          <h3 className="text-lg font-semibold text-foreground mb-2">{item.title}</h3>
-          <p className="text-muted-foreground">{item.description}</p>
-        </div>
+        <figure key={item.title} className="grid items-center gap-6 md:grid-cols-2">
+          <DemoVideo baseName={item.baseName} buildUrl={landingVideo} alt={item.alt} />
+          <figcaption className="max-w-prose">
+            <h3 className="mb-2 text-lg font-semibold">{item.title}</h3>
+            <p className="text-muted-foreground">{item.description}</p>
+          </figcaption>
+        </figure>
       );
     case 'image-grid':
       return (
-        <div key={item.title} className="bg-muted/50 rounded-xl p-8 border border-border">
+        <figure key={item.title}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
             {item.images.map((image) => (
-              <div key={image.imageAlt} className="rounded-lg overflow-hidden border border-border">
-                <img src={image.imageUrl} alt={image.imageAlt} className="w-full h-auto" loading="lazy" />
-              </div>
+              <img key={image.imageAlt} src={image.imageUrl} alt={image.imageAlt} className="w-full h-auto" loading="lazy" />
             ))}
           </div>
-          <h3 className="text-lg font-semibold text-foreground mb-2">{item.title}</h3>
-          <p className="text-muted-foreground">{item.description}</p>
-        </div>
+          <figcaption>
+            <h3 className="mb-2 text-lg font-semibold">{item.title}</h3>
+            <p className="text-muted-foreground">{item.description}</p>
+          </figcaption>
+        </figure>
       );
     default:
       return null;
@@ -50,5 +50,5 @@ function renderShowcaseItem(item: ShowcaseItem): ReactNode {
 }
 
 export const FeatureShowcaseList = ({ items }: FeatureShowcaseListProps) => (
-  <div className="max-w-5xl mx-auto space-y-12">{items.map(renderShowcaseItem)}</div>
+  <div className="min-w-0 space-y-12">{items.map(renderShowcaseItem)}</div>
 );

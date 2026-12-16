@@ -14,6 +14,6 @@ export const LegalPolicySection = ({ title, id, className, children }: LegalPoli
     <CardHeader>
       <CardTitle>{title}</CardTitle>
     </CardHeader>
-    <CardContent className="prose prose-sm max-w-none dark:prose-invert">{children}</CardContent>
+    <CardContent className="prose prose-sm max-w-none [overflow-wrap:anywhere] dark:prose-invert">{children}</CardContent>
   </Card>
 );

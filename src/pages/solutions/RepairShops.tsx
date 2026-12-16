@@ -13,7 +13,6 @@ export default function RepairShops() {
       />
       <section className="shop-mast">
         <div className="shop-wrap">
-          <p className="shop-eyebrow">Heavy equipment repair shops</p>
           <h1 data-route-heading="true" tabIndex={-1}>Find the last repair before you open the hood.</h1>
           <p>A loader hits the lot. Scan the sticker to see its last service, open issues and photos on your phone.</p>
           <div className="shop-actions"><StartFree /></div>
@@ -21,8 +20,7 @@ export default function RepairShops() {
       </section>
       <section className="shop-block">
         <div className="shop-wrap">
-          <p className="shop-eyebrow">From the counter to the bay</p>
-          <h2>Keep the job together.</h2>
+          <h2>Track a repair from intake to billing</h2>
           <div className="shop-grid">
             {repairShopWorkflows.map(({ title, description, icon: Icon }) => (
               <div key={title}>

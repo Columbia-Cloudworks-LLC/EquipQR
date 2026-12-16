@@ -1,12 +1,12 @@
-import { Building2, Users, RefreshCw, Shield } from 'lucide-react';
+import { Users, RefreshCw, Shield } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
 
 export const content: FeaturePageContent = {
   benefitsTitle: 'Your team signs in with Google',
   benefitsDescription:
-    'Import the directory. Assign roles. No new passwords to forget.',
-  stepsTitle: 'How it works',
+    'Choose which people from your Google Workspace domain can sign in to EquipQR.',
+  stepsTitle: 'Set up directory access',
   stepsDescription: 'Connect Workspace, sync the directory, import the people who should have access.',
   showcaseTitle: 'Google Workspace',
   showcaseDescription:
@@ -21,33 +21,21 @@ export const content: FeaturePageContent = {
 export const benefits: Benefit[] = [
   {
     icon: RefreshCw,
-    iconColor: 'success',
-    title: 'Sync the Google directory',
-    subtitle: 'Import the people who should have access',
+    title: 'Sync the directory',
     description:
-      'Connect your Workspace domain and sync users from your Google directory. Pull in everyone who belongs to your organization so you can add them as EquipQR members with a few clicks.',
-    benefits: ['Sync from Google directory', 'Re-sync when roster changes', 'Domain-scoped access'],
-    benefitColor: 'success',
+      'Connect your domain and refresh the directory when the roster changes.',
   },
   {
     icon: Users,
-    iconColor: 'info',
-    title: 'Import Members',
-    subtitle: 'Select who joins your org',
+    title: 'Import members',
     description:
-      "After syncing, choose which directory users to add as organization members. Select individuals or bulk-add. Pending users appear until they sign in with Google, then they are added.",
-    benefits: ['Pick users from directory', 'Pending until sign-in', 'Assign roles on add'],
-    benefitColor: 'info',
+      'Select people individually or in bulk and assign their roles. Invitations stay pending until each person signs in.',
   },
   {
     icon: Shield,
-    iconColor: 'warning',
-    title: 'Google Sign-In',
-    subtitle: 'Secure, familiar login',
+    title: 'Sign in with Google',
     description:
-      'Members sign in with their Google account. Admin access is granted after they authenticate with a Workspace identity. No separate EquipQR passwords to manage. Just Google.',
-    benefits: ['Sign in with Google', 'Workspace identity', 'No extra passwords'],
-    benefitColor: 'warning',
+      'Members use their existing Workspace accounts.',
   },
 ];
 
@@ -96,5 +84,3 @@ export const showcases: ImageScreenshot[] = [
       'Select users from your synced directory to add as organization members. Choose roles, then confirm. Imported members appear in the team roster and can sign in immediately with their Google account.',
   },
 ];
-
-export const heroIcon = Building2;

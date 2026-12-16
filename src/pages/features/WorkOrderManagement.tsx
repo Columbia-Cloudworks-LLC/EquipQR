@@ -1,5 +1,5 @@
 import { StandardFeaturePage } from '@/components/landing/features/StandardFeaturePage';
-import { benefits, content, heroIcon, showcases, steps } from './data/workOrderManagementData';
+import { benefits, content, showcases, steps } from './data/workOrderManagementData';
 
 const WorkOrderManagementFeature = () => (
   <StandardFeaturePage
@@ -8,7 +8,6 @@ const WorkOrderManagementFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
   />
 );
 

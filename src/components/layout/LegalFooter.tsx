@@ -48,9 +48,6 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
             >
               v{APP_VERSION}
             </Link>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
             <ExternalLink
               href="https://columbiacloudworks.com"
               className={`${linkClassName} inline-flex items-center gap-1`}
@@ -67,14 +64,11 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
 
           <nav
             aria-label="Legal and support links"
-            className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+            className="flex flex-wrap items-center gap-x-4 gap-y-0.5"
           >
             <ExternalLink href={SUPPORT_DOCS_URL} className={linkClassName} showIcon={false}>
               Help Center
             </ExternalLink>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
 
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -102,15 +96,12 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
             <ExternalLink href="https://status.equipqr.app" className={linkClassName} showIcon={false}>
               Status
             </ExternalLink>
           </nav>
         </div>
-        <p className="mt-1 text-[11px] leading-tight text-muted-foreground/80">
+        <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
           EquipQR® is a registered trademark of Columbia Cloudworks LLC.
         </p>
       </div>

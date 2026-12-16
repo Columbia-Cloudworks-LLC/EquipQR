@@ -1,5 +1,5 @@
 import { StandardFeaturePage } from '@/components/landing/features/StandardFeaturePage';
-import { benefits, content, heroIcon, showcases, steps } from './data/customerCrmData';
+import { benefits, content, showcases, steps } from './data/customerCrmData';
 
 const CustomerCRMFeature = () => (
   <StandardFeaturePage
@@ -8,7 +8,6 @@ const CustomerCRMFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
   />
 );
 
