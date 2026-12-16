@@ -9,6 +9,7 @@ import { EquipmentServiceSummaryBadge } from '@/features/equipment/components/Eq
 import type { EquipmentQRVariant } from '@/features/equipment/components/QRCodeDisplay';
 import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { EquipmentAutomation } from '@/features/pm-templates/automation/PMAutomation';
 import { ReleasePanel } from '../passport/ReleasePanel';
 import { useServiceTag } from '../passport/useServiceTag';
 import { useEquipmentById } from '@/features/equipment/hooks/useEquipment';
@@ -419,6 +420,9 @@ const EquipmentDetails = () => {
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {isAdmin && !isOfflineEquipmentId(equipment.id) && !archived && (
+              <EquipmentAutomation key={equipment.id} org={currentOrganization.id} id={equipment.id} />
+            )}
             {serviceTag?.state === 'active' && (
               <div className="mt-4">
                 <ReleasePanel key={equipment.id} machine={equipment} shop={currentOrganization.name} admin={isAdmin} status={serviceTag} />

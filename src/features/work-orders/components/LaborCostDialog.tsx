@@ -22,6 +22,7 @@ export type LaborCostDialogProps = {
   onLaborNoteChange: (value: string) => void;
   onConfirm: () => void | Promise<void>;
   isPending: boolean;
+  elapsed?: string;
 };
 
 export function LaborCostDialog({
@@ -35,6 +36,7 @@ export function LaborCostDialog({
   onLaborNoteChange,
   onConfirm,
   isPending,
+  elapsed,
 }: LaborCostDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -42,7 +44,9 @@ export function LaborCostDialog({
         <DialogHeader>
           <DialogTitle>Add labor</DialogTitle>
           <DialogDescription>
-            Billable hours × hourly rate. Saved as a normal cost line (no inventory change).
+            {elapsed
+              ? `Timed ${elapsed}. Review decimal hours and rate before adding a labor charge. Enter hours manually for short sessions.`
+              : 'Billable hours × hourly rate. Saved as a normal cost line (no inventory change).'}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">

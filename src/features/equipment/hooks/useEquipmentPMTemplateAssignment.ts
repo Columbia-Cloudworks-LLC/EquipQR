@@ -27,6 +27,7 @@ export function invalidatePMScheduleQueries(
   });
   // Never invalidate an empty-string org key; skip when org context is absent.
   if (organizationId) {
+    void queryClient.invalidateQueries({ queryKey: ['pm-drafts', organizationId] });
     queryClient.invalidateQueries({
       queryKey: queryKeys.pmStatus.byOrg(organizationId),
     });

@@ -1,4 +1,5 @@
 
+import { pauseClock, readClock, timerKey } from '../services/laborClock';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '@/integrations/supabase/types';
 import { useToast } from '@/hooks/use-toast';
@@ -46,9 +47,15 @@ export const useWorkOrderStatusUpdate = () => {
         throw new Error('Organization or user not available');
       }
 
+      const key = timerKey(currentOrganization.id, user.id, workOrderId);
+      if ((newStatus === 'completed' || newStatus === 'cancelled') && readClock(key)) {
+        pauseClock(key);
+        throw new Error('Save or discard your paused labor timer on this work order before closing it.');
+      }
       const svc = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
       const result = await svc.updateStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId);
 
+      if (newStatus === 'on_hold') pauseClock(key);
       if (result.queuedOffline) {
         offlineCtx?.refresh();
         return { data: null, queuedOffline: true };
@@ -77,6 +84,10 @@ export const useWorkOrderStatusUpdate = () => {
       });
     },
     onError: (error: Error) => {
+      if (error.message.includes('paused labor timer')) {
+        toast({ title: 'Unlogged labor', description: error.message, variant: 'destructive' });
+        return;
+      }
       console.error('Status update error:', error);
       const errorMessage = getErrorMessage(error);
       const specificMessage = errorMessage.includes('permission')

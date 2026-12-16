@@ -7,6 +7,8 @@ import { logNavigationEvent } from '@/utils/navigationDebug';
 import { WorkOrderDetailsMobileHeader } from '@/features/work-orders/components/WorkOrderDetailsMobileHeader';
 import { WorkOrderDetailsDesktopHeader } from '@/features/work-orders/components/WorkOrderDetailsDesktopHeader';
 import { WorkOrderDetailsSidebar } from '@/features/work-orders/components/WorkOrderDetailsSidebar';
+import EquipmentQROpenWorkOrders from '@/features/equipment/components/qr/EquipmentQROpenWorkOrders';
+import { LaborTimer } from '../components/LaborTimer';
 import { useWorkTimer } from '@/features/work-orders/hooks/useWorkTimer';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useInitializePMChecklist } from '@/features/pm-templates/hooks/useInitializePMChecklist';
@@ -102,10 +104,10 @@ const WorkOrderDetails = () => {
   useDocumentTitle(documentTitle);
 
   React.useEffect(() => {
-    if (workOrder?.equipment_id && !selectedEquipmentId) {
+    if (workOrder?.equipment_id) {
       setSelectedEquipmentId(workOrder.equipment_id);
     }
-  }, [workOrder?.equipment_id, selectedEquipmentId]);
+  }, [workOrder?.id, workOrder?.equipment_id]);
 
   const hasWorkOrder = !!workOrder;
   const teamName = workOrder?.teamName;
@@ -235,7 +237,10 @@ const WorkOrderDetails = () => {
     handleCancelPMChange();
   }, [handleCancelPMChange]);
 
-  const workTimer = useWorkTimer(workOrderId);
+  const canCaptureCosts =
+    canViewWorkOrderCosts && (canAddCosts || canEditCosts) && !isWorkOrderLocked;
+
+  const workTimer = useWorkTimer(workOrderId, currentOrganization?.id, user?.id, canCaptureCosts);
   const offlineQueue = useOfflineQueue();
 
   const {
@@ -370,9 +375,6 @@ const WorkOrderDetails = () => {
     costsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const canCaptureCosts =
-    canViewWorkOrderCosts && (canAddCosts || canEditCosts) && !isWorkOrderLocked;
-
   return (
     <div className="min-h-screen bg-background texture-grain">
       <WorkOrderDetailsMobileHeader
@@ -411,6 +413,17 @@ const WorkOrderDetails = () => {
             }),
           )}
         >
+          {(canCaptureCosts || workTimer.entryId) && (
+            <LaborTimer key={workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
+          )}
+          {equipment && !isWorkOrderLocked && (
+            <EquipmentQROpenWorkOrders
+              key={workOrder.id + selectedEquipmentId}
+              organizationId={currentOrganization.id}
+              equipmentId={selectedEquipmentId || equipment.id}
+              currentOrderId={workOrder.id}
+            />
+          )}
           {isMobile ? (
             <WorkOrderDetailsMobileContent
               workOrder={workOrder}

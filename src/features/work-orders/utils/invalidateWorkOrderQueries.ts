@@ -33,6 +33,9 @@ export function invalidateWorkOrderLists(
   queryClient: QueryClient,
   organizationId: string,
 ): void {
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === 'equipment' && queryKey[2] === 'open-work-orders' && queryKey[3] === organizationId,
+  });
   void queryClient.invalidateQueries({ queryKey: workOrderKeys.lists() });
   void queryClient.invalidateQueries({ queryKey: workOrderKeys.all });
   void queryClient.invalidateQueries({ queryKey: workOrders.enhancedList(organizationId) });
