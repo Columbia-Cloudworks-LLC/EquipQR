@@ -27,7 +27,6 @@ import {
   deleteGoogleDriveFile,
 } from "../_shared/google-docs-api.ts";
 import { buildExecutivePacketRequests } from "../_shared/work-order-google-docs-packet.ts";
-import { resolveExportFolderPath } from "../_shared/google-drive-folder-routing.ts";
 
 const DOCUMENT_TYPE = "work-orders-internal-packet";
 const RECORD_TYPE = "work_order";

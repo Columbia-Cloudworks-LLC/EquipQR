@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Security
+
+- **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
+
 ### Added
 
 - **Work order costs** — Parts Consumers see compatible stock first. Choose **Add custom item** to start typing in the new description field.

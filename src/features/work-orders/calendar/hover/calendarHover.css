@@ -2,6 +2,22 @@
   position: relative;
 }
 
+/* FullCalendar 7 supplies its own light palette by default. */
+@media screen {
+  .eq-work-order-calendar {
+    --fc-classic-background: hsl(var(--card));
+    --fc-classic-foreground: hsl(var(--foreground));
+    --fc-classic-faint-foreground: hsl(var(--muted-foreground));
+    --fc-classic-muted-foreground: hsl(var(--muted-foreground));
+    --fc-classic-border: hsl(var(--foreground) / 0.14);
+    --fc-classic-strong-border: hsl(var(--foreground) / 0.3);
+    --fc-classic-highlight: hsl(var(--primary) / 0.2);
+    --fc-classic-today: hsl(var(--primary) / 0.1);
+    --fc-classic-event: hsl(var(--info));
+    --fc-classic-event-contrast: hsl(var(--info-foreground));
+  }
+}
+
 .eq-work-order-calendar .fc-daygrid-day,
 .eq-work-order-calendar .fc-timegrid-col:not(.fc-timegrid-axis):not(.fc-timegrid-col-axis) {
   cursor: pointer;

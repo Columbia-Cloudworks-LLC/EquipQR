@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import FullCalendar from '@fullcalendar/react';
-import dayGridPlugin from '@fullcalendar/daygrid';
-import interactionPlugin from '@fullcalendar/interaction';
-import timeGridPlugin from '@fullcalendar/timegrid';
+import FullCalendar, { type CalendarRef } from '@fullcalendar/react';
+import dayGridPlugin from '@fullcalendar/react/daygrid';
+import interactionPlugin from '@fullcalendar/react/interaction';
+import timeGridPlugin from '@fullcalendar/react/timegrid';
+import classicTheme from '@fullcalendar/react/themes/classic';
+import '@fullcalendar/react/skeleton.css';
+import '@fullcalendar/react/themes/classic/theme.css';
+import '@fullcalendar/react/themes/classic/palette.css';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Plus } from 'lucide-react';
 import { bindCalendarHover } from '@/features/work-orders/calendar/hover/bindCalendarHover';
 import '@/features/work-orders/calendar/hover/calendarHover.css';
@@ -61,20 +65,20 @@ export function FullCalendarGrid({
   onVisibleAnchorChange,
   onMoreLinkDay,
 }: FullCalendarGridProps) {
-  const calendarRef = useRef<FullCalendar>(null);
+  const calendarRef = useRef<CalendarRef>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
   const [viewTitle, setViewTitle] = useState('');
   const [todayDisabled, setTodayDisabled] = useState(false);
   const events = items.map((item) => {
-    const event = toFullCalendarEvent(item);
+    const { classNames, placementKind, ...event } = toFullCalendarEvent(item);
     return {
       ...event,
-      classNames: [
-        ...event.classNames,
+      className: [
+        ...classNames,
         item.workOrderId === selectedWorkOrderId ? 'eq-cal-selected ring-2 ring-primary' : '',
-      ].filter(Boolean),
-      extendedProps: { placementKind: event.placementKind },
+      ].filter(Boolean).join(' '),
+      extendedProps: { placementKind },
     };
   });
 
@@ -163,7 +167,15 @@ export function FullCalendarGrid({
       </div>
       <FullCalendar
         ref={calendarRef}
-        plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+        plugins={[classicTheme, dayGridPlugin, timeGridPlugin, interactionPlugin]}
+        className="fc"
+        viewClass={({ view }) => `fc-${view.type}-view`}
+        dayCellClass="fc-daygrid-day"
+        dayCellInnerClass="fc-daygrid-day-frame"
+        dayLaneClass="fc-timegrid-col"
+        slotLaneClass="fc-timegrid-slot-lane"
+        moreLinkClass="fc-more-link"
+        eventTitleClass="eq-cal-event-title"
         initialView={rangeToFullCalendarView(range)}
         initialDate={calendarDayToIso(anchor)}
         timeZone="local"
@@ -172,12 +184,18 @@ export function FullCalendarGrid({
         eventDragMinDistance={1}
         editable
         selectable
+        selectMinDistance={4}
         selectMirror
         dayMaxEvents
         firstDay={localeFirstDay()}
         headerToolbar={false}
         events={events}
-        eventClassNames={(arg) => (arg.event.allDay ? ['eq-cal-chip'] : ['eq-cal-block'])}
+        eventClass={({ event, isMirror, isDragging }) => [
+          'fc-event',
+          event.allDay ? 'eq-cal-chip' : 'eq-cal-block',
+          isMirror && 'fc-event-mirror',
+          isDragging && 'fc-event-dragging',
+        ].filter(Boolean).join(' ')}
         eventDragStart={() => rootRef.current?.classList.add('eq-cal-dragging')}
         eventDragStop={() => rootRef.current?.classList.remove('eq-cal-dragging')}
         moreLinkClick={(info) => {

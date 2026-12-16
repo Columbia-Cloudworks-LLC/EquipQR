@@ -83,7 +83,7 @@ test.describe('Work order calendar @pr-evidence', () => {
     await expect(panel).toBeHidden({ timeout: 10_000 });
 
     const oilEvent = page.locator('.fc-event').filter({ hasText: seedWorkOrders.oilChange.title }).first();
-    const dropDay = page.locator('.fc-daygrid-day[data-date="2026-01-16"] .fc-daygrid-day-frame');
+    const dropDay = page.locator('.fc-daygrid-day[data-date="2026-01-16"]');
     await expect(oilEvent).toBeVisible();
     await expect(dropDay).toBeVisible();
     const sourceBox = await oilEvent.boundingBox();
@@ -93,7 +93,7 @@ test.describe('Work order calendar @pr-evidence', () => {
     }
     await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(destBox.x + 24, destBox.y + 56, { steps: 24 });
+    await page.mouse.move(destBox.x + destBox.width / 2, destBox.y + destBox.height / 2, { steps: 24 });
     await page.mouse.up();
     await expect(page.locator('.fc-daygrid-day[data-date="2026-01-16"]')).toContainText(
       seedWorkOrders.oilChange.title,
@@ -255,7 +255,7 @@ test.describe('Work order calendar @pr-evidence', () => {
     await evidenceScreenshot(page, '14-calendar-chip-title-expand');
   });
 
-  test('phones stay on the work-order list without a calendar toggle', async ({
+  test('phones use the agenda for calendar links and can return to the list', async ({
     gotoDashboard,
     assertHealthyShell,
     page,
@@ -266,8 +266,14 @@ test.describe('Work order calendar @pr-evidence', () => {
     await expect(page.getByRole('heading', { name: /^Work Orders$/i })).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByRole('radiogroup', { name: 'Work orders view' })).toHaveCount(0);
+    const views = page.getByRole('radiogroup', { name: 'Work orders view' });
+    await expect(views.getByRole('radio', { name: 'Calendar view' })).toHaveCount(0);
+    await expect(views.getByRole('radio', { name: 'Agenda view' })).toBeChecked();
+    await expect(page.getByTestId('work-order-agenda')).toBeVisible();
     await expect(page.getByTestId('work-order-calendar')).toHaveCount(0);
+    await views.getByRole('radio', { name: 'List view' }).click();
+    await expect(views.getByRole('radio', { name: 'List view' })).toBeChecked();
+    await expect(page.getByTestId('work-order-agenda')).toHaveCount(0);
     await expect(page.getByTestId('create-work-order-button')).toBeVisible();
     await evidencePause(page, 600);
     await evidenceScreenshot(page, '10-mobile-list-no-calendar-toggle');
