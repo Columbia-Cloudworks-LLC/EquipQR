@@ -55,6 +55,20 @@ select is((select count(*)::int from public.work_orders where organization_id=:'
 set local role authenticated;
 select is(jsonb_array_length(public.manage_pm_drafts(:'org','inbox')),1,'queue has one item');
 select is(public.manage_pm_drafts(:'org','resume',:'second')->>'description','Calendar service due '||(now() at time zone 'UTC')::date,'resume rechecks calendar');
+select public.manage_pm_drafts(:'org','status',:'second') as calendar_draft \gset
+select public.manage_pm_drafts(:'org','submit',:'second',:'calendar_draft')->>'workOrderId' as cancelled \gset
+reset role;
+update public.work_orders set status='cancelled' where id=:'cancelled';
+select shop_floor.run_due_pm();
+select shop_floor.run_due_pm();
+select is((select count(*)::int from shop_floor.pm_drafts where equipment_id=:'second' and work_order_id is null),1,
+  'cancelling due service frees its cycle for exactly one replacement');
+select is((select count(*)::int from shop_floor.pm_drafts where equipment_id=:'second' and work_order_id=:'cancelled'),1,
+  'retains the cancelled ticket for history');
+set local role authenticated;
+select public.manage_pm_drafts(:'org','status',:'second')->>'draftId' as replacement \gset
+select ok(:'replacement' <> (:'calendar_draft'::jsonb->>'draftId'),'cancellation issues a fresh review ID');
+select throws_ok(format('select public.manage_pm_drafts(%L,''submit'',%L,%L)',:'org',:'second',:'calendar_draft'),'P0001',null,'stale review cannot submit replacement');
 select is(public.manage_pm_drafts(:'org','remove',:'second')->>'configured','false','remove withdraws settings');
 select public.manage_pm_drafts(:'org','status',:'machine') as draft \gset
 select is(:'draft'::jsonb->>'description','Meter service due at 250 h','hour trigger includes meter');

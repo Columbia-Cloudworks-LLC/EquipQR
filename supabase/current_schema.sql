@@ -17916,6 +17916,21 @@ end $$;
 ALTER FUNCTION "shop_floor"."refresh_pm"("target" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "shop_floor"."release_cancelled_pm_cycle"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  update shop_floor.pm_drafts
+     set cycle='cancelled:' || new.id::text
+   where organization_id=new.organization_id and work_order_id=new.id;
+  return new;
+end $$;
+
+
+ALTER FUNCTION "shop_floor"."release_cancelled_pm_cycle"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "shop_floor"."run_due_pm"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -22138,6 +22153,10 @@ CREATE OR REPLACE TRIGGER "protect_service_tag" BEFORE UPDATE ON "public"."equip
 
 
 CREATE OR REPLACE TRIGGER "protect_sticker_alias" BEFORE INSERT OR DELETE OR UPDATE OF "id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."protect_sticker_alias"();
+
+
+
+CREATE OR REPLACE TRIGGER "release_cancelled_pm_cycle" AFTER UPDATE OF "status" ON "public"."work_orders" FOR EACH ROW WHEN ((("new"."status" = 'cancelled'::"public"."work_order_status") AND ("old"."status" IS DISTINCT FROM "new"."status"))) EXECUTE FUNCTION "shop_floor"."release_cancelled_pm_cycle"();
 
 
 
@@ -27083,6 +27102,10 @@ GRANT ALL ON FUNCTION "shop_floor"."manage_pm_drafts"("org" "uuid", "action" "te
 
 
 REVOKE ALL ON FUNCTION "shop_floor"."refresh_pm"("target" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "shop_floor"."release_cancelled_pm_cycle"() FROM PUBLIC;
 
 
 
