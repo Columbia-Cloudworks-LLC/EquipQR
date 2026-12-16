@@ -2,6 +2,7 @@ import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import { deleteWorkOrder } from '@/features/work-orders/services/deleteWorkOrderService';
 import { requireAuthUserIdFromClaims } from '@/lib/authClaims';
+import { listManuals, removeManuals } from '../manuals/manualFiles';
 import { normalizeStoredObjectPath } from '@/services/imageUploadService';
 
 export interface EquipmentDeletionImpact {
@@ -196,6 +197,8 @@ export const deleteEquipmentCascade = async (equipmentId: string, orgId: string)
     logger.info('Collecting work orders with images...');
     const workOrdersWithImages = await getWorkOrdersWithImages(equipmentId);
 
+    const manuals = await listManuals(orgId, equipmentId);
+
     // Step 2: Delete work orders (this handles all WO-related data including PMs)
     logger.info(`Deleting ${workOrdersWithImages.length} work orders...`);
     for (const wo of workOrdersWithImages) {
@@ -236,6 +239,9 @@ export const deleteEquipmentCascade = async (equipmentId: string, orgId: string)
       .eq('equipment_id', equipmentId);
 
     if (scansError) throw scansError;
+
+    // Storage policies still need the equipment row to authorize removal.
+    await removeManuals(manuals);
 
     // Step 6: Finally delete the equipment record
     logger.info('Deleting equipment record...');

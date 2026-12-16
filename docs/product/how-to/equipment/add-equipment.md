@@ -1,7 +1,7 @@
 ---
 title: "Add a piece of equipment"
 description: "Create an equipment record, assign the record to a team, and set the initial status and location."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["admin","owner","manager","technician"]
 requirement: "Owners and Admins can add any equipment. Managers and Technicians can add equipment to teams they belong to."
 ---
@@ -9,7 +9,7 @@ requirement: "Owners and Admins can add any equipment. Managers and Technicians 
 # Add a piece of equipment
 
 **For:** Admin, Owner, Manager, Technician  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Owners and Admins can add any equipment. Managers and Technicians can add equipment to the teams that they belong to.
@@ -42,6 +42,24 @@ EquipQR opens the detail page for the new equipment.
 To set where the equipment appears on the map, use the **Location** map card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.
 
 ![The location source menu on an equipment record](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/02-equipment-detail-location-source.png)
+
+## Start a new shop
+
+Owners and admins can follow **Get your shop started** on the dashboard with **All teams** selected. Add a machine and print a QR label. Scan the label while online. The checklist counts a recorded scan.
+
+Select **Close your first work order**. The link opens an existing job or starts one for your machine. The checklist disappears after the first completed job.
+
+## Find a machine or part
+
+Select **Search shop** in the top bar or press **Ctrl+K** on Windows or **Command+K** on Mac. Enter at least two characters. Try part of a serial number, a unit number, a work order title or a part number. Use an asterisk between fragments such as `1R*750`.
+
+Search includes all teams you can access in this organization. Inventory results require parts access. Owners and admins can also look up customers by name and open linked teams and machines.
+
+## Attach or read a PDF
+
+On the equipment details page, open **Manuals and documents**. Owners and admins can choose a document type, select a PDF up to 25 MB and choose **Attach PDF**. To remove a file, select the trash icon and confirm **Remove PDF**.
+
+Owners, admins and the assigned service crew can download an attached PDF from the machine or the signed-in QR page. Files require a connection. Viewers and requestors cannot read them. Documents stay private to the shop when you release a tag.
 
 ## Related pages
 

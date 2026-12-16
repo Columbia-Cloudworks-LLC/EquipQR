@@ -6708,6 +6708,7 @@ export type Database = {
           token_hash: string
         }[]
       }
+      search_shop: { Args: { p_org: string; p_query: string }; Returns: Json }
       select_google_workspace_members: {
         Args: {
           p_admin_emails?: string[]

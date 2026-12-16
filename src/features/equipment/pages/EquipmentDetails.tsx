@@ -1,3 +1,4 @@
+import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -152,6 +153,13 @@ const EquipmentDetails = () => {
   useEffect(() => {
     if (!equipment || archived) return;
 
+    if (searchParams.get('showQR') === 'true') {
+      setIsQRCodeOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('showQR');
+      setSearchParams(next, { replace: true });
+      return;
+    }
     const createParam = searchParams.get('createWorkOrder');
     if (!createParam) return;
 
@@ -425,6 +433,10 @@ const EquipmentDetails = () => {
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {!isOfflineEquipmentId(equipment.id) && (
+              <EquipmentManuals key={'manuals-' + equipment.id} org={currentOrganization.id}
+                equipment={equipment.id} manage={isAdmin && !archived} />
+            )}
             {isAdmin && !isOfflineEquipmentId(equipment.id) && (
               <ServiceFiles
                 key={'file-' + equipment.id}

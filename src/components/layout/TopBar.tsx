@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import ContextBreadcrumb from './ContextBreadcrumb';
 import UserProfileMenu from './UserProfileMenu';
+import { ShopSearch } from '@/features/shop-search/ShopSearch';
 
 const TopBar: React.FC = () => {
   const { toggleSidebar } = useSidebar();
@@ -35,6 +36,7 @@ const TopBar: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2">
+          <ShopSearch />
           <UserProfileMenu />
         </div>
       </div>

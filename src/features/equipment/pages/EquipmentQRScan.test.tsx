@@ -24,6 +24,7 @@ const assignMock = vi.fn();
 const EQUIPMENT_ID = 'aa0e8400-e29b-41d4-a716-446655440000';
 const ORG_ID = 'org-1';
 
+vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: vi.fn(() => ({ user: null, isLoading: false })),
 }));
