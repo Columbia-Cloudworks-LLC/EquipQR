@@ -7,11 +7,15 @@ import { FirstJob } from './FirstJob';
 const from = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from } }));
 
-function show(count: number, scanned: boolean, order?: string) {
+function show(count: number, scanned: boolean, order?: string, status = 'active') {
   from.mockImplementation((table: string) => {
-    const row = table === 'equipment' ? { id: 'loader' } : scanned ? { id: 'scan' } : null;
+    let row = table === 'equipment' ? { id: 'loader' } : scanned ? { id: 'scan' } : null;
     const chain = {
-      select: () => chain, eq: () => chain, order: () => chain, limit: () => chain, abortSignal: () => chain,
+      select: () => chain, order: () => chain, limit: () => chain, abortSignal: () => chain,
+      eq: (column: string, value: string) => {
+        if (table === 'equipment' && column === 'status' && value !== status) row = null;
+        return chain;
+      },
       maybeSingle: async () => ({ data: row, error: null }),
     };
     return chain;
@@ -27,8 +31,8 @@ it('starts an empty shop at equipment creation', () => {
   expect(screen.getByText('0 of 3')).toBeInTheDocument();
 });
 
-it('offers a printable label and a prefilled first job before the first scan', async () => {
-  show(1, false);
+it.each(['active', 'maintenance', 'inactive'])('offers the label and first job for a machine with status %s', async status => {
+  show(1, false, undefined, status);
   expect(await screen.findByText('1 of 3')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Print and scan/ })).toHaveAttribute('href', '/dashboard/equipment/loader?showQR=true');
   expect(screen.getByRole('link', { name: /Close your first/ })).toHaveAttribute('href', '/dashboard/equipment/loader?createWorkOrder=true');
