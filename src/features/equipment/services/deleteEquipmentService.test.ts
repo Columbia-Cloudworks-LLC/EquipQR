@@ -9,7 +9,7 @@ const { mockFrom, mockRequireUserId, mockDeleteWorkOrder } = vi.hoisted(() => ({
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
-    storage: { from: () => ({ remove: vi.fn().mockResolvedValue({ error: null }) }) },
+    storage: { from: () => ({ list: vi.fn().mockResolvedValue({ data: [], error: null }), remove: vi.fn().mockResolvedValue({ error: null }) }) },
   },
 }));
 

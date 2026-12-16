@@ -1,3 +1,4 @@
+import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, Clock, Forklift, MapPin, WifiOff } from 'lucide-react';
@@ -676,6 +677,8 @@ const EquipmentQRScan = ({ resolved }: {
             />
 
             {quickActions}
+
+            {!isOfflineView && <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />}
 
             <div className="text-sm" role="status">
               <p className="font-medium">

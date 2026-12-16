@@ -47,6 +47,11 @@ public = false
 file_size_limit = "10MB"
 allowed_mime_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
 
+[storage.buckets.equipment-manuals]
+public = false
+file_size_limit = "25MB"
+allowed_mime_types = ["application/pdf"]
+
 [storage.buckets.organization-logos]
 public = true
 file_size_limit = "5MB"

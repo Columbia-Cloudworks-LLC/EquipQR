@@ -17,6 +17,7 @@ import { WidgetCatalog } from '@/features/dashboard/components/WidgetCatalog';
 import { WidgetManager } from '@/features/dashboard/components/WidgetManager';
 import { DashboardNoTeamsCard } from '@/features/dashboard/components/DashboardNoTeamsCard';
 import { DashboardStatsGrid } from '@/features/dashboard/components/DashboardStatsGrid';
+import { FirstJob } from '@/features/onboarding/components/FirstJob';
 import { ProvisionedYardQuickBooksPrompt } from '@/features/onboarding/components/ProvisionedYardQuickBooksPrompt';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -308,6 +309,11 @@ const Dashboard = () => {
             {toolbar}
           </div>
 
+          {!selectedTeamId && dashboardStats?.completedWorkOrders === 0 &&
+            (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (
+              <FirstJob org={currentOrganization.id} equipmentCount={dashboardStats.totalEquipment}
+                order={focus.orders[0]?.id} />
+            )}
           <ProvisionedYardQuickBooksPrompt />
 
           {isMobile && (

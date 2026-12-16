@@ -17,6 +17,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Search shop** — Find a unit, serial, part, work order, customer or team from the top bar. Use an asterisk between fragments.
+- **Equipment documents** — Owners and admins can attach private PDFs. Assigned technicians and managers can download them from the machine or its QR code.
+- **First job** — New shops can follow the dashboard checklist from the first machine and QR scan through the first completed work order.
+
 - **Shop data** — Owners can download shop records as JSON or a ZIP of CSV files. Owners and admins can import customers and parts in Organization Settings.
 - **Service PDFs** — Owners and admins can download completed work orders, PM checklists and machine histories. The files omit customer contact fields, prices and notes.
 - **Offline storage** — Damaged or expired copies no longer load. The next sign-in can retry a failed unlock without clearing pending work.

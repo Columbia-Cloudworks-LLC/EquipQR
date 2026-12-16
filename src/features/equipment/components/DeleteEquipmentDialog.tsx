@@ -118,6 +118,7 @@ export const DeleteEquipmentDialog = ({
                     <ul className="space-y-1">
                       <li>• Work orders: <strong>{impact.workOrders}</strong></li>
                       <li>• Preventative maintenance records: <strong>{impact.pmCount}</strong></li>
+                      <li>• All attached manuals and documents</li>
                       <li>• Images (notes + work orders): <strong>{totalImages}</strong></li>
                     </ul>
                   </div>
@@ -161,6 +162,7 @@ export const DeleteEquipmentDialog = ({
                   <li>• The equipment record</li>
                   <li>• All work orders tied to it</li>
                   <li>• All PM records tied to those work orders</li>
+                  <li>• All attached manuals and documents</li>
                   <li>• All images from equipment notes and work orders (files removed from storage)</li>
                 </ul>
               </div>

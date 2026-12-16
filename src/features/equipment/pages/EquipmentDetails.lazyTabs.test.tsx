@@ -23,6 +23,7 @@ const LAZY_TAB_TEST_IDS = [
   'scan-history-tab',
 ] as const;
 
+vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));
 vi.mock('@/features/equipment/components/EquipmentNotesTab', () => ({
   default: () => <div data-testid="notes-tab" />,
 }));
