@@ -326,3 +326,46 @@ Deno.test("resolveWorkOrderExportTeamScope rejects missing teams for non-admin",
   );
   assertEquals(scope.ok, false);
 });
+
+// The queue runs with a service credential. A table fallback could otherwise
+// export private jobs after release or a membership change.
+for (const rpcAvailable of [true, false]) {
+  Deno.test(`queued work orders recheck custody and fail closed (RPC available: ${rpcAvailable})`, async () => {
+    const job = {
+      export_log_id: "queued-job",
+      organization_id: "org-1",
+      user_id: "user-1",
+      report_type: "work-orders",
+    };
+    const state: TableState = {
+      updates: [],
+      notifications: [],
+      orgMemberRole: null,
+      log: {
+        ...job,
+        id: job.export_log_id,
+        status: "pending",
+        request_payload: { columns: ["title"], accessibleTeamIds: ["team-1"] },
+      },
+      workOrderRows: [{ id: "private", title: "Archived" }],
+    };
+    const client = buildAdminStub(state);
+    const calls: unknown[] = [];
+    if (rpcAvailable) {
+      client.rpc = (fn, args) => {
+        calls.push([fn, args.p_export_job_id, args.p_accessible_team_ids]);
+        return Promise.resolve({ data: [], error: null });
+      };
+    }
+    const result = await processExportJobPayload(client, job);
+    assertEquals(result.ok, rpcAvailable);
+    if (rpcAvailable) {
+      assertEquals(calls, [["export_work_orders_csv_rows", "queued-job", ["team-1"]]]);
+      assertEquals(result.rowCount, 0);
+      client.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
+      state.uploaded = undefined;
+      assertEquals((await processExportJobPayload(client, job)).ok, false);
+    }
+    assertEquals(state.uploaded, undefined);
+  });
+}

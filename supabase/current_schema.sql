@@ -2033,6 +2033,7 @@ CREATE OR REPLACE FUNCTION "public"."can_access_work_order_costs"("p_work_order_
         public.is_org_operational_admin(p_user_id, wo.organization_id)
         OR (
           public.is_org_member(p_user_id, wo.organization_id)
+          AND service_passport.is_live_equipment(wo.equipment_id)
           AND (
             wo.assignee_id = p_user_id
             OR (
@@ -5862,27 +5863,39 @@ COMMENT ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uu
 
 
 
-CREATE OR REPLACE FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000) RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000, "p_export_job_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 DECLARE
   v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
+  v_actor uuid := auth.uid();
   v_is_admin boolean;
   v_team_ids uuid[];
   v_rows jsonb;
 BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
+  -- The queue worker has no user session. Resolve the original requester
+  -- from a running job and recheck their membership at execution time.
+  IF p_export_job_id IS NOT NULL THEN
+    IF auth.role() IS DISTINCT FROM 'service_role' THEN
+      RAISE EXCEPTION 'Worker access required' USING ERRCODE = '42501';
+    END IF;
+    SELECT j.user_id INTO v_actor FROM public.export_request_log j
+    WHERE j.id=p_export_job_id AND j.organization_id=p_organization_id
+      AND j.job_mode='async' AND j.report_type='work-orders' AND j.status='processing';
+  END IF;
+
+  IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authentication required'
       USING ERRCODE = '42501';
   END IF;
 
-  IF NOT public.is_org_member((SELECT auth.uid()), p_organization_id) THEN
+  IF NOT public.is_org_member(v_actor, p_organization_id) THEN
     RAISE EXCEPTION 'Access denied: not an active organization member'
       USING ERRCODE = '42501';
   END IF;
 
-  v_is_admin := public.is_org_admin((SELECT auth.uid()), p_organization_id);
+  v_is_admin := public.is_org_admin(v_actor, p_organization_id);
 
   IF NOT v_is_admin THEN
     -- Scoped exporters (requestor/viewer) — intersect client team list with
@@ -5891,7 +5904,7 @@ BEGIN
     INTO v_team_ids
     FROM public.team_members tm
     JOIN public.teams t ON t.id = tm.team_id
-    WHERE tm.user_id = (SELECT auth.uid())
+    WHERE tm.user_id = v_actor
       AND t.organization_id = p_organization_id
       AND tm.role IN ('requestor'::public.team_member_role, 'viewer'::public.team_member_role);
 
@@ -5931,7 +5944,8 @@ BEGIN
     LEFT JOIN public.equipment eq ON eq.id = wo.equipment_id
     LEFT JOIN public.teams t ON t.id = eq.team_id
     WHERE wo.organization_id = p_organization_id
-      AND wo.equipment_id IS NOT NULL
+      AND eq.organization_id = p_organization_id
+      AND (v_is_admin OR service_passport.is_live_equipment(eq.id))
       AND (v_team_ids IS NULL OR eq.team_id = ANY (v_team_ids))
       AND (p_status IS NULL OR wo.status::text = p_status)
       AND (p_team_id IS NULL OR eq.team_id = p_team_id)
@@ -5956,10 +5970,10 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) OWNER TO "postgres";
+ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) IS 'Returns pre-shaped work-order export rows as JSONB with only requested columns; enforces admin vs team scope (#1193).';
+COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") IS 'Exports authorized work orders. Queued exports recheck the request owner and current custody.';
 
 
 
@@ -17316,6 +17330,20 @@ end $$;
 ALTER FUNCTION "service_passport"."guard_new_work"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select not exists (
+    select 1 from service_passport.custody c
+    where c.equipment_id=equipment and (c.released_at is not null or c.scheduled_at<=now() or c.abandoned_at is not null)
+  )
+$$;
+
+
+ALTER FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "service_passport"."manage_service_tag"("target" "uuid", "org" "uuid", "action" "text", "due" timestamp with time zone, "since_time" timestamp with time zone, "approved" boolean, "customer_approved" boolean, "badge" boolean, "expected_due" timestamp with time zone) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -17581,8 +17609,7 @@ CREATE OR REPLACE FUNCTION "service_passport"."service_tag_team_access"("org" "u
     or (public.is_org_member(auth.uid(), org)
       and exists (select 1 from public.team_members m join public.teams t on t.id=m.team_id
                   where m.user_id=auth.uid() and t.organization_id=org and t.id=team)
-      and not exists (select 1 from service_passport.custody c
-                      where c.equipment_id=equipment and (c.released_at is not null or c.scheduled_at<=now())))
+      and service_passport.is_live_equipment(equipment))
 $$;
 
 
@@ -25492,9 +25519,9 @@ GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "
 
 
 
-REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "service_role";
-GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "authenticated";
 
 
 
@@ -26573,6 +26600,10 @@ REVOKE ALL ON FUNCTION "service_passport"."guard_equipment"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "service_passport"."guard_new_work"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "service_passport"."is_live_equipment"("equipment" "uuid") FROM PUBLIC;
 
 
 

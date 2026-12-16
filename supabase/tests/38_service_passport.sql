@@ -39,6 +39,10 @@ select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001')->>'
 select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000002')->>'state','private','viewer cannot scan another team');
 select is((select count(*)::int from public.equipment where id='38000000-cccc-0000-0000-000000000002'),0,'no other-team equipment');
 select is((select count(*)::int from public.work_orders where equipment_id='38000000-cccc-0000-0000-000000000002'),0,'no other-team tickets');
+select is(jsonb_array_length(public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001')),2,
+  'viewer can export only the assigned team before release');
+select throws_ok($$select public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001',
+  p_export_job_id=>'38000000-eeee-0000-0000-000000000002')$$,'42501',null,'a client cannot act as the export worker');
 select throws_ok($$select public.manage_service_tag('38000000-cccc-0000-0000-000000000001','38000000-aaaa-0000-0000-000000000001','release')$$,
   '42501',null,'viewer cannot release');
 select ok(not has_table_privilege('authenticated','service_passport.custody','update'), 'chapters are read only');
@@ -74,18 +78,44 @@ values ('38000000-dddd-0000-0000-000000000001','38000000-aaaa-0000-0000-00000000
 insert into public.inventory_items(id,organization_id,name,sku) values ('38000000-eeee-0000-0000-000000000001','38000000-aaaa-0000-0000-000000000001','Private item','1R-0750');
 insert into public.work_order_costs(work_order_id,description,unit_price_cents,inventory_item_id,created_by)
 values ('38000000-dddd-0000-0000-000000000001','Private line',987654,'38000000-eeee-0000-0000-000000000001','38000000-0000-0000-0000-000000000001');
+insert into public.export_request_log(id,user_id,organization_id,report_type,job_mode,status,delivery)
+values ('38000000-eeee-0000-0000-000000000002','38000000-0000-0000-0000-000000000002','38000000-aaaa-0000-0000-000000000001',
+  'work-orders','async','processing','storage');
+set local request.jwt.claim.sub = '';
+set local request.jwt.claim.role = 'service_role';
+set local role service_role;
+select is(jsonb_array_length(public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001',
+  p_export_job_id=>'38000000-eeee-0000-0000-000000000002')),3,'queued CSV uses the viewer team before handoff');
+reset role;
 update service_passport.custody set scheduled_at=now() where equipment_id='38000000-cccc-0000-0000-000000000001';
+set local role service_role;
+select is(public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001',
+  p_export_job_id=>'38000000-eeee-0000-0000-000000000002'),'[]'::jsonb,'queued export excludes due machine even before cron');
+select throws_ok($$select public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000002',
+  p_export_job_id=>'38000000-eeee-0000-0000-000000000002')$$,'42501',null,'queued exports cannot cross organizations');
+reset role;
+set local request.jwt.claim.role = 'authenticated';
+set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000001';
 select service_passport.run_due_releases();
 select service_passport.run_due_releases();
 select throws_ok($$insert into public.work_orders(organization_id,equipment_id,title,description,created_by)
   values('38000000-aaaa-0000-0000-000000000001','38000000-cccc-0000-0000-000000000001','Late order','Private','38000000-0000-0000-0000-000000000001')$$,
   'P0001','This equipment is no longer tracked by the shop','no new work on the archived machine');
+select is(jsonb_array_length(public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001')),4,
+  'admin can still export the private accounting archive');
+savepoint former_tech;
+update public.team_members set role='technician' where user_id='38000000-0000-0000-0000-000000000002';
+select ok(not public.can_access_work_order_costs('38000000-dddd-0000-0000-000000000001','38000000-0000-0000-0000-000000000002'),
+  'former team technician cannot read archived costs');
+rollback to former_tech;
 select is((select status::text from public.equipment where id='38000000-cccc-0000-0000-000000000001'),'inactive','seller retains inactive record');
 select is((select count(*)::int from public.notifications where data->>'equipment_id'='38000000-cccc-0000-0000-000000000001' and title like 'Open work%'),1,'one unfinished-job notification even after retry');
 select is((select count(*)::int from public.work_orders where equipment_id='38000000-cccc-0000-0000-000000000001'),3,'private tickets retained');
 reset role;
 set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000002';
 set local role authenticated;
+select is(public.export_work_orders_csv_rows('38000000-aaaa-0000-0000-000000000001',array['title','description']),
+  '[]'::jsonb,'viewer CSV cannot expose archived descriptions');
 select is((select count(*)::int from public.equipment where id='38000000-cccc-0000-0000-000000000001'),0,'former viewers lose live access');
 select is((select count(*)::int from public.get_latest_completed_pm('38000000-cccc-0000-0000-000000000001')),0,'PM lookup respects archive');
 select is((select count(*)::int from public.get_equipment_pm_status('38000000-cccc-0000-0000-000000000001')),0,'archived meter data stays private');

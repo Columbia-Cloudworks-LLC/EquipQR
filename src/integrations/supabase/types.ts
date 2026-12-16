@@ -5660,6 +5660,7 @@ export type Database = {
           p_columns?: string[]
           p_date_from?: string
           p_date_to?: string
+          p_export_job_id?: string
           p_limit?: number
           p_organization_id: string
           p_priority?: string
