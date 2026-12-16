@@ -117,10 +117,50 @@
   background: repeating-linear-gradient(90deg, var(--paint) 0 5px, transparent 5px 10px);
 }
 
-/* The scan is the only image fetched for the first viewport. */
+/* The large, legible scan record loads only when opened or scrolled into view. */
 .shop-hero { position: relative; isolation: isolate; background: #0d0f10; }
-.shop-photo { position: absolute; inset: 0 0 0 30%; z-index: -1; }
-.shop-photo img { object-fit: cover; object-position: 58% 45%; height: 100%; width: 100%; }
+.shop-photo {
+  position: absolute;
+  inset: 0 0 0 30%;
+  z-index: -1;
+  container-type: size;
+  overflow: hidden;
+}
+/* Match object-fit: cover for the 3:2 still so the tag stays on the plate at every crop. */
+.shop-scene {
+  --x: 58%;
+  --y: 45%;
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  width: max(100cqw, 150cqh);
+  aspect-ratio: 3 / 2;
+  left: var(--x);
+  top: var(--y);
+  translate: calc(-1 * var(--x)) calc(-1 * var(--y));
+}
+.shop-scene img { display: block; width: 100%; height: 100%; }
+.shop-tag {
+  position: absolute;
+  pointer-events: auto;
+  left: 38.8%;
+  top: 24%;
+  width: 9.8%;
+  aspect-ratio: 1;
+  transform: skew(.5deg, 1deg) scaleY(1.12);
+  transform-origin: top left;
+  mix-blend-mode: multiply;
+}
+.shop-tag::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+}
+.shop-record-trigger { position: absolute; inset: 0; cursor: zoom-in; }
+.shop-record-trigger:focus-visible .shop-preview { outline: 3px solid #2186fe; outline-offset: 4px; }
 .shop-photo::after, .shop-mast::before {
   content: '';
   position: absolute;
@@ -128,6 +168,7 @@
   pointer-events: none;
 }
 .shop-photo::after {
+  z-index: 2;
   background: linear-gradient(90deg, #0d0f10 0%, #0d0f10ed 10%, #0d0f10b0 23%, transparent 42%),
               linear-gradient(0deg, #0d0f1044, transparent 32%);
 }
@@ -150,7 +191,7 @@
 .shop-checks svg { color: var(--paint); }
 .shop-preview {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   bottom: 22px;
   right: max(var(--gutter), (100vw - var(--shop-width)) / 2);
   border: 1px solid #ffffff70;
@@ -162,11 +203,10 @@
   border-radius: 5px;
   gap: 9px;
 }
-.shop-screen-dialog { max-width: min(1140px, 94vw); color: #fff; background: #181a1e; }
+.shop-screen-dialog { max-width: min(438px, 94vw); color: #fff; background: #181a1e; }
 .shop-screen-dialog p { color: #ccd0d4; }
 .shop-screen-dialog .shop-link { color: var(--paint); margin: 0; }
-.shop-screens { display: grid; grid-template-columns: 4.34fr 1fr; gap: 2%; align-items: center; }
-.shop-screens img { width: 100%; border: 1px solid #414346; border-radius: 10px; }
+.shop-record { width: 100%; max-width: 390px; margin-inline: auto; border: 1px solid #414346; border-radius: 10px; }
 .shop-strip { background: var(--slate); color: white; border-block: 1px solid #ffffff20; }
 .shop-strip .shop-wrap { display: grid; grid-template-columns: repeat(4, 1fr); padding-block: 31px; }
 .shop-strip a { gap: 18px; padding-left: clamp(20px, 3vw, 54px); border-left: 1px solid #ffffff30; }
@@ -293,7 +333,6 @@
 }
 .shop-mast h1 { max-width: 860px; font-size: clamp(50px, 6.2vw, 90px); }
 .shop-mast p { max-width: 54ch; }
-.shop-roles { margin-block: 36px; }
 .shop-faq { max-width: 900px; }
 .shop-faq details { padding: 24px 0; border-bottom: 1px solid #c5c9ca; }
 .shop-faq summary { display: flex; justify-content: space-between; align-items: center; gap: 22px; list-style: none; font-weight: 700; font-size: clamp(18px, 1.6vw, 22px); cursor: pointer; }
@@ -326,7 +365,7 @@
   .shop-hero .shop-button { padding-inline: 16px; gap: 10px; }
   .shop-hero .shop-button:first-child { gap: 10px; }
   .shop-photo { left: 36%; }
-  .shop-photo img { object-position: 51% center; }
+  .shop-scene { --x: 51%; --y: 50%; }
   .shop-checks { font-size: 13px; }
   .shop-checks li { gap: 4px; }
   .shop-hero-copy .shop-eyebrow { font-size: 11px; }
@@ -353,7 +392,7 @@
   .shop-hero .shop-button { padding: 0 15px; font-size: 15px; min-height: 51px; }
   .shop-checks { margin-top: 17px; gap: 16px; flex-wrap: wrap; }
   .shop-photo { position: relative; inset: auto; width: 100%; aspect-ratio: 1.62; max-height: 370px; margin-top: 8px; }
-  .shop-photo img { object-position: 65% 41%; }
+  .shop-scene { --x: 65%; --y: 41%; }
   .shop-photo::after { background: linear-gradient(180deg, #0d0f10, transparent 22%, transparent 72%, #0d0f105e); }
   .shop-preview { bottom: 14px; padding-inline: 12px; font-size: 13px; min-height: 42px; }
   .shop-strip .shop-wrap { gap: 22px 10px; padding-block: 24px; }
@@ -379,8 +418,6 @@
   .shop-rate { padding-left: 18px; }
   .shop-columns { margin-top: 25px; }
   .shop-close .shop-wrap { flex-direction: column; align-items: flex-start; }
-  .shop-screens { grid-template-columns: 1fr; gap: 18px; justify-items: center; }
-  .shop-screens img:last-child { max-width: 250px; }
   .shop-screen-dialog { padding: 20px 14px; }
   .shop-screen-dialog h2 { padding-right: 36px; }
   .shop-screen-dialog > button { background: #1f2228; color: white; padding: 7px; }
@@ -395,6 +432,8 @@
   .shop-header .shop-button { padding-inline: 11px; }
 }
 @media (max-width: 355px) {
+  .shop-header .shop-wrap { gap: 6px; }
+  .shop-header .shop-button { white-space: nowrap; padding-inline: 8px; }
   .shop-header .shop-button svg, .shop-hero .shop-button svg { display: none; }
   .shop-hero .shop-button { padding-inline: 10px; }
   .shop-checks { gap: 7px; }

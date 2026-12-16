@@ -1,7 +1,7 @@
 import { ArrowRight, Check, CirclePlay, HardHat, MonitorSmartphone, ScanLine, ShieldCheck, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { landingImage, scanPhoto } from '@/lib/landingImage';
+import { landingImage, sampleTag, scanPhoto } from '@/lib/landingImage';
 import { StartFree } from './ShopSections';
 
 const benefits = [
@@ -11,14 +11,11 @@ const benefits = [
   { icon: HardHat, title: 'US-based support', detail: 'Talk to the founder', path: '/field-proof#founder' },
 ];
 
-export function WorkOrderScreens() {
+export function ScannedRecord() {
   return (
-    <div className="shop-screens">
-      <img width={1600} height={1010} loading="lazy" src={landingImage('work-order-detail-2026-04.webp')}
-        alt="Office view of the completed Bobcat E165 work order, with serial BOE1-454656 and 250 hours" />
-      <img width={676} height={1857} loading="lazy" src={landingImage('mobile-work-order-detail-2026-04.webp')}
-        alt="Mechanic’s phone showing the same Bobcat E165 and completed inspection checklist" />
-    </div>
+    <img className="shop-record" width={780} height={1266} loading="lazy"
+      src={landingImage('ex014-record.webp')}
+      alt="Sample EquipQR record for EX-014, a Cat 336F at 4,812 hours. Last service at 4,750 hours. Report Issue / New WO opens a repair ticket." />
   );
 }
 
@@ -27,21 +24,26 @@ export default function ShopHero() {
     <>
       <section className="shop-hero" aria-labelledby="shop-headline">
         <div className="shop-photo">
-          <img
-            {...scanPhoto} width={1536} height={1024} fetchPriority="high"
-            alt="A mechanic scans the QR plate on excavator EX-014 with a phone"
-          />
+          <div className="shop-scene">
+            <img
+              {...scanPhoto} width={1536} height={1024} fetchPriority="high"
+              alt="A mechanic checks the EquipQR record on a phone beside excavator EX-014’s QR tag"
+            />
+            <Link className="shop-tag" to="#how-it-works" aria-label="Try the EX-014 repair walkthrough">
+              <img src={sampleTag(window.location.hostname)} alt="" width={148} height={148} />
+            </Link>
+          </div>
           <Dialog>
-            <DialogTrigger className="shop-preview">
-              <MonitorSmartphone size={18} aria-hidden /> View app screens
+            <DialogTrigger className="shop-record-trigger">
+              <span className="shop-preview"><MonitorSmartphone size={18} aria-hidden /> View scanned record</span>
             </DialogTrigger>
-            <DialogContent size="full" className="shop-screen-dialog">
-              <DialogTitle>One work order, two views</DialogTitle>
+            <DialogContent className="shop-screen-dialog">
+              <DialogTitle>EX-014 · Sample record</DialogTitle>
               <DialogDescription>
-                The tech finishes the 250-hour inspection on a phone. The office sees the completed work order on the same Bobcat E165.
+                The tech checks the last service before reporting a leaking hydraulic hose.
               </DialogDescription>
-              <WorkOrderScreens />
-              <Link className="shop-link" to="/how-it-works">Follow a repair <ArrowRight aria-hidden /></Link>
+              <ScannedRecord />
+              <Link className="shop-link" to="/how-it-works#how-it-works">Try the repair ticket <ArrowRight aria-hidden /></Link>
             </DialogContent>
           </Dialog>
         </div>

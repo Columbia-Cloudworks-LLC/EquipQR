@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, ClipboardList, RotateCcw, ScanLine, Wrench } from 'lucide-react';
-import { landingImage } from '@/lib/landingImage';
+import { sampleTag } from '@/lib/landingImage';
 import { Link } from 'react-router-dom';
 
 const steps = [
@@ -52,7 +52,7 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
               <p>{step === 2 ? 'WO-1042 · EX-014 · Cat 336F' : 'S/N CAT0336FCRKB01234 · 4,812 hrs'}</p>
               {step === 0 && (
                 <div className="shop-scan">
-                  <img alt="Sample QR code for this walkthrough" src={landingImage('scan-sample.svg')} width={102} height={102} loading="lazy" />
+                  <img alt="Sample QR code for this walkthrough" src={sampleTag(window.location.hostname)} width={111} height={111} loading="lazy" />
                   <span>EX-014</span>
                 </div>
               )}

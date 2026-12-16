@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { sampleTag } from '@/lib/landingImage';
 import Landing from '@/pages/Landing';
 
 function renderHome() {
@@ -10,13 +11,27 @@ function renderHome() {
 }
 
 describe('Public shop walkthrough', () => {
+  it.each([
+    ['equipqr.app', 'scan-sample.svg'],
+    ['www.equipqr.app', 'scan-sample.svg'],
+    ['preview.equipqr.app', 'scan-sample-preview.svg'],
+    ['localhost', 'scan-sample-preview.svg'],
+    ['equipqr-fix.vercel.app', 'scan-sample-preview.svg'],
+  ])('uses the correct walkthrough tag on %s', (host, file) => {
+    expect(sampleTag(host)).toBe(`/images/landing/${file}`);
+  });
+
   it('presents a single static hero with a link to the sample and real product screens', async () => {
     const user = renderHome();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('link', { name: /see how it works/i })).toHaveAttribute('href', '/#how-it-works');
-    await user.click(screen.getByRole('button', { name: 'View app screens' }));
+    const tag = screen.getByRole('link', { name: /try the ex-014 repair/i });
+    expect(tag).toHaveAttribute('href', '/#how-it-works');
+    expect(within(tag).getByAltText('')).toHaveAttribute('src', screen.getByAltText(/sample qr code/i).getAttribute('src'));
+    await user.click(screen.getByRole('button', { name: 'View scanned record' }));
     const screens = within(screen.getByRole('dialog'));
-    expect(screens.getAllByRole('img', { name: /Bobcat E165/ })).toHaveLength(2);
+    expect(screens.getByRole('img', { name: /EX-014.*4,812.*4,750/ })).toHaveAttribute('src', '/images/landing/ex014-record.webp');
+    expect(screens.getByRole('link', { name: 'Try the repair ticket' })).toHaveAttribute('href', '/how-it-works#how-it-works');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

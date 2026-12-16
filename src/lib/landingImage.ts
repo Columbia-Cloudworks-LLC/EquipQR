@@ -2,6 +2,8 @@ export type SitePath = `/${string}`;
 
 export const LANDING_IMAGE_KEYS = [
   'scan-sample.svg',
+  'scan-sample-preview.svg',
+  'ex014-record.webp',
   'scan-excavator-800.webp',
   'scan-excavator-1536.webp',
   'stock/equipment-yard-640.webp',
@@ -57,6 +59,14 @@ export function landingImage(filename: string): SitePath {
 
   const catalogKey = key as LandingImageKey;
   return `/images/landing/${catalogKey}`;
+}
+
+// Both SVGs encode the public guide, which stays available to signed-in visitors.
+// Use the stable preview domain for local and temporary Vercel builds.
+export function sampleTag(hostname: string): SitePath {
+  return landingImage(hostname === 'equipqr.app' || hostname === 'www.equipqr.app'
+    ? 'scan-sample.svg'
+    : 'scan-sample-preview.svg');
 }
 
 // Shared by the prerendered preload hint and the responsive React image.

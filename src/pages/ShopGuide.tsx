@@ -5,7 +5,7 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { buildFaqPageSchema } from '@/lib/structuredData';
 import type { ShopPage } from '@/lib/shopPages';
 import { ShopLayout } from '@/components/landing/ShopLayout';
-import { WorkOrderScreens } from '@/components/landing/ShopHero';
+import { ScannedRecord } from '@/components/landing/ShopHero';
 import { FieldProof, ShopPlan, founderEmail } from '@/components/landing/ShopSections';
 import { ShopWorkflow } from '@/components/landing/ShopWorkflow';
 import { questions } from '@/components/landing/shopQuestions';
@@ -26,7 +26,7 @@ function HowItWorks() {
           <div>
             <p className="shop-eyebrow">From intake to invoice</p>
             <h2>One record follows the machine.</h2>
-            <p>A loader comes back with a leak. The mechanic needs the last repair and the office needs every billable part.</p>
+            <p>Excavator EX-014 comes back with a leaking hydraulic hose. The mechanic needs the last repair and the office needs every billable part.</p>
           </div>
           <ol className="shop-steps">
             {workflow.map(([title, copy], index) => (
@@ -50,14 +50,16 @@ function HowItWorks() {
         </div>
       </section>
       <section className="shop-block">
-        <div className="shop-wrap">
-          <p className="shop-eyebrow">The same 250-hour service</p>
-          <h2>Two sides of the work order.</h2>
-          <div className="shop-split shop-roles">
-            <div><h3>Field and shop techs</h3><p>Scan the Bobcat, open the assigned job and tap through the checklist. Put the photo, time and filter on that ticket.</p></div>
-            <div><h3>Service managers and owners</h3><p>Check costs, schedule the next PM and export jobs for billing. Owners and admins can also see who changed a record in the audit log.</p></div>
+        <div className="shop-wrap shop-split">
+          <div className="shop-copy">
+            <p className="shop-eyebrow">EX-014 · Cat 336F</p>
+            <h2>Two sides of the work order.</h2>
+            <h3>Field and shop techs</h3>
+            <p>Scan EX-014 and check the last service at 4,750 hours. Choose Report Issue / New WO to start the repair. Add the replacement hose and labor to the ticket.</p>
+            <h3>Service managers and owners</h3>
+            <p>Review the hose and labor on WO-1042 before billing the customer. Owners and admins can also check the audit log for changes.</p>
           </div>
-          <WorkOrderScreens />
+          <ScannedRecord />
         </div>
       </section>
     </>
