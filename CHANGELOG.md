@@ -23,6 +23,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Equipment demo** — Scan or tap the sample tag to follow EX-014 from its service record to a repair ticket.
+
 - **Data entry** — Clear and retype hours, prices and stock quantities without the previous digit snapping back. Labor and cost fields accept a decimal point or comma.
 
 - **Parts and stock** — New part charges and their stock deductions save together. Retrying a stock change after a lost connection reuses its original request ID.

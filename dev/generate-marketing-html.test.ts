@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { MarketingRoute } from '@/lib/marketingRoutes';
 import { MARKETING_ROUTES } from '@/lib/marketingRoutes';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
+import { createRequire } from 'node:module';
+import { sampleTag } from '../src/lib/landingImage';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -43,6 +45,19 @@ const MINIMAL_DIST_TEMPLATE = `<!DOCTYPE html>
     <script type="module" crossorigin src="/assets/index-TESTHASH.js"></script>
   </body>
 </html>`;
+
+describe('public repair walkthrough QR assets', () => {
+  it.each(['equipqr.app', 'preview.equipqr.app'])('encodes the public guide on %s', async (host) => {
+    // Regenerate with the pinned encoder so a stale or swapped SVG fails the build tests.
+    const qr: { toString(url: string, options: { type: 'svg'; margin: number; errorCorrectionLevel: 'L' }): Promise<string> }
+      = createRequire(import.meta.url)('qrcode');
+    const guide = requireMarketingRoute('/how-it-works');
+    const expected = await qr.toString(`https://${host}${guide.path}#how-it-works`, {
+      type: 'svg', margin: 4, errorCorrectionLevel: 'L',
+    });
+    expect(readFileSync(join('public', sampleTag(host)), 'utf8')).toBe(expected);
+  });
+});
 
 describe('prerenderMarketingHtmlTemplate', () => {
   it('preloads only the photo used on each shop page and leaves policy pages alone', () => {
