@@ -203,6 +203,20 @@ select is((select customer_id from public.equipment where id='38000000-cccc-0000
   null::uuid,'active machines follow customer changes');
 select is((select customer_id from public.equipment where id='38000000-cccc-0000-0000-000000000001'),
   '38000000-ffff-0000-0000-000000000001'::uuid,'the archived customer remains unchanged');
+-- A mixed team's removal must continue to detach both live and archived
+-- machines. Never permit reassignment of an archive to another team.
+savepoint remove_team;
+set local request.jwt.claim.sub = '38000000-0000-0000-0000-000000000001';
+set local role authenticated;
+delete from public.teams where id='38000000-bbbb-0000-0000-000000000001';
+select is((select count(*)::int from public.equipment where organization_id='38000000-aaaa-0000-0000-000000000001'
+           and team_id is null),2,'team deletion clears assignments on active and released machines');
+select throws_ok($$update public.equipment set team_id='38000000-bbbb-0000-0000-000000000002'
+  where id='38000000-cccc-0000-0000-000000000001'$$,'P0001',null,'released machine cannot join another team');
+select is(public.resolve_service_tag('38000000-cccc-0000-0000-000000000001','A7B9')#>'{chapters,0}',
+  current_setting('test.passport')::jsonb#>'{chapters,0}','team deletion leaves the released chapter unchanged');
+reset role;
+rollback to remove_team;
 -- An archive cannot be removed directly. A forced shop deletion may remove
 -- private records without cancelling previously published chapters.
 select throws_ok($$delete from public.equipment where id='38000000-cccc-0000-0000-000000000001'$$,
