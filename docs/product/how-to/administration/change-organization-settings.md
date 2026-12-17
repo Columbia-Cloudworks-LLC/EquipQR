@@ -1,6 +1,6 @@
 ---
 title: "Change organization settings"
-description: "Set the organization name, time zone, branding, and inventory default location as an Owner or Admin."
+description: "Set the organization name, branding, and inventory default location as an Owner or Admin."
 lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 ---
@@ -14,14 +14,14 @@ Organization settings apply to every member of your organization. The **Organiza
 
 ## Change the general settings
 
-To change the name, time zone, or branding, complete the following steps:
+To change the name or branding, complete the following steps:
 
-1. In the sidebar, under **Infrastructure**, select **Organization**.
+1. From the sidebar or the mobile **Menu**, under **Manage**, select **Organization**.
 2. Select the **Settings** tab.
-3. Change the name, the time zone, the branding color, or the display preferences.
+3. In **Basic Information**, edit **Organization Name**, upload a logo, or choose a **Default sidebar color**.
 4. Save your changes.
 
-The branding color recolors the sidebar for every member of the organization.
+Members can override the sidebar color in **Settings** under **Personalization**. Each member also sets their own time zone there.
 
 ## Import a CSV file
 
@@ -56,9 +56,9 @@ To set the default, complete the following steps:
    - Adjust the map pin.
    - Capture your live GPS position.
 
-3. Save the setting.
+3. Choose **Save default location**.
 
-![The organization inventory default location setting](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/07-organization-inventory-default.png)
+<GuidePlayer guide="defaults-desktop" mobile="defaults-mobile" />
 
 ## Find the integrations
 

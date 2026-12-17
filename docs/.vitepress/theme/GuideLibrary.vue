@@ -4,7 +4,8 @@ import guides from "./walkthroughs.json";
 
 const props = defineProps<{ device?: "Mobile" | "Desktop" }>();
 const filter = ref(props.device ?? "Mobile");
-const visible = computed(() => Object.entries(guides).filter(([, g]) => g.device === filter.value));
+const visible = computed(() => Object.entries(guides).filter(([, g]) => g.device === filter.value &&
+  (!props.device || g.article.startsWith("field-work/"))));
 </script>
 
 <template>

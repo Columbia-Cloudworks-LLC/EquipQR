@@ -24,6 +24,8 @@ An organization Owner or Admin sees every team in the list and can set preferenc
 
 When the section shows no teams, you do not belong to a team yet. Ask a manager to add you to a team.
 
+<GuidePlayer guide="settings-desktop" mobile="settings-mobile" />
+
 ## Read your notification history
 
 To read past notifications, complete the following steps:

@@ -30,7 +30,7 @@ Every member of your organization sees a banner while the access is live. For th
 
 To grant access from the organization settings, complete the following steps:
 
-1. In the sidebar, select **Organization**, then **Settings**.
+1. From the sidebar or the mobile **Menu**, select **Organization**, then **Settings**.
 2. Find **EquipQR Support access**.
 3. In the **Duration** menu, select 24 hours, 72 hours, or 7 days. The menu starts at 72 hours.
 4. Select **Grant access**.

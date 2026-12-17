@@ -25,7 +25,7 @@ Follow these steps:
 4. Review the hours and hourly rate. Enter fractional hours as decimals. For example, 1 hour and 15 minutes is 1.25 hours.
 5. Add a note if needed and select **Save labor**.
 
-The timer resets. Check the labor line in **Itemized Costs** before completing the job.
+The timer resets. Check the labor line under **Parts & labor** on desktop or **Itemized Costs** on a phone before completing the job.
 
 ## Related pages
 

@@ -32,13 +32,15 @@ These PDFs omit customer contact fields, private notes, photos and prices. They 
 To download a work order, complete the following steps:
 
 1. Open the work order.
-2. Open the **Export** menu in the work order header. On a phone, open the quick actions sheet.
+2. Open **Export** on desktop or tap **Actions** on a phone.
 3. Choose the export:
 
-   - As an Owner or Admin, select **Download**, then **DOCX**, **PDF**, **XLSX**, or **CSV**.
+   - As an Owner or Admin, under **Download**, select **DOCX**, **PDF**, **XLSX**, or **CSV**.
    - As another team member, select **Service Report PDF**.
 
 Your browser downloads the file.
+
+<GuidePlayer guide="export-desktop" mobile="export-mobile" />
 
 ## Send the work order to Google Drive
 
@@ -51,5 +53,5 @@ When the Google Drive options do not appear, ask an admin to finish the Google W
 The following pages cover the other export paths:
 
 - [Export a work order to QuickBooks](../integrations/export-work-order-to-quickbooks.md): create a draft invoice.
-- [Review work order reports](./read-reports.md): export a filtered list of work orders.
+- [Review work order reports](./read-reports.md): select worksheets for the work order packet.
 - [Use mobile quick actions](../field-work/use-mobile-quick-actions.md): reach exports on a phone.

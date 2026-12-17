@@ -19,7 +19,7 @@ This category contains the following guides:
 - [Add follow-up notes as a Requestor](./add-follow-up-notes-as-requestor): attach a purchase order number or more context to a work order.
 - [Estimate a repair and track core credits](./estimate-a-repair) covers parts pricing, customer signatures, and overdue returns.
 - [Export a work order](./export-a-work-order): download a PDF, DOCX, XLSX, or CSV file, or send the work order to Google Drive.
-- [Review work order reports](./read-reports): see throughput, backlog, and overdue work across your teams.
+- [Review work order reports](./read-reports): choose worksheets and download the work order packet.
 
 ## Related pages
 

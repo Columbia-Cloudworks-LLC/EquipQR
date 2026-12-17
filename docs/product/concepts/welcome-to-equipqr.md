@@ -1,18 +1,18 @@
 ---
 title: "Welcome to EquipQR"
 description: "What EquipQR does and how organizations, equipment, inventory, and work orders fit together."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["all"]
 ---
 
 # Welcome to EquipQR
 
 **For:** Everyone  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 EquipQR is a fleet equipment management platform for field technicians, shop managers, and the customers who own the equipment. EquipQR pairs each piece of equipment with a durable QR code. When you scan the code with the right permission, EquipQR opens the equipment record, its work orders, and its maintenance history.
 
-![The signed-in dashboard home](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/01-dashboard-welcome.png)
+<GuidePlayer guide="welcome-desktop" mobile="welcome-mobile" />
 
 ## How the main parts fit together
 
@@ -48,4 +48,3 @@ The following pages take you further:
 - [Take the navigation tour](../tutorials/navigation-tour): find each area of the app.
 - [Invite your team](../how-to/get-started/invite-team-members): bring your teammates into your organization.
 - [Role overview](./role-overview): the two role tiers and what each role can do.
-- [Desktop walkthrough video](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/demo.mp4) and [mobile walkthrough video](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/mobile/demo.mp4): watch the first-run experience.

@@ -1,7 +1,7 @@
 ---
 title: "Export a work order to QuickBooks"
 description: "Send a completed work order to QuickBooks Online as a draft invoice, then review or update the draft."
-lastReviewed: 2026-09-21
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Only Owners and Admins (or members granted QuickBooks access) can export. The work order must be completed, and its equipment must be on a team linked to a QuickBooks customer."
 ---
@@ -9,7 +9,7 @@ requirement: "Only Owners and Admins (or members granted QuickBooks access) can 
 # Export a work order to QuickBooks
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-09-21
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Only Owners, Admins, and members with QuickBooks access can export. The work order must be **Completed**, and its equipment must belong to a team that links to a QuickBooks customer.
@@ -28,17 +28,16 @@ Finalize the work order before you export, because completion locks the notes, i
 
 When one condition fails, the **QuickBooks** option in the **Export** menu stays missing or disabled.
 
+The walkthrough shows how to locate exports before a QuickBooks connection exists. On desktop, the menu may show only downloads and job actions. On a phone, **QuickBooks Setup Required** means you need to finish setup before invoicing.
+
+<GuidePlayer guide="export-desktop" mobile="export-mobile" />
+
 ## Create the draft invoice
 
 To export the work order, complete the following steps:
 
 1. Open the completed work order.
-2. In the work order header, open the **Export** menu, and select **QuickBooks**, then **Create New Invoice**. On a phone, open the quick actions sheet, and find the same actions under **QuickBooks**.
-
-   ![The Export menu with the QuickBooks submenu](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-12-export-menu-quickbooks.png)
-
-   ![The quick actions sheet with the QuickBooks section, on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/mobile/qb-04-action-sheet-quickbooks.png)
-
+2. In the work order header, open the **Export** menu, and select **QuickBooks**, then **Create New Invoice**. On a phone, tap **Actions**, and find the same actions under **QuickBooks**.
 3. Review the invoice details, and enter the dates:
 
    | Field | What to enter |
@@ -57,23 +56,14 @@ The **Work order due date** stays a separate scheduling deadline. The export doe
 
 After the export finishes, the work order header shows an invoice badge with the draft total and the invoice number.
 
-![The work order header with the Invoice Draft badge](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-13-invoice-draft-badge.png)
-
 ## Review the draft in QuickBooks
 
 To review and price the draft, complete the following steps:
 
 1. In the **Export** menu, select **QuickBooks**, then **Open Invoice**. QuickBooks Online opens the draft.
-
-   ![The Export menu after the invoice exists](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-14-export-menu-post-invoice.png)
-
 2. Enter your standard rate on the preventative maintenance (PM) line. EquipQR sets the PM unit price to $0. Billable labor and parts keep their amounts.
 3. Set the payment options that you want. EquipQR creates each invoice with online payments turned off.
 4. Send the invoice from QuickBooks.
-
-![A draft invoice in QuickBooks with labor and parts lines](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-15-qbo-invoice-top.png)
-
-![The draft invoice totals, customer note, and hidden statement memo](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-16-qbo-invoice-totals.png)
 
 To show service dates next to the service lines, open QuickBooks and select **Manage**, then **Customization**, then **Service date**. The printed column carries the label **Date**. Check your customer view and your printable invoice, because a phone can hide the dates behind the invoice details.
 

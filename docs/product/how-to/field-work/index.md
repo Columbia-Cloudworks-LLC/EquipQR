@@ -19,7 +19,7 @@ This category contains the following guides:
 - [Add notes and photos to a work order](./add-notes-and-photos): document what you found and what you did.
 - [Complete a PM checklist](./complete-pm-checklist): record preventative maintenance (PM) results and flag exceptions.
 - [Consume inventory parts on a work order](./consume-inventory-on-work-order): record the parts that you used on a repair.
-- [Use mobile quick actions](./use-mobile-quick-actions): reach QR codes, status changes, notes, and exports from one button.
+- [Use mobile quick actions](./use-mobile-quick-actions): find shortcuts for QR codes, status changes, notes and exports.
 - [Work without a signal](./work-without-a-signal): prepare your device, work a job offline, and confirm the sync.
 
 ## Related pages

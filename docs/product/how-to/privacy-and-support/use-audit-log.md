@@ -1,7 +1,7 @@
 ---
 title: "Use the audit log"
 description: "See who changed what and when, filter the record, and export audit evidence."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Must be Organization Owner or Admin."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be Organization Owner or Admin."
 # Use the audit log
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be Organization Owner or Admin. The audit log holds sensitive information. No other role can read the log, in the app or in the database.
@@ -21,7 +21,7 @@ The audit log records every change in one organization: who made the change, wha
 
 To find and inspect an event, complete the following steps:
 
-1. In the sidebar, select **Organization**, then the **Audit Log** tab. An old bookmark to the earlier sidebar location redirects here.
+1. From the sidebar or the mobile **Menu**, select **Organization**, then the **Audit Log** tab. An old bookmark to the earlier sidebar location redirects here.
 2. Filter the list by entity type, action, actor, or date range.
 3. To zoom in on a window of activity, use the timeline histogram.
 4. Select a row. The event shows the person, the change, and the related record.

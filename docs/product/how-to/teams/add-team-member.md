@@ -1,7 +1,7 @@
 ---
 title: "Add or remove team members"
 description: "Bring existing organization members into a team, pick the right team role, and remove members who move on."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["manager","admin","owner"]
 requirement: "Organization Owners and Admins can manage any team. Team Managers can manage their own team."
 ---
@@ -9,7 +9,7 @@ requirement: "Organization Owners and Admins can manage any team. Team Managers 
 # Add or remove team members
 
 **For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Organization Owners and Admins can manage any team. Team Managers can manage their own team.
@@ -21,7 +21,7 @@ Team membership gives a person access to the team's equipment. The person must a
 
 To add an organization member to a team, complete the following steps:
 
-1. In the sidebar, select **Teams**, and open the team.
+1. From the sidebar or the mobile **Menu**, select **Teams**, and open the team.
 2. Select **Add Member**. The picker lists every organization member who is not on the team yet.
 3. Select the person.
 4. Choose the team role:
@@ -32,6 +32,8 @@ To add an organization member to a team, complete the following steps:
 5. Save.
 
 The new member sees the team's equipment right away and can perform the actions that the role allows.
+
+<GuidePlayer guide="roles-desktop" mobile="roles-mobile" />
 
 ## Remove a member
 

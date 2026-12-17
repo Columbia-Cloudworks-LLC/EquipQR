@@ -26,7 +26,7 @@ Check your photos against the following upload limits:
 
 To document the job, follow these steps:
 
-1. Open the work order and tap **Add note**.
+1. Open the work order. Tap **Add note** or **Photo** on a phone. On desktop, open **Notes & activity** and choose **Add Note**.
 2. Describe what you found and what you did. Check the **Private** setting before sharing the note.
 3. To attach photos, tap the image icon. Review the thumbnails.
 4. Tap **Add Note** and check the entry under **Notes & Updates**. To review the photos, open **Work Order Images**.

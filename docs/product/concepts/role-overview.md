@@ -1,22 +1,16 @@
 ---
 title: "Role overview"
 description: "The two role tiers in EquipQR, organization and team, and what each role can do."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["all"]
 ---
 
 # Role overview
 
 **For:** Everyone  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 EquipQR has two role tiers. The **organization** tier decides who manages your company account. The **team** tier decides who acts on the equipment inside one team.
-
-![Organization member roles on the Members tab](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/07-organization-member-roles.png)
-
-![Team roles on the Teams page](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/08-teams-role-overview.png)
-
-![Organization roles on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/mobile/05-mobile-organization-roles.png)
 
 ## Organization roles
 
@@ -28,6 +22,8 @@ Organization roles apply to your staff across the whole organization:
 | **Admin** | Handles daily administration: invites members, creates teams, connects integrations, and manages organization settings. |
 | **Member** | Holds a baseline staff account. Access comes only from the teams that the member belongs to. |
 
+<GuidePlayer guide="invite-desktop" mobile="invite-mobile" />
+
 ## Team roles
 
 Team roles apply inside one team only:
@@ -38,6 +34,8 @@ Team roles apply inside one team only:
 | **Technician** | Works as internal staff. Executes work orders, updates status, logs notes and photos, and uses inventory. |
 | **Requestor** | Represents a trusted customer or equipment owner. Scans a QR code and submits a work request. Cannot edit a work order after submission. |
 | **Viewer** | Reads the team's equipment and work orders. Cannot change either one. |
+
+<GuidePlayer guide="roles-desktop" mobile="roles-mobile" />
 
 ## One person, several roles
 

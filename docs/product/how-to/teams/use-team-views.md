@@ -1,7 +1,7 @@
 ---
 title: "Choose a dedicated team view"
 description: "Present a team's page as an internal group, a department, or a customer account, and set the default view for everyone."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["manager","admin","owner"]
 requirement: "Anyone can switch views for their session. Team Managers, Admins, and Owners can set the team default."
 ---
@@ -9,7 +9,7 @@ requirement: "Anyone can switch views for their session. Team Managers, Admins, 
 # Choose a dedicated team view
 
 **For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Anyone can switch views for one session. Team Managers, Admins, and Owners can set the team default.
@@ -41,6 +41,12 @@ Only Team Managers, Admins, and Owners see the **Set as team default** button.
 The **Customer** view needs a linked customer account. When the team has none, the view prompts you to link one. To link a customer, select **Edit Team**, and choose the customer account.
 
 A linked customer adds the account card, the external contacts, and the invoicing mapping to the view.
+
+## Check the team location
+
+Choose **Edit team** and scroll to **Location**. Select the address and choose **Save Changes**. Changing the team view alone leaves the address in place.
+
+<GuidePlayer guide="address-desktop" mobile="address-mobile" />
 
 ## Related pages
 

@@ -1,7 +1,7 @@
 ---
 title: "Connect Google Workspace"
 description: "Bring your Google Workspace directory into EquipQR so that you can import members and export to Google Drive."
-lastReviewed: 2026-06-13
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Must be a Google Workspace super-admin for your domain and an EquipQR Organization Owner or Admin."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be a Google Workspace super-admin for your domain and an Equi
 # Connect Google Workspace
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-06-13
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be a Google Workspace super-admin for your domain and an EquipQR Organization Owner or Admin.
@@ -21,12 +21,14 @@ The Google Workspace integration reads your directory so that you can import mem
 
 To connect Google Workspace, complete the following steps:
 
-1. Select **Dashboard**, then **Organization**, then **Integrations**. For a first-time setup, select **Dashboard**, then **Onboarding**, then **Workspace**.
-2. Select **Connect Google Workspace**.
+1. From the sidebar or the mobile **Menu**, select **Integrations** under **Manage**. Look for **Google Workspace**.
+2. Select **Connect** on the **Google Workspace** card.
 3. Sign in with a Google Workspace administrator account.
 4. Approve the directory access on the Google consent screen.
 
 EquipQR first requests your identity and the `admin.directory.user.readonly` scope. With that access, member import and directory sync can start right after onboarding.
+
+<GuidePlayer guide="connect-desktop" mobile="connect-mobile" />
 
 ## Import members
 

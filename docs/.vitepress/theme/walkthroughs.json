@@ -170,5 +170,407 @@
       "Tap Upload QR image. Choose a clear photo that includes the entire code.",
       "Check the equipment name and serial number before choosing a quick action."
     ]
+  },
+  "welcome-desktop": {
+    "title": "Navigate the dashboard",
+    "device": "Desktop",
+    "seconds": 15,
+    "article": "get-started/",
+    "steps": [
+      "Use Dashboard settings to choose the information you see here.",
+      "Open Work Orders to find and update jobs.",
+      "Owners and admins can open Organization to manage people and shop settings."
+    ]
+  },
+  "welcome-mobile": {
+    "title": "Navigate the dashboard",
+    "device": "Mobile",
+    "seconds": 20,
+    "article": "get-started/",
+    "steps": [
+      "Use Dashboard settings to choose the information you see here.",
+      "Tap Menu for the full list of pages available to your role.",
+      "Open Work Orders to find and update jobs.",
+      "Owners and admins can open Organization to manage people and shop settings."
+    ]
+  },
+  "invite-desktop": {
+    "title": "Invite a member",
+    "device": "Desktop",
+    "seconds": 19,
+    "article": "get-started/invite-team-members",
+    "steps": [
+      "On the Members tab, choose Invite Member.",
+      "Enter the email address your teammate will use to sign in.",
+      "Check the organization role. Leave Member selected for a technician.",
+      "Verify the email and role before choosing Send Invitation."
+    ]
+  },
+  "invite-mobile": {
+    "title": "Invite a member",
+    "device": "Mobile",
+    "seconds": 19,
+    "article": "get-started/invite-team-members",
+    "steps": [
+      "On the Members tab, choose Invite Member.",
+      "Enter the email address your teammate will use to sign in.",
+      "Check the organization role. Leave Member selected for a technician.",
+      "Verify the email and role before choosing Send Invitation."
+    ]
+  },
+  "roles-desktop": {
+    "title": "Review team access",
+    "device": "Desktop",
+    "seconds": 14,
+    "article": "teams/add-team-member",
+    "steps": [
+      "Check the team name and view before reviewing membership.",
+      "Use Add Member for someone who already belongs to your organization.",
+      "Use the role next to a name to change access on this team."
+    ]
+  },
+  "roles-mobile": {
+    "title": "Review team access",
+    "device": "Mobile",
+    "seconds": 14,
+    "article": "teams/add-team-member",
+    "steps": [
+      "Check the team name and view before reviewing membership.",
+      "Use Add Member for someone who already belongs to your organization.",
+      "Use the role next to a name to change access on this team."
+    ]
+  },
+  "address-desktop": {
+    "title": "Set a team address",
+    "device": "Desktop",
+    "seconds": 16,
+    "article": "teams/use-team-views",
+    "steps": [
+      "Open the team and choose Edit team.",
+      "Under Location, search for the address and select the matching result.",
+      "Check the location and choose Save Changes when ready."
+    ]
+  },
+  "address-mobile": {
+    "title": "Set a team address",
+    "device": "Mobile",
+    "seconds": 16,
+    "article": "teams/use-team-views",
+    "steps": [
+      "Open the team and choose Edit team.",
+      "Under Location, search for the address and select the matching result.",
+      "Check the location and choose Save Changes when ready."
+    ]
+  },
+  "location-desktop": {
+    "title": "Equipment location",
+    "device": "Desktop",
+    "seconds": 16,
+    "article": "equipment/use-fleet-map",
+    "steps": [
+      "Open Location source on the equipment record.",
+      "Choose Team location to use the assigned team’s address.",
+      "For a machine-specific location, choose Set equipment address instead."
+    ]
+  },
+  "location-mobile": {
+    "title": "Equipment location",
+    "device": "Mobile",
+    "seconds": 21,
+    "article": "equipment/use-fleet-map",
+    "steps": [
+      "Expand Location & map below the machine summary.",
+      "Open Location source on the equipment record.",
+      "Choose Team location to use the assigned team’s address.",
+      "For a machine-specific location, choose Set equipment address instead."
+    ]
+  },
+  "qrprint-desktop": {
+    "title": "Download a machine QR code",
+    "device": "Desktop",
+    "seconds": 16,
+    "article": "equipment/print-equipment-qr",
+    "steps": [
+      "Open the QR code from the machine header.",
+      "Open How to use if you need instructions for this code.",
+      "Choose Download and print the saved code on your label stock."
+    ]
+  },
+  "qrprint-mobile": {
+    "title": "Download a machine QR code",
+    "device": "Mobile",
+    "seconds": 16,
+    "article": "equipment/print-equipment-qr",
+    "steps": [
+      "Open the QR code from the machine header.",
+      "Open How to use if you need instructions for this code.",
+      "Choose Download and print the saved code on your label stock."
+    ]
+  },
+  "qty-desktop": {
+    "title": "Adjust stock",
+    "device": "Desktop",
+    "seconds": 18,
+    "article": "inventory/adjust-inventory-quantity",
+    "steps": [
+      "Open the part and choose the quantity adjustment at the top.",
+      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
+      "For a delivery of several units, choose Add More and enter the amount received."
+    ]
+  },
+  "qty-mobile": {
+    "title": "Adjust stock",
+    "device": "Mobile",
+    "seconds": 18,
+    "article": "inventory/adjust-inventory-quantity",
+    "steps": [
+      "Open the part and choose the quantity adjustment at the top.",
+      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
+      "For a delivery of several units, choose Add More and enter the amount received."
+    ]
+  },
+  "storage-desktop": {
+    "title": "Set part storage",
+    "device": "Desktop",
+    "seconds": 15,
+    "article": "inventory/manage-storage-locations",
+    "steps": [
+      "Open the part and choose Set storage address on Overview.",
+      "Search for an address or use your location if you are at the storage site.",
+      "After selecting a location, save it to override the shop default for this part."
+    ]
+  },
+  "storage-mobile": {
+    "title": "Set part storage",
+    "device": "Mobile",
+    "seconds": 16,
+    "article": "inventory/manage-storage-locations",
+    "steps": [
+      "Open the part and choose Set storage address on Overview.",
+      "Search for an address or use your location if you are at the storage site.",
+      "After selecting a location, save it to override the shop default for this part."
+    ]
+  },
+  "defaults-desktop": {
+    "title": "Default parts location",
+    "device": "Desktop",
+    "seconds": 14,
+    "article": "administration/change-organization-settings",
+    "steps": [
+      "In Organization settings, name the default storage site.",
+      "Search for the site address or use your location while at the site.",
+      "Save the default for parts without a storage address of their own."
+    ]
+  },
+  "defaults-mobile": {
+    "title": "Default parts location",
+    "device": "Mobile",
+    "seconds": 14,
+    "article": "administration/change-organization-settings",
+    "steps": [
+      "In Organization settings, name the default storage site.",
+      "Search for the site address or use your location while at the site.",
+      "Save the default for parts without a storage address of their own."
+    ]
+  },
+  "costs-desktop": {
+    "title": "Add parts to a job",
+    "device": "Desktop",
+    "seconds": 17,
+    "article": "field-work/consume-inventory-on-work-order",
+    "steps": [
+      "Under Parts & labor, choose Add Cost Item.",
+      "Choose Add from Inventory to use a stocked part.",
+      "Search for the part. Check the match and quantity before adding it."
+    ]
+  },
+  "costs-mobile": {
+    "title": "Add parts to a job",
+    "device": "Mobile",
+    "seconds": 17,
+    "article": "field-work/consume-inventory-on-work-order",
+    "steps": [
+      "In Itemized Costs, tap Add cost.",
+      "Choose Add from Inventory to use a stocked part.",
+      "Search for the part. Check the match and quantity before adding it."
+    ]
+  },
+  "attach-desktop": {
+    "title": "Attach a PM checklist",
+    "device": "Desktop",
+    "seconds": 15,
+    "article": "work-orders/manage-pm-template-on-work-order",
+    "steps": [
+      "On an open job without a checklist, choose Add PM Checklist.",
+      "Choose the checklist for this job. None leaves it without a template.",
+      "Review your selection, then choose Save PM Changes to attach it."
+    ]
+  },
+  "attach-mobile": {
+    "title": "Attach a PM checklist",
+    "device": "Mobile",
+    "seconds": 16,
+    "article": "work-orders/manage-pm-template-on-work-order",
+    "steps": [
+      "On an open job without a checklist, choose Add PM Checklist.",
+      "Choose the checklist for this job. None leaves it without a template.",
+      "Review your selection, then choose Save PM Changes to attach it."
+    ]
+  },
+  "export-desktop": {
+    "title": "Find export options",
+    "device": "Desktop",
+    "seconds": 15,
+    "article": "work-orders/export-a-work-order",
+    "steps": [
+      "Open Export on the completed work order.",
+      "Open Download to see the available file formats.",
+      "Choose PDF for a downloadable copy of the job."
+    ]
+  },
+  "export-mobile": {
+    "title": "Find export options",
+    "device": "Mobile",
+    "seconds": 15,
+    "article": "work-orders/export-a-work-order",
+    "steps": [
+      "Open Actions on the completed work order.",
+      "Choose PDF for a downloadable copy of the job.",
+      "If QuickBooks needs setup, ask an owner to check Integrations first."
+    ]
+  },
+  "packet-desktop": {
+    "title": "Export a report packet",
+    "device": "Desktop",
+    "seconds": 19,
+    "article": "work-orders/read-reports",
+    "steps": [
+      "Open the worksheet selector to review what goes into the packet.",
+      "Select the worksheets you need. Check the count before exporting.",
+      "Close the worksheet list to return to the packet.",
+      "Use the packet export button to download the selected reports."
+    ]
+  },
+  "packet-mobile": {
+    "title": "Export a report packet",
+    "device": "Mobile",
+    "seconds": 19,
+    "article": "work-orders/read-reports",
+    "steps": [
+      "Open the worksheet selector to review what goes into the packet.",
+      "Select the worksheets you need. Check the count before exporting.",
+      "Close the worksheet list to return to the packet.",
+      "Use the packet export button to download the selected reports."
+    ]
+  },
+  "account-desktop": {
+    "title": "Check invoice setup",
+    "device": "Desktop",
+    "seconds": 15,
+    "article": "integrations/map-teams-to-quickbooks-customers",
+    "steps": [
+      "Open Teams and check the team that services this customer’s machines.",
+      "Review the export status. This example still needs a QuickBooks connection.",
+      "Use Link existing account if the customer already has a shop account."
+    ]
+  },
+  "account-mobile": {
+    "title": "Check invoice setup",
+    "device": "Mobile",
+    "seconds": 15,
+    "article": "integrations/map-teams-to-quickbooks-customers",
+    "steps": [
+      "Open Teams and check the team that services this customer’s machines.",
+      "Review the export status. This example still needs a QuickBooks connection.",
+      "Use Link existing account if the customer already has a shop account."
+    ]
+  },
+  "connect-desktop": {
+    "title": "Check integrations",
+    "device": "Desktop",
+    "seconds": 17,
+    "article": "integrations/connect-quickbooks",
+    "steps": [
+      "Check the QuickBooks Online status before trying to export an invoice.",
+      "Check Google Workspace separately for member imports and Drive setup.",
+      "Connect Google Workspace before choosing a Drive folder for shop files."
+    ]
+  },
+  "connect-mobile": {
+    "title": "Check integrations",
+    "device": "Mobile",
+    "seconds": 17,
+    "article": "integrations/connect-quickbooks",
+    "steps": [
+      "Check the QuickBooks Online status before trying to export an invoice.",
+      "Check Google Workspace separately for member imports and Drive setup.",
+      "Connect Google Workspace before choosing a Drive folder for shop files."
+    ]
+  },
+  "forms-desktop": {
+    "title": "Start a quick form",
+    "device": "Desktop",
+    "seconds": 16,
+    "article": "administration/set-up-quick-forms",
+    "steps": [
+      "Open Quick Forms and choose New Quick Form.",
+      "Give the form a name that people will recognize when they scan the code.",
+      "Add a field for each answer you need to collect."
+    ]
+  },
+  "forms-mobile": {
+    "title": "Start a quick form",
+    "device": "Mobile",
+    "seconds": 16,
+    "article": "administration/set-up-quick-forms",
+    "steps": [
+      "Open Quick Forms and choose New Quick Form.",
+      "Give the form a name that people will recognize when they scan the code.",
+      "Add a field for each answer you need to collect."
+    ]
+  },
+  "ledger-desktop": {
+    "title": "Review daily check-ins",
+    "device": "Desktop",
+    "seconds": 16,
+    "article": "administration/set-up-operator-daily-check-ins",
+    "steps": [
+      "Use Templates to review the checklists available for your machines.",
+      "Switch to Daily Ledger to review operator submissions.",
+      "Check the filters and matching records before exporting."
+    ]
+  },
+  "ledger-mobile": {
+    "title": "Review daily check-ins",
+    "device": "Mobile",
+    "seconds": 14,
+    "article": "administration/set-up-operator-daily-check-ins",
+    "steps": [
+      "Use Templates to review the checklists available for your machines.",
+      "Switch to Daily Ledger to review operator submissions.",
+      "Check the filters and matching records before exporting."
+    ]
+  },
+  "settings-desktop": {
+    "title": "Personal settings",
+    "device": "Desktop",
+    "seconds": 14,
+    "article": "account/manage-notifications",
+    "steps": [
+      "Under Profile, check the name shown to your teammates.",
+      "Open Notifications to choose which work order updates you receive.",
+      "Review each alert and turn on the updates you need."
+    ]
+  },
+  "settings-mobile": {
+    "title": "Personal settings",
+    "device": "Mobile",
+    "seconds": 15,
+    "article": "account/manage-notifications",
+    "steps": [
+      "Under Profile, check the name shown to your teammates.",
+      "Open Notifications to choose which work order updates you receive.",
+      "Review each alert and turn on the updates you need."
+    ]
   }
 }

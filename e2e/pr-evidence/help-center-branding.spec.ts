@@ -171,7 +171,8 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
   });
 
   test('walkthroughs open the correct article, screenshots and video', async ({ page }) => {
-    for (const [device, width, expected] of [['Mobile', 390, 6], ['Desktop', 1366, 8]] as const) {
+    test.setTimeout(240_000);
+    for (const [device, width, expected] of [['Mobile', 390, 24], ['Desktop', 1366, 26]] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(docsServer.baseUrl);
       await page.waitForFunction(() => Boolean((document.querySelector('#app') as Element & { __vue_app__?: unknown })?.__vue_app__));
@@ -181,7 +182,10 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
       for (const href of await links.evaluateAll(items => items.map(item => item.getAttribute('href')))) {
         if (!href) throw new Error('Missing walkthrough destination');
         await page.goto(docsServer.baseUrl + href);
-        const player = page.locator(new URL(page.url()).hash);
+        const hash = new URL(page.url()).hash;
+        const player = page.locator(hash).locator('xpath=ancestor-or-self::section[1]');
+        await expect(player.locator('.eyebrow').first()).toContainText(device);
+        await expect(player.locator('img')).toHaveAttribute('src', '/walkthroughs/' + hash.slice(7) + '/01.png');
         await expect(player).toBeVisible();
         await expect(player.locator('video')).toHaveCount(0);
         const next = player.getByRole('button', { name: 'Next' });
@@ -197,6 +201,13 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
         await expect(next).toBeDisabled();
         await player.getByRole('button', { name: /Video/ }).click();
         await expect.poll(() => player.locator('video').evaluate(el => el instanceof HTMLVideoElement ? el.duration : 0)).toBeGreaterThan(0);
+        if (await player.getByRole('group', { name: 'Guide device' }).count()) {
+          const other = device === 'Desktop' ? 'Mobile' : 'Desktop';
+          await player.getByRole('button', { name: other, exact: true }).click();
+          await expect(player.locator('video')).toHaveCount(0);
+          await expect(player.locator('.eyebrow').first()).toContainText(other);
+          await expect(player.locator('img')).toHaveAttribute('src', /[/]01[.]png$/);
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
     }
