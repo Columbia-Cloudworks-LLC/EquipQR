@@ -61,7 +61,7 @@ EquipQR offers three ways to create a work order. Every new work order starts in
 | Method | Starting point | Behavior |
 | --- | --- | --- |
 | Direct creation | The **Work Orders** page, then **Create Work Order** on desktop or **Orders**, then **New order** on a phone | The form requires a title, a description, and the equipment. Priority, assignee, due date, and estimated hours are optional. |
-| From equipment | **Work Order** in the equipment header or **Start Work Order** on a phone`/dashboard/equipment/:equipmentId` | The form opens with the equipment already selected and locked. |
+| From equipment | **Work Order** in the equipment header or **Start Work Order** on a phone | The form opens with the equipment already selected and locked. |
 | From a QR scan | A phone camera scan of an equipment QR code | The scan opens `/qr/equipment/{id}`. EquipQR checks the sign-in and the organization, then opens the record, where the person creates the work order. |
 
 A QR code can also open an inventory item, at `/qr/inventory/{id}`, or a work order, at `/qr/work-order/{id}`.
