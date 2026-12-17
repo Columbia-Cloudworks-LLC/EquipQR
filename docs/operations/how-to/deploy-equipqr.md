@@ -18,15 +18,17 @@ Developer and operator documentation is published from this repository’s [`doc
 | Docs project ID | `prj_6QicTVywixyyAYc7sxCRDLnqwbM9` |
 | Production branch | `main` (same branch gate as `equipqr.app`) |
 | Domains on docs project | `equipqr.info` (apex), `www.equipqr.info` → apex redirect |
-| Preview deploys | Disabled — [`docs/vercel.json`](../../vercel.json) `ignoreCommand` skips non-`main` builds |
+| Preview deploys | Vercel assigns `help-preview.equipqr.app` to the `preview` branch. [`docs/vercel.json`](../../vercel.json) skips branches other than `preview` and `main`. |
 
 Keep **`equipqr.info` off the SPA project (`equipqr`)** — only the docs project should attach that hostname.
 
-**Stranded PWA service worker:** Visitors who loaded `equipqr.info` while it still served the SPA may retain the app's Workbox worker at scope `/`. Normal reloads then show the precached app shell under the docs URL; hard reload bypasses the worker. The docs project ships [`docs/public/sw.js`](../../public/sw.js) as a kill-switch: on the next worker update check it clears all Cache Storage buckets, reloads open tabs, and unregisters. `docs/vercel.json` sets `Cache-Control: no-cache` on `/sw.js` so browsers pick up the script promptly. This fix deploys with `main` only (same branch gate as the docs site).
+**Stranded PWA service worker:** Visitors who loaded `equipqr.info` while it still served the SPA may retain the app's Workbox worker at scope `/`. Normal reloads then show the precached app shell under the docs URL; hard reload bypasses the worker. The docs project ships [`docs/public/sw.js`](../../public/sw.js) as a kill-switch: on the next worker update check it clears all Cache Storage buckets, reloads open tabs, and unregisters. `docs/vercel.json` sets `Cache-Control: no-cache` on `/sw.js` so browsers pick up the script promptly. Both docs builds include this file.
 
 **Build note:** Vercel installs dependencies from `docs/package.json` only. Because the monorepo root still has [`postcss.config.js`](../../postcss.config.js), PostCSS can walk up and load the root config unless a scoped file exists. The docs project ships [`docs/postcss.config.js`](../../postcss.config.js) (same plugin list as root) and pins `@tailwindcss/postcss`, `tailwindcss`, and `postcss` under [`docs/package.json`](../../package.json). Tailwind is also wired in [`docs/.vitepress/config.ts`](../../.vitepress/config.ts) for local dev.
 
 **Design tokens (app ↔ docs):** The product Mission Control palette lives in [`src/index.css`](../../../src/index.css). The VitePress theme under [`docs/.vitepress/theme/`](../../.vitepress/theme) mirrors those HSL values into `equipqr-tokens.css` and maps them to VitePress `--vp-*` variables in `custom.css` (default appearance is dark). When you change primary, background, border, or semantic status colors in the app, update the matching `--eqr-*` values in `equipqr-tokens.css` in the same change (or immediately after) so equipqr.info stays visually continuous with equipqr.app. There is not yet a shared compiled token package — the mirror is intentional and documented.
+
+**Preview links:** Open [the preview app](https://preview.equipqr.app) and select **Help Center**. Check that [the preview guides](https://help-preview.equipqr.app/product/) open and that **Open App** returns to the preview app. Keep the docs hostname on the `equipqr-docs` project with Git branch `preview`.
 
 **Local footer testing:** Run `bash dev/linux/dev.sh start` to start the product app and docs site together. In local Vite dev mode, the app footer’s Documentation link defaults to `http://localhost:5174`; production builds default to `https://equipqr.info`. Set `VITE_DOCUMENTATION_URL` when you need to test a different docs preview URL, such as `http://localhost:4173` after running `npm run docs:build` and then `npm run docs:preview`.
 

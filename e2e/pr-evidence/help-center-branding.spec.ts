@@ -24,6 +24,8 @@ import { startDocsDistCspServer, type DocsCspServer } from './shared/docs-csp-se
  * #1358 design-system alignment under that policy.
  */
 test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () => {
+  const isPreview = process.env.VERCEL_GIT_COMMIT_REF === 'preview';
+  const appOrigin = isPreview ? 'https://preview.equipqr.app' : 'https://equipqr.app';
   let docsServer: DocsCspServer;
   const cspViolations: string[] = [];
 
@@ -84,8 +86,12 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     expect(brandColors.actual).toBe(brandColors.expected);
 
     // Open App CTA uses primary button treatment (desktop menu or mobile screen).
-    const openAppDesktop = page.locator('.VPNavBarMenuLink[href^="https://equipqr.app"]');
-    const openAppMobile = page.locator('.VPNavScreenMenuLink[href^="https://equipqr.app"]');
+    const openAppDesktop = page.locator(`.VPNavBarMenuLink[href="${appOrigin}"]`);
+    const openAppMobile = page.locator(`.VPNavScreenMenuLink[href="${appOrigin}"]`);
+    await expect(page.locator('.help-home .support a').first()).toHaveAttribute('href', appOrigin + '/dashboard/support');
+    if (isPreview) {
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    }
     if (await openAppDesktop.isVisible()) {
       await expect(openAppDesktop).toHaveCSS('font-weight', /^(600|bold)$/);
     } else {
@@ -132,6 +138,7 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     await page.goto(`${docsServer.baseUrl}/`);
     await page.getByRole('link', { name: 'Browse Help Center' }).click();
     await expect(page).toHaveURL(/\/product\/$/);
+    await expect(page.locator('.vp-doc a', { hasText: 'Open EquipQR' })).toHaveAttribute('href', appOrigin);
     await expect(
       page.getByRole('heading', { name: /equipqr help center/i }).first(),
     ).toBeVisible();

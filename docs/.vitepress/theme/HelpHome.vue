@@ -2,6 +2,7 @@
 import { useData } from "vitepress";
 import GuideLibrary from "./GuideLibrary.vue";
 
+const appOrigin = import.meta.env.VITE_APP_ORIGIN;
 const { frontmatter } = useData();
 function search() {
   document.querySelector<HTMLButtonElement>(".VPNavBarSearch button")?.click();
@@ -40,7 +41,7 @@ function search() {
     </section>
     <div class="support">
       <strong>Need more help?</strong>
-      <a href="https://equipqr.app/dashboard/support">Report an issue or track a ticket ↗</a>
+      <a :href="appOrigin + '/dashboard/support'">Report an issue or track a ticket ↗</a>
       <a href="https://status.equipqr.app">System status ↗</a>
       <a href="/product/reference/workflows">Workflows</a>
       <a href="/product/reference/image-upload-quick-reference">Image upload reference</a>

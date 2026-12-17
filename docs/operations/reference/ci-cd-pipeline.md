@@ -106,7 +106,7 @@ The pipeline deploys to the following environments:
 
 **Trigger:** `deployment_status` events
 
-**Purpose:** Log deployment success/failure from the **SPA** Vercel project (`equipqr` / `equipqr.app`). Events whose environment name contains `equipqr-docs` are ignored so the separate docs project (`equipqr.info`, main-only deploys) does not fail preview PR checks.
+**Purpose:** Log deployment success/failure from the **SPA** Vercel project (`equipqr` / `equipqr.app`). Events whose environment name contains `equipqr-docs` are ignored so the separate docs project (`equipqr.info`, main and preview deploys) does not fail preview PR checks.
 
 ### 6. Export database schema (`export-schema.yml`)
 
@@ -176,7 +176,7 @@ Technical documentation is deployed as a **second Vercel project** (same GitHub 
 | Config | [`docs/vercel.json`](../../vercel.json) |
 | Production hostname | `https://equipqr.info` (apex). `www.equipqr.info` should redirect to apex. |
 
-**Deployment cadence:** Git-connected Production builds run when **`main`** receives commits that touch **`docs/`** (scoped Root Directory). Non-`main` branches are skipped via `ignoreCommand` in [`docs/vercel.json`](../../vercel.json). App-only merges do **not** redeploy the docs bundle unless `docs/` changes — intentional for static documentation.
+**Deployment cadence:** Git-connected Production builds run when **`main`** receives commits that touch **`docs/`** (scoped Root Directory). Vercel builds `preview` at `help-preview.equipqr.app`. The `ignoreCommand` in [`docs/vercel.json`](../../vercel.json) skips other branches. App-only merges do **not** redeploy the docs bundle unless `docs/` changes — intentional for static documentation.
 
 **Setup (dashboard):** Vercel → **Add New Project** → import the repo → set **Root Directory** to `docs` → confirm build settings above → deploy. Then attach **`equipqr.info`** and **`www.equipqr.info`** to this docs project (move from the app project if they were previously assigned there), and configure **`www` → apex** redirect. DNS must follow Vercel’s instructions at the domain registrar.
 
