@@ -12,9 +12,21 @@ personas: ["technician","requestor"]
 
 An EquipQR QR code holds a plain web address, so you need no extra app. Your phone's camera opens the equipment record in the browser, or in the EquipQR app when you have the app installed.
 
-![An equipment record opened from a QR scan on desktop](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/01-scan-qr-landing.png)
+## Scan in EquipQR
 
-![An equipment record opened from a QR scan on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/01-mobile-scan-qr-landing.png)
+To use the built-in scanner, follow these steps:
+
+1. On **Home**, tap **Scan equipment QR** or tap **Scan** in the bottom bar.
+2. Tap **Start camera scan** and allow camera access.
+3. Center the sticker in the frame. Compare the serial number and check open jobs before reporting an issue.
+
+<GuidePlayer guide="scan" />
+
+## Open a saved QR image
+
+On the scanner, tap **Upload QR image** and select a clear photo of the entire sticker. Check the machine details when the record opens.
+
+<GuidePlayer guide="upload" />
 
 ## Scan the code
 

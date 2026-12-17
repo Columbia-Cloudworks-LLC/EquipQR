@@ -5,7 +5,7 @@ description: "Step-by-step guides for technicians, managers, admins, and equipme
 
 # EquipQR Help Center
 
-The Help Center groups every page by purpose, so you can pick the kind of help you need.
+<GuideLibrary />
 
 To reach the app and its support tools, use the following links:
 

@@ -1,7 +1,7 @@
 ---
 title: "Use mobile quick actions"
 description: "Open QR codes, status changes, notes, and exports from one button on equipment and work order pages."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["technician","manager","admin","owner"]
 requirement: "Available on phones (small screens). Actions respect your normal permissions."
 ---
@@ -9,7 +9,7 @@ requirement: "Available on phones (small screens). Actions respect your normal p
 # Use mobile quick actions
 
 **For:** Technician, Manager, Admin, Owner  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Available on phones (small screens). Actions respect your normal permissions.
@@ -29,11 +29,7 @@ To open the quick actions drawer on an equipment record, tap the round **QR butt
 
 ## Open quick actions on a work order
 
-A work order keeps its field tools in the bottom action tray: status changes, note, photo, and timer.
-
-To open the quick actions drawer on a work order, tap **Quick actions** in the tray. When EquipQR hides the tray, tap the round lightning button.
-
-![The quick actions sheet on a work order on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/03b-mobile-quick-actions-sheet.png)
+Tap **Actions** at the top of the work order. The available actions depend on your role and the job status.
 
 The drawer offers the following actions:
 
@@ -46,7 +42,7 @@ The drawer offers the following actions:
 
 On desktop, the same status actions appear on the work order detail page.
 
-![The work order detail page with status actions on desktop](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/05-status-in-progress.png)
+[Follow the mobile completion walkthrough](./update-work-order-status#guide-close).
 
 ## Create records from a list
 

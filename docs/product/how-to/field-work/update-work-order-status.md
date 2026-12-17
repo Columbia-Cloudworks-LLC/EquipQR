@@ -1,14 +1,14 @@
 ---
 title: "Update work order status"
 description: "Move a work order from Submitted through Accepted, Assigned, and In Progress to Completed."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["technician","manager"]
 ---
 
 # Update work order status
 
 **For:** Technician, Manager  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 A work order's status tells everyone what is happening in the shop. EquipQR shows action buttons only for the valid next statuses, so you cannot skip a status by accident.
 
@@ -28,22 +28,19 @@ To change the status of a work order, complete the following steps:
 
 1. Open the work order from the work order list, from the equipment record, or from your dashboard.
 
-   ![The work order summary on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/02-mobile-work-order-summary.png)
-
-2. Find the status card at the top right. The card shows the current status and the valid next actions, such as **Accept**, **Assign**, **Start Work**, **Put On Hold**, **Complete**, or **Cancel**.
-
-   ![A work order that a manager accepted and assigned to a technician](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/04-status-accepted-assigned.png)
-
-   ![The Change Status sheet on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/03-mobile-status-sheet.png)
+2. Select the status on your phone or find the status card on desktop. The card shows the current status and the valid next actions, such as **Accept**, **Assign**, **Start Work**, **Put On Hold**, **Complete**, or **Cancel**.
 
 3. Select the action that matches the state of the job.
 
-   ![A work order in In Progress status](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/05-status-in-progress.png)
+4. When you finish the work, complete any required PM checklist. Select **Complete** or tap **Complete work order** on your phone.
+5. Check your hours, costs, notes and photos. To make changes, select **Go Back**. Otherwise, select **Mark as Complete**.
 
-4. When you finish the work, select **Complete**. EquipQR records the completion date for you.
+Confirm that the status shows **Completed**. You must reopen a completed job to add notes or photos.
+
+<GuidePlayer guide="close" />
 
 ::: tip Waiting on parts
-When you wait on parts, select **Put On Hold** so that EquipQR does not report the job as overdue.
+When you wait on parts, select **Put On Hold** to show why the job has paused.
 :::
 
 ## Related pages

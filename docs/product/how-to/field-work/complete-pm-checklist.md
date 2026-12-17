@@ -1,7 +1,7 @@
 ---
 title: "Complete a PM checklist"
 description: "Mark preventative maintenance items, flag exceptions, and attach evidence photos to the items that need follow-up."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["technician","manager"]
 requirement: "The work order must have a PM checklist attached (at creation or added later on an active work order)."
 ---
@@ -9,7 +9,7 @@ requirement: "The work order must have a PM checklist attached (at creation or a
 # Complete a PM checklist
 
 **For:** Technician, Manager  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 The work order must have a preventative maintenance (PM) checklist attached. You can attach a checklist when you create the work order, or later on an active job. See [Manage a PM template on an active work order](../work-orders/manage-pm-template-on-work-order).
@@ -19,24 +19,17 @@ A PM checklist lists each inspection item for a piece of equipment. You mark the
 
 ## Complete the checklist
 
-To complete a PM checklist, complete the following steps:
+Record the inspection results in this order:
 
-1. In **Work Orders**, open the job with the PM checklist that a manager assigned to you. EquipQR shows the **PM Checklist** section below the work order details.
+1. Open your assigned work order. Scroll to the PM checklist and expand a section.
+2. Inspect each item. Select **OK** if it passes or **N/A** if it does not apply.
+3. For a problem, select **Attention**, choose the severity and use the speech bubble to add a note. Resolve unsafe conditions before completing the checklist.
+4. Add **General Notes**. To return later, select **Save Changes**.
+5. Review all required ratings, then tap **Complete PM**. The PM notes become read-only.
 
-   ![The PM checklist section on a work order](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/08-pm-checklist-section.png)
+The example resumes an inspection with two checks left. After you finish the checklist, [complete the work order](./update-work-order-status) separately.
 
-   ![A work order detail page with PM checklist access on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/02-mobile-work-order-summary.png)
-
-2. To mark every item as acceptable in one action, tap **Set All to OK**. You then change only the exceptions.
-3. For each item that needs attention, complete the following actions:
-
-   - Change the rating, for example to **Recommend Repairs** or **Unsafe Condition**.
-   - Add a short note that explains the issue.
-   - Attach a photo that shows the problem.
-
-4. Tap **Save Changes**. EquipQR also saves your changes as you work.
-
-EquipQR keeps the state of each item, so you can leave the checklist and finish later.
+<GuidePlayer guide="pm" />
 
 ## Related pages
 

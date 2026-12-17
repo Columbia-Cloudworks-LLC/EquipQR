@@ -1,21 +1,6 @@
 ---
-layout: home
-
-hero:
-  name: EquipQR
-  text: Docs for your fleet, work orders, and field teams
-  tagline: Step-by-step guides for technicians, managers, admins, and equipment owners.
-  image:
-    src: /eqr-logo/icon.svg
-    alt: EquipQR logo
-  actions:
-    - theme: brand
-      text: Browse Help Center
-      link: /product/
-    - theme: alt
-      text: Open App
-      link: https://equipqr.app
-
+layout: page
+title: EquipQR Help Center
 features:
   - title: Tutorials
     details: Learn EquipQR by doing, starting with a guided tour of the app.
@@ -71,17 +56,4 @@ features:
     linkText: Open the permissions reference
 ---
 
-## Get help inside the app
-
-To report an issue or track a ticket, sign in and open the [EquipQR support page](https://equipqr.app/dashboard/support).
-
-To check service availability, open the [EquipQR status page](https://status.equipqr.app).
-
-## Look up reference material
-
-To look up facts, open one of the following pages:
-
-- [Permissions reference](/product/reference/permissions): the full role matrix.
-- [Workflows reference](/product/reference/workflows): work order statuses and transition rules.
-- [Image upload quick reference](/product/reference/image-upload-quick-reference): a printable card for technicians.
-- [PM checklist templates](/product/reference/pm-templates/): preventative maintenance (PM) checklists by equipment type.
+<HelpHome />

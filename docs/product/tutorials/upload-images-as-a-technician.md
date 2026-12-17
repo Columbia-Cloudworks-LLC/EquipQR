@@ -19,44 +19,36 @@ Prepare the following items:
 
 To open the record, complete the following steps:
 
-1. Open your phone's camera, and point the camera at the QR code on the machine.
-2. Tap the banner that the camera shows.
-3. Sign in when EquipQR asks you to.
+1. Sign in and tap **Scan**.
+2. Tap **Start camera scan** and allow camera access.
+3. Center the code in the camera view.
 
 EquipQR opens the equipment record. Check that the name and serial number match the machine in front of you.
 
-![An equipment record opened from a QR scan on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/01-mobile-scan-qr-landing.png)
+<GuidePlayer guide="scan" />
 
 ## Create a work order
 
-To create the work order for your job, complete the following steps:
+If the job already appears on the machine, open it. Otherwise, follow these steps:
 
-1. Select the **Work Orders** tab.
-2. Select **Create Work Order**. On a machine with no work orders, the button reads **Create First Work Order**.
-3. Enter a title that describes the job, such as "Hydraulic system repair".
-4. Select a priority.
-5. Enter a description of the work.
-6. Select **Create Work Order**.
+1. Tap **Report Issue / New WO** and enter a title.
+2. Check whether the job needs the default PM template. Describe the problem and select a priority.
+3. Tap **Create Work Order**. Check that the job appears as **Submitted**.
 
-EquipQR opens the new work order in the **Submitted** status.
-
-![The Create Work Order dialog](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/02-create-work-order-dialog.png)
+<GuidePlayer guide="create" />
 
 ## Add a note with photos
 
-To attach your photos, complete the following steps:
+Once you have an assigned job, follow these steps:
 
-1. On the work order, scroll to the **Notes** section.
+1. Open the job and tap **Add note**.
 2. Enter what you found and what you did.
-3. Enter the hours that you worked.
-4. In the **Images (Optional)** section, tap **Choose Files**, and pick your photos.
-5. Tap the button that saves the note. With photos attached, the button reads **Upload X Images**.
+3. Tap the image icon and select your photos.
+4. Review the thumbnails and visibility. Tap **Add Note**.
 
-EquipQR adds the note, with your photos, to the **Notes & Updates** list.
+EquipQR adds the note to **Notes & Updates**. The example shows an assigned oil change.
 
-![The note composer on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/04-mobile-note-composer.png)
-
-![A saved note in the Notes and Updates list](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/07-note-added.png)
+<GuidePlayer guide="photo" />
 
 ## See your photos on the equipment record
 

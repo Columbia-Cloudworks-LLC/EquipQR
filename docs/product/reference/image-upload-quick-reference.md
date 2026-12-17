@@ -22,12 +22,11 @@ The following limits apply to every upload:
 Follow this sequence to attach photos to a job:
 
 1. Scan the equipment QR code, or find the machine under **Equipment**.
-2. Open the **Work Orders** tab, and open or create the work order.
-3. Scroll to the **Notes** section.
-4. Enter the note content and the hours worked.
-5. Tap **Choose Files**, and pick your photos.
-6. Turn on **Private Note** for an internal note.
-7. Tap **Add Note**.
+2. Open the assigned job from the list of open work orders.
+3. Tap **Add note** and describe the work.
+4. Tap the image icon and select your photos.
+5. Check the thumbnails and the **Private** setting.
+6. Tap **Add Note** and verify the entry under **Notes & Updates**.
 
 ## Note visibility
 

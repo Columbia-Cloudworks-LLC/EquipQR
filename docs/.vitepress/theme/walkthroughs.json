@@ -1,0 +1,174 @@
+{
+  "find-equipment": {
+    "title": "Find equipment by serial number",
+    "device": "Desktop",
+    "seconds": 22,
+    "article": "equipment/find-equipment",
+    "steps": [
+      "Select Search shop in the header. You can also press Ctrl + K or ⌘ + K.",
+      "Enter the serial number and choose the matching CAT 320 Excavator.",
+      "Check the model and serial number before working on this machine."
+    ]
+  },
+  "find-part": {
+    "title": "Find a part by SKU",
+    "device": "Desktop",
+    "seconds": 20,
+    "article": "inventory/look-up-parts",
+    "steps": [
+      "Open Search shop from the dashboard.",
+      "Type AFKMT without the hyphens. Select the result with SKU AF-KMT-PC210.",
+      "Verify the SKU on the inventory record before using the part."
+    ]
+  },
+  "reorder": {
+    "title": "Find parts to reorder",
+    "device": "Desktop",
+    "seconds": 22,
+    "article": "inventory/find-parts-to-reorder",
+    "steps": [
+      "In Inventory, select Reorder needed to narrow the list to parts that need attention.",
+      "Check the quantity and shelf location. This air filter has three units left.",
+      "Select Out of stock to focus on items with no units available.",
+      "Read the SKU and location on each zero-quantity row before ordering."
+    ]
+  },
+  "labor": {
+    "title": "Log labor on a work order",
+    "device": "Desktop",
+    "seconds": 28,
+    "article": "work-orders/log-labor",
+    "steps": [
+      "On the open work order, select Start timer when work begins.",
+      "Pause the timer when you stop working.",
+      "Select Log labor to review the time before saving.",
+      "Enter the actual hours and rate, then save. Here, 1.25 hours at $96 per hour totals $120.",
+      "The timer has reset. The saved labor is part of this work order’s costs."
+    ]
+  },
+  "maintenance": {
+    "title": "Set up automatic PM drafts",
+    "device": "Desktop",
+    "seconds": 21,
+    "article": "equipment/automatic-pm-drafts",
+    "steps": [
+      "On the equipment Details tab, scroll to Automatic PM drafts and select Set up drafts.",
+      "Check the meter interval. To add a calendar limit, enter the number of days here.",
+      "Select Enable automatic drafts. You can review a draft before submitting it.",
+      "The schedule is active. Use Pause drafts if you need to suspend it."
+    ]
+  },
+  "manual": {
+    "title": "Attach a PDF to equipment",
+    "device": "Desktop",
+    "seconds": 24,
+    "article": "equipment/attach-equipment-documents",
+    "steps": [
+      "On the equipment record, open Manuals and documents.",
+      "Choose a PDF and check that the document type matches the file.",
+      "Check the filename and select Attach PDF.",
+      "The file now appears in the list. Use the download button to retrieve a copy."
+    ]
+  },
+  "submit-pm": {
+    "title": "Turn a PM draft into a work order",
+    "device": "Desktop",
+    "seconds": 23,
+    "article": "equipment/automatic-pm-drafts",
+    "steps": [
+      "In Work Orders, find the machine under PM drafts and select Review PM draft.",
+      "Give the job a clear title. Check the equipment, service interval and scope of work.",
+      "Select Submit work order to create an unassigned job with its checklist.",
+      "Confirm the new job title. The work order is ready to assign."
+    ]
+  },
+  "notes": {
+    "title": "Add an equipment note",
+    "device": "Desktop",
+    "seconds": 26,
+    "article": "equipment/add-equipment-notes",
+    "steps": [
+      "Open the machine’s record and select Notes.",
+      "Select Add Note above the existing notes.",
+      "Describe the update, check the visibility setting and select Add Note.",
+      "Check that the new entry appears in the equipment history."
+    ]
+  },
+  "scan": {
+    "title": "Scan an equipment QR code",
+    "device": "Mobile",
+    "seconds": 29,
+    "article": "field-work/scan-equipment-qr",
+    "steps": [
+      "On Home, tap Scan equipment QR to open the scanner.",
+      "Tap Start camera scan. Allow camera access if your browser asks.",
+      "Center the sticker in the camera view. EquipQR opens the record automatically.",
+      "Match the machine name and serial number to the equipment in front of you.",
+      "Check open work orders before reporting a new issue."
+    ]
+  },
+  "create": {
+    "title": "Create a work order",
+    "device": "Mobile",
+    "seconds": 30,
+    "article": "field-work/create-work-order-from-equipment",
+    "steps": [
+      "On the scanned machine, tap Report Issue / New WO.",
+      "Enter a short title that identifies the problem.",
+      "This repair needs no PM checklist. Remove the default template for this job.",
+      "Describe what you found and where. Choose the appropriate priority.",
+      "Review the details, add any photos and tap Create Work Order.",
+      "Check the confirmation before leaving the machine record."
+    ]
+  },
+  "photo": {
+    "title": "Add a work order photo",
+    "device": "Mobile",
+    "seconds": 30,
+    "article": "field-work/add-notes-and-photos",
+    "steps": [
+      "On the assigned work order, tap Add note.",
+      "Describe the work and what the photo shows.",
+      "Tap the image icon and select a photo from your phone.",
+      "Check the thumbnail and visibility, then tap Add Note to save both together.",
+      "Check the saved note under Notes & Updates. Open Work Order Images to review photos."
+    ]
+  },
+  "pm": {
+    "title": "Finish a PM checklist",
+    "device": "Mobile",
+    "seconds": 44,
+    "article": "field-work/complete-pm-checklist",
+    "steps": [
+      "Scroll to the PM checklist on your assigned job. Open Final Inspection to finish the last two checks.",
+      "Rate each item after inspection. Tap OK for a pass, Attention for a problem or N/A if it does not apply.",
+      "Record the final result. Use the speech bubble beside a rating to add an item note.",
+      "Add a service summary. Review all required ratings and resolve unsafe conditions before finishing.",
+      "Tap Complete PM when the checklist is accurate. This locks the PM notes.",
+      "Confirm the saved summary. Check the work order status separately."
+    ]
+  },
+  "close": {
+    "title": "Complete a work order",
+    "device": "Mobile",
+    "seconds": 22,
+    "article": "field-work/update-work-order-status",
+    "steps": [
+      "On the in-progress job, check the machine and title. Tap Complete work order.",
+      "Confirm hours, costs, notes and photos are recorded. Tap Go Back if anything is missing.",
+      "Tap Mark as Complete to close the work order.",
+      "Verify that the work order status now reads Completed."
+    ]
+  },
+  "upload": {
+    "title": "Read a saved QR image",
+    "device": "Mobile",
+    "seconds": 18,
+    "article": "field-work/scan-equipment-qr",
+    "steps": [
+      "If you have a photo of the sticker, open Scan equipment QR from Home.",
+      "Tap Upload QR image. Choose a clear photo that includes the entire code.",
+      "Check the equipment name and serial number before choosing a quick action."
+    ]
+  }
+}
