@@ -1,19 +1,31 @@
 const PRODUCTION_DOCUMENTATION_URL = 'https://equipqr.info';
+const PREVIEW_DOCUMENTATION_URL = 'https://help-preview.equipqr.app';
 const LOCAL_DOCUMENTATION_URL = 'http://localhost:5174';
 
 interface DocumentationUrlEnv {
   readonly DEV?: boolean;
+  readonly VITE_VERCEL_ENV?: string;
   readonly VITE_DOCUMENTATION_URL?: string;
 }
 
-export function resolveDocumentationUrl(env: DocumentationUrlEnv = import.meta.env): string {
+export function resolveDocumentationUrl(
+  env: DocumentationUrlEnv = import.meta.env,
+  hostname = globalThis.location?.hostname,
+): string {
   const configuredUrl = env.VITE_DOCUMENTATION_URL?.trim();
 
   if (configuredUrl) {
     return configuredUrl;
   }
 
-  return env.DEV ? LOCAL_DOCUMENTATION_URL : PRODUCTION_DOCUMENTATION_URL;
+  if (env.DEV) return LOCAL_DOCUMENTATION_URL;
+
+  // Keep promoted builds on production docs when served from the production domain.
+  if (hostname === 'preview.equipqr.app' ||
+      (hostname?.endsWith('.vercel.app') && env.VITE_VERCEL_ENV === 'preview')) {
+    return PREVIEW_DOCUMENTATION_URL;
+  }
+  return PRODUCTION_DOCUMENTATION_URL;
 }
 
 /** Canonical EquipQR Help Center root (VitePress `/product/`). */

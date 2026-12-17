@@ -31,7 +31,7 @@ The top bar stays visible on every page. To explore the top bar, complete the fo
 
 1. Look at the top bar. The bar shows your current organization, your notifications, and your user menu.
 2. To open the user menu, select your avatar at the top right.
-3. Find **Help Center**, which opens these guides on `equipqr.info`.
+3. Find **Help Center**, which opens these guides.
 4. Find **Support & tickets**, which opens the page where you report an issue.
 
 Try **Search shop** with a serial number from your fleet.

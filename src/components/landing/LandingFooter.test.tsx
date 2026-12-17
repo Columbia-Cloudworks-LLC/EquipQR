@@ -14,6 +14,8 @@ describe('LandingFooter', () => {
     const footer = screen.getByRole('contentinfo');
     const links = within(footer).getAllByRole('link');
 
+    expect(within(footer).getByRole('link', { name: /help center/i }))
+      .toHaveAttribute('href', 'http://localhost:5174/product');
     expect(links.length).toBeGreaterThan(0);
 
     for (const link of links) {

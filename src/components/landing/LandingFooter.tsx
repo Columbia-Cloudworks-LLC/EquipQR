@@ -1,3 +1,4 @@
+import { SUPPORT_DOCS_URL } from '@/lib/documentationUrl';
 import { founderEmail } from './ShopSections';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from '@/components/ui/external-link';
@@ -74,7 +75,7 @@ const footerSections: FooterSection[] = [
     links: [
       { href: CONTACT_EMAIL, label: 'Direct US founder support', type: 'email' },
       { href: '/support', label: 'Support', type: 'route' },
-      { href: 'https://equipqr.info', label: 'Help Center', type: 'external' },
+      { href: SUPPORT_DOCS_URL, label: 'Help Center', type: 'external' },
       {
         href: GITHUB_REPO_URL,
         label: 'GitHub',

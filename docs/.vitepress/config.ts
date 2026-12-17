@@ -2,6 +2,9 @@ import tailwindcssPostcss from "@tailwindcss/postcss";
 import { defineConfig } from "vitepress";
 import type { DefaultTheme } from "vitepress";
 
+const preview = process.env.VERCEL_GIT_COMMIT_REF === "preview";
+const appOrigin = preview ? "https://preview.equipqr.app" : "https://equipqr.app";
+
 type SidebarLink = { text: string; link: string };
 
 const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] = [
@@ -209,10 +212,26 @@ export default defineConfig({
     "audit-readiness/**",
     "README.md",
   ],
-  sitemap: {
-    hostname: "https://equipqr.info",
+  sitemap: preview ? undefined : { hostname: "https://equipqr.info" },
+  markdown: {
+    config(md) {
+      if (!preview) return;
+      // Change only actual app links. Keep example URLs and other domains intact.
+      md.core.ruler.after("inline", "preview-app-links", (state) => {
+        for (const block of state.tokens) {
+          for (const token of block.children ?? []) {
+            if (token.type !== "link_open") continue;
+            const href = token.attrGet("href");
+            if (href?.match(/^https:\/\/equipqr\.app(?:\/|$)/)) {
+              token.attrSet("href", appOrigin + href.slice("https://equipqr.app".length));
+            }
+          }
+        }
+      });
+    },
   },
   vite: {
+    define: { "import.meta.env.VITE_APP_ORIGIN": JSON.stringify(appOrigin) },
     css: {
       postcss: {
         plugins: [tailwindcssPostcss()],
@@ -220,6 +239,7 @@ export default defineConfig({
     },
   },
   head: [
+    ...(preview ? [["meta", { name: "robots", content: "noindex, nofollow" }] as ["meta", Record<string, string>]] : []),
     ["link", { rel: "icon", href: "/favicon.ico", sizes: "32x32" }],
     ["link", { rel: "icon", href: "/eqr-logo/icon.svg", type: "image/svg+xml" }],
     ["link", { rel: "apple-touch-icon", href: "/eqr-logo/icon.svg" }],
@@ -236,7 +256,7 @@ export default defineConfig({
   themeConfig: {
     logo: { src: "/eqr-logo/icon.svg", alt: "EquipQR" },
     // Primary wordmark; CSS appends a secondary help label.
-    siteTitle: "EquipQR",
+    siteTitle: preview ? "EquipQR Preview" : "EquipQR",
 
     search: {
       provider: "local",
@@ -249,7 +269,7 @@ export default defineConfig({
       { text: "PM Templates", link: "/product/reference/pm-templates/" },
       {
         text: "Open App",
-        link: "https://equipqr.app",
+        link: appOrigin,
         target: "_blank",
         rel: "noopener noreferrer",
       },
@@ -261,7 +281,7 @@ export default defineConfig({
 
     footer: {
       message:
-        "EquipQR Help Center — product app at equipqr.app · status at status.equipqr.app",
+        preview ? "EquipQR Help Center · Preview" : "EquipQR Help Center — product app at equipqr.app · status at status.equipqr.app",
       copyright: "Copyright © Columbia Cloudworks LLC",
     },
   },
