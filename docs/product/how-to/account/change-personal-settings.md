@@ -49,6 +49,8 @@ The **Privacy** section also links to the privacy request form and the privacy p
 
 To return every setting to its default value, go to **Danger Zone**, and select **Reset All Settings**. You cannot undo a reset.
 
+<GuidePlayer guide="settings-desktop" mobile="settings-mobile" />
+
 ## Related pages
 
 The following pages cover the other sections of the **Settings** page:

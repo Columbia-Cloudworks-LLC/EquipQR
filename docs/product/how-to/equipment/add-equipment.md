@@ -21,8 +21,8 @@ An equipment record holds a machine's identity, team, status, and location. The 
 
 To add one piece of equipment, complete the following steps:
 
-1. In the sidebar, select **Equipment**. The list shows every machine that your teams give you access to.
-2. Select **Create Equipment**. The form opens with your organization already selected.
+1. From the sidebar or the mobile **Menu**, select **Equipment**. The list shows every machine that your teams give you access to.
+2. Choose **Add Equipment**, then **Add Single Equipment** if a menu opens. On a phone, tap **Add equipment**.
 3. Enter the basic information:
 
    | Field | What to enter |
@@ -32,16 +32,18 @@ To add one piece of equipment, complete the following steps:
    | **Serial Number** | The serial number, which warranty claims and parts lookup depend on. |
 
 4. Select the team that services the machine. Only Owners and Admins can create equipment without a team.
-5. Choose an initial status, such as **Available** or **Offline**.
-6. Select **Create Equipment**.
+5. Choose an initial status, such as **Active** or **Inactive**.
+6. Review the details and save the new machine.
 
 EquipQR opens the detail page for the new equipment.
 
 ## Set the location
 
-To set where the equipment appears on the map, use the **Location** map card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.
+To set where the equipment appears on the map, use the location card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.
 
-![The location source menu on an equipment record](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/02-equipment-detail-location-source.png)
+On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
+
+<GuidePlayer guide="location-desktop" mobile="location-mobile" />
 
 ## Start a new shop
 

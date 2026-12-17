@@ -19,13 +19,15 @@ A Quick Form is a public form that anyone can open from a QR code, without an Eq
 
 To create a Quick Form, complete the following steps:
 
-1. In the sidebar, select **Operations**, then **Quick Forms**.
+1. From the sidebar or the mobile **Menu**, under **Shop Tools**, select **Quick Forms**.
 2. Select **New Quick Form**.
 3. Enter a **Form name**, such as "Job Site Time Sheet".
 4. Enter an optional **Description**. The form shows the description to each submitter at the top.
 5. Select **Add field** for each question, and enter the **Field label**. A field holds short text, long text, a number, a date, or a checkbox. The optional help text appears under the field on the public form.
 6. To ask each submitter for a GPS location, turn on the GPS location option. The submitter must consent, and a submitter can decline.
-7. Save the form.
+7. Choose **Create form**.
+
+<GuidePlayer guide="forms-desktop" mobile="forms-mobile" />
 
 ## Share the form
 
@@ -49,7 +51,7 @@ After a rotation, every earlier printed QR code for the form stops working. Prin
 
 To review the submissions, complete the following steps:
 
-1. On the **Quick Forms** page, find the **Submission ledger**.
+1. On the **Quick Forms** page, open the **Ledger** tab.
 2. Filter by form and by date range: **Last 7 days**, **Last 30 days**, or **All time**.
 3. Select a submission to view its details.
 4. To export every matching submission, choose **CSV**, **Excel**, or **PDF**.

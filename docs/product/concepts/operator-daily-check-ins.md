@@ -1,16 +1,16 @@
 ---
 title: "Daily Operator Check-Ins"
 description: "How operator checklists, public QR links, and the append-only daily ledger work together."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["owner", "admin"]
 ---
 
 # Daily Operator Check-Ins
 
 **For:** Organization Owner, Admin  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
-A Daily Operator Check-In is a short checklist that an equipment operator submits by scanning a QR code. The operator needs no EquipQR account. Owners and Admins configure the checklists and review the results under **Operations**, then **Daily Check-Ins**.
+A Daily Operator Check-In is a short checklist that an equipment operator submits by scanning a QR code. The operator needs no EquipQR account. Owners and Admins configure the checklists and review the results under **Shop Tools**, then **Daily Check-Ins**.
 
 ## What check-ins provide
 

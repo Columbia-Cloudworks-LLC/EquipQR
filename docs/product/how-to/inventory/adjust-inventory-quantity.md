@@ -1,7 +1,7 @@
 ---
 title: "Adjust inventory quantity"
 description: "Add or take stock, record a reason, and review the transaction history."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["manager","admin","owner"]
 requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 # Adjust inventory quantity
 
 **For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be Owner, Admin, or an assigned Parts Manager.
@@ -22,13 +22,15 @@ A quantity adjustment changes the stock count for one part and records who made 
 To add or take stock, complete the following steps:
 
 1. In **Inventory**, select an item. The header of the detail page shows the current stock.
-2. Select **Adjust Quantity**.
+2. Select **Adjust Quantity** on desktop or **Adjust Qty** on a phone.
 3. Choose an adjustment:
 
    - To change the count by one unit, select **Add 1** or **Take 1**.
    - To change the count by a custom quantity, select **Add More** or **Take More**, and enter the quantity.
 
 4. Enter a **Reason** for the audit trail. The reason is optional.
+
+<GuidePlayer guide="qty-desktop" mobile="qty-mobile" />
 
 ## Review the transaction history
 

@@ -1,7 +1,7 @@
 ---
 title: "Bulk edit inventory"
 description: "Update many existing inventory records in one grid."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 # Bulk edit inventory
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be Owner, Admin, or an assigned Parts Manager.
@@ -21,7 +21,7 @@ The bulk inventory grid changes many existing parts in one pass.
 
 To change several inventory records at once, complete the following steps:
 
-1. In the **Inventory** list, select **Bulk**. You can also open `/dashboard/inventory/bulk` directly.
+1. On desktop, open **Inventory**, then **Add Item** and **Bulk Add / Edit (Grid)**. On a phone, use **Add item** for a single part. You can also open `/dashboard/inventory/bulk` directly.
 2. Select a row with a single click.
 3. Double-click a cell, and change the value. You can edit the name, SKU, location, quantity, threshold, and default unit cost.
 4. To give several items the same value, select the rows first, then apply the edit to the selection.

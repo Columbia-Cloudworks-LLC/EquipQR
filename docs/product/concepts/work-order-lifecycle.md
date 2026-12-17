@@ -1,14 +1,14 @@
 ---
 title: "Work order lifecycle"
 description: "The statuses that a work order moves through and the roles that can change each status."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["manager","admin","owner","technician"]
 ---
 
 # Work order lifecycle
 
 **For:** Manager, Admin, Owner, Technician  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 Every work order moves through the same lifecycle. The detail page shows buttons only for the valid next statuses. EquipQR enforces the same permission rules in the interface and in the database.
 
@@ -47,9 +47,9 @@ A **Completed** work order records a completion date. Reports and overdue calcul
 
 When a work order links to equipment, the detail page shows the location source menu and the small map from the equipment record. A dispatcher previews the effective, team, equipment, and scan location sources before sending a technician.
 
-![The location map on a work order](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/09-work-order-location-map.png)
+On a phone, expand **Equipment Details**. To check the source on the machine itself, follow the equipment link and expand **Location & map**.
 
-On a phone, the map appears after you expand **Equipment Details**.
+<GuidePlayer guide="location-desktop" mobile="location-mobile" />
 
 ## Related pages
 

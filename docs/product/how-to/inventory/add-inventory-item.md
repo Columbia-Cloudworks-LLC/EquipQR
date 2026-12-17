@@ -1,7 +1,7 @@
 ---
 title: "Add an inventory item"
 description: "Create a part with stock levels and a QR code so that technicians can scan the part from a bin."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["admin","owner","manager"]
 requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be Owner, Admin, or an assigned Parts Manager."
 # Add an inventory item
 
 **For:** Admin, Owner, Manager  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be Owner, Admin, or an assigned Parts Manager.
@@ -21,8 +21,8 @@ An inventory item records one part: its identity, its stock level, and its cost.
 
 To add a part to inventory, complete the following steps:
 
-1. In the sidebar, select **Inventory**. The list shows every part in your organization, and you can filter the list by team.
-2. Select **Add Item**.
+1. From the sidebar or the mobile **Menu**, select **Inventory**. The list shows every part in your organization, and you can filter the list by team.
+2. Choose **Add Item**, then **Add Single Item**. On a phone, tap **Add item**.
 3. Enter the basic information:
 
    | Field | What to enter |

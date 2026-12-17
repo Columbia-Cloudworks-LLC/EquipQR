@@ -1,7 +1,7 @@
 ---
 title: "Manage a PM template on an active work order"
 description: "Add, change, or remove a preventative maintenance checklist on an open work order."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["technician","manager","admin","owner"]
 requirement: "The work order must still be active (not completed or cancelled)."
 ---
@@ -9,7 +9,7 @@ requirement: "The work order must still be active (not completed or cancelled)."
 # Manage a PM template on an active work order
 
 **For:** Technician, Manager, Owner, Admin  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 The work order must still be active. You cannot manage the template on a **Completed** or **Cancelled** work order.
@@ -33,15 +33,12 @@ To add a PM checklist to a work order that has none, complete the following step
 
 1. In **Work Orders**, open the active job.
 2. Select **Add PM Checklist**.
-
-   ![The dialog that manages the PM checklist](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/work-order-pm/desktop/01-add-pm-dialog.png)
-
 3. Select a template in the **PM template** menu. When the equipment has a default template, you can pick a different template here.
 4. Select **Save PM Changes**.
 
 EquipQR creates the PM checklist on the work order.
 
-![The PM checklist section after you attach a template](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/work-order-pm/desktop/02-pm-checklist-after-add.png)
+<GuidePlayer guide="attach-desktop" mobile="attach-mobile" />
 
 ## Change the PM template
 

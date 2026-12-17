@@ -1,7 +1,7 @@
 ---
 title: "Set up Daily Operator Check-Ins"
 description: "Configure operator checklists, assign each checklist to equipment, print public QR links, and review the daily ledger."
-lastReviewed: 2026-07-06
+lastReviewed: 2026-12-16
 personas: ["owner", "admin"]
 requirement: "Organization Owner or Admin."
 ---
@@ -9,7 +9,7 @@ requirement: "Organization Owner or Admin."
 # Set up Daily Operator Check-Ins
 
 **For:** Organization Owner, Admin  
-**Last reviewed:** 2026-07-06
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Organization Owner or Admin. Managers and Technicians do not see the **Daily Check-Ins** console.
@@ -21,7 +21,7 @@ A Daily Operator Check-In lets an operator scan a public QR code and submit a ch
 
 To create the checklist template, complete the following steps:
 
-1. In the sidebar, select **Operations**, then **Daily Check-Ins**.
+1. From the sidebar or the mobile **Menu**, under **Shop Tools**, select **Daily Check-Ins**.
 2. Create the template in one of the following ways:
 
    - To start from a preset, expand **Starter catalog**, and clone a preset such as **Odometer Log** or **Daily Safety Walkaround**.
@@ -79,10 +79,12 @@ After a rotation, every earlier printed QR code for that assignment stops workin
 
 To review and export submissions, complete the following steps:
 
-1. In the sidebar, select **Operations**, then **Daily Check-Ins**.
+1. From the sidebar or the mobile **Menu**, under **Shop Tools**, select **Daily Check-Ins**.
 2. Select the **Daily Ledger** tab.
 3. Filter by date range, equipment, and template. The template filter marks a retired template with **(deleted)**.
-4. To export the filtered view, select **PDF** or **Excel**.
+4. To export the filtered view, choose **Export**, then **PDF** or **Excel**.
+
+<GuidePlayer guide="ledger-desktop" mobile="ledger-mobile" />
 
 ## Example: service truck mileage log
 

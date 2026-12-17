@@ -1,7 +1,7 @@
 ---
 title: "Connect QuickBooks"
 description: "Authorize EquipQR to create draft invoices in your QuickBooks Online company."
-lastReviewed: 2026-07-07
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Must be Organization Owner or Admin."
 ---
@@ -9,7 +9,7 @@ requirement: "Must be Organization Owner or Admin."
 # Connect QuickBooks
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-07-07
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Must be Organization Owner or Admin.
@@ -17,24 +17,26 @@ Must be Organization Owner or Admin.
 
 The QuickBooks integration sends completed work orders to QuickBooks Online as **draft invoices**. You still review and send every invoice from QuickBooks, so you keep full control of customer billing.
 
+## Check the connection status
+
+Open **Integrations** under **Manage** in the sidebar or mobile **Menu**. The example shows an unconfigured shop. If the connection button is missing, check your permissions and ask support whether QuickBooks is available for this environment.
+
+<GuidePlayer guide="connect-desktop" mobile="connect-mobile" />
+
 ## Connect your company
 
 To connect EquipQR to QuickBooks Online, complete the following steps:
 
-1. In the sidebar, select **Integrations**. You can also select **Organization**, then the **Integrations** tab. The **QuickBooks Online** card sits at the top of the list.
-2. Select **Connect to QuickBooks Online**. EquipQR sends you to QuickBooks.
+1. From the sidebar or the mobile **Menu**, select **Integrations**. You can also select **Organization**, then the **Integrations** tab. The **QuickBooks Online** card sits at the top of the list.
+2. Select **Connect** on the **QuickBooks Online** card. EquipQR sends you to QuickBooks.
 3. Sign in to the QuickBooks company that you want to connect.
 4. Approve the requested access. EquipQR reads customers, items, invoices, and payments. EquipQR writes draft invoices and can create a missing product or service item for a draft. EquipQR does not touch payroll or banking.
 
 QuickBooks returns you to the **Integrations** tab, where the **QuickBooks Online** card shows a **Connected** badge. The card also offers **Disconnect** and a shortcut that manages the connection inside QuickBooks.
 
-![The Integrations page with QuickBooks Online connected](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-01-integrations-connected.png)
-
-![The Integrations page with QuickBooks connected, on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/mobile/qb-01-integrations-connected.png)
-
 ## Keep the connection healthy
 
-EquipQR refreshes the QuickBooks connection in the background, so a manual reconnect is rare. A QuickBooks access token expires after 100 days.
+EquipQR refreshes the QuickBooks connection in the background, so a manual reconnect is rare.
 
 When the connection health indicator in the top bar turns red, return to the **Integrations** tab and connect again.
 

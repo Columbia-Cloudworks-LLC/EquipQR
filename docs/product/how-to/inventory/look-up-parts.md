@@ -22,7 +22,7 @@ Select **Search shop** and type a SKU. You can leave out hyphens. Select the mat
 
 To find a part, complete the following steps:
 
-1. In the sidebar, under **Fleet & Parts**, select **Part Lookup**.
+1. From the sidebar or the mobile **Menu**, under **Fleet & Parts**, select **Part Lookup**.
 2. Type an identifier in the search bar. The search accepts a name, a stock keeping unit (SKU), a Universal Product Code (UPC), an original equipment manufacturer (OEM) number, or a cross-reference number.
 3. Review the results. The results show the matching inventory items and each alternate group that contains a matching part number.
 4. Open the best match:

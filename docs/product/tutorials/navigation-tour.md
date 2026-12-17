@@ -1,14 +1,14 @@
 ---
 title: "Take the navigation tour"
 description: "A guided tour of the sidebar, the top bar, the mobile bottom navigation, and the admin-only areas."
-lastReviewed: 2026-07-19
+lastReviewed: 2026-12-16
 personas: ["all"]
 ---
 
 # Take the navigation tour
 
 **For:** Everyone  
-**Last reviewed:** 2026-07-19
+**Last reviewed:** 2026-12-16
 
 In this tutorial, you open each area of EquipQR once, on desktop and on a phone. At the end, you know where every feature lives and which areas only admins see.
 
@@ -16,13 +16,15 @@ In this tutorial, you open each area of EquipQR once, on desktop and on a phone.
 
 Sign in to [EquipQR](https://equipqr.app) on a desktop or tablet browser. Keep your phone nearby for the mobile part of the tour.
 
+<GuidePlayer guide="welcome-desktop" mobile="welcome-mobile" />
+
 ## Tour the sidebar on desktop
 
 Explore the groups available to your role:
 
 1. Under **Workspace**, open **Equipment**. Return to the sidebar and open **Work Orders**.
 2. Under **Fleet & Parts**, select **Fleet Map**. Look for **Part Lookup** and **Part Alternates** in the same group.
-3. Under **Shop Tools**, find **Daily Check-Ins** and **PM Templates** if you have access.
+3. Under **Shop Tools**, find **Daily Check-Ins**, **Quick Forms** and **PM Templates** if you have access.
 4. Under **Manage**, look for **Teams**, **Organization** and **Integrations**.
 
 ## Tour the top bar
@@ -44,7 +46,7 @@ On your phone, follow these steps:
 
 1. Open [EquipQR](https://equipqr.app) and sign in.
 2. Tap **Home** for your dashboard, then **Equipment** for your fleet.
-3. Tap **Orders** and find an assigned job.
+3. Tap **Orders** and find an assigned job. If you have inventory access, **Parts** opens your stock list.
 4. Tap **Scan** and try a machine sticker. Tap **Menu** for other destinations.
 
 <GuidePlayer guide="scan" />

@@ -1,7 +1,7 @@
 ---
 title: "Map teams to QuickBooks customers"
 description: "Link each customer team to a QuickBooks customer so that invoice export posts to the right account."
-lastReviewed: 2026-07-07
+lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Connect QuickBooks first. Only Organization Owners and Admins can link customer accounts."
 ---
@@ -9,7 +9,7 @@ requirement: "Connect QuickBooks first. Only Organization Owners and Admins can 
 # Map teams to QuickBooks customers
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-07-07
+**Last reviewed:** 2026-12-16
 
 ::: info Requires
 Connect QuickBooks first. Only Organization Owners and Admins can link customer accounts.
@@ -21,24 +21,21 @@ EquipQR represents an external customer that you service as a team of the **Cust
 Map every active customer team before you start exporting. EquipQR blocks an export from a team without a mapping.
 :::
 
+The example shows an unlinked team. If the team has no customer account, use **Link existing account** to select the shop customer first. A QuickBooks connection is also required for invoice export.
+
+<GuidePlayer guide="account-desktop" mobile="account-mobile" />
+
 ## Link a team to a QuickBooks customer
 
 To link a customer team, complete the following steps:
 
-1. In the sidebar, select **Teams**. A linked team shows a green **QuickBooks synced** badge in the list.
-
-   ![The Teams list with a QuickBooks synced badge on one team](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-02-teams-list-sync-badge.png)
-
+1. From the sidebar or the mobile **Menu**, select **Teams**. A linked team shows a green **QuickBooks synced** badge in the list.
 2. Open the team for your customer.
-3. Find the **Customer account** card at the top of the team page. The card holds the billing and service identity for the team. QuickBooks sync lives on this card and not in **Edit Team**.
+3. Find the **Customer account** card on the team page. The card holds the billing and service identity for the team. QuickBooks sync lives on this card and not in **Edit Team**.
 4. Under **QuickBooks invoice export**, select **Link different account** or **Change QB customer**. A searchable picker lists the live customers from QuickBooks.
 5. Select the customer that this team bills to.
 
 The card shows a green **Linked for invoice export** badge with the QuickBooks customer ID and the last sync date.
-
-![The customer account card, linked for invoice export](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/desktop/qb-03-team-customer-account-linked.png)
-
-![The customer account card with a QuickBooks link, on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/admin-integrations/mobile/qb-02-team-customer-card.png)
 
 ## Refresh or remove a link
 

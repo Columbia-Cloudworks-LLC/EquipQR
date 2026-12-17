@@ -1,6 +1,6 @@
 ---
 title: "Use mobile quick actions"
-description: "Open QR codes, status changes, notes, and exports from one button on equipment and work order pages."
+description: "Find phone shortcuts for QR codes, job updates, photos and downloads."
 lastReviewed: 2026-12-16
 personas: ["technician","manager","admin","owner"]
 requirement: "Available on phones (small screens). Actions respect your normal permissions."
@@ -15,38 +15,23 @@ requirement: "Available on phones (small screens). Actions respect your normal p
 Available on phones (small screens). Actions respect your normal permissions.
 :::
 
-On a phone, EquipQR gathers the actions for the current page behind one quick access button. You reach every action with one thumb.
-
 ## Open quick actions on an equipment record
 
-To open the quick actions drawer on an equipment record, tap the round **QR button** in the bottom-right corner. The drawer offers the following actions:
+Tap **Start Work Order** to open a new job for the machine or **Note** to record an observation. Tap the QR icon in the header to show the machine code.
 
-| Action | What the action does |
-| --- | --- |
-| **QR codes** | Shows the equipment scan QR code. Also shows one entry for each enabled daily check-in checklist, so you can hand an operator the right code. |
-| **Work orders** | Starts a work order that EquipQR links to this machine. Pick a PM template from the menu below the title, or leave the value as **None**. |
-| **Notes** | Opens note capture. |
+The three dots next to **Note** open more shortcuts. Choose **Equipment QR code**, **New work order** or **Add note**. If you can create equipment, **Add another like this** starts a new record with the same make, model and team.
 
 ## Open quick actions on a work order
 
-Tap **Actions** at the top of the work order. The available actions depend on your role and the job status.
+Use **Add note**, **Photo** or **Parts** below the job title. The next action depends on the job status and your permissions. On an active job, check the checklist, time and costs before you tap **Complete work order**.
 
-The drawer offers the following actions:
-
-| Action | What the action does |
-| --- | --- |
-| Next status action | Runs the next relevant status change: accept, start work, complete, resume, or continue checklist. |
-| **Add note** and **Add photo** | Open note capture or photo capture. |
-| **Show work order QR code** | Displays the QR code so that another device can open this work order. Also prints the field worksheet. |
-| **Exports** | Downloads a PDF, spreadsheet, or document. Shows Google Drive and QuickBooks options when you connect those integrations. |
-
-On desktop, the same status actions appear on the work order detail page.
+Tap **Actions** in the header to show the work order QR code or download a file. **Field Worksheet** appears under **Download**. QuickBooks options depend on the shop connection and your permissions.
 
 [Follow the mobile completion walkthrough](./update-work-order-status#guide-close).
 
 ## Create records from a list
 
-The quick actions drawer appears only on detail pages. To create a record from the equipment, work order, or inventory list, tap the round **+** button on that list.
+Choose **Equipment** and tap **Add equipment**, or choose **Orders** and tap **New order**. If you manage inventory, open **Parts** and tap **Add item**. Use **Menu** for pages that do not appear in your bottom navigation.
 
 ## Related pages
 

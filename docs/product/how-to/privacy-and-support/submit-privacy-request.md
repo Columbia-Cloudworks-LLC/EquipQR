@@ -1,14 +1,14 @@
 ---
 title: "Submit a privacy request"
 description: "Request access, correction, deletion, or an opt-out for your data. You do not need an account."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["all"]
 ---
 
 # Submit a privacy request
 
 **For:** Everyone  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 EquipQR accepts privacy requests through a dedicated form. Anyone can submit a request, with or without an EquipQR account.
 
@@ -16,15 +16,15 @@ EquipQR accepts privacy requests through a dedicated form. Anyone can submit a r
 
 To submit a privacy request, complete the following steps:
 
-1. Open the [privacy request form](https://equipqr.app/privacy-request). The footer links to the form under **Do Not Sell**. Inside the app, you can also open `/privacy-request`.
+1. Open the [privacy request form](https://equipqr.app/privacy-request). The footer links to the form under **Do Not Sell or Share**. Inside the app, you can also open `/privacy-request`.
 2. Fill in the following fields:
 
    | Field | What to enter |
    | --- | --- |
    | **Full name** | Your name, so that the privacy operator can find your records. |
    | **Email** | The address for the response. |
-   | **Request type** | **Access**, **Correction**, **Deletion**, **Do Not Sell / Share**, or **Limit Use of Sensitive Personal Information**. |
-   | **Details** | Optional context that speeds up the request. |
+   | **Request type** | **Access My Data**, **Correct My Data**, **Delete My Data**, **Do Not Sell or Share My Personal Information**, or **Limit Use of Sensitive Personal Information**. |
+   | **Additional Details** | Optional context that speeds up the request. |
 
 3. Complete the hCaptcha challenge when the form shows one. The challenge blocks automated abuse of the form.
 4. Submit the request.

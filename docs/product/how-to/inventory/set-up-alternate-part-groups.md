@@ -1,14 +1,14 @@
 ---
 title: "Create an alternate part group"
 description: "Define interchangeable parts so that technicians can substitute a part when the primary part runs out."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["admin","owner","manager"]
 ---
 
 # Create an alternate part group
 
 **For:** Admin, Owner, Manager  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 An alternate part group bundles parts that substitute for each other, such as an original equipment manufacturer (OEM) filter and its aftermarket equivalents. A search for any part number in the group returns every current substitute.
 
@@ -16,7 +16,7 @@ An alternate part group bundles parts that substitute for each other, such as an
 
 To create an alternate part group, complete the following steps:
 
-1. In the sidebar, under **Fleet**, select **Part Alternates**. Each group shows a verification badge: **Unverified**, **Verified**, or **Deprecated**.
+1. From the sidebar or the mobile **Menu**, under **Fleet & Parts**, select **Part Alternates**. Each group shows a verification badge: **Unverified**, **Verified**, or **Deprecated**.
 2. Select **New Group**.
 3. Enter a descriptive name, such as "Oil Filter - CAT D6T Compatible". A short description is optional.
 4. Open the group, and select **Add Item**.

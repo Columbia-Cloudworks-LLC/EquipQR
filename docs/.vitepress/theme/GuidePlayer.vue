@@ -1,22 +1,44 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import guides from "./walkthroughs.json";
 
-const props = defineProps<{ guide: keyof typeof guides }>();
-const item = computed(() => guides[props.guide]);
+type Guide = keyof typeof guides;
+const props = defineProps<{ guide: Guide; mobile?: Guide }>();
+const selected = ref<Guide>(props.guide);
+const item = computed(() => guides[selected.value]);
 const video = ref(false);
 const step = ref(0);
-const folder = computed(() => "/walkthroughs/" + props.guide);
+const folder = computed(() => "/walkthroughs/" + selected.value);
 const image = computed(() => folder.value + "/" + String(step.value + 1).padStart(2, "0") + ".png");
+function choose(key: Guide) {
+  if (selected.value === key) return;
+  step.value = 0;
+  video.value = false;
+  selected.value = key;
+}
+
+onMounted(() => {
+  if (!props.mobile) return;
+  const hash = window.location.hash;
+  if (hash === "#guide-" + props.mobile ||
+    (hash !== "#guide-" + props.guide && window.matchMedia("(max-width: 767px)").matches)) {
+    choose(props.mobile);
+  }
+});
 </script>
 
 <template>
   <section :id="'guide-' + guide" class="guide-player" :aria-label="item.title"
     :class="{ portrait: item.device === 'Mobile' }">
+    <span v-if="mobile" :id="'guide-' + mobile" class="mobile-anchor" aria-hidden="true"></span>
     <div class="player-heading">
       <div>
         <span class="eyebrow">{{ item.device }} · {{ item.seconds }} sec</span>
         <strong>{{ item.title }}</strong>
+      </div>
+      <div v-if="mobile" class="switcher" role="group" aria-label="Guide device">
+        <button :aria-pressed="selected === guide" @click="choose(guide)">Desktop</button>
+        <button :aria-pressed="selected === mobile" @click="choose(mobile)">Mobile</button>
       </div>
       <div class="switcher" role="group" aria-label="Guide format">
         <button :aria-pressed="!video" @click="video = false">Steps</button>
@@ -54,6 +76,7 @@ const image = computed(() => folder.value + "/" + String(step.value + 1).padStar
 </template>
 
 <style scoped>
+.mobile-anchor { display: block; scroll-margin-top: 80px; }
 .guide-player { scroll-margin-top: 80px; margin: 28px 0; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-alt); }
 .player-heading, .step-nav { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .player-heading { padding: 16px; border-top: 3px solid var(--vp-c-brand-1); }

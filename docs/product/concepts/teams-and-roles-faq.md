@@ -1,14 +1,14 @@
 ---
 title: "Teams and roles FAQ"
 description: "Answers to common questions about membership in several teams, team locations, and customer access."
-lastReviewed: 2026-07-04
+lastReviewed: 2026-12-16
 personas: ["all"]
 ---
 
 # Teams and roles FAQ
 
 **For:** Everyone  
-**Last reviewed:** 2026-07-04
+**Last reviewed:** 2026-12-16
 
 This page answers the questions that people ask most often about teams and roles.
 
@@ -30,14 +30,11 @@ Keep exactly one Owner for billing and legal actions. Give every other administr
 
 ## When does a team location replace an equipment pin?
 
-A team can store a headquarters address on the team detail page. The team address replaces an equipment pin only when both of the following conditions hold:
+EquipQR uses the team address when the team has saved coordinates and the machine has no usable scan, assigned address or older location coordinates. To see the team address without changing the machine, select **Team location** in the source menu.
 
-- The team turns on **Override equipment location**.
-- The equipment still accepts the team address as a fallback.
+To update the address, open the team and select **Edit team**. On a phone, open **Menu** and choose **Teams** to find the team first.
 
-A saved equipment address or a live GPS capture always takes priority. Either one turns off the team fallback for that piece of equipment.
-
-![The team location editor](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/location-maps/desktop/08-team-location-editor.png)
+<GuidePlayer guide="address-desktop" mobile="address-mobile" />
 
 ## Related pages
 

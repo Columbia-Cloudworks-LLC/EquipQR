@@ -33,9 +33,8 @@ From the scanned record, follow these steps:
 To create a work order from an equipment record, complete the following steps:
 
 1. Open the equipment record. Scan the QR code, or select the machine in the **Equipment** list.
-2. To see the job history, select the **Work Orders** tab.
-3. Select **Create Work Order**. When the equipment has no work orders, the button reads **Create First Work Order**.
-
+2. Check job history under **Work Orders** on desktop or **Orders** on a phone.
+3. Select **Work Order** in the desktop header or **Start Work Order** on a phone.
 4. Fill in the following fields:
 
    | Field | What to enter |

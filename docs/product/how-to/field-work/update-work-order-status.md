@@ -27,11 +27,8 @@ Your role decides which statuses you can set:
 To change the status of a work order, complete the following steps:
 
 1. Open the work order from the work order list, from the equipment record, or from your dashboard.
-
 2. Select the status on your phone or find the status card on desktop. The card shows the current status and the valid next actions, such as **Accept**, **Assign**, **Start Work**, **Put On Hold**, **Complete**, or **Cancel**.
-
 3. Select the action that matches the state of the job.
-
 4. When you finish the work, complete any required PM checklist. Select **Complete** or tap **Complete work order** on your phone.
 5. Check your hours, costs, notes and photos. To make changes, select **Go Back**. Otherwise, select **Mark as Complete**.
 

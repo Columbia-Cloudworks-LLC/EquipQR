@@ -19,7 +19,7 @@ A default preventative maintenance (PM) template tells EquipQR which checklist t
 
 To apply a template to several machines, complete the following steps:
 
-1. In the sidebar, select **Operations**, then **PM Templates**.
+1. From the sidebar or the mobile **Menu**, under **Shop Tools**, select **PM Templates**.
 2. In the top bar, select the team whose equipment you want to change. The equipment list follows the selected team.
 3. On the template card, open the assignment menu. The menu reads **Apply to Equipment** when no equipment in the selected team uses the template. Otherwise, the menu reads **Assigned Equipment** with a count.
 4. Search for the machines that you want.

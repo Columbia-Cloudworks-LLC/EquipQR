@@ -1,14 +1,14 @@
 ---
 title: "Assign a work order"
 description: "Assign a work order to a technician and set the status so that dashboards show who owns the job."
-lastReviewed: 2026-05-01
+lastReviewed: 2026-12-16
 personas: ["manager","admin","owner"]
 ---
 
 # Assign a work order
 
 **For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-05-01
+**Last reviewed:** 2026-12-16
 
 When you assign a work order to a technician, EquipQR shows the job in that technician's **My Work Orders** view. The assignee owns the status updates for the job.
 
@@ -17,7 +17,7 @@ When you assign a work order to a technician, EquipQR shows the job in that tech
 To assign a work order, complete the following steps:
 
 1. Open the work order from the **Work Orders** list or from the equipment page.
-2. Open the assignee control, which carries the label **Assigned to**.
+2. Use **Edit assignment** on desktop. On a phone, tap the pencil beside **Assigned to**.
 3. Select a technician.
 4. Set the status to **Assigned**.
 
