@@ -15,8 +15,8 @@ import { startDocsDistCspServer, type DocsCspServer } from './shared/docs-csp-se
  * (dev/docs/externalize-docs-inline-scripts.mjs) so the CSP stays a static
  * script-src 'self' that can never drift.
  *
- * Issue #1358 — VitePress theme mirrors Mission Control tokens from the app,
- * force-dark appearance (no light toggle), EquipQR (+ Docs) wordmark, and
+ * Issue #1358 — VitePress theme mirrors shop tokens from the app,
+ * force-dark appearance (no light toggle), EquipQR (+ Help) wordmark, and
  * Open App as a primary CTA so the help center reads as the same product family.
  *
  * This spec serves the built docs through the exact CSP shipped in
@@ -55,18 +55,18 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     const navLogo = page.locator('.VPNavBarTitle img.logo');
     await expect(navLogo).toBeVisible();
     await expect(navLogo).toHaveAttribute('src', /eqr-logo\/icon\.svg/);
-    await expect(page.locator('.VPHero .VPImage')).toBeVisible();
+    await expect(page.locator('.help-hero img').first()).toBeVisible();
 
     // #1358 — product wordmark (EquipQR), not "EquipQR Help" as primary title.
     await expect(page.locator('.VPNavBarTitle .title')).toContainText('EquipQR');
-    await expect(page.locator('.VPHero .name')).toHaveText(/EquipQR/i);
+    await expect(page.locator('.help-hero .eyebrow')).toHaveText(/EquipQR/i);
     await expect(page.locator('html')).toHaveClass(/dark/);
 
-    // Assert the source Mission Control token (stable HSL components).
+    // Assert the source shop token (stable HSL components).
     const eqrPrimary = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--eqr-primary').trim(),
     );
-    expect(eqrPrimary).toBe('258 100% 81%');
+    expect(eqrPrimary).toBe('43.3 100% 54.9%');
 
     // Brand button resolves --vp-c-brand-1 / --eqr-primary (browser HSL→RGB may vary slightly).
     const brandColors = await page.locator('.VPButton.brand').first().evaluate((el) => {
@@ -99,7 +99,7 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     await evidencePause(page, 600);
     const brand = page.getByRole('link', { name: /equipqr/i }).first();
     await expect(brand).toBeVisible();
-    await evidenceScreenshot(page, '01-homepage-branded-and-hydrated', { target: brand });
+    await evidenceScreenshot(page, '01-homepage-branded-and-hydrated', { target: navLogo });
 
     expect(cspViolations).toEqual([]);
   });
@@ -119,8 +119,8 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     await page.goto(`${docsServer.baseUrl}/`);
 
     // "Get oriented" feature card — the exact dead link from issue #1147.
-    // VPFeature cards compute an empty accessible name, so target by href.
-    await page.locator('a.VPFeature[href="/product/how-to/get-started/"]').click();
+    // Check the category destination directly.
+    await page.locator('a.topic-link[href="/product/how-to/get-started/"]').click();
     await expect(page).toHaveURL(/\/product\/how-to\/get-started\/$/);
     await expect(page.getByRole('heading', { name: /get started/i }).first()).toBeVisible();
     await evidencePause(page, 600);
@@ -140,7 +140,7 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
       target: page.getByRole('heading', { name: /equipqr help center/i }).first(),
     });
 
-    // force-dark: appearance switch is not offered (Mission Control is dark-only).
+    // force-dark: appearance switch is not offered (shop is dark-only).
     await expect(page.locator('.VPSwitchAppearance')).toHaveCount(0);
     await expect(page.locator('html')).toHaveClass(/dark/);
     const helpCenterHeading = page
@@ -152,7 +152,7 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
       target: helpCenterHeading,
     });
 
-    // #1358 — article chrome (sidebar + doc) under Mission Control tokens.
+    // #1358 — article chrome (sidebar + doc) under shop tokens.
     await page.goto(`${docsServer.baseUrl}/product/how-to/get-started/`);
     const startHereHeading = page.getByRole('heading', { name: /get started/i }).first();
     await expect(startHereHeading).toBeVisible();
@@ -161,5 +161,37 @@ test.describe.serial('Help Center CSP hydration and branding @pr-evidence', () =
     await evidenceScreenshot(page, '05-article-chrome-mission-control', {
       target: startHereHeading,
     });
+  });
+
+  test('walkthroughs open the correct article, screenshots and video', async ({ page }) => {
+    for (const [device, width, expected] of [['Mobile', 390, 6], ['Desktop', 1366, 8]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(docsServer.baseUrl);
+      await page.waitForFunction(() => Boolean((document.querySelector('#app') as Element & { __vue_app__?: unknown })?.__vue_app__));
+      await page.getByRole('button', { name: device, exact: true }).click();
+      const links = page.locator('.guide-list a');
+      await expect(links).toHaveCount(expected);
+      for (const href of await links.evaluateAll(items => items.map(item => item.getAttribute('href')))) {
+        if (!href) throw new Error('Missing walkthrough destination');
+        await page.goto(docsServer.baseUrl + href);
+        const player = page.locator(new URL(page.url()).hash);
+        await expect(player).toBeVisible();
+        await expect(player.locator('video')).toHaveCount(0);
+        const next = player.getByRole('button', { name: 'Next' });
+        const steps = await player.locator('li').count();
+        expect(steps).toBeGreaterThan(1);
+        for (let i = 0; i < steps; i++) {
+          const image = player.locator('img');
+          await image.scrollIntoViewIfNeeded();
+          await expect(image).toHaveAttribute('src', new RegExp('/0' + (i + 1) + '[.]png$'));
+          await expect.poll(() => image.evaluate(el => el instanceof HTMLImageElement ? el.naturalWidth : 0)).toBeGreaterThan(0);
+          if (i + 1 < steps) await next.click();
+        }
+        await expect(next).toBeDisabled();
+        await player.getByRole('button', { name: /Video/ }).click();
+        await expect.poll(() => player.locator('video').evaluate(el => el instanceof HTMLVideoElement ? el.duration : 0)).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+    }
   });
 });

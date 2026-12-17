@@ -11,6 +11,7 @@ To triage, assign, and manage work orders across your teams, follow the guides i
 
 This category contains the following guides:
 
+- [Log labor on a work order](./log-labor)
 - [Triage submitted work requests](./triage-submitted-requests): review, accept or cancel, schedule, and assign incoming requests.
 - [Assign a work order](./assign-work-order): give a job to a technician.
 - [Manage a PM template on an active work order](./manage-pm-template-on-work-order): add, change, or remove a preventative maintenance (PM) checklist.

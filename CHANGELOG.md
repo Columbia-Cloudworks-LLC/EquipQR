@@ -17,6 +17,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Help Center** — Watch desktop and mobile walkthroughs or follow annotated screenshots for common shop and field tasks.
 - **QR access** — Owners and admins can approve or decline verified requests from a machine or the Members page. Approval grants the requested Viewer or Requestor role on the assigned team.
 - **Released equipment** — Find released machines in a separate archive. Shops can include inspection counts in new service passports and PDFs without sharing checklist text.
 

@@ -7,9 +7,7 @@ description: "Mobile-first guides for technicians who scan equipment, run work o
 
 To scan equipment, run work orders, and document a job from your phone, follow the guides in this category.
 
-![An equipment record opened from a QR scan on desktop](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/01-scan-qr-landing.png)
-
-![An equipment record opened from a QR scan on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/01-mobile-scan-qr-landing.png)
+<GuideLibrary device="Mobile" />
 
 ## Guides in this category
 
@@ -23,13 +21,6 @@ This category contains the following guides:
 - [Consume inventory parts on a work order](./consume-inventory-on-work-order): record the parts that you used on a repair.
 - [Use mobile quick actions](./use-mobile-quick-actions): reach QR codes, status changes, notes, and exports from one button.
 - [Work without a signal](./work-without-a-signal): prepare your device, work a job offline, and confirm the sync.
-
-## Watch a walkthrough
-
-The following videos show a technician's workflow:
-
-- [Desktop walkthrough video](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/desktop/demo.mp4)
-- [Mobile walkthrough video](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/technician-field-work/mobile/demo.mp4)
 
 ## Related pages
 

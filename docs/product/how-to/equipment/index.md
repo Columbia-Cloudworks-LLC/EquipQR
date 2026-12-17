@@ -11,6 +11,10 @@ To add equipment, print QR codes, and keep your records current, follow the guid
 
 This category contains the following guides:
 
+- [Set up automatic PM drafts](./automatic-pm-drafts)
+- [Attach a PDF to equipment](./attach-equipment-documents)
+- [Add an equipment note](./add-equipment-notes)
+- [Find equipment by serial number](./find-equipment)
 - [Add a piece of equipment](./add-equipment): create an equipment record and assign the record to a team.
 - [Generate and print an equipment QR code](./print-equipment-qr): produce a durable sticker that opens the equipment record.
 - [Set the equipment display image](./set-equipment-display-image): pick the photo that represents a machine on cards and lists.

@@ -11,6 +11,7 @@ To track parts, delegate inventory access, and organize interchangeable parts, f
 
 This category contains the following guides:
 
+- [Find parts to reorder](./find-parts-to-reorder)
 - [Add an inventory item](./add-inventory-item): create a part with stock levels and a QR code for the bin.
 - [Adjust inventory quantity](./adjust-inventory-quantity): add or take stock, and review the transaction history.
 - [Manage inventory storage locations](./manage-storage-locations): set the organization default address and override the address for one part.

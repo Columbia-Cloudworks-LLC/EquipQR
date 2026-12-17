@@ -18,23 +18,12 @@ Sign in to [EquipQR](https://equipqr.app) on a desktop or tablet browser. Keep y
 
 ## Tour the sidebar on desktop
 
-The sidebar groups every destination under **Fleet**, **Operations**, and **Infrastructure**. To see each group, complete the following steps:
+Explore the groups available to your role:
 
-1. In the sidebar, find the **Fleet** group. The group contains **Equipment**, **Fleet Map**, **Inventory**, **Part Lookup**, and **Part Alternates**.
-2. Select **Equipment**. EquipQR shows the equipment list.
-
-   ![The equipment list, opened from the sidebar](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/02-navigation-equipment.png)
-
-3. Select **Fleet Map**. EquipQR shows your equipment on a map.
-
-   ![The fleet map, opened from the sidebar](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/04-navigation-fleet-map.png)
-
-4. Find the **Operations** group. The group contains **Dashboard**, **Work Orders**, and **Reports**. Admins also see **Daily Check-Ins** and **PM Templates**.
-5. Select **Work Orders**. EquipQR shows the work order list.
-
-   ![The work order list, opened from the sidebar](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/desktop/03-navigation-work-orders.png)
-
-6. Find the **Infrastructure** group. The group contains **Teams**, **Organization**, and **Integrations**.
+1. Under **Workspace**, open **Equipment**. Return to the sidebar and open **Work Orders**.
+2. Under **Fleet & Parts**, select **Fleet Map**. Look for **Part Lookup** and **Part Alternates** in the same group.
+3. Under **Shop Tools**, find **Daily Check-Ins** and **PM Templates** if you have access.
+4. Under **Manage**, look for **Teams**, **Organization** and **Integrations**.
 
 ## Tour the top bar
 
@@ -45,24 +34,20 @@ The top bar stays visible on every page. To explore the top bar, complete the fo
 3. Find **Help Center**, which opens these guides on `equipqr.info`.
 4. Find **Support & tickets**, which opens the page where you report an issue.
 
+Try **Search shop** with a serial number from your fleet.
+
+<GuidePlayer guide="find-equipment" />
+
 ## Tour the bottom navigation on a phone
 
-On a phone, the bottom navigation replaces the sidebar. To explore the bottom navigation, complete the following steps:
+On your phone, follow these steps:
 
-1. Open [EquipQR](https://equipqr.app) on your phone and sign in.
+1. Open [EquipQR](https://equipqr.app) and sign in.
+2. Tap **Home** for your dashboard, then **Equipment** for your fleet.
+3. Tap **Orders** and find an assigned job.
+4. Tap **Scan** and try a machine sticker. Tap **Menu** for other destinations.
 
-   ![The dashboard home on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/mobile/01-mobile-dashboard-welcome.png)
-
-2. Look at the bottom navigation. The bar shows the four destinations that field technicians open most: **Dashboard**, **Equipment**, **Inventory**, and **Work Orders**.
-3. Tap **Equipment**.
-
-   ![The Equipment tab on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/mobile/02-mobile-nav-equipment.png)
-
-4. Tap **Work Orders**.
-
-   ![The Work Orders tab on a phone](https://supabase.equipqr.app/storage/v1/object/public/docs-media/support/start-here/mobile/03-mobile-nav-work-orders.png)
-
-5. To reach every other destination, tap the menu icon.
+<GuidePlayer guide="scan" />
 
 ## Find the admin-only areas
 
@@ -70,8 +55,8 @@ EquipQR hides some areas unless you hold the organization role **Owner** or **Ad
 
 | Area | Location |
 | --- | --- |
-| **Daily Check-Ins** | Sidebar, under **Operations** |
-| **PM Templates** | Sidebar, under **Operations** |
+| **Daily Check-Ins** | Sidebar, under **Shop Tools** |
+| **PM Templates** | Sidebar, under **Shop Tools** |
 | **Audit Log** | **Organization**, then the **Audit Log** tab |
 | **DSR Cockpit** (data subject requests) | The footer **Legal** menu, and **Settings**, then **Privacy** |
 

@@ -39,6 +39,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "work-orders",
     label: "Work orders",
     articles: [
+      { text: "Log labor on a work order", link: "log-labor" },
       { text: "Manage PM template on a work order", link: "manage-pm-template-on-work-order" },
       { text: "Triage submitted requests", link: "triage-submitted-requests" },
       { text: "Assign a work order", link: "assign-work-order" },
@@ -52,6 +53,10 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "equipment",
     label: "Equipment and QR codes",
     articles: [
+      { text: "Set up automatic PM drafts", link: "automatic-pm-drafts" },
+      { text: "Attach a PDF to equipment", link: "attach-equipment-documents" },
+      { text: "Add an equipment note", link: "add-equipment-notes" },
+      { text: "Find equipment by serial number", link: "find-equipment" },
       { text: "Add equipment", link: "add-equipment" },
       { text: "Print equipment QR", link: "print-equipment-qr" },
       { text: "Set display image", link: "set-equipment-display-image" },
@@ -64,6 +69,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "inventory",
     label: "Inventory and parts",
     articles: [
+      { text: "Find parts to reorder", link: "find-parts-to-reorder" },
       { text: "Add inventory item", link: "add-inventory-item" },
       { text: "Manage storage locations", link: "manage-storage-locations" },
       { text: "Adjust quantity", link: "adjust-inventory-quantity" },
@@ -183,11 +189,11 @@ function productSidebar(): DefaultTheme.SidebarItem[] {
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
-  title: "EquipQR Docs",
+  title: "EquipQR Help Center",
   description:
     "User guides, workflows, and how-tos for EquipQR fleet equipment management — technicians, managers, admins, and equipment owners.",
   lang: "en-US",
-  // Mission Control is dark-only — force dark and hide the ineffective light toggle.
+  // The shop interface is dark-only — force dark and hide the ineffective light toggle.
   appearance: "force-dark",
   lastUpdated: true,
   cleanUrls: true,
@@ -217,7 +223,7 @@ export default defineConfig({
     ["link", { rel: "icon", href: "/favicon.ico", sizes: "32x32" }],
     ["link", { rel: "icon", href: "/eqr-logo/icon.svg", type: "image/svg+xml" }],
     ["link", { rel: "apple-touch-icon", href: "/eqr-logo/icon.svg" }],
-    ["meta", { name: "theme-color", content: "#B79CFF" }],
+    ["meta", { name: "theme-color", content: "#101214" }],
     [
       "meta",
       {
@@ -229,7 +235,7 @@ export default defineConfig({
   ],
   themeConfig: {
     logo: { src: "/eqr-logo/icon.svg", alt: "EquipQR" },
-    // Primary wordmark; CSS appends a secondary " Docs" label.
+    // Primary wordmark; CSS appends a secondary help label.
     siteTitle: "EquipQR",
 
     search: {
@@ -237,8 +243,8 @@ export default defineConfig({
     },
 
     nav: [
-      { text: "Home", link: "/" },
-      { text: "Help Center", link: "/product/" },
+      { text: "Walkthroughs", link: "/#walkthroughs" },
+      { text: "All guides", link: "/product/" },
       { text: "Permissions", link: "/product/reference/permissions" },
       { text: "PM Templates", link: "/product/reference/pm-templates/" },
       {
@@ -255,7 +261,7 @@ export default defineConfig({
 
     footer: {
       message:
-        "EquipQR Docs — product app at equipqr.app · status at status.equipqr.app",
+        "EquipQR Help Center — product app at equipqr.app · status at status.equipqr.app",
       copyright: "Copyright © Columbia Cloudworks LLC",
     },
   },

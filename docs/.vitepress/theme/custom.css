@@ -115,31 +115,6 @@
   width: 28px;
 }
 
-/* Tint the supplied mark with the same safety yellow as the shop header. */
-@supports (mask-image: url("/eqr-logo/icon.svg")) {
-  .VPNavBarTitle .title::before,
-  .VPHero .image-container .image-bg {
-    background: var(--vp-c-brand-1);
-    border-radius: 0;
-    mask: url("/eqr-logo/icon.svg") center / contain no-repeat;
-  }
-
-  .VPNavBarTitle .title::before {
-    content: "";
-    width: 28px;
-    height: 28px;
-    margin-right: 8px;
-  }
-
-  .VPNavBarTitle .title .logo {
-    display: none;
-  }
-
-  .VPHero .image-src {
-    opacity: 0;
-  }
-}
-
 .VPSidebarItem.level-0 > .item > .text,
 .VPSidebarItem.level-0 > .item > .link > .text {
   font-weight: 600;
@@ -217,9 +192,9 @@ div[class*="language-"] {
   width: calc(100% - 3rem);
 }
 
-/* Secondary "Docs" label after wordmark (nav title stays EquipQR) */
+/* Secondary "Help" label after wordmark (nav title stays EquipQR) */
 .VPNavBarTitle .title::after {
-  content: "Docs";
+  content: "Help";
   margin-left: 0.3em;
   font-weight: 500;
   color: var(--vp-c-text-2);
@@ -237,54 +212,6 @@ div[class*="language-"] {
 
 .custom-block.danger {
   border-color: hsl(var(--eqr-destructive) / 0.45);
-}
-
-/* Keep guide links in reading order, with room for longer titles. */
-.VPFeatures .container .items {
-  display: block;
-  margin: 0;
-}
-
-.VPFeatures .items .item {
-  width: 100%;
-  padding: 0;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.VPFeatures a.VPFeature {
-  border: 0;
-  background: transparent;
-}
-
-.VPFeatures .VPFeature .box {
-  padding: 20px 0;
-}
-
-.VPFeatures .VPFeature .title {
-  font-family: var(--eqr-font-display);
-}
-
-.VPFeatures .VPFeature .link-text-icon {
-  display: none;
-}
-
-.VPFeatures .VPFeature:is(:hover, :focus-visible) .link-text-value {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-@media (min-width: 768px) {
-  .VPFeatures .VPFeature .box {
-    display: grid;
-    grid-template-columns: 1fr 2fr 1fr;
-    gap: 24px;
-    align-items: baseline;
-  }
-
-  .VPFeatures .VPFeature :is(.details, .link-text) {
-    padding-top: 0;
-    margin-top: 0;
-  }
 }
 
 /* Footer */
