@@ -1,3 +1,4 @@
+import { getCustomAttributeString } from './getEquipmentCardDisplayModel';
 import type {
   EquipmentListFilters,
   EquipmentListRow,
@@ -28,6 +29,7 @@ function matches(row: EquipmentListRow, filters: EquipmentListFilters, today: st
     !includesText(row.manufacturer, search) &&
     !includesText(row.model, search) &&
     !includesText(row.serial_number, search) &&
+    !includesText(getCustomAttributeString(row.custom_attributes, 'unit_number'), search) &&
     !includesText(row.location, search)
   ) {
     return false;

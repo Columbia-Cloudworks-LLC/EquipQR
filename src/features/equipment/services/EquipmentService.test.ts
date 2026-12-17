@@ -370,7 +370,7 @@ describe('EquipmentService', () => {
       expect(query.eq).not.toHaveBeenCalledWith('status', 'archived');
     });
 
-    it('select string omits the non-existent qr_code column', async () => {
+    it('searches existing unit numbers and omits the non-existent qr_code column', async () => {
       const mockSelect = vi.fn().mockReturnThis();
       const mockQuery = {
         select: mockSelect,
@@ -386,7 +386,9 @@ describe('EquipmentService', () => {
       };
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
 
-      await EquipmentService.getFilteredList(organizationId, {}, { page: 1, pageSize: 10 });
+      await EquipmentService.getFilteredList(organizationId, { search: 'EX-0014' }, { page: 1, pageSize: 10 });
+
+      expect(mockQuery.or).toHaveBeenCalledWith(expect.stringContaining('custom_attributes->>unit_number.ilike.%EX-0014%'));
 
       expect(mockQuery.is).toHaveBeenCalledWith('service_released_at', null);
       expect(mockSelect).toHaveBeenCalled();

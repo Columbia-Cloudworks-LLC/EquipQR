@@ -4,7 +4,7 @@ import { sampleTag } from '@/lib/landingImage';
 import { Link } from 'react-router-dom';
 
 const steps = [
-  { title: 'Scan the tag', copy: 'Open the right machine and check its last service.' },
+  { title: 'Scan the EquipQR tag', copy: 'Print a tag once. Scan it with your phone to check the last service.' },
   { title: 'Log the repair', copy: 'Put labor and parts on the job while you’re still at the machine.' },
   { title: 'Hand it to the office', copy: 'The service manager sees the job and can review each line for billing.' },
 ];
@@ -40,7 +40,7 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
           </ol>
           {!full && <Link className="shop-link" to="/how-it-works">See setup and offline use</Link>}
         </div>
-        <div className="shop-ticket">
+        <div className="shop-ticket" id="sample-ticket">
           <div className="shop-ticket-bar">
             <span>Sample work order</span>
             <span>Step {step + 1} of {steps.length}</span>
@@ -52,6 +52,7 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
               <div className="shop-scan">
                 <img alt="Sample QR code for this walkthrough" src={sampleTag(window.location.hostname)} width={111} height={111} loading="lazy" />
                 <span>EX-014</span>
+                <p>No camera or sign-up needed.</p>
               </div>
             )}
             {step === 1 && (
@@ -79,14 +80,18 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
                   <div><dt>Labor</dt><dd>{hours} hr</dd></div>
                   <div><dt>Hydraulic hose (½ in)</dt><dd>Qty {parts}</dd></div>
                 </dl>
+                <p><strong>Sample complete.</strong> Nothing was saved or sent.</p>
               </>
             )}
           </div>
-          <button className="shop-button" type="button" onClick={advance}>
-            {step === 0 && <><ScanLine aria-hidden /> Scan sample tag</>}
-            {step === 1 && <><Wrench aria-hidden /> Log labor and parts</>}
-            {step === 2 && <><RotateCcw aria-hidden /> Try again</>}
-          </button>
+          <div className="shop-ticket-actions">
+            {step === 2 && <Link className="shop-button" to="/auth?tab=signup">Set up my shop</Link>}
+            <button className={step === 2 ? 'shop-button shop-outline' : 'shop-button'} type="button" onClick={advance}>
+              {step === 0 && <><ScanLine aria-hidden /> Open sample ticket</>}
+              {step === 1 && <><Wrench aria-hidden /> Log labor and parts</>}
+              {step === 2 && <><RotateCcw aria-hidden /> Try again</>}
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -119,6 +124,7 @@ export function ShopComparison() {
             ))}
           </tbody>
         </table>
+        <Link className="shop-link" to="/how-it-works#paperwork">What paperwork can EquipQR replace?</Link>
       </div>
     </section>
   );

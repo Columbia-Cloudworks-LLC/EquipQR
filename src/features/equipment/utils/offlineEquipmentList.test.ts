@@ -41,6 +41,11 @@ describe('filterEquipmentListOffline', () => {
     expect(filterEquipmentListOffline(all, { status: 'archived' }, byName)).toEqual([archived]);
   });
 
+  it('finds existing asset IDs offline without dropping leading zeros', () => {
+    const machine = row({ id: 'asset', name: 'Loader', custom_attributes: { unit_number: 'A-0014' } });
+    expect(filterEquipmentListOffline([...rows, machine], { search: 'a-0014' }, byName)).toEqual([machine]);
+  });
+
   it('returns everything, sorted, with no filters', () => {
     expect(names(filterEquipmentListOffline(rows, {}, byName))).toEqual(['Bobcat S650', 'CAT 320 Excavator', 'Genie Lift']);
   });

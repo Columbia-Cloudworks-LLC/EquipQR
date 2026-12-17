@@ -17,6 +17,9 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **First visit** — Try a sample repair on one phone and see which paperwork can go digital. Choose setup tips for your fleet, customer repairs or both.
+- **Equipment search** — Enter the unit number on an existing asset tag to find a machine from the scanner, even offline with saved records.
+
 - **Help Center walkthroughs** — Switch between desktop and phone instructions for invitations, parts, checklists, exports, and other shop tasks.
 - **Preview help** — The preview app now opens the matching preview guides.
 - **Help Center** — Watch desktop and mobile walkthroughs or follow annotated screenshots for common shop and field tasks.

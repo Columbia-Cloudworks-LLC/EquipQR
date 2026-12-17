@@ -8,7 +8,7 @@ import { Trash2, Plus } from 'lucide-react';
 import { useCustomAttributes, type CustomAttribute } from '@/hooks/useCustomAttributes';
 
 interface CustomAttributesSectionProps {
-  initialAttributes?: CustomAttribute[] | Record<string, string>;
+  initialAttributes?: CustomAttribute[] | Record<string, string | number | boolean | null>;
   onChange: (attributes: CustomAttribute[]) => void;
   hasError?: boolean;
 }
@@ -29,28 +29,40 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
       return Object.entries(initialAttributes).map(([key, value]) => ({
         id: crypto.randomUUID(),
         key,
-        value: String(value)
+        value: String(value ?? '')
       }));
     }
     
     return [];
   }, [initialAttributes]);
 
+  const unitId = React.useId();
+  const [unitNumber, setUnitNumber] = React.useState(
+    () => normalizedInitialAttributes.find(attr => attr.key === 'unit_number')?.value ?? ''
+  );
   const {
     attributes,
     addAttribute,
     removeAttribute,
     updateAttribute,
     getCleanAttributes
-  } = useCustomAttributes(normalizedInitialAttributes);
+  } = useCustomAttributes(normalizedInitialAttributes.filter(attr => attr.key !== 'unit_number'));
 
   React.useEffect(() => {
-    onChange(getCleanAttributes());
-  }, [attributes, onChange, getCleanAttributes]);
+    const extra = getCleanAttributes();
+    const unit = unitNumber.trim();
+    onChange(unit ? [...extra, { id: unitId, key: 'unit_number', value: unit }] : extra);
+  }, [attributes, onChange, getCleanAttributes, unitId, unitNumber]);
 
   return (
     <Card>
       <CardContent className="pt-4 space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={unitId}>Unit number or asset ID</Label>
+          <Input id={unitId} placeholder="EX-014" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            value={unitNumber} onChange={event => setUnitNumber(event.target.value)} />
+          <p className="text-sm text-muted-foreground">Search by the number on your existing tag. Use an EquipQR label to scan.</p>
+        </div>
         <div className="flex items-center justify-between">
           <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
             Custom Attributes

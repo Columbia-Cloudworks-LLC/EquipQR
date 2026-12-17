@@ -15,6 +15,16 @@ describe('InlineEditCustomAttributes', () => {
     mockOnSave.mockResolvedValue(undefined);
   });
 
+  it('edits an existing unit number without dropping other attributes', async () => {
+    render(<InlineEditCustomAttributes attributes={{ ...mockAttributes, unit_number: 'EX-001' }} onSave={mockOnSave} canEdit />);
+    fireEvent.click(screen.getByLabelText('Edit custom attributes'));
+    const unit = screen.getByLabelText('Unit number or asset ID');
+    expect(unit).toHaveValue('EX-001');
+    fireEvent.change(unit, { target: { value: ' 0014 ' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(mockOnSave).toHaveBeenCalledWith({ ...mockAttributes, unit_number: '0014' }));
+  });
+
   describe('Core Rendering', () => {
     it('keeps the edit trigger visible through mobile widths and uses md hover reveal', () => {
       render(

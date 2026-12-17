@@ -1,18 +1,10 @@
 
-import React, { useState, useCallback } from 'react';
+import React from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { useAuth } from '@/hooks/useAuth';
-import { useTeamMutations } from '@/features/teams/hooks/useTeamManagement';
-import { useQueryClient } from '@tanstack/react-query';
-import { useCustomerMutations } from '@/features/teams/hooks/useCustomerAccount';
-import { TeamCreateFields } from '@/features/teams/components/TeamCreateFields';
-import {
-  buildTeamCreatePayload,
-  emptyTeamCreateFieldsValue,
-  resolveTeamCreateCustomerId,
-} from '@/features/teams/utils/teamCreateFields';
+import { useCreateTeamForm } from '../hooks/useCreateTeamForm';
+import { TeamCreateFields } from './TeamCreateFields';
 
 interface CreateTeamDialogProps {
   open: boolean;
@@ -20,97 +12,39 @@ interface CreateTeamDialogProps {
   organizationId: string;
 }
 
-const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, organizationId }) => {
-  const [fields, setFields] = useState(emptyTeamCreateFieldsValue);
-  const [nameError, setNameError] = useState('');
+function TeamForm({ organizationId, onClose }: Omit<CreateTeamDialogProps, 'open'>) {
   const { toast } = useToast();
-  const { user } = useAuth();
-  const { createTeamWithCreator } = useTeamMutations();
-  const queryClient = useQueryClient();
-  const customerMutations = useCustomerMutations(organizationId);
-
-  const resetForm = useCallback(() => {
-    setFields(emptyTeamCreateFieldsValue());
-    setNameError('');
-  }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!fields.name.trim()) {
-      setNameError('Team name is required');
-      return;
-    }
-
-    if (!user?.id) {
-      toast({
-        title: "Error",
-        description: "You must be logged in to create a team",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    try {
-      const customerId = await resolveTeamCreateCustomerId(
-        organizationId,
-        fields,
-        (input) => customerMutations.create.mutateAsync(input),
-      );
-
-      await createTeamWithCreator.mutateAsync({
-        teamData: buildTeamCreatePayload(organizationId, fields, customerId),
-        creatorId: user.id
-      });
-
-      toast({
-        title: "Success",
-        description: "Team created successfully",
-      });
-
-      queryClient.invalidateQueries({ queryKey: ['access-snapshot'] });
-      
-      resetForm();
-      onClose();
-    } catch (error) {
-      console.error('Error creating team:', error);
-    }
-  };
-
+  const form = useCreateTeamForm(organizationId, () => {
+    toast({ title: 'Success', description: 'Team created successfully' });
+    onClose();
+  });
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-120">
-        <DialogHeader>
-          <DialogTitle>Create New Team</DialogTitle>
-          <DialogDescription>
-            Create a new team to organize your maintenance work and assign team members.
-          </DialogDescription>
-        </DialogHeader>
-        
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <TeamCreateFields
-            organizationId={organizationId}
-            value={fields}
-            onChange={(next) => {
-              setFields(next);
-              if (next.name.trim()) setNameError('');
-            }}
-            nameError={nameError}
-            idPrefix="create-team"
-          />
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={createTeamWithCreator.isPending}>
-              {createTeamWithCreator.isPending ? 'Creating...' : 'Create Team'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={form.handleSubmit} className="space-y-4">
+      <fieldset disabled={form.isSubmitting} className="min-w-0">
+        <TeamCreateFields {...form.fieldProps} idPrefix="create-team" />
+      </fieldset>
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={form.isSubmitting} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={form.disabled}>{form.submitLabel}</Button>
+      </DialogFooter>
+    </form>
   );
-};
+}
+
+const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, organizationId }) => (
+  <Dialog open={open} onOpenChange={onClose}>
+    <DialogContent className="sm:max-w-120 max-h-[90dvh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>Create New Team</DialogTitle>
+        <DialogDescription>
+          Create a new team to organize your maintenance work and assign team members.
+        </DialogDescription>
+      </DialogHeader>
+      <TeamForm key={organizationId} organizationId={organizationId} onClose={onClose} />
+    </DialogContent>
+  </Dialog>
+);
 
 export default CreateTeamDialog;

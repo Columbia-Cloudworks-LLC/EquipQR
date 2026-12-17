@@ -170,6 +170,11 @@ describe('EquipmentScanner', () => {
     });
     const errorAlert = await screen.findByRole('alert');
     expect(errorAlert).toHaveTextContent(/not an equipqr link/i);
+    const lookup = screen.getByLabelText(/search by unit/i);
+    expect(lookup).toHaveValue('');
+    await user.type(lookup, 'A&B 0014');
+    await user.click(screen.getByRole('button', { name: 'Search equipment' }));
+    expect(hoisted.mockNavigate).toHaveBeenCalledWith('/dashboard/equipment?search=A%26B+0014');
     expect(hoisted.mockStop).toHaveBeenCalled();
   });
 

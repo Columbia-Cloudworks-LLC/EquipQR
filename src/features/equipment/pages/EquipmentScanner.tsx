@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -272,6 +273,21 @@ const EquipmentScanner: React.FC = () => {
                 </Button>
               </AlertDescription>
             </Alert>
+          )}
+
+          {phase !== 'decoded' && (
+            <form className="space-y-2" onSubmit={event => {
+              event.preventDefault();
+              const term = new FormData(event.currentTarget).get('unit')?.toString().trim();
+              if (term) navigate('/dashboard/equipment?' + new URLSearchParams({ search: term }));
+            }}>
+              <Label htmlFor="scanner-unit">No EquipQR tag? Search by unit, asset ID or serial number.</Label>
+              <div className="flex gap-2">
+                <Input id="scanner-unit" className="min-w-0 flex-1"
+                  name="unit" placeholder="EX-014" maxLength={80} required pattern=".*\S.*" />
+                <Button variant="outline" type="submit">Search equipment</Button>
+              </div>
+            </form>
           )}
 
           {phase === 'no-camera' && !errorMessage && (
