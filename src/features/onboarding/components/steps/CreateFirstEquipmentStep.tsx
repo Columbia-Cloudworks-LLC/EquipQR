@@ -40,6 +40,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [unitNumber, setUnitNumber] = useState('');
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState<'active' | 'maintenance' | 'inactive'>('active');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -75,6 +76,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           manufacturer: manufacturer.trim(),
           model: model.trim(),
           serial_number: serialNumber.trim(),
+          custom_attributes: unitNumber.trim() ? { unit_number: unitNumber.trim() } : {},
           status,
           location: location.trim(),
           installation_date: today,
@@ -156,6 +158,12 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           )}
         </div>
         <div className="space-y-2">
+          <Label htmlFor="onboarding-unit">Unit number or asset ID (optional)</Label>
+          <Input id="onboarding-unit" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            placeholder="EX-014" value={unitNumber} onChange={e => setUnitNumber(e.target.value)} />
+          <p className="text-sm text-muted-foreground">Enter your existing tag number for search. Print an EquipQR tag for scanning.</p>
+        </div>
+        <div className="space-y-2">
           <Label htmlFor="onboarding-location">Location *</Label>
           <Input
             id="onboarding-location"
@@ -185,7 +193,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           Back
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating equipment...' : 'Continue'}
+          {isSubmitting ? 'Creating equipment...' : 'Create equipment'}
         </Button>
       </div>
     </form>

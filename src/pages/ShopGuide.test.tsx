@@ -18,6 +18,14 @@ describe('Shop guides', () => {
     expect(document.body).not.toHaveTextContent(/vibe-coded|AI-powered|revolutionary|next-gen|contact sales|book a demo/i);
   });
 
+  it('links the paperwork guide to offline and record export instructions', () => {
+    const page = shopPages.find(item => item.path === '/how-it-works')!;
+    render(<MemoryRouter><ShopGuide page={page} /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: 'What paperwork can EquipQR replace?' }).closest('section')).toHaveAttribute('id', 'paperwork');
+    expect(screen.getByRole('link', { name: 'Working offline' })).toHaveAttribute('href', '/#offline');
+    expect(screen.getByRole('link', { name: 'How to keep your records' })).toHaveAttribute('href', '/security-and-data#export');
+  });
+
   it('publishes the same seven questions to search engines and visitors', () => {
     const page = shopPages.find(item => item.path === '/faq')!;
     render(<MemoryRouter><ShopGuide page={page} /></MemoryRouter>);

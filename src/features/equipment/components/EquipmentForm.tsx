@@ -21,7 +21,7 @@ import {
 import { Form } from "@/components/ui/form";
 import { OfflineFormBanner } from '@/features/offline-queue/components/OfflineFormBanner';
 import CustomAttributesSection from './CustomAttributesSection';
-import { useCustomAttributes, type CustomAttribute } from '@/hooks/useCustomAttributes';
+import type { CustomAttribute } from '@/hooks/useCustomAttributes';
 import { useEquipmentForm } from '@/features/equipment/hooks/useEquipmentForm';
 import { type EquipmentRecord, type EquipmentFormData } from '@/features/equipment/types/equipment';
 import EquipmentBasicInfoSection from './form/EquipmentBasicInfoSection';
@@ -57,7 +57,6 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   onCreated,
   cloneSource,
 }) => {
-  const { attributes } = useCustomAttributes();
   const pendingMediaRef = useRef<EquipmentFormPendingMedia>({ files: [], displayIndex: 0 });
   const { form, onSubmit, isEdit, isPending } = useEquipmentForm(
     equipment,
@@ -89,14 +88,14 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     pendingMediaRef.current = media;
   }, []);
 
-  const handleCustomAttributeChange = (nextAttributes: CustomAttribute[]) => {
+  const handleCustomAttributeChange = useCallback((nextAttributes: CustomAttribute[]) => {
     const attributesObject = nextAttributes.reduce((acc, attr) => {
       acc[attr.key] = attr.value;
       return acc;
     }, {} as Record<string, string>);
 
     form.setValue('custom_attributes', attributesObject);
-  };
+  }, [form]);
 
   const isUnassignedTeam = (teamId?: string) => !teamId || teamId === 'unassigned';
 
@@ -225,7 +224,8 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
               <EquipmentNotesSection form={form} />
 
               <CustomAttributesSection
-                initialAttributes={attributes}
+                key={equipment?.id ?? 'new'}
+                initialAttributes={form.getValues('custom_attributes')}
                 onChange={handleCustomAttributeChange}
               />
 

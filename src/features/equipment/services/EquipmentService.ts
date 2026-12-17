@@ -223,6 +223,7 @@ function buildEquipmentSearchFilter(pattern: string): string {
     `manufacturer.ilike.${pattern}`,
     `model.ilike.${pattern}`,
     `serial_number.ilike.${pattern}`,
+    `custom_attributes->>unit_number.ilike.${pattern}`,
     `location.ilike.${pattern}`,
   ].join(',');
 }

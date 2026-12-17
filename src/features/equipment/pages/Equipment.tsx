@@ -147,6 +147,11 @@ const Equipment = () => {
     let didApply = false;
     const team = searchParams.get('team');
     const status = searchParams.get('status');
+    const search = searchParams.get('search')?.trim();
+    if (search) {
+      updateFilter('search', search);
+      didApply = true;
+    }
     if (team) {
       // 'all' in a deep link means "clear the team filter" (global scope = null).
       // 'unassigned' is already the UNASSIGNED_TEAM_ID sentinel value.

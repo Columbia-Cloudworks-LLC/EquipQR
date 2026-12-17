@@ -54,12 +54,12 @@ export default function ShopHero() {
               Ditch the paper <span>work orders.</span>
             </h1>
             <p className="shop-lead">
-              Scan a QR tag for service history. Log repairs, parts and inspections on your phone.
+              Service your own fleet, customer equipment, or both. Scan an EquipQR tag to see service history and log repairs on your phone.
             </p>
             <div className="shop-actions">
               <StartFree />
-              <Link className="shop-button shop-outline" to="#how-it-works">
-                <CirclePlay size={20} aria-hidden /> See how it works
+              <Link className="shop-button shop-outline" to="#sample-ticket">
+                <CirclePlay size={20} aria-hidden /> Try a sample repair
               </Link>
             </div>
             <p className="shop-terms">$0 per month. No card or contract required.</p>

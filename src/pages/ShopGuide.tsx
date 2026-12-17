@@ -12,10 +12,31 @@ import { questions } from '@/components/landing/shopQuestions';
 
 const workflow = [
   ['Load your fleet', 'Add one excavator or save your Excel list as CSV. Choose Import CSV in Equipment, match the columns and check the preview.'],
-  ['Tag the machine', 'Print the QR code on a durable label. Stick it where a tech can reach it. Give separately tracked attachments their own tags.'],
+  ['Tag the machine', 'Print the EquipQR code on a durable label. Keep your existing asset ID as the machine’s unit number. Stick it where a tech can reach it. Give separately tracked attachments their own tags.'],
   ['Scan in the yard', 'Point a phone camera at the tag. Sign in to open that machine’s record and look up the last service before starting another job.'],
   ['Write up the job', 'Open a work order, log labor and parts, add photos and run the inspection checklist. Use meter readings and PM schedules to plan the next service.'],
   ['Review the bill', 'Check completed work and export the summary to Excel. If you choose to connect QuickBooks Online, send the job over as a draft invoice and review it there.'],
+];
+
+const paperwork = [
+  {
+    title: 'Keep the repair ticket on your phone',
+    copy: 'Record labor, parts, photos, inspections and signed estimates digitally. Review completed jobs in the office. For final invoices, use your accounting system or send a draft to QuickBooks Online.',
+  },
+  {
+    title: 'Print the tag once',
+    copy: 'Attach an EquipQR label to each machine. Keep existing asset tags in place and enter their IDs as unit numbers. If a sticker wears out, search by unit or serial number.',
+  },
+  {
+    title: 'Check which originals you need',
+    copy: 'Confirm what your customer, warranty provider or inspection program accepts before discarding forms. Keep required originals. Save photos separately from the shop export.',
+    link: { to: '/security-and-data#export', label: 'How to keep your records' },
+  },
+  {
+    title: 'Plan for a job without signal',
+    copy: 'Open the job and check your offline copy before leaving. If a machine is missing, write down the unit, hours and parts. When you reconnect, check for an existing ticket before entering the work.',
+    link: { to: '#offline', label: 'Working offline' },
+  },
 ];
 
 function HowItWorks() {
@@ -35,6 +56,20 @@ function HowItWorks() {
         </div>
       </section>
       <ShopWorkflow full />
+      <section className="shop-block" id="paperwork" aria-labelledby="paperwork-heading">
+        <div className="shop-wrap">
+          <h2 id="paperwork-heading">What paperwork can EquipQR replace?</h2>
+          <div className="shop-grid">
+            {paperwork.map(({ title, copy, link }) => (
+              <div key={title}>
+                <h3>{title}</h3>
+                <p>{copy}</p>
+                {link && <Link className="shop-link" to={link.to}>{link.label}</Link>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
       <section className="shop-block shop-dark" id="offline">
         <div className="shop-wrap shop-split">
           <div>

@@ -52,7 +52,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Scan in the Field',
     description:
-      'Use your phone camera or the in-app QR scanner to scan any label. The scan opens that equipment or item page. Public links skip login when you configure them that way.',
+      'Use your phone camera or the in-app QR scanner to scan an EquipQR label. Other asset tags need an EquipQR sticker alongside them. The scan opens that equipment or item page. Public links skip login when you configure them that way.',
   },
   {
     number: 3,

@@ -24,7 +24,7 @@ describe('Public shop walkthrough', () => {
   it('presents a single static hero with a link to the sample and real product screens', async () => {
     const user = renderHome();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('link', { name: /see how it works/i })).toHaveAttribute('href', '/#how-it-works');
+    expect(screen.getByRole('link', { name: /try a sample repair/i })).toHaveAttribute('href', '/#sample-ticket');
     const tag = screen.getByRole('link', { name: /try the ex-014 repair/i });
     expect(tag).toHaveAttribute('href', '/#how-it-works');
     expect(within(tag).getByAltText('')).toHaveAttribute('src', screen.getByAltText(/sample qr code/i).getAttribute('src'));
@@ -40,7 +40,8 @@ describe('Public shop walkthrough', () => {
     const user = renderHome();
     const steps = screen.getByRole('list', { name: 'How EquipQR works' });
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
-    const scan = () => user.click(screen.getByRole('button', { name: /scan sample tag/i }));
+    const scan = () => user.click(screen.getByRole('button', { name: /open sample ticket/i }));
+    expect(screen.getByText(/No camera or sign-up needed/)).toBeVisible();
     await scan();
     expect(screen.getByText(/last service/i, { selector: '.shop-ticket-note' })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Labor (hours)'), '2.5');
@@ -48,6 +49,8 @@ describe('Public shop walkthrough', () => {
     await user.click(screen.getByRole('button', { name: /log labor and parts/i }));
     expect(screen.getByText('2.5 hr')).toBeInTheDocument();
     expect(screen.getByText('Qty 3')).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was saved or sent/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Set up my shop' })).toHaveAttribute('href', '/auth?tab=signup');
     expect(within(steps).getAllByRole('listitem')[2]).toHaveAttribute('aria-current', 'step');
     await user.click(screen.getByRole('button', { name: /try again/i }));
     await scan();
