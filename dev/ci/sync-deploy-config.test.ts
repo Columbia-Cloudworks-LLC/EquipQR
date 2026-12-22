@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -491,79 +492,134 @@ describe('run', () => {
     });
   });
 
-  it('production apply redeploys main with target=production when a VITE_ variable drifts', async () => {
+  // Reproduce the main push where GitHub starts sync before Vercel lists the
+  // build, and Vercel only exposes a masked value for the production client ID.
+  const source = {
+    uid: 'dpl_source', name: 'equipqr', target: null, state: 'READY', createdAt: 1,
+    meta: { githubCommitRef: 'refs/heads/main', githubCommitSha: 'sha123' },
+  };
+
+  function productionSync(opts: {
+    builds?: () => unknown[];
+    createdId?: string;
+    includeMissing?: boolean;
+  } = {}) {
     const secrets = edgeSecrets();
     const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
     const vars = {
       SUPABASE_PROJECT_REF: 'ref123',
-      CLARITY_PROJECT_ID: 'prod-clarity-id',
+      INTUIT_CLIENT_ID: secrets.INTUIT_CLIENT_ID,
+      ...(opts.includeMissing ? { CLARITY_PROJECT_ID: 'prod-id' } : {}),
     };
-    const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+    const api = fakeApi({
+      [`GET /v10/projects/${project}/env`]: () => ({
+        envs: [{
+          id: 'client', key: 'VITE_INTUIT_CLIENT_ID', type: 'sensitive',
+          target: ['production'], value: '',
+        }],
+      }),
+      [`PATCH /v9/projects/${project}/env/client`]: () => ({}),
       [`POST /v10/projects/${project}/env`]: () => ({}),
       'GET /v1/projects/ref123/secrets': () => remote,
       'POST /v1/projects/ref123/database/query': () => [],
-      'GET /v6/deployments': () => ({
-        deployments: [
-          {
-            uid: 'dpl_main_sha',
-            name: 'equipqr',
-            createdAt: 10,
-            meta: { githubCommitRef: 'main', githubCommitSha: 'sha123' },
-          },
-        ],
-      }),
-      'POST /v13/deployments': () => ({ id: 'dpl_redeploy_prod' }),
+      'GET /v6/deployments': () => ({ deployments: opts.builds ? opts.builds() : [source] }),
+      'POST /v13/deployments': () => ({ id: opts.createdId ?? 'dpl_staged' }),
     });
-    const code = await run({
-      env: {
-        SYNC_TARGET: 'production',
-        SYNC_MODE: 'apply',
-        SYNC_REDEPLOY_BRANCH: 'main',
-        GITHUB_SHA: 'sha123',
-        VERCEL_TOKEN: 't',
-        SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify(vars),
-        ...secretEnv(secrets),
-      },
-      fetchImpl,
-    });
-    expect(code).toBe(0);
-    expect(calls).toContainEqual({
-      method: 'POST',
-      path: '/v13/deployments',
-      body: { name: 'equipqr', deploymentId: 'dpl_main_sha', target: 'production' },
-    });
+    const env = {
+      SYNC_TARGET: 'production',
+      SYNC_MODE: 'apply',
+      SYNC_REDEPLOY_BRANCH: 'main',
+      GITHUB_REF: 'refs/heads/main',
+      GITHUB_SHA: 'sha123',
+      VERCEL_TOKEN: 't',
+      SUPABASE_ACCESS_TOKEN: 's',
+      SYNC_VARS_JSON: JSON.stringify(vars),
+      ...secretEnv(secrets),
+    };
+    return { ...api, env, vars };
+  }
+
+  it.each([false, true])('distinguishes a write-only setting from real drift (missing key: %s)', async (includeMissing) => {
+    const { calls, fetchImpl, env, vars } = productionSync({ includeMissing });
+    const result = await run({ env: { ...env, SYNC_MODE: 'check' }, fetchImpl });
+    expect(result).toBe(includeMissing ? 1 : 0);
+    expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    const log = stdout.mock.calls.flat().join('');
+    expect(log).toContain('VITE_INTUIT_CLIENT_ID: WRITE_ONLY');
+    expect(log).not.toContain(vars.INTUIT_CLIENT_ID);
   });
 
-  it('production apply fails if VITE_ drifted but no main deployment exists to redeploy', async () => {
-    const secrets = edgeSecrets();
-    const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
-    const vars = {
-      SUPABASE_PROJECT_REF: 'ref123',
-      CLARITY_PROJECT_ID: 'prod-clarity-id',
-    };
-    const { fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
-      [`POST /v10/projects/${project}/env`]: () => ({}),
-      'GET /v1/projects/ref123/secrets': () => remote,
-      'POST /v1/projects/ref123/database/query': () => [],
-      'GET /v6/deployments': () => ({ deployments: [] }),
+  it('waits for the exact main Git build, refreshes production and stages without changing domains', async () => {
+    const other = { ...source, createdAt: 3, meta: { ...source.meta, githubCommitRef: 'preview' } };
+    const builds = vi.fn()
+      .mockReturnValueOnce([other])
+      .mockReturnValueOnce([{ ...source, state: 'BUILDING' }])
+      .mockReturnValue([source, other]);
+    const { calls, fetchImpl, env, vars } = productionSync({ builds, includeMissing: true });
+    const dir = mkdtempSync(join(tmpdir(), 'sync-vercel-'));
+    const output = join(dir, 'output');
+    vi.useFakeTimers();
+    try {
+      const result = run({ env: { ...env, GITHUB_OUTPUT: output }, fetchImpl });
+      await vi.runAllTimersAsync();
+      expect(await result).toBe(0);
+      expect(builds).toHaveBeenCalledTimes(3);
+      const lists = fetchImpl.mock.calls.map(([url]) => new URL(String(url))).filter((u) => u.pathname === '/v6/deployments');
+      expect(lists[0].searchParams.has('target')).toBe(false);
+      expect(lists[0].searchParams.get('sha')).toBe(env.GITHUB_SHA);
+      expect(lists[0].searchParams.get('projectId')).toBe(project);
+      expect(calls).toContainEqual({
+        method: 'PATCH', path: `/v9/projects/${project}/env/client`, body: { value: vars.INTUIT_CLIENT_ID },
+      });
+      expect(calls).toContainEqual({
+        method: 'POST', path: `/v10/projects/${project}/env`,
+        body: { key: 'VITE_CLARITY_PROJECT_ID', value: 'prod-id', type: 'encrypted', target: ['production'] },
+      });
+      expect(calls.at(-1)).toEqual({
+        method: 'POST', path: '/v13/deployments',
+        body: {
+          name: 'equipqr', project, deploymentId: 'dpl_source',
+          target: 'production', autoAssignCustomDomains: false,
+        },
+      });
+      expect(readFileSync(output, 'utf8')).toBe('deployment_id=dpl_staged\n');
+    } finally {
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('times out without writing if only wrong or unverifiable sources appear', async () => {
+    const { calls, fetchImpl, env } = productionSync({
+      builds: () => [
+        { ...source, meta: { githubCommitRef: 'main' } },
+        { ...source, meta: { ...source.meta, githubCommitSha: 'old' } },
+        { ...source, meta: { ...source.meta, githubCommitRef: 'preview' } },
+      ],
     });
-    const code = await run({
-      env: {
-        SYNC_TARGET: 'production',
-        SYNC_MODE: 'apply',
-        SYNC_REDEPLOY_BRANCH: 'main',
-        GITHUB_SHA: 'sha123',
-        VERCEL_TOKEN: 't',
-        SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify(vars),
-        ...secretEnv(secrets),
-      },
-      fetchImpl,
-    });
-    expect(code).toBe(1);
+    vi.useFakeTimers();
+    try {
+      const result = expect(run({ env, fetchImpl })).rejects.toThrow('Timed out');
+      await vi.runAllTimersAsync();
+      await result;
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{ GITHUB_SHA: '' }, { GITHUB_REF: 'refs/heads/preview' }, { SYNC_REDEPLOY_BRANCH: 'preview' }])(
+    'refuses unsafe production source metadata %o before writing',
+    async (overrides) => {
+      const { calls, fetchImpl, env } = productionSync();
+      await expect(run({ env: { ...env, ...overrides }, fetchImpl })).rejects.toThrow('requires main');
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    },
+  );
+
+  it.each(['', 'dpl_source', 'dpl_fake\nother=value'])('rejects invalid or stale stage ID %s', async (createdId) => {
+    const { env, fetchImpl } = productionSync({ createdId });
+    await expect(run({ env, fetchImpl })).rejects.toThrow('new production deployment ID');
   });
 
   it('preview Edge sync refuses the production Supabase project', async () => {
