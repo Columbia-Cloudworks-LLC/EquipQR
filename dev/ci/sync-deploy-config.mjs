@@ -571,7 +571,7 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
     }
     // Check the source before making any writes. A new main build often appears
     // a few seconds after sync starts and does not yet have a production target.
-    source = await waitForReadyDeployment({ ...vercelApi, sha, branch, timeoutMin: 5 });
+    source = await waitForReadyDeployment({ ...vercelApi, sha, branch });
     if (!source.name || !(source.uid || source.id)) throw new Error('Incomplete main deployment metadata.');
   }
 

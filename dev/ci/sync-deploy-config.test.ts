@@ -589,6 +589,27 @@ describe('run', () => {
     }
   });
 
+  it('honors the configured wait for a slow initial build beyond five minutes', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('VERCEL_POLL_INTERVAL_SEC', '60');
+    vi.stubEnv('VERCEL_WAIT_TIMEOUT_MINUTES', '10');
+    try {
+      const started = Date.now();
+      const { env, fetchImpl, calls } = productionSync({
+        builds: () => Date.now() - started < 360_000 ? [{ ...source, state: 'BUILDING' }] : [source],
+      });
+      const result = run({ env, fetchImpl });
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(calls.every((call) => call.method === 'GET')).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await result).toBe(0);
+      expect(calls.at(-1)?.path).toBe('/v13/deployments');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
   it('times out without writing if only wrong or unverifiable sources appear', async () => {
     const { calls, fetchImpl, env } = productionSync({
       builds: () => [
