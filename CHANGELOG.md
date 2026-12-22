@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.1] - 2026-12-22
+
+### Security
+
+- Updated dependencies used for CSV imports, navigation, and the app and documentation development servers.
+
 ## [3.42.0] - 2026-11-24
 
 ### Added

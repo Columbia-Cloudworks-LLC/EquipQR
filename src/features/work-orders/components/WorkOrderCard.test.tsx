@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen } from '@vitest-harness/utils/test-utils';
 import WorkOrderCard from './WorkOrderCard';
@@ -243,6 +243,15 @@ describe('WorkOrderCard', () => {
   });
 
   describe('mobile variant', () => {
+    beforeEach(() => {
+      // Keep the December 10 fixture upcoming while the 2020 fixture is overdue.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 1, 12) });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it('shows a relative time only when the due is timed', () => {
       render(
         <WorkOrderCard
