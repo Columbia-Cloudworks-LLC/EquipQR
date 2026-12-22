@@ -178,6 +178,7 @@ jobs:
       # Vercel (VITE_*) and Supabase Edge secrets before promote (triggering a
       # fresh main build when VITE_* values changed) and before the edge deploy.
       - name: Sync deployment configuration from GitHub
+        id: sync_config
         env:
           SYNC_TARGET: production
           SYNC_MODE: apply
@@ -203,6 +204,8 @@ jobs:
       - name: Wait for Vercel deployment (main, READY)
         id: wait_vercel
         env:
+          # If sync staged a rebuild, the earlier Git build for this SHA is stale.
+          VERCEL_EXPECTED_DEPLOYMENT_ID: ${{ steps.sync_config.outputs.deployment_id }}
           VERCEL_TEAM_ID: team_78VeGDURoofThjZNJOKEBpP5
           VERCEL_PROJECT_ID: prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA
           GITHUB_SHA: ${{ github.sha }}

@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.2] - 2026-12-22
+
+### Fixed
+
+- Production releases now wait for the correct build and verify that equipqr.app serves it before updating backend functions.
+
 ## [3.42.1] - 2026-12-22
 
 ### Security
