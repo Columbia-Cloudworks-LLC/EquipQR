@@ -3,7 +3,8 @@ import Papa from 'papaparse';
 import { describe, expect, it } from 'vitest';
 import { arrayToCsv, sanitizeSpreadsheetCell } from '@/utils/exportUtils';
 import { autoMapHeaders, errorReportCsv, normalizeHeader, stripBOM, toSnakeCase } from '@/utils/csvImportUtils';
-import { read, write } from 'xlsx';
+import { excelBlob } from '@/utils/excelExport';
+import { inspectWorkbook } from '@vitest-harness/utils/workbook';
 import { buildCsvTable, escapeCSVValue } from '../../supabase/functions/_shared/csv-export';
 import { check } from '@vitest-harness/properties/check';
 
@@ -89,14 +90,13 @@ it('preserves header and error boundaries including standalone carriage returns'
     expect(readRows(edge)).toEqual(rows.map(columns => columns.slice(0, 1)));
   }));
 
-it('keeps labels as text when a spreadsheet is written and reopened', () => {
+it('keeps labels as text when a spreadsheet is written and reopened', async () => {
   const generated = errorReportCsv([{ row: 1, reason: '-label' }], [{ '@unit': ' +label' }]);
-  const book = read(generated, { type: 'string' });
-  const reopened = read(write(book, { bookType: 'xlsx', type: 'array' }), { type: 'array' });
-  const sheet = reopened.Sheets[reopened.SheetNames[0]];
+  const data = readRows(generated);
+  const { sheet, rows } = await inspectWorkbook(await excelBlob([{ sheet: 'Errors', data }]));
+  expect(rows('Errors')).toEqual(data);
   for (const ref of ['A1', 'A2', 'B2']) {
-    expect(sheet[ref].t).toBe('s');
-    expect(sheet[ref].f).toBeUndefined();
-    expect(sheet[ref].v.startsWith("'")).toBe(true);
+    expect(sheet('Errors').querySelector(`c[r="${ref}"]`)?.getAttribute('t')).toBe('s');
   }
+  expect(rows('Errors')).toEqual([["'@unit", '__ERROR__'], ["' +label", "'-label"]]);
 });

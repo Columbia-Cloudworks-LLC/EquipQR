@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.4] - 2026-12-23
+
+### Security
+
+- Replaced the spreadsheet library used for Excel downloads in work orders, audit logs, operator check-ins and quick forms. Text fields stay literal, and quantities and costs remain numeric.
+
 ## [3.42.3] - 2026-12-23
 
 ### Security

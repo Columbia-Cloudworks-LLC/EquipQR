@@ -1,3 +1,4 @@
+import { excelBlob, type Worksheet } from '@/utils/excelExport';
 import type { OperatorCheckinSubmission } from '@/features/operator-check-ins/services/operatorCheckinSubmissionsService';
 import type { OperatorCheckinReportExportOptions } from '@/features/operator-check-ins/services/operatorCheckinReportExportOptions';
 import { DEFAULT_COMPACT_EXPORT_OPTIONS } from '@/features/operator-check-ins/services/operatorCheckinReportExportOptions';
@@ -43,13 +44,10 @@ export async function downloadOperatorCheckinDailyExcel(
 ): Promise<void> {
   const { reportDateRangeLabel, dateRangeFilenamePart } = resolveReportDateRangeLabels(dateRange);
 
-  const XLSX = await import('xlsx');
-  const workbook = XLSX.utils.book_new();
-
-  const summarySheet = XLSX.utils.aoa_to_sheet(
-    buildSummarySheetRows(reportDateRangeLabel, templateName, equipmentLabel, submissions),
-  );
-  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Summary');
+  const sheets: Worksheet[] = [{
+    sheet: 'Summary',
+    data: buildSummarySheetRows(reportDateRangeLabel, templateName, equipmentLabel, submissions),
+  }];
 
   const submissionRows = submissions.map((submission) => {
     const row = buildSubmissionExportRow(submission, options);
@@ -63,11 +61,7 @@ export async function downloadOperatorCheckinDailyExcel(
       row.checklistSummary ?? '',
     ];
   });
-  const submissionsSheet = XLSX.utils.aoa_to_sheet([
-    [...SUBMISSION_HEADERS],
-    ...submissionRows,
-  ]);
-  XLSX.utils.book_append_sheet(workbook, submissionsSheet, 'Submissions');
+  sheets.push({ sheet: 'Submissions', data: [[...SUBMISSION_HEADERS], ...submissionRows] });
 
   const capturedRows = submissions.flatMap((submission) =>
     buildCapturedFieldExportRows(submission, options).map((row) => [
@@ -78,11 +72,7 @@ export async function downloadOperatorCheckinDailyExcel(
     ]),
   );
   if (capturedRows.length > 0) {
-    const capturedSheet = XLSX.utils.aoa_to_sheet([
-      [...CAPTURED_FIELD_HEADERS],
-      ...capturedRows,
-    ]);
-    XLSX.utils.book_append_sheet(workbook, capturedSheet, 'Captured Fields');
+    sheets.push({ sheet: 'Captured Fields', data: [[...CAPTURED_FIELD_HEADERS], ...capturedRows] });
   }
 
   if (options.includeChecklist) {
@@ -98,18 +88,11 @@ export async function downloadOperatorCheckinDailyExcel(
       ]),
     );
     if (checklistRows.length > 0) {
-      const checklistSheet = XLSX.utils.aoa_to_sheet([
-        [...CHECKLIST_HEADERS],
-        ...checklistRows,
-      ]);
-      XLSX.utils.book_append_sheet(workbook, checklistSheet, 'Checklist');
+      sheets.push({ sheet: 'Checklist', data: [[...CHECKLIST_HEADERS], ...checklistRows] });
     }
   }
 
-  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
+  const blob = await excelBlob(sheets);
   const filename = generateReportFilename(submissions, dateRangeFilenamePart, 'xlsx');
   downloadBlob(blob, filename);
 }

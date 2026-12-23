@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { inspectWorkbook } from '@vitest-harness/utils/workbook';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QuickFormSubmission } from '@/features/quick-forms/services/quickFormSubmissionsService';
 
@@ -74,13 +76,11 @@ describe('quick form full-scope exports', () => {
     expect(csvIds).toHaveLength(501);
     expect(new Set(csvIds).size).toBe(501);
 
-    const XLSX = await import('xlsx');
-    const workbook = XLSX.read(await captured.blobs[0]!.arrayBuffer(), { type: 'array' });
-    const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets.Submissions!);
-    const excelIds = idsIn(sheet);
-    expect(excelIds).toHaveLength(501);
-    expect(new Set(excelIds).size).toBe(501);
-    expect(idsIn(XLSX.utils.sheet_to_csv(workbook.Sheets['Field Values']!))).toHaveLength(501);
+    const { rows: sheetRows } = await inspectWorkbook(captured.blobs[0]!);
+    const expectedIds = rows.map(row => row.id);
+    for (const name of ['Submissions', 'Field Values']) {
+      expect(sheetRows(name).slice(1).map(row => row[4])).toEqual(expectedIds);
+    }
 
     const pdfText = captured.pdfLines.join('\n');
     expect(pdfText).toContain('501 submissions');

@@ -1,9 +1,10 @@
 /**
  * Export services for the audit explorer's multi-select bulk actions (#1166).
  * Selected entries can be downloaded as Markdown, Excel, or PDF. Heavy
- * libraries (xlsx / jspdf) are loaded on demand.
+ * libraries (Excel and PDF writers) are loaded on demand.
  */
 
+import { excelBlob, type Worksheet } from '@/utils/excelExport';
 import { FormattedAuditEntry } from '@/types/audit';
 import { downloadBlob, filenameWithDate, createLetterPdfWriter } from '@/utils/exportUtils';
 import { formatIsoZulu } from '@/utils/dateFormatter';
@@ -26,9 +27,6 @@ export function downloadAuditEntriesMarkdown(entries: FormattedAuditEntry[]): vo
 }
 
 export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]): Promise<void> {
-  const XLSX = await import('xlsx');
-  const workbook = XLSX.utils.book_new();
-
   const entryRows = entries.map((entry) => [
     formatIsoZulu(entry.created_at),
     entry.entityTypeLabel,
@@ -40,11 +38,13 @@ export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]):
     entry.id,
     entry.entity_id,
   ]);
-  const entriesSheet = XLSX.utils.aoa_to_sheet([
-    ['Date', 'Entity Type', 'Action', 'Entity Name', 'Actor', 'Actor Email', 'Changes', 'Entry ID', 'Entity ID'],
-    ...entryRows,
-  ]);
-  XLSX.utils.book_append_sheet(workbook, entriesSheet, 'Entries');
+  const sheets: Worksheet[] = [{
+    sheet: 'Entries',
+    data: [
+      ['Date', 'Entity Type', 'Action', 'Entity Name', 'Actor', 'Actor Email', 'Changes', 'Entry ID', 'Entity ID'],
+      ...entryRows,
+    ],
+  }];
 
   const changeRows = entries.flatMap((entry) =>
     Object.entries(entry.changes).map(([field, change]) => [
@@ -58,17 +58,16 @@ export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]):
     ]),
   );
   if (changeRows.length > 0) {
-    const changesSheet = XLSX.utils.aoa_to_sheet([
-      ['Date', 'Entity Name', 'Action', 'Field', 'Old Value', 'New Value', 'Entry ID'],
-      ...changeRows,
-    ]);
-    XLSX.utils.book_append_sheet(workbook, changesSheet, 'Field Changes');
+    sheets.push({
+      sheet: 'Field Changes',
+      data: [
+        ['Date', 'Entity Name', 'Action', 'Field', 'Old Value', 'New Value', 'Entry ID'],
+        ...changeRows,
+      ],
+    });
   }
 
-  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
+  const blob = await excelBlob(sheets);
   downloadBlob(blob, filenameWithDate('audit-log-selection', 'xlsx'));
 }
 
