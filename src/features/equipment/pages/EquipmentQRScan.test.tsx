@@ -472,6 +472,10 @@ describe('EquipmentQRScan (#1074)', () => {
       expect(await screen.findByText('You do not have access to this equipment')).toBeInTheDocument();
       expect(screen.queryByText('CAT 320 Excavator')).not.toBeInTheDocument();
       expect(screen.queryByText('Quick actions')).not.toBeInTheDocument();
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      rerender(page());
+      expect(screen.queryByText('CAT 320 Excavator')).not.toBeInTheDocument();
+      expect(screen.queryByText('Quick actions')).not.toBeInTheDocument();
     });
 
     it('does not fall back to saved details when the server refuses access', async () => {

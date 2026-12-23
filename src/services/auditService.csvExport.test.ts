@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  auditJson,
   convertToCsvRows,
   generateCsvString,
 } from '@/services/auditService';
@@ -39,7 +40,19 @@ describe('audit CSV export timestamps (#772)', () => {
   it('includes the Zulu timestamp in generated CSV (first column)', () => {
     const csv = generateCsvString(convertToCsvRows([makeEntry(ZULU_INSTANT)]));
     const lines = csv.split('\n');
-    expect(lines[0]).toMatch(/^Timestamp \(UTC\),/);
+    expect(lines[0]).toMatch(/^"Timestamp \(UTC\)",/);
     expect(lines[1]).toContain(ZULU_INSTANT);
   });
+});
+
+it('omits unapproved audit metadata and writes user labels as spreadsheet text', () => {
+  const row = { ...makeEntry(ZULU_INSTANT), actor_name: '@Pat', entity_name: ' +Unit',
+    metadata: { internal: 'private' }, future_column: 'private' };
+  const exported = JSON.parse(auditJson([row]))[0];
+  expect(exported.actor_name).toBe('@Pat');
+  expect(exported).not.toHaveProperty('metadata');
+  expect(exported).not.toHaveProperty('future_column');
+  const csv = generateCsvString(convertToCsvRows([row]));
+  expect(csv).toContain("'@Pat");
+  expect(csv).toContain("' +Unit");
 });

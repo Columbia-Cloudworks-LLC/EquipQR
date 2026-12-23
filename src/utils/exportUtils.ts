@@ -5,17 +5,14 @@
  */
 
 import { format } from 'date-fns';
+import type { Json } from '@/integrations/supabase/types';
+import { neutralizeCsvFormulaPrefix } from '../../supabase/functions/_shared/csv-export';
 
 /**
  * Neutralize spreadsheet formula injection when a cell begins with =, +, -, or @.
  * Prefixing with an apostrophe forces spreadsheet clients to treat the value as text.
  */
-export function sanitizeSpreadsheetCell(value: string): string {
-  if (/^[=+\-@]/.test(value.trimStart())) {
-    return `'${value}`;
-  }
-  return value;
-}
+export const sanitizeSpreadsheetCell = neutralizeCsvFormulaPrefix;
 
 /**
  * Generate a CSV string from an array of header names and 2-D row data.
@@ -37,10 +34,22 @@ export function downloadCsv(csvString: string, filename: string): void {
   downloadBlob(blob, filename);
 }
 
+interface ShopArchive {
+  version: 1;
+  organizationId: string;
+  exportedAt: string;
+  counts: Record<string, number>;
+  excludes: string[];
+  records: Record<string, Record<string, Json>[]>;
+}
+
 /**
  * Trigger a JSON file download in the browser.
  */
-export function downloadJson(data: unknown, filename: string): void {
+export function downloadJson(
+  data: ReadonlyArray<Readonly<Record<string, string | number | boolean | null | undefined>>> | ShopArchive,
+  filename: string,
+): void {
   const blob = new Blob([JSON.stringify(data, null, 2)], {
     type: 'application/json;charset=utf-8;',
   });

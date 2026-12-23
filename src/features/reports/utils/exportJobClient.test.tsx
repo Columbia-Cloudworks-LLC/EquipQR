@@ -21,6 +21,7 @@ vi.mock('@/hooks/use-toast', () => ({
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     rpc: vi.fn(),
+    functions: { invoke: vi.fn() },
     storage: {
       from: vi.fn(() => ({
         createSignedUrl: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/utils/logger', () => ({
 
 import {
   showExportLoadingToast,
+  downloadExportJobResult,
   waitForExportJob,
 } from '@/features/reports/utils/exportJobClient';
 import { supabase } from '@/integrations/supabase/client';
@@ -120,4 +122,25 @@ describe('waitForExportJob', () => {
     expect(status.status).toBe('completed');
     expect(status.rowCount).toBe(3);
   });
+});
+
+it('reauthorizes after five minutes and never follows a stored link after revocation', async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn().mockResolvedValue(new Response('csv'));
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    vi.mocked(supabase.functions.invoke)
+      .mockResolvedValueOnce({ data: { url: 'https://example.test/new' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('revoked') });
+    const status = { success: true, status: 'completed', jobId: 'job', resultUrl: 'unused' };
+    await downloadExportJobResult(status, 'report.csv');
+    vi.advanceTimersByTime(301000);
+    await expect(downloadExportJobResult(status, 'report.csv')).rejects.toThrow('no longer available');
+    expect(supabase.functions.invoke).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith('https://example.test/new', expect.anything());
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

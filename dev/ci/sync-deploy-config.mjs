@@ -35,9 +35,12 @@
  *   SUPABASE_PROJECT_REF   default from SYNC_VARS_JSON.SUPABASE_PROJECT_REF
  *   SYNC_REDEPLOY_BRANCH   preview: git branch whose Vercel overrides are managed and
  *                          whose newest deployment is redeployed after changes
+ *                          production: main, with GITHUB_SHA for the source build
  */
 
 import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
+import { waitForReadyDeployment } from '../release/wait-for-vercel-deployment.mjs';
 import { runAsCliEntry } from '../lib/scriptRuntime.mjs';
 
 const DEFAULT_TEAM = 'team_78VeGDURoofThjZNJOKEBpP5';
@@ -193,7 +196,7 @@ function normalizeDigest(remote) {
  * Decide Vercel changes for one target.
  * @param {object} p
  * @param {Record<string,string>} p.desired  VITE_ key -> value
- * @param {Array<{id:string,key:string,target:string[],gitBranch?:string|null,value?:string|null}>} p.remote
+ * @param {Array<{id:string,key:string,type?:string,target:string[],gitBranch?:string|null,value?:string|null}>} p.remote
  *   Remote env records (value present when readable).
  * @param {string} p.target  preview | production
  * @param {string} [p.branch]  preview: git branch whose scoped overrides are managed too
@@ -208,6 +211,13 @@ export function planVercel({ desired, remote, target, branch = '' }) {
     if (!current) {
       actions.push({ type: 'create', key, value, target });
       report.push({ key, status: 'MISSING' });
+      continue;
+    }
+    // Vercel masks write-only values. A placeholder cannot establish drift or a match.
+    // Reapply these from GitHub on production releases without changing their visibility.
+    if (target === 'production' && current.type === 'sensitive' && current.target.length === 1) {
+      actions.push({ type: 'update', key, id: current.id, value });
+      report.push({ key, status: 'WRITE_ONLY' });
       continue;
     }
     if (typeof current.value === 'string' && current.value === value) {
@@ -405,13 +415,35 @@ async function applyVercel({ fetchImpl, token, teamId, projectId, actions }) {
   }
 }
 
-async function redeployBranch({ fetchImpl, token, teamId, projectId, branch, target = 'preview', sha = '' }) {
+async function stageProduction({ fetchImpl, token, teamId, projectId, source, output }) {
+  // The source may be a Git build with target=null. Stage with production settings,
+  // keeping the live domains on the current release until the explicit promote step.
+  const created = await http(fetchImpl, vercelUrl('/v13/deployments', teamId), {
+    method: 'POST',
+    token,
+    body: {
+      name: source.name,
+      project: projectId,
+      deploymentId: source.uid || source.id,
+      target: 'production',
+      autoAssignCustomDomains: false,
+    },
+  });
+  const id = created?.id || created?.uid;
+  if (typeof id !== 'string' || !/^dpl_[A-Za-z0-9_-]+$/.test(id) || id === (source.uid || source.id)) {
+    throw new Error('Vercel did not return a valid new production deployment ID.');
+  }
+  if (output) appendFileSync(output, `deployment_id=${id}\n`);
+  process.stdout.write(`Staged production build ${id}. Promotion requires this build to be READY.\n`);
+}
+
+async function redeployPreview({ fetchImpl, token, teamId, projectId, branch, sha = '' }) {
   const list = await http(
     fetchImpl,
     vercelUrl('/v6/deployments', teamId, {
       projectId,
       limit: '20',
-      target,
+      target: 'preview',
       ...(sha ? { sha } : {}),
     }),
     { token },
@@ -428,12 +460,7 @@ async function redeployBranch({ fetchImpl, token, teamId, projectId, branch, tar
   const created = await http(fetchImpl, vercelUrl('/v13/deployments', teamId), {
     method: 'POST',
     token,
-    // Preview keeps the original (preview) target; production explicitly targets production.
-    body: {
-      name: latest.name,
-      deploymentId: latest.uid,
-      ...(target === 'production' ? { target: 'production' } : {}),
-    },
+    body: { name: latest.name, deploymentId: latest.uid },
   });
   return created?.url || created?.id || created?.uid || 'requested';
 }
@@ -527,13 +554,28 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
     return 1;
   }
 
-  const drift = vercelPlan.actions.length > 0 || edgePlan.writes.length > 0 || edgePlan.deletes.length > 0;
   if (mode === 'check') {
+    const writeOnly = vercelPlan.report.some((r) => r.status === 'WRITE_ONLY');
+    const drift = vercelPlan.report.some((r) => !['MATCH', 'WRITE_ONLY'].includes(r.status))
+      || edgePlan.writes.length > 0 || edgePlan.deletes.length > 0;
+    if (writeOnly) process.stdout.write('Write-only settings cannot be compared and will be refreshed on apply.\n');
     process.stdout.write(drift ? 'Drift detected. Run with SYNC_MODE=apply to fix.\n' : 'No drift.\n');
     return drift ? 1 : 0;
   }
 
-  await applyVercel({ fetchImpl, token: vercelToken, teamId, projectId, actions: vercelPlan.actions });
+  const vercelApi = { fetchImpl, token: vercelToken, teamId, projectId };
+  let source;
+  if (target === 'production' && branch && vercelPlan.actions.length > 0) {
+    if (branch !== 'main' || !sha || (env.GITHUB_REF && env.GITHUB_REF !== 'refs/heads/main')) {
+      throw new Error('Production staging requires main and its commit SHA.');
+    }
+    // Check the source before making any writes. A new main build often appears
+    // a few seconds after sync starts and does not yet have a production target.
+    source = await waitForReadyDeployment({ ...vercelApi, sha, branch });
+    if (!source.name || !(source.uid || source.id)) throw new Error('Incomplete main deployment metadata.');
+  }
+
+  await applyVercel({ ...vercelApi, actions: vercelPlan.actions });
   if (edgePlan.writes.length > 0) {
     await http(fetchImpl, `${SUPABASE_API}/v1/projects/${projectRef}/secrets`, {
       method: 'POST',
@@ -559,22 +601,10 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
     `Applied ${vercelPlan.report.filter((r) => r.status !== 'MATCH').length} Vercel and ${edgePlan.writes.length + edgePlan.deletes.length} Supabase change(s).\n`,
   );
 
-  if (branch && vercelPlan.actions.length > 0) {
-    const redeployed = await redeployBranch({
-      fetchImpl,
-      token: vercelToken,
-      teamId,
-      projectId,
-      branch,
-      target,
-      sha,
-    });
-    if (!redeployed && target === 'production') {
-      process.stderr.write(
-        `::error title=sync-deploy-config::No ${branch} deployment found to redeploy after updating production Vercel configuration.\n`,
-      );
-      return 1;
-    }
+  if (source) {
+    await stageProduction({ ...vercelApi, source, output: env.GITHUB_OUTPUT });
+  } else if (target === 'preview' && branch && vercelPlan.actions.length > 0) {
+    const redeployed = await redeployPreview({ ...vercelApi, branch, sha });
     process.stdout.write(
       redeployed
         ? `Redeploy of ${branch} requested so the build picks up the new values.\n`

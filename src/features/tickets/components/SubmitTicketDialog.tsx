@@ -22,6 +22,7 @@ import { collectSessionDiagnostics } from '../utils/sessionDiagnostics';
 import {
   DEFAULT_SUPPORT_ACCESS_HOURS,
   grantSupportAccess,
+  useSupportOperators,
 } from '@/features/organization/hooks/useSupportAccess';
 
 interface SubmitTicketDialogProps {
@@ -47,6 +48,7 @@ const SubmitTicketDialog: React.FC<SubmitTicketDialogProps> = ({
   const [grantSupport, setGrantSupport] = useState(false);
   const supportOrganizationId = orgContext?.currentOrganization?.id;
   const isOwner = orgContext?.currentOrganization?.userRole === 'owner';
+  const { data: operators } = useSupportOperators(open && isOwner ? supportOrganizationId : undefined);
   const titleInputRef = useMountFocus<HTMLInputElement>(open);
 
   const resetForm = () => {
@@ -94,15 +96,16 @@ const SubmitTicketDialog: React.FC<SubmitTicketDialogProps> = ({
       {
         onSuccess: (result) => {
           toast.success('Issue reported successfully! Our team will review it shortly.');
-          if (grantSupport && isOwner && supportOrganizationId) {
+          if (grantSupport && isOwner && supportOrganizationId && operators?.length) {
             grantSupportAccess({
               organizationId: supportOrganizationId,
               durationHours: DEFAULT_SUPPORT_ACCESS_HOURS,
               source: 'bug_report',
               ticketRef: result.ticketId,
+              expectedOperators: operators,
             })
               .then(() => {
-                toast.success('EquipQR Support can access your organization for 72 hours.');
+                toast.success('EquipQR Support can access your organization for 24 hours.');
                 void queryClient.invalidateQueries({ queryKey: ['support-access', supportOrganizationId] });
               })
               .catch((error: unknown) =>
@@ -173,12 +176,13 @@ const SubmitTicketDialog: React.FC<SubmitTicketDialogProps> = ({
               <div className="flex items-start gap-2">
                 <Checkbox
                   id="ticket-grant-support"
-                  checked={grantSupport}
+                  checked={grantSupport && Boolean(operators?.length)}
                   onCheckedChange={(checked) => setGrantSupport(checked === true)}
-                  disabled={isPending}
+                  disabled={isPending || !operators?.length}
                 />
                 <Label htmlFor="ticket-grant-support" className="text-sm font-normal leading-snug">
-                  Let EquipQR Support access my organization for 72 hours to look into this
+                  Let EquipQR Support access my organization for 24 hours to look into this.
+                  {operators ? ' Operators — ' + operators.join(', ') : ' Waiting for operator identities.'}
                 </Label>
               </div>
             ) : (

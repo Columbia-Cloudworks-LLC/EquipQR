@@ -1,3 +1,4 @@
+import { parseEquipQRTarget } from './qr';
 /**
  * Redirect URL validation utilities.
  *
@@ -39,24 +40,27 @@ export function clearPendingRedirect(): void {
  * - Empty / non-string values
  */
 export function isSafeRedirectPath(path: string): boolean {
-  if (!path || typeof path !== 'string') return false;
-
-  // Must start with exactly one forward slash (relative path)
-  if (!path.startsWith('/') || path.startsWith('//')) return false;
-
-  // Block javascript:, data:, vbscript:, etc.
-  // This check is defense-in-depth — the startsWith('/') check above
-  // already blocks these, but we guard explicitly in case of future changes.
-  if (/^[a-z]+:/i.test(path)) return false;
-
-  return true;
+  if (!path || typeof path !== 'string' || path.length > 2048) return false;
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\') ||
+      Array.from(path).some(c => c.charCodeAt(0) < 32)) return false;
+  try {
+    const parsed = new URL(path, 'https://equipqr.invalid');
+    const decoded = decodeURIComponent(parsed.pathname);
+    if (parsed.origin !== 'https://equipqr.invalid' || decoded.startsWith('//') ||
+        /[\\%]/.test(decoded) || Array.from(decoded).some(c => c.charCodeAt(0) < 32)) return false;
+    if (/^\/qr(?:\/|$)/i.test(decoded)) return parseEquipQRTarget(path, 'https://equipqr.invalid').ok;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Returns `path` if it is safe, otherwise returns `fallback`.
  */
 export function getSafeRedirectPath(path: string, fallback = '/'): string {
-  return isSafeRedirectPath(path) ? path : fallback;
+  if (isSafeRedirectPath(path)) return path;
+  return isSafeRedirectPath(fallback) ? fallback : '/';
 }
 
 /**
@@ -84,7 +88,9 @@ export function buildGoogleOAuthRedirectTo(
 export function getSafeNextParam(search: string): string | null {
   if (!search || typeof search !== 'string') return null;
   const normalized = search.startsWith('?') ? search : `?${search}`;
-  const next = new URLSearchParams(normalized).get('next');
+  const destinations = new URLSearchParams(normalized).getAll('next');
+  if (destinations.length !== 1) return null;
+  const [next] = destinations;
   if (!next || !isSafeRedirectPath(next)) return null;
   return next;
 }
@@ -94,6 +100,7 @@ export function getSafeNextParam(search: string): string | null {
  * `window.location` cannot carry an unsanitized taint chain (CodeQL js/xss).
  */
 export function toSameOriginPath(path: string, fallback = '/'): string {
+  if (!isSafeRedirectPath(fallback)) fallback = '/';
   if (!isSafeRedirectPath(path)) return fallback;
   try {
     const parsed = new URL(path, 'https://equipqr.invalid');

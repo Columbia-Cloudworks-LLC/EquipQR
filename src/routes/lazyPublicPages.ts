@@ -24,7 +24,6 @@ export const ReviewEstimate = lazy(() => import('@/features/work-orders/commerci
 export const EquipmentQRScan = lazy(() => import('@/features/equipment/passport/EquipmentTagPage'));
 export const InventoryQRRedirect = lazy(() => import('@/pages/InventoryQRRedirect'));
 export const WorkOrderQRRedirect = lazy(() => import('@/pages/WorkOrderQRRedirect'));
-export const LegacyEquipmentQRRedirect = lazy(() => import('@/pages/LegacyEquipmentQRRedirect'));
 export const Support = lazy(() => import('@/pages/Support'));
 export const InvitationAccept = lazy(() => import('@/pages/InvitationAccept'));
 export const TermsOfService = lazy(() => import('@/pages/TermsOfService'));

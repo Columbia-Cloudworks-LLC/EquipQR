@@ -122,9 +122,15 @@ export const OfflineQueueProviderForOrganization: React.FC<{
     return new OfflineQueueService(user.id, organizationId);
   }, [user?.id, organizationId]);
 
+  const activeQueue = useRef(queueService);
+  useEffect(() => {
+    activeQueue.current = queueService;
+    return () => { activeQueue.current = null; };
+  }, [queueService]);
+
   const processor = useMemo(() => {
     if (!queueService) return null;
-    return new OfflineQueueProcessor(queueService, queryClient);
+    return new OfflineQueueProcessor(queueService, queryClient, () => activeQueue.current === queueService);
   }, [queueService, queryClient]);
 
   const syncLockName = useMemo(() => {
@@ -138,6 +144,14 @@ export const OfflineQueueProviderForOrganization: React.FC<{
     void revision;
     return queueService?.getAll() ?? [];
   }, [queueService, revision]);
+
+  useEffect(() => {
+    if (queueService?.recoveryRequired) {
+      toast.error('Some offline changes need review. The original data is still on this device.', {
+        id: 'offline-queue-recovery',
+      });
+    }
+  }, [queueService, queuedItems]);
 
   const pendingCount = useMemo(
     () => queuedItems.filter(i => i.status === 'pending').length,

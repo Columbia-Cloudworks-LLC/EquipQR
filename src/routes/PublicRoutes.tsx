@@ -1,3 +1,4 @@
+import { QRRouteBoundary } from '@/components/qr/QRRouteBoundary';
 import { Suspense } from 'react';
 import { Route } from 'react-router-dom';
 import SmartLanding from '@/components/landing/SmartLanding';
@@ -24,7 +25,6 @@ import {
   InventoryQRRedirect,
   EquipmentQRScan,
   WorkOrderQRRedirect,
-  LegacyEquipmentQRRedirect,
   TermsOfService,
   PrivacyPolicy,
   PrivacyRequest,
@@ -72,13 +72,14 @@ export const publicRouteElements = (
     <Route path="/features/mobile-first-design" element={<LazyRoute><MobileFirstDesignFeature /></LazyRoute>} />
     <Route path="/support" element={<LazyRoute><Support /></LazyRoute>} />
     <Route path="/invitation/:token" element={<LazyRoute><InvitationAccept /></LazyRoute>} />
-    <Route path="/qr/inventory/:itemId" element={<Suspense fallback={qrRouteFallback}><InventoryQRRedirect /></Suspense>} />
-    <Route path="/qr/operator-check-in/:token" element={<Suspense fallback={qrRouteFallback}><OperatorCheckInPublicPage /></Suspense>} />
-    <Route path="/qr/quick-form/:token" element={<Suspense fallback={qrRouteFallback}><QuickFormPublicPage /></Suspense>} />
-    <Route path="/qr/equipment/:equipmentId" element={<Suspense fallback={qrRouteFallback}><EquipmentQRScan /></Suspense>} />
-    <Route path="/qr/work-order/:workOrderId" element={<Suspense fallback={qrRouteFallback}><WorkOrderQRRedirect /></Suspense>} />
+    <Route path="/qr/inventory/:itemId" element={<QRRouteBoundary><Suspense fallback={qrRouteFallback}><InventoryQRRedirect /></Suspense></QRRouteBoundary>} />
+    <Route path="/qr/operator-check-in/:token" element={<QRRouteBoundary><Suspense fallback={qrRouteFallback}><OperatorCheckInPublicPage /></Suspense></QRRouteBoundary>} />
+    <Route path="/qr/quick-form/:token" element={<QRRouteBoundary><Suspense fallback={qrRouteFallback}><QuickFormPublicPage /></Suspense></QRRouteBoundary>} />
+    <Route path="/qr/equipment/:equipmentId" element={<QRRouteBoundary><Suspense fallback={qrRouteFallback}><EquipmentQRScan /></Suspense></QRRouteBoundary>} />
+    <Route path="/qr/work-order/:workOrderId" element={<QRRouteBoundary><Suspense fallback={qrRouteFallback}><WorkOrderQRRedirect /></Suspense></QRRouteBoundary>} />
     {/* Legacy QR route: must remain after the more specific /qr/* routes so they are matched first. */}
-    <Route path="/qr/:equipmentId" element={<Suspense fallback={qrRouteFallback}><LegacyEquipmentQRRedirect /></Suspense>} />
+    <Route path="/qr/:equipmentId" element={<QRRouteBoundary />} />
+    <Route path="/qr/*" element={<QRRouteBoundary />} />
     <Route path="/terms-of-service" element={<LazyRoute><TermsOfService /></LazyRoute>} />
     <Route path="/privacy-policy" element={<LazyRoute><PrivacyPolicy /></LazyRoute>} />
     <Route path="/privacy-request" element={<LazyRoute><PrivacyRequest /></LazyRoute>} />

@@ -862,6 +862,7 @@ export class OfflineQueueProcessor {
   constructor(
     private queueService: OfflineQueueService,
     private queryClient: QueryClient,
+    private readonly currentScope: () => boolean = () => true,
   ) {}
 
   /**
@@ -873,7 +874,7 @@ export class OfflineQueueProcessor {
    *    `remaining` tells the caller whether to run again for the next batch
    */
   async processAll(): Promise<ProcessResult> {
-    if (!(await ensureActiveOfflineSession())) {
+    if (!this.currentScope() || !(await ensureActiveOfflineSession(this.queueService.userId))) {
       return {
         succeeded: 0,
         failed: 0,
@@ -897,6 +898,12 @@ export class OfflineQueueProcessor {
     let interrupted = false;
 
     for (const item of items) {
+      if (!this.currentScope() || item.organizationId !== this.queueService.orgId ||
+          item.userId !== this.queueService.userId || !(await ensureActiveOfflineSession(item.userId)) ||
+          !this.currentScope()) {
+        interrupted = true;
+        break;
+      }
       const outcome = await this.processQueueItem(item, replay);
       if (!outcome) {
         continue;

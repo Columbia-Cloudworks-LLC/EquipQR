@@ -1,9 +1,9 @@
+import { isReconcileRpcSchemaDriftError } from "./gw-sync-reconcile.ts";
+import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import {
-  createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
-  verifyOrgAdmin,
   withCorrelationId,
   requireAuthenticatedPost,
 } from "../_shared/supabase-clients.ts";
@@ -14,32 +14,8 @@ import {
 } from "../_shared/google-workspace-token-response.ts";
 import { MissingSecretError } from "../_shared/require-secret.ts";
 import { googleApiFetch } from "../_shared/google-api-retry.ts";
-import {
-  reconcileGoogleWorkspaceDirectory,
-  formatReconcileErrorForLog,
-  type ReconcileResult,
-} from "./gw-sync-reconcile.ts";
-
-interface SyncRequest {
-  organizationId: string;
-}
-
-interface GoogleDirectoryUser {
-  id: string;
-  primaryEmail: string;
-  name?: {
-    fullName?: string;
-    givenName?: string;
-    familyName?: string;
-  };
-  suspended?: boolean;
-  orgUnitPath?: string;
-}
-
-interface GoogleDirectoryResponse {
-  users?: GoogleDirectoryUser[];
-  nextPageToken?: string;
-}
+import { readBoundedBody } from "../_shared/bounded-body.ts";
+import { syncRequest, directorySnapshot } from "./snapshot.ts";
 
 const USERS_URL = "https://admin.googleapis.com/admin/directory/v1/users";
 
@@ -50,7 +26,7 @@ const logStep = (step: string, details?: Record<string, unknown>) => {
 
 function buildDirectoryUrl(domain: string, pageToken?: string): string {
   const params = new URLSearchParams({
-    customer: "my_customer",
+    fields: "nextPageToken,users(id,primaryEmail,name,suspended,orgUnitPath)",
     maxResults: "500",
     orderBy: "email",
     domain,
@@ -75,36 +51,22 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
       return authContext;
     }
 
-    const { supabase, user } = authContext;
 
-    const body: SyncRequest = await req.json();
-    const { organizationId } = body;
-    if (!organizationId) {
-      return createErrorResponse("organizationId is required", 400, { req });
+    let organizationId: string;
+    try {
+      organizationId = syncRequest.parse(JSON.parse(await readBoundedBody(req, 4096))).organizationId;
+    } catch {
+      return createErrorResponse("Invalid request body", 400, { req });
     }
 
-    const isAdmin = await verifyOrgAdmin(supabase, user.id, organizationId);
-    if (!isAdmin) {
-      return createErrorResponse(
-        "Only organization administrators can sync Workspace users",
-        403,
-        { req },
-      );
+    const access = await authorizeOrgOperation(authContext, organizationId, "sync-directory");
+    if (!access) {
+      return createErrorResponse("Only organization administrators can sync Workspace users", 403, { req });
     }
-
-    // SECURITY NOTE: We use the admin client for these operations because:
-    // 1. google_workspace_credentials contains encrypted OAuth tokens that should
-    //    not be directly accessible via RLS (even to org admins in the app layer)
-    // 2. google_workspace_directory_users is a sync target that requires bulk upserts
-    //
-    // Authorization is enforced at the application layer:
-    // - User authentication verified via requireAuthenticatedPost() above
-    // - Org admin status verified via verifyOrgAdmin() above
-    // - organizationId is validated against the user's membership
-    //
-    // Defense-in-depth: We still filter by organizationId to ensure the admin client
-    // only accesses data for the verified organization.
-    const adminClient = createAdminSupabaseClient();
+    const { adminClient, actor } = access;
+    const run = await adminClient.rpc("begin_directory_run", { p_org: organizationId, p_actor: actor });
+    if (run.error) return createErrorResponse("Directory unavailable", 503, { req });
+    if (!run.data) return createErrorResponse("Directory sync is unavailable or already running", 429, { req });
 
     // Get a valid Google Workspace access token using the shared helper.
     // This handles credential lookup, decryption, token refresh, and expiry updates.
@@ -120,132 +82,20 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
 
     const { accessToken, domain } = tokenResult;
 
-    let nextPageToken: string | undefined;
-    const nowIso = new Date().toISOString();
-
-    // Batch configuration: collect users across pages before upserting
-    // Using 200 users per batch by default for better error recovery granularity
-    // and to avoid potential timeout/memory issues with larger batches.
-    // Can be overridden via GW_SYNC_BATCH_SIZE environment variable.
-    const DEFAULT_BATCH_SIZE = 200;
-    const MAX_BATCH_SIZE = 1000;
-    const envBatchSize = Deno.env.get("GW_SYNC_BATCH_SIZE");
-    // Coerce undefined/null to empty string so parseInt yields NaN, which we handle below
-    const parsedBatchSize = Number.parseInt(envBatchSize || "", 10);
-    const BATCH_SIZE =
-      Number.isNaN(parsedBatchSize) || parsedBatchSize <= 0
-        ? DEFAULT_BATCH_SIZE
-        : Math.min(parsedBatchSize, MAX_BATCH_SIZE);
-    let pendingRows: Array<{
-      organization_id: string;
-      google_user_id: string;
-      primary_email: string;
-      full_name: string | null;
-      given_name: string | null;
-      family_name: string | null;
-      suspended: boolean;
-      org_unit_path: string | null;
-      last_synced_at: string;
-      updated_at: string;
-    }> = [];
-    let totalUsers = 0;
-    let pagesProcessed = 0;
-
-    do {
-      const url = buildDirectoryUrl(domain, nextPageToken);
-      const response = await googleApiFetch(url, {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      }, { label: "directory-sync" });
-
-      if (!response.ok) {
-        let directoryApiError: string | undefined;
-        try {
-          const errorPayload = await response.json() as { error?: { message?: string } };
-          directoryApiError = errorPayload.error?.message;
-        } catch {
-          // Response was not JSON
-        }
-        logStep("Directory API error", { status: response.status, directoryApiError });
-        return createErrorResponse(`Failed to fetch Google Workspace users (HTTP ${response.status})`, 502, { req });
+    const { users, pagesProcessed } = await directorySnapshot(domain, (cursor, signal) =>
+      googleApiFetch(buildDirectoryUrl(domain, cursor), {
+        headers: { Authorization: 'Bearer ' + accessToken }, signal,
+      }, { label: "directory-sync" }));
+    const { data: reconcile, error } = await adminClient.rpc("finish_directory_run", {
+      p_run: run.data, p_actor: actor, p_org: organizationId, p_domain: domain, p_users: users,
+    });
+    if (error || !reconcile) {
+      if (error && isReconcileRpcSchemaDriftError(error.message)) {
+        logStep("Directory sync requires the current database migration");
       }
-
-      const payload: GoogleDirectoryResponse = await response.json();
-      const users = payload.users || [];
-      pagesProcessed++;
-
-      const rows = users.map((user) => ({
-        organization_id: organizationId,
-        google_user_id: user.id,
-        primary_email: user.primaryEmail,
-        full_name: user.name?.fullName || null,
-        given_name: user.name?.givenName || null,
-        family_name: user.name?.familyName || null,
-        suspended: user.suspended ?? false,
-        org_unit_path: user.orgUnitPath || null,
-        last_synced_at: nowIso,
-        updated_at: nowIso,
-      }));
-
-      pendingRows.push(...rows);
-      totalUsers += rows.length;
-
-      // Batch upsert when we've collected enough users to reduce DB round trips
-      if (pendingRows.length >= BATCH_SIZE) {
-        logStep("Batch upserting users", { count: pendingRows.length, pagesProcessed, totalSoFar: totalUsers });
-        const { error: upsertError } = await adminClient
-          .from("google_workspace_directory_users")
-          .upsert(pendingRows, { onConflict: "organization_id,google_user_id" });
-
-        if (upsertError) {
-          logStep("Upsert error", { error: upsertError.message });
-          return createErrorResponse("Failed to store directory users", 500, { req });
-        }
-
-        pendingRows = []; // Reset batch
-      }
-
-      nextPageToken = payload.nextPageToken;
-    } while (nextPageToken);
-
-    // Final upsert for remaining users
-    if (pendingRows.length > 0) {
-      logStep("Final batch upserting users", { count: pendingRows.length, pagesProcessed, total: totalUsers });
-      const { error: upsertError } = await adminClient
-        .from("google_workspace_directory_users")
-        .upsert(pendingRows, { onConflict: "organization_id,google_user_id" });
-
-      if (upsertError) {
-        logStep("Upsert error", { error: upsertError.message });
-        return createErrorResponse("Failed to store directory users", 500, { req });
-      }
-    }
-
-    logStep("Directory upsert complete", { totalUsers, pagesProcessed });
-
-    let reconcile: ReconcileResult;
-    try {
-      const reconcileOutcome = await reconcileGoogleWorkspaceDirectory(adminClient, {
-        organizationId,
-        syncStartedAt: nowIso,
-      });
-      reconcile = reconcileOutcome.reconcile;
-      if (reconcileOutcome.skippedDueToSchemaDrift) {
-        logStep("Directory reconcile skipped — timestamptz RPC not deployed yet", {
-          organizationId,
-        });
-      }
-    } catch (reconcileError) {
-      const errorDetails = formatReconcileErrorForLog(reconcileError);
-      logStep("Directory reconcile error", {
-        organizationId,
-        syncStartedAt: nowIso,
-        ...errorDetails,
-      });
       return createErrorResponse("Failed to reconcile directory access", 500, { req });
     }
-
+    const totalUsers = users.length;
     logStep("Sync complete", {
       totalUsers,
       pagesProcessed,
@@ -265,7 +115,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     if (error instanceof MissingSecretError) {
       return createErrorResponse(error, 500, { req });
     }
-    logStep("ERROR", { message: error instanceof Error ? error.message : String(error) });
+    logStep("Directory sync interrupted");
     return createErrorResponse("Unexpected error while syncing Google Workspace users", 500, { req });
   }
 }));

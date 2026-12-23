@@ -174,7 +174,7 @@ describe('offline replay of teams and inventory', () => {
   it('finishes linking equipment when an earlier attempt created the item and was then cut off', async () => {
     const { queue, processor } = setup();
     lookupRows.inventory_items = [{ id: ITEM_ID }];
-    const formData = { ...itemForm, compatibleEquipmentIds: ['equipment-1'] };
+    const formData = { ...itemForm, compatibleEquipmentIds: ['f800aece-e7d1-4865-b56e-e07901855cb8'] };
     queue.enqueue({
       type: 'inventory_create',
       organizationId: ORG,
@@ -187,7 +187,7 @@ describe('offline replay of teams and inventory', () => {
     expect(mockCreateItem).not.toHaveBeenCalled();
     expect(mockUpdateItem).toHaveBeenCalledWith(ORG, ITEM_ID, {
       name: 'Oil filter',
-      compatibleEquipmentIds: ['equipment-1'],
+      compatibleEquipmentIds: ['f800aece-e7d1-4865-b56e-e07901855cb8'],
       compatibilityRules: [],
     });
   });

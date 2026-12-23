@@ -154,7 +154,7 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
       supabaseClient,
       clientId,
       clientSecret,
-      { onPersistError: "logAndContinue", log: logStep },
+      { log: logStep },
     );
 
     const sanitizedQuery = sanitizeCustomerSearchQuery(query);
@@ -197,11 +197,9 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
 
       // Capture intuit_tid from response headers for troubleshooting
       const intuitTid = getIntuitTid(qbResponse);
-      lastIntuitTid = intuitTid;
+      lastIntuitTid = intuitTid ?? null;
 
       if (!qbResponse.ok) {
-        const errorText = await qbResponse.text();
-        console.error("QuickBooks API error:", qbResponse.status, errorText);
         logStep("QuickBooks API error", { status: qbResponse.status, intuit_tid: intuitTid });
 
         // Handle specific error cases

@@ -62,9 +62,9 @@ describe('useSupportAccess', () => {
     backend.invokeResult = { data: grantRow, error: null };
   });
 
-  it('offers 24h, 72h and 7-day grants, defaulting to 72 hours', () => {
+  it('offers 24h, 72h and 7-day grants, defaulting to 24 hours', () => {
     expect(SUPPORT_ACCESS_DURATIONS.map((d) => d.label)).toEqual(['24 hours', '72 hours', '7 days']);
-    expect(DEFAULT_SUPPORT_ACCESS_HOURS).toBe(72);
+    expect(DEFAULT_SUPPORT_ACCESS_HOURS).toBe(24);
   });
 
   describe('useSupportAccessStatus', () => {
@@ -116,7 +116,7 @@ describe('useSupportAccess', () => {
   });
 
   describe('grantSupportAccess', () => {
-    const input = { organizationId: 'org-1', durationHours: 24 as const, source: 'bug_report' as const, ticketRef: 'T-9' };
+    const input = { organizationId: 'org-1', durationHours: 24 as const, source: 'bug_report' as const, ticketRef: 'T-9', expectedOperators: ['ops@example.test'] };
 
     it('returns the validated grant', async () => {
       await expect(grantSupportAccess(input)).resolves.toEqual(grantRow);
@@ -166,9 +166,9 @@ describe('useSupportAccess', () => {
       const result = await statusAndMutation('org-1', useGrantSupportAccess);
       backend.statusRows = [{ expires_at: 'new' }];
 
-      await act(() => result.current.mutation.mutateAsync(168));
+      await act(() => result.current.mutation.mutateAsync({ durationHours: 168, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }));
 
-      expect(backend.invokeCalls[0]?.body).toEqual({ organizationId: 'org-1', durationHours: 168, source: 'settings' });
+      expect(backend.invokeCalls[0]?.body).toEqual({ organizationId: 'org-1', durationHours: 168, reason: 'Ticket 42', expectedOperators: ['ops@example.test'], source: 'settings' });
       await waitFor(() => expect(result.current.status.data).toEqual({ expires_at: 'new' }));
     });
 
@@ -194,7 +194,7 @@ describe('useSupportAccess', () => {
 
     it('sends an empty organization id when none is selected', async () => {
       const grant = await statusAndMutation(undefined, useGrantSupportAccess);
-      await act(() => grant.current.mutation.mutateAsync(24));
+      await act(() => grant.current.mutation.mutateAsync({ durationHours: 24, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }));
       expect(backend.invokeCalls[0]?.body).toMatchObject({ organizationId: '' });
 
       const revoke = await statusAndMutation(undefined, useRevokeSupportAccess);

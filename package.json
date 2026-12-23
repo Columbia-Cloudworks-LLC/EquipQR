@@ -1,7 +1,7 @@
 {
   "name": "equipqr",
   "private": true,
-  "version": "3.42.0",
+  "version": "3.42.3",
   "type": "module",
   "engines": {
     "node": "24.x"
@@ -10,7 +10,7 @@
     "workbox-build": {
       "glob": "14.0.9"
     },
-    "vite": "^8.1.6",
+    "vite": "8.1.7",
     "esbuild": "^0.25.0",
     "node-domexception": "^1.0.0",
     "tar": "7.5.11",
@@ -35,7 +35,7 @@
   },
   "scripts": {
     "dev": "bash dev/linux/dev.sh start",
-    "build": "tsx dev/generate-sitemap.ts && vite build",
+    "build": "tsx dev/generate-sitemap.ts && vite build && node dev/ci/check-client-build.mjs && node dev/ci/check-shell-policy.mjs",
     "build:dev": "vite build --mode development",
     "lint": "node dev/lint-catalog.mjs --mode project --only eslint",
     "lint:md": "node dev/lint-catalog.mjs --mode project --only markdownlint",
@@ -239,6 +239,7 @@
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
+    "fast-check": "5.0.1",
     "globals": "^17.6.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",
@@ -254,7 +255,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "us-atlas": "3.0.1",
-    "vite": "^8.1.6",
+    "vite": "8.1.7",
     "vite-plugin-pwa": "1.3.0",
     "vitest": "5.1.2",
     "web-push": "3.6.7",

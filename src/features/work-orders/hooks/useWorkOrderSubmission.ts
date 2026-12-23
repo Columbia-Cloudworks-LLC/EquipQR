@@ -95,7 +95,7 @@ export const useWorkOrderSubmission = ({
           priority: data.priority,
           dueDate: persistedDue.dueDate ?? undefined,
           dueDateHasTime: persistedDue.dueDateHasTime,
-          estimatedHours: data.estimatedHours || undefined,
+          estimatedHours: data.estimatedHours ?? undefined,
           hasPM: data.hasPM,
         };
         

@@ -69,3 +69,20 @@ export function activateOfflineAccount(userId: string | null): Promise<void> {
   transition = next;
   return next;
 }
+
+/** Only a fresh membership response can retire read caches. Pending writes and photos remain recoverable. */
+export async function purgeRemovedOrganizationReads(userId: string, organizations: string[]) {
+  const allowed = new Set(organizations);
+  const prefix = readPrefix(userId);
+  const removed = (await addresses()).filter(key => {
+    if (!key.startsWith(prefix)) return false;
+    const org = key.slice(prefix.length).split('-v1-')[0];
+    return org !== 'user' && !allowed.has(org);
+  });
+  if (removed.length) await delMany(removed);
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(teamPrefix(userId)) && !allowed.has(key.slice(teamPrefix(userId).length))) {
+      localStorage.removeItem(key);
+    }
+  }
+}

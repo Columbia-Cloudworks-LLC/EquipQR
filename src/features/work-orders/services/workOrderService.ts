@@ -173,7 +173,7 @@ export class WorkOrderService extends BaseService {
           assignee_id: data.assignee_id || null,
           due_date: data.due_date || null,
           due_date_has_time: data.due_date_has_time ?? false,
-          estimated_hours: data.estimated_hours || null,
+          estimated_hours: data.estimated_hours ?? null,
           created_by: data.created_by,
           is_historical: data.is_historical || false,
           historical_start_date: data.historical_start_date || null,

@@ -11,6 +11,9 @@
 /** Production CSP directives — canonical list for vercel.json. */
 export const CSP_DIRECTIVES: readonly string[] = [
   "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "script-src-attr 'none'",
   // `'wasm-unsafe-eval'` permits WebAssembly compilation only (not JS eval).
   // Google Maps' WebGL vector basemap compiles WASM in its shared label
   // worker (shared-label-worker.js); without this the Fleet Map floods the

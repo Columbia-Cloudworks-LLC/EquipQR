@@ -113,7 +113,25 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
 
+  locked-dependencies:
+    name: Verify release dependency graph
+    if: github.event_name == 'push' || inputs.mode == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+      - run: bash dev/ci/install-locked.sh --ignore-scripts
+      - run: npm audit --audit-level=moderate
+
   production-release-readiness:
+    needs: locked-dependencies
     name: Migrate, verify schema, promote Vercel, deploy edge
     if: github.event_name == 'push' || inputs.mode == 'apply'
     runs-on: ubuntu-latest
@@ -178,6 +196,7 @@ jobs:
       # Vercel (VITE_*) and Supabase Edge secrets before promote (triggering a
       # fresh main build when VITE_* values changed) and before the edge deploy.
       - name: Sync deployment configuration from GitHub
+        id: sync_config
         env:
           SYNC_TARGET: production
           SYNC_MODE: apply
@@ -203,6 +222,8 @@ jobs:
       - name: Wait for Vercel deployment (main, READY)
         id: wait_vercel
         env:
+          # If sync staged a rebuild, the earlier Git build for this SHA is stale.
+          VERCEL_EXPECTED_DEPLOYMENT_ID: ${{ steps.sync_config.outputs.deployment_id }}
           VERCEL_TEAM_ID: team_78VeGDURoofThjZNJOKEBpP5
           VERCEL_PROJECT_ID: prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA
           GITHUB_SHA: ${{ github.sha }}

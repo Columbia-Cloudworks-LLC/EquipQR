@@ -1,3 +1,4 @@
+import { arrayToCsv } from '@/utils/exportUtils';
 /**
  * Audit Service
  * 
@@ -96,17 +97,20 @@ function generateCsvString(rows: AuditLogCsvRow[]): string {
     'Changes',
   ];
   
-  const csvRows = rows.map(row => [
-    row.date,
-    row.entityType,
-    `"${row.entityName.replace(/"/g, '""')}"`,
-    row.action,
-    `"${row.changedBy.replace(/"/g, '""')}"`,
-    row.changedByEmail,
-    `"${row.changesDescription.replace(/"/g, '""')}"`,
-  ].join(','));
-  
-  return [headers.join(','), ...csvRows].join('\n');
+  return arrayToCsv(headers, rows.map(row => [
+    row.date, row.entityType, row.entityName, row.action,
+    row.changedBy, row.changedByEmail, row.changesDescription,
+  ]));
+}
+
+const auditExportFields = [
+  'id', 'organization_id', 'created_at', 'entity_type', 'entity_id', 'entity_name',
+  'action', 'actor_id', 'actor_name', 'actor_email', 'changes',
+] as const satisfies readonly (keyof AuditLogEntry)[];
+
+export function auditJson(entries: AuditLogEntry[]): string {
+  return JSON.stringify(entries.map(entry =>
+    Object.fromEntries(auditExportFields.map(field => [field, entry[field]]))), null, 2);
 }
 
 // ============================================
@@ -220,14 +224,14 @@ export const auditService = {
       const allEntries = await fetchAuditLogExportEntries({
         organizationId,
         filters,
-        select: '*',
+        select: auditExportFields.join(','),
         createdAtLte: cutoff,
         onProgress,
       });
 
       await logAuditExportNotification(organizationId, allEntries.length);
 
-      const jsonString = JSON.stringify(allEntries, null, 2);
+      const jsonString = auditJson(allEntries);
       return createServiceSuccessResponse(jsonString);
     } catch (error) {
       return createServiceErrorResponse(error, 'AuditService error');

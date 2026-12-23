@@ -38,6 +38,8 @@ try {
   rpcAuthenticatedAllowlist = [
     ...(rpcAllowlists.authenticatedPublicRpc ?? []),
     ...(rpcAllowlists.rlsPredicateHelpers ?? []),
+    // Client RPCs that use caller RLS are reviewed separately from definers.
+    ...(rpcAllowlists.invokerClientRpc ?? []),
   ];
 } catch {
   rpcAnonAllowlist = ['get_invitation_by_token_secure'];

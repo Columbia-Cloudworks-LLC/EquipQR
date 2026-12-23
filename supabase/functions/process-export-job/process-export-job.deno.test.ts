@@ -44,6 +44,10 @@ function thenableQuery(data: Record<string, unknown>[]) {
 
 function buildAdminStub(state: TableState): ExportJobAdminClient {
   return {
+    rpc: (name) => Promise.resolve({
+      data: name === "authorized_export_path" ? "permitted" : [{ name: "Loader", status: "active" }],
+      error: null,
+    }),
     from(table: string) {
       if (table === "export_request_log") {
         return {
@@ -137,12 +141,6 @@ function buildAdminStub(state: TableState): ExportJobAdminClient {
             state.uploaded = { path, bytes: bytes.byteLength };
             return Promise.resolve({ error: null });
           },
-          createSignedUrl(path: string) {
-            return Promise.resolve({
-              data: { signedUrl: `https://example.test/${path}` },
-              error: null,
-            });
-          },
         };
       },
     },
@@ -179,6 +177,8 @@ Deno.test("processExportJobPayload happy path: processing → upload → complet
   assertEquals(state.updates.some((u) => u.status === "completed"), true);
   assertEquals(state.uploaded?.path.includes("org-1/user-1/job-1.csv"), true);
   assertEquals(state.notifications.length, 1);
+  assertEquals(JSON.stringify(state.notifications).includes("result_storage_path"), false);
+  assertEquals(state.updates.find(u => u.status === "completed")?.result_url, null);
 });
 
 Deno.test("processExportJobPayload rejects invalid payload", async () => {
@@ -252,9 +252,6 @@ Deno.test("processExportJobPayload marks failed when upload errors", async () =>
   stub.storage.from = () => ({
     upload() {
       return Promise.resolve({ error: { message: "quota exceeded" } });
-    },
-    createSignedUrl() {
-      return Promise.resolve({ data: null, error: { message: "n/a" } });
     },
   });
 
@@ -351,8 +348,10 @@ for (const rpcAvailable of [true, false]) {
     };
     const client = buildAdminStub(state);
     const calls: unknown[] = [];
+    client.rpc = undefined;
     if (rpcAvailable) {
       client.rpc = (fn, args) => {
+        if (fn === "authorized_export_path") return Promise.resolve({ data: "permitted", error: null });
         calls.push([fn, args.p_export_job_id, args.p_accessible_team_ids]);
         return Promise.resolve({ data: [], error: null });
       };
@@ -369,3 +368,17 @@ for (const rpcAvailable of [true, false]) {
     assertEquals(state.uploaded, undefined);
   });
 }
+
+Deno.test("revocation after generation prevents completion and notification", async () => {
+  const message = { export_log_id: "job", organization_id: "org", user_id: "actor", report_type: "equipment" };
+  const state: TableState = { notifications: [], updates: [], log: {
+    ...message, id: "job", request_payload: {}, status: "pending",
+  }};
+  const stub = buildAdminStub(state);
+  stub.rpc = (fn) => Promise.resolve({ data: fn === "authorized_export_path"
+    ? (state.uploaded ? null : "permitted") : [{ name: "Equipment" }], error: null });
+  const result = await processExportJobPayload(stub, message);
+  assertEquals(result.ok, false);
+  assertEquals(state.notifications, []);
+  assertEquals(state.updates.some(u => u.status === "completed"), false);
+});

@@ -1,22 +1,16 @@
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 
-/** Returns true when an auth session is available for offline sync. */
-export async function ensureActiveOfflineSession(): Promise<boolean> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session) {
-    return true;
-  }
-
+/** A refreshed session must still belong to the person who queued the write. */
+export async function ensureActiveOfflineSession(expectedUserId: string): Promise<boolean> {
   try {
-    const { error } = await supabase.auth.refreshSession();
-    if (error) {
-      logger.error('Session refresh failed during offline sync', error);
-      return false;
-    }
-    return true;
+    const current = await supabase.auth.getSession();
+    if (current.error) return false;
+    if (current.data.session) return current.data.session.user?.id === expectedUserId;
+    const refreshed = await supabase.auth.refreshSession();
+    return !refreshed.error && refreshed.data?.session?.user?.id === expectedUserId;
   } catch {
-    logger.error('Session refresh threw during offline sync');
+    logger.error('Session unavailable during offline sync');
     return false;
   }
 }

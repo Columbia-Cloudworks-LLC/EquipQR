@@ -46,6 +46,9 @@ export function isSealed(text: string): boolean {
 export function openText(userId: string, address: string, text: string): string {
   if (!isSealed(text)) throw new Error('Unrecognized offline record');
   const body = text.slice(VERSION.length);
+  // Both writers emit padded Base64. Some decoders silently accept a
+  // missing final character, so check the stored format before decoding.
+  if (body.length % 4 !== 0) throw new Error('Incomplete offline record');
   const native = Uint8Array as Uint8ArrayConstructor & { fromBase64?: (s: string) => Uint8Array };
   if (native.fromBase64) return decoder.decode(openBytes(userId, address, native.fromBase64(body)));
   const binary = atob(body);
