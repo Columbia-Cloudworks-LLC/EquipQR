@@ -38,8 +38,8 @@ function baseContext(
     termsAccepted: true,
     acceptanceTouched: true,
     submitAttempted: false,
-    hcaptchaEnabled: false,
-    hcaptchaToken: null,
+    captchaEnabled: false,
+    captchaToken: null,
     ...overrides,
   };
 }

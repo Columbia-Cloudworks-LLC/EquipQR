@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/equipqr-test';
-import { solveHcaptchaIfPresent } from '../shared/hcaptcha-helpers';
+import { waitForTurnstileTestToken } from '../shared/turnstile-helpers';
 
 test.describe('signup success UX @full', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -24,8 +24,8 @@ test.describe('signup success UX @full', () => {
       await terms.check();
     }
 
-    const captchaState = await solveHcaptchaIfPresent(page);
-    test.skip(captchaState === 'manual', 'Real hCaptcha sitekey configured; signup requires manual captcha.');
+    const captchaState = await waitForTurnstileTestToken(page);
+    test.skip(captchaState === 'manual', 'Real Turnstile sitekey configured; signup requires manual captcha.');
 
     await page
       .getByRole('button', { name: /^Create Account & Organization$/i })

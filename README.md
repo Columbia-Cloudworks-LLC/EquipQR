@@ -63,8 +63,7 @@ EquipQR uses external services. For exact environment variables and where theyâ€
 * **Google Picker (for Google Docs destination selection)**: Browser API key + Google Cloud project number, using the same OAuth web client as Google Workspace (`VITE_GOOGLE_PICKER_API_KEY`, `VITE_GOOGLE_PICKER_APP_ID`, `VITE_GOOGLE_WORKSPACE_CLIENT_ID`) in the same Google Cloud project. Do not create a separate Picker OAuth client (`VITE_GOOGLE_PICKER_CLIENT_ID` is not used).
 * **QuickBooks Online**: Intuit developer app + OAuth credentials (feature-flagged).
 * **Google Maps**: Fleet Map feature.
-* **hCaptcha**: Bot protection on signup.
-* **hCaptcha (privacy requests)**: Bot protection for `/privacy-request` when `VITE_HCAPTCHA_SITEKEY` and `HCAPTCHA_SECRET_KEY` are configured.
+* **Cloudflare Turnstile** protects password authentication and public submissions with server-side verification.
 * **Web Push**: VAPID keys for push notifications.
 
 ## Quick start

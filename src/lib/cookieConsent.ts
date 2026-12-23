@@ -15,7 +15,7 @@
  * Preference / optional storage (Accept only; cleared on Reject):
  * - `sidebar:state` cookie and UI preference localStorage keys listed below
  *
- * Third-party widgets (hCaptcha, Google Maps) stay available without Accept —
+ * Third-party widgets (Cloudflare Turnstile, Google Maps) stay available without Accept —
  * they are required for bot protection and map surfaces, not advertising.
  */
 

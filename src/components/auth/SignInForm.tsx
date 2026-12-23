@@ -1,3 +1,5 @@
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import React, { Suspense, lazy, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +32,8 @@ const SignInForm: React.FC<SignInFormProps> = ({
   onMFARequired,
 }) => {
   const { signIn } = useAuth();
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
+  const captchaEnabled = Boolean(import.meta.env.VITE_TURNSTILE_SITEKEY);
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -75,7 +79,10 @@ const SignInForm: React.FC<SignInFormProps> = ({
 
       setErrors(null);
 
-      const { error } = await signIn(emailTrimmed, passwordTrimmed);
+      if (captchaEnabled && !captchaToken) return;
+      const { error } = captchaToken
+        ? await signIn(emailTrimmed, passwordTrimmed, captchaToken)
+        : await signIn(emailTrimmed, passwordTrimmed);
       
       if (error) {
         const msg =
@@ -99,13 +106,14 @@ const SignInForm: React.FC<SignInFormProps> = ({
         }
       }
     } finally {
+      resetCaptcha();
       setIsLoading(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {DevQuickLogin ? (
+      {DevQuickLogin && !captchaEnabled ? (
         <Suspense fallback={null}>
           <DevQuickLogin onAuthFailure={onError} />
         </Suspense>
@@ -194,7 +202,15 @@ const SignInForm: React.FC<SignInFormProps> = ({
           </p>
         )}
       </div>
-      <Button type="submit" className="w-full" disabled={isLoading}>
+      {captchaEnabled && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="login"
+          onSuccess={setCaptchaToken}
+          onExpire={() => setCaptchaToken(null)}
+        />
+      )}
+      <Button type="submit" className="w-full" disabled={isLoading || (captchaEnabled && !captchaToken)}>
         {isLoading && (
           <div role="status" aria-label="Loading">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -205,7 +221,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
       <button
         type="button"
         className="flex w-full items-center justify-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
-        onClick={() => setEmailSignInOpen(false)}
+        onClick={() => { resetCaptcha(); setEmailSignInOpen(false); }}
       >
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to Google login

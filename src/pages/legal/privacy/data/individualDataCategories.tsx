@@ -47,7 +47,7 @@ export const individualDataCategories: PrivacyDataCategoryRow[] = [
   {
     category: 'CAPTCHA Verification',
     dataPoints:
-      "During signup, hCaptcha generates a one-time verification token. This token is sent to hCaptcha's servers for verification and then discarded — it is never stored in EquipQR.",
+      'Cloudflare Turnstile issues a one-time verification token during password authentication and public form submissions. EquipQR or Supabase Auth sends it to Cloudflare for validation and discards it after use.',
   },
   {
     category: 'Notification Preferences',

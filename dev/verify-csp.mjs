@@ -1,6 +1,7 @@
 // Exercise the built SPA with the proposed script restriction in a fresh browser.
 // All requests are intercepted. Vendor scripts are inert fixtures. Real connected
 // account checks are a separate release requirement.
+import { formFixtures, fixtureScript, fillFixture } from './turnstile-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { buildCandidateCsp } from './csp.ts';
@@ -8,7 +9,7 @@ import { buildCandidateCsp } from './csp.ts';
 const origin = 'https://equipqr.invalid';
 const policy = buildCandidateCsp();
 const providers = [
-  'js.hcaptcha.com', 'maps.googleapis.com', 'maps.gstatic.com', 'apis.google.com',
+  'challenges.cloudflare.com', 'maps.googleapis.com', 'maps.gstatic.com', 'apis.google.com',
   'accounts.google.com', 'www.clarity.ms', 'www.googletagmanager.com',
 ];
 const denied = ['js.sentry-cdn.com', 'docs.googleapis.com'];
@@ -20,18 +21,36 @@ async function check(engine) {
   try {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     const errors = [];
+    const submissions = [];
     let googleHandoff = false;
     const isCaptchaSdk = request => {
       const url = new URL(request.url());
-      return request.resourceType() === 'script' && url.origin === 'https://js.hcaptcha.com'
-        && url.pathname === '/1/api.js';
+      return request.resourceType() === 'script' && url.origin === 'https://challenges.cloudflare.com'
+        && url.pathname === '/turnstile/v0/api.js';
     };
     await context.routeWebSocket('**/*', socket => socket.close());
     await context.route('**/*', route => {
       const request = route.request();
       const url = new URL(request.url());
       if (isCaptchaSdk(request)) {
-        return route.fulfill({ contentType: 'text/javascript', body: '/* hCaptcha fixture */' });
+        return route.fulfill({ contentType: 'text/javascript', body: fixtureScript });
+      }
+      // No test submission is allowed to reach a live backend.
+      const endpoint = url.pathname.split('/').pop();
+      if (url.hostname === 'api.pwnedpasswords.com') {
+        return route.fulfill({ body: '00000000000000000000000000000000000:0', headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+      if (url.pathname.startsWith('/functions/v1/') || (url.pathname.startsWith('/auth/v1/') && endpoint !== 'authorize')) {
+        const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+        if (request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+        if (request.method() !== 'POST') return route.abort();
+        const body = request.postDataJSON();
+        if (body.action === 'load' && Object.hasOwn(formFixtures, endpoint)) {
+          return route.fulfill({ headers, json: formFixtures[endpoint] });
+        }
+        const token = body.gotrue_meta_security?.captcha_token ?? body.captchaToken;
+        submissions.push({ endpoint, token });
+        return route.fulfill({ status: 400, headers, json: { error: 'Simulated rejection', message: 'Simulated rejection' } });
       }
       if (request.isNavigationRequest() && url.pathname === '/auth/v1/authorize') {
         googleHandoff = url.searchParams.get('provider') === 'google'
@@ -57,43 +76,87 @@ async function check(engine) {
       }
       return route.abort();
     });
-    const page = await context.newPage();
-    page.setDefaultTimeout(15000);
-    page.on('pageerror', () => errors.push('uncaught browser error'));
-    await page.exposeFunction('reportDirective', name => errors.push(name));
-    await page.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', event => {
-        // Avoid logging blocked URLs, query strings or source samples.
-        if (event.effectiveDirective.startsWith('script-src') || event.effectiveDirective === 'worker-src') {
-          void window.reportDirective(event.effectiveDirective);
-        }
+    context.setDefaultTimeout(15000);
+    const monitor = async page => {
+      page.on('pageerror', () => errors.push('uncaught browser error'));
+      await page.exposeFunction('reportDirective', name => errors.push(name));
+      await page.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', event => {
+          // Avoid logging blocked URLs, query strings or source samples.
+          if (event.effectiveDirective.startsWith('script-src') || event.effectiveDirective === 'worker-src' ||
+              event.effectiveDirective === 'frame-src') {
+            void window.reportDirective(event.effectiveDirective);
+          }
+        });
       });
-    });
-
-    const button = name => page.getByRole('button', { name, exact: true });
-    await page.goto(origin + '/');
-    const decline = page.getByRole('button', { name: /^(Essential Only|Reject)$/ });
+    };
+    // Keep the landing page's startup navigation separate from the auth checks.
+    const landing = await context.newPage();
+    await monitor(landing);
+    await landing.goto(origin + '/');
+    const decline = landing.getByRole('button', { name: /^(Essential Only|Reject)$/ });
     await decline.click();
     await decline.waitFor({ state: 'hidden' });
-    await page.goto(origin + '/auth?tab=signin');
-    await button('Login with Email & Password').click();
-    await page.locator('#signin-email').waitFor();
-    await button('Back to Google login').click();
-    await button('Create an account').click();
-    // CI supplies the vendor's test key. Require each form to request the SDK
-    // from a fresh document, with no real challenge or form submission.
-    const requireCaptcha = process.argv.includes('--require-hcaptcha');
-    await Promise.all([
-      requireCaptcha && page.waitForRequest(isCaptchaSdk),
-      button('Sign up with email').click(),
-    ]);
-    await page.locator('#signup-email').waitFor();
-    if (requireCaptcha) {
-      await Promise.all([
-        page.waitForRequest(isCaptchaSdk),
-        page.goto(origin + '/privacy-request'),
-      ]);
-      console.log(engine.name(), 'requested hCaptcha for signup and privacy requests');
+    await landing.close();
+    const page = await context.newPage();
+    await monitor(page);
+
+    const button = name => page.getByRole('button', { name, exact: true });
+    const requireTurnstile = process.argv.includes('--require-turnstile');
+    const navigate = async action => {
+      if (action === 'signup' || action === 'login') {
+        await page.goto(origin + '/auth?tab=signin');
+        if (action === 'login') return button('Login with Email & Password').click();
+        await button('Create an account').click();
+        return button('Sign up with email').click();
+      }
+      const path = action === 'privacy_request' ? 'privacy-request' : 'qr/' + action.replaceAll('_', '-') + '/' + 'a'.repeat(64);
+      await page.goto(origin + '/' + path);
+    };
+    if (requireTurnstile) {
+      const surfaces = {
+        login: 'token', signup: 'signup', privacy_request: 'submit-privacy-request',
+        operator_check_in: 'operator-check-in', quick_form: 'quick-form',
+      };
+      for (const [action, endpoint] of Object.entries(surfaces)) {
+        console.log(engine.name(), 'checking', action);
+        await Promise.all([page.waitForRequest(isCaptchaSdk), navigate(action)]);
+        const verify = button('Verify ' + action);
+        await verify.waitFor();
+        const submit = await fillFixture(page, action);
+        assert(await submit.isDisabled(), action + ' must require a challenge');
+        await verify.click();
+        await button('Expire ' + action).click();
+        assert(await submit.isDisabled(), action + ' must reject an expired token');
+        await verify.click();
+        await button('Reject ' + action).click();
+        assert(await submit.isDisabled(), action + ' must invalidate a failed challenge');
+        await button('Retry verification').click();
+        assert.equal(await page.locator('html').getAttribute('data-challenge-reset'), 'true');
+        await verify.click();
+        const original = await verify.elementHandle();
+        await Promise.all([
+          page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/' + endpoint)),
+          submit.click(),
+        ]);
+        await original.waitForElementState('hidden');
+        if (action === 'login') {
+          const reopen = button('Login with Email & Password');
+          await verify.or(reopen).first().waitFor();
+          if (await reopen.isVisible()) await reopen.click();
+        }
+        await verify.waitFor();
+        assert.deepEqual(submissions.shift(), { endpoint, token: 'fixture-' + action });
+        assert(await submit.isDisabled(), action + ' must clear a consumed token');
+      }
+      assert.equal(submissions.length, 0);
+    } else {
+      await navigate('login');
+      await page.locator('#signin-email').waitFor();
+      await button('Back to Google login').click();
+      await button('Create an account').click();
+      await button('Sign up with email').click();
+      await page.locator('#signup-email').waitFor();
     }
     await page.goto(origin + '/auth?tab=signin');
     await button('Login with Google').click();

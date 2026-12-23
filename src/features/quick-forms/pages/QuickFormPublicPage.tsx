@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import HCaptchaComponent from '@/components/ui/HCaptcha';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
@@ -45,8 +45,10 @@ export default function QuickFormPublicPage() {
     setSubmitted,
     submittedAt,
     setSubmittedAt,
-    hcaptchaToken,
-    setHcaptchaToken,
+    captchaToken,
+    setCaptchaToken,
+    captchaAttempt,
+    resetCaptcha,
     showCaptcha,
     captchaMisconfigured,
     coords,
@@ -87,7 +89,7 @@ export default function QuickFormPublicPage() {
   const canSubmit =
     !captchaMisconfigured &&
     validation.isComplete &&
-    (!captchaRequired || hcaptchaToken !== null);
+    (!captchaRequired || captchaToken !== null);
 
   async function handleSubmit() {
     if (!canSubmit || submitting) return;
@@ -100,7 +102,7 @@ export default function QuickFormPublicPage() {
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         latitude: coords?.lat ?? null,
         longitude: coords?.lng ?? null,
-        captchaToken: hcaptchaToken ?? undefined,
+        captchaToken: captchaToken ?? undefined,
       });
       setSubmittedAt(result.submittedAt);
       setSubmitted(true);
@@ -109,6 +111,7 @@ export default function QuickFormPublicPage() {
       setSubmitError(message);
       toast.error(message);
     } finally {
+      resetCaptcha();
       setSubmitting(false);
     }
   }
@@ -189,9 +192,11 @@ export default function QuickFormPublicPage() {
         </Card>
 
         {showCaptcha && (
-          <HCaptchaComponent
-            onSuccess={(token) => setHcaptchaToken(token)}
-            onExpire={() => setHcaptchaToken(null)}
+          <TurnstileWidget
+            key={captchaAttempt}
+            action="quick_form"
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
           />
         )}
 
@@ -207,7 +212,7 @@ export default function QuickFormPublicPage() {
           </Alert>
         )}
 
-        {captchaRequired && !hcaptchaToken && !captchaMisconfigured && (
+        {captchaRequired && !captchaToken && !captchaMisconfigured && (
           <p className="text-xs text-muted-foreground text-center">Complete the CAPTCHA below to submit.</p>
         )}
 

@@ -163,12 +163,12 @@ async function runSignupAndLoginProbe({ baseUrl, supabaseHost, supabaseAnonKey }
     });
     console.log(`previewAccess.authPage.status=${response ? response.status() : '[missing]'}`);
 
-    const hcaptchaCount = await page
-      .locator('[data-hcaptcha-widget-id], iframe[src*="hcaptcha"]')
+    const turnstileCount = await page
+      .locator('[data-turnstile-action], iframe[src*="challenges.cloudflare.com"]')
       .or(page.getByText(/captcha/i))
       .count()
       .catch(() => 0);
-    console.log(`previewAccess.hcaptcha.present=${hcaptchaCount > 0 ? '[yes]' : '[no]'}`);
+    console.log(`previewAccess.turnstile.present=${turnstileCount > 0 ? '[yes]' : '[no]'}`);
 
     await page.locator('#signup-name').fill('Cloud Agent Preview Test');
     await page.locator('#signup-email').fill(signupEmail);
@@ -323,7 +323,7 @@ async function main() {
     ...process.env,
     VITE_SUPABASE_URL: supabaseUrl,
     VITE_SUPABASE_ANON_KEY: supabaseAnonKey,
-    VITE_HCAPTCHA_SITEKEY: '',
+    VITE_TURNSTILE_SITEKEY: '',
   };
 
   let server;
