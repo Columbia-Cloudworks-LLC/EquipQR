@@ -4,7 +4,10 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
 
-const status = execFileSync('supabase', ['status', '-o', 'env'], {
+// dev/linux/stack.mjs starts its own project under this runtime directory.
+// An isolated test fixture can pass a different local workdir explicitly.
+const workdir = process.argv[2] ?? 'tmp/linux-stack/runtime';
+const status = execFileSync('supabase', ['status', '--workdir', workdir, '-o', 'env'], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
 });
 const env = Object.fromEntries([...status.matchAll(/^(\w+)="([^"]*)"$/gm)].map(m => [m[1], m[2]]));
