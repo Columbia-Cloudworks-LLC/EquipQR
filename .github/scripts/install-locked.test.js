@@ -46,8 +46,10 @@ test('a changed lockfile stops the job before another attempt', t => {
 
 test('all install jobs and the release use the lockfile, and the audit blocks release', () => {
   const ci = workflow('ci');
-  assert.equal(ci.match(/run: bash dev\/ci\/install-locked\.sh/g)?.length, 6);
+  assert.equal(ci.match(/run: bash dev\/ci\/install-locked\.sh/g)?.length, 7);
   assert.doesNotMatch(ci, /--package-lock-only|rm .*package-lock\.json|npx npm-audit-ci/);
+  const scriptJob = ci.split('  edge-and-script-tests:\n')[1].split('\n  test:\n')[0];
+  assert.match(scriptJob, /install-locked\.sh --ignore-scripts[\s\S]+npm run test:gh-scripts/);
   const production = workflow('production-release-readiness');
   assert.match(production, /production-release-readiness:\s+needs: locked-dependencies/);
   const verify = production.split('  locked-dependencies:\n')[1].split('  production-release-readiness:\n')[0];

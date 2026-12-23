@@ -175,6 +175,9 @@ jobs:
     - name: Run Edge Function Deno tests
       run: npm run test:edge
 
+    - name: Install locked test dependencies
+      run: bash dev/ci/install-locked.sh --ignore-scripts
+
     - name: Run .github/scripts node:test suites
       run: npm run test:gh-scripts
 
