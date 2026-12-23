@@ -84,10 +84,11 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       throw new Error("Missing authorization code");
     }
 
-    if (!realmId) {
+    if (!realmId || !/^[0-9]{1,32}$/.test(realmId)) {
       throw new Error("Missing realmId (QuickBooks company ID)");
     }
 
+    if (!stateParam || stateParam.length > 4096 || code.length > 4096) throw new Error("Invalid OAuth callback");
     const state = parseOAuthState(stateParam);
     validateOAuthStateTimestamp(state);
 
@@ -96,8 +97,8 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     });
 
     const { data: sessionData, error: sessionError } = await supabaseClient
-      .rpc("validate_quickbooks_oauth_session", {
-        p_session_token: state.sessionToken,
+      .rpc("consume_quickbooks_consent", {
+        p_session_token: state.sessionToken, p_nonce: state.nonce,
       });
 
     if (sessionError) {
@@ -106,9 +107,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     }
 
     if (!sessionData || sessionData.length === 0 || !sessionData[0]?.is_valid) {
-      logStep("Invalid or expired session", {
-        sessionToken: state.sessionToken.substring(0, 10) + "...",
-      });
+      logStep("Invalid or expired session");
       throw new Error("Invalid or expired OAuth session. Please try connecting again.");
     }
 
@@ -153,6 +152,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     });
 
     await storeQuickBooksCredentials(supabaseClient, {
+      consentId: session.id,
       organizationId,
       realmId,
       tokenData,

@@ -35,6 +35,11 @@ export async function unlockOfflineStorage(userId: string): Promise<boolean> {
   const additionalData = new TextEncoder().encode(id);
   let record = await get<KeyRecord>(id);
   if (!record) {
+    const prefix = 'equipqr_offline_queue_' + userId + '_';
+    if (Object.keys(localStorage).some(key => key.startsWith(prefix) &&
+      localStorage.getItem(key)?.startsWith('eq1.'))) {
+      throw new Error('Offline key unavailable. Existing changes preserved.');
+    }
     const wrappingKey = await crypto.subtle.generateKey(
       { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
     );

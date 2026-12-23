@@ -20,7 +20,7 @@ const { outputFiles } = await build({
       export * from './src/lib/offlineCipher';
       export * from './src/services/offlineBlobStore';
       export { OfflineQueueService } from './src/services/offlineQueueService';
-      export { keys, get, set } from 'idb-keyval';
+      export { keys, get, set, del } from 'idb-keyval';
     `,
   },
   plugins: [{
@@ -71,6 +71,14 @@ for (const engine of [chromium, firefox, webkit]) {
       if (JSON.stringify(localStorage).includes('repair labor')) throw new Error('Plaintext queue');
       return id;
     });
+    await a.evaluate(async () => {
+      const api = globalThis.offlineTest;
+      const old = 'equipqr:tq:u1:removed-v1-' + 'a'.repeat(64);
+      await api.set(old, 'removed cache');
+      await api.purgeRemovedOrganizationReads('u1', ['shop']);
+      if (await api.get(old)) throw new Error('Removed organization cache survived');
+      if (!await api.get('equipqr:tq:u1:shop-v1-' + 'a'.repeat(64))) throw new Error('Active cache removed');
+    });
     const read = page => page.evaluate(async id => {
       const api = globalThis.offlineTest;
       const queue = new api.OfflineQueueService('u1', 'shop');
@@ -89,6 +97,28 @@ for (const engine of [chromium, firefox, webkit]) {
       await api.activateOfflineAccount(null);
       if (api.hasOfflineKey('u1') || (await api.keys()).some(k => k.startsWith('equipqr:tq:u1:'))) {
         throw new Error('Sign-out retained an unlocked key or cached reads');
+      }
+      const key = 'equipqr:offline-key:v1:u1';
+      const record = await api.get(key);
+      const before = JSON.stringify(localStorage);
+      await api.del(key);
+      let missing = false;
+      try { await api.activateOfflineAccount('u1'); } catch { missing = true; }
+      if (!missing || await api.get(key) || JSON.stringify(localStorage) !== before) {
+        throw new Error('Lost key replaced pending work');
+      }
+      await api.set(key, record);
+      await api.activateOfflineAccount('u1');
+      const setItem = Storage.prototype.setItem;
+      try {
+        Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+        const queue = new api.OfflineQueueService('u1', 'shop');
+        let blocked = false;
+        try { queue.enqueue({ userId: 'u1', organizationId: 'shop',
+          type: 'inventory_delete', payload: { itemId: 'item' } }); } catch { blocked = true; }
+        if (!blocked || JSON.stringify(localStorage) !== before) throw new Error('Lost changes at quota');
+      } finally {
+        Storage.prototype.setItem = setItem;
       }
       await api.activateOfflineAccount('u2');
       let denied = false;

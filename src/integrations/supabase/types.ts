@@ -569,6 +569,50 @@ export type Database = {
           },
         ]
       }
+      equipment_import_limits: {
+        Row: {
+          actor_id: string
+          byte_count: number
+          cell_count: number
+          created_at: string
+          import_id: string
+          next_chunk: number
+          organization_id: string
+          row_count: number
+          team_id: string | null
+        }
+        Insert: {
+          actor_id: string
+          byte_count?: number
+          cell_count?: number
+          created_at?: string
+          import_id: string
+          next_chunk?: number
+          organization_id: string
+          row_count?: number
+          team_id?: string | null
+        }
+        Update: {
+          actor_id?: string
+          byte_count?: number
+          cell_count?: number
+          created_at?: string
+          import_id?: string
+          next_chunk?: number
+          organization_id?: string
+          row_count?: number
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_import_limits_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       equipment_location_history: {
         Row: {
           address_city: string | null
@@ -752,10 +796,10 @@ export type Database = {
           },
           {
             foreignKeyName: "equipment_notes_equipment_id_fkey"
-            columns: ["equipment_id"]
+            columns: ["equipment_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "equipment"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "equipment_notes_last_modified_by_fkey"
@@ -996,6 +1040,7 @@ export type Database = {
           row_count: number
           started_at: string | null
           status: string
+          support_grant_id: string | null
           user_id: string
         }
         Insert: {
@@ -1014,6 +1059,7 @@ export type Database = {
           row_count?: number
           started_at?: string | null
           status?: string
+          support_grant_id?: string | null
           user_id: string
         }
         Update: {
@@ -1032,6 +1078,7 @@ export type Database = {
           row_count?: number
           started_at?: string | null
           status?: string
+          support_grant_id?: string | null
           user_id?: string
         }
         Relationships: [
@@ -1334,10 +1381,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "inventory_item_images_inventory_item_id_fkey"
-            columns: ["inventory_item_id"]
+            columns: ["inventory_item_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "inventory_items"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "inventory_item_images_organization_id_fkey"
@@ -1488,10 +1535,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "inventory_transactions_inventory_item_id_fkey"
-            columns: ["inventory_item_id"]
+            columns: ["inventory_item_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "inventory_items"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "inventory_transactions_organization_id_fkey"
@@ -1505,6 +1552,54 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invitation_deliveries: {
+        Row: {
+          actor: string
+          id: string
+          invitation_id: string
+          organization_id: string
+          recipient: string
+          revision: string
+          sent_at: string | null
+          started_at: string
+        }
+        Insert: {
+          actor: string
+          id?: string
+          invitation_id: string
+          organization_id: string
+          recipient: string
+          revision: string
+          sent_at?: string | null
+          started_at?: string
+        }
+        Update: {
+          actor?: string
+          id?: string
+          invitation_id?: string
+          organization_id?: string
+          recipient?: string
+          revision?: string
+          sent_at?: string | null
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invitation_deliveries_invitation_id_fkey"
+            columns: ["invitation_id"]
+            isOneToOne: false
+            referencedRelation: "organization_invitations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invitation_deliveries_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -3343,10 +3438,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "fk_pm_equipment"
-            columns: ["equipment_id"]
+            columns: ["equipment_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "equipment"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "fk_pm_organization"
@@ -3357,10 +3452,10 @@ export type Database = {
           },
           {
             foreignKeyName: "fk_pm_work_order"
-            columns: ["work_order_id"]
+            columns: ["work_order_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "preventative_maintenance_template_id_fkey"
@@ -3640,41 +3735,44 @@ export type Database = {
       }
       quickbooks_credentials: {
         Row: {
-          access_token: string
           access_token_expires_at: string
+          claimed_until: string | null
           created_at: string
           id: string
           organization_id: string
           realm_id: string
-          refresh_token: string
+          refresh_claim: string | null
           refresh_token_expires_at: string
           scopes: string
+          secret_id: string
           token_type: string
           updated_at: string
         }
         Insert: {
-          access_token: string
           access_token_expires_at: string
+          claimed_until?: string | null
           created_at?: string
           id?: string
           organization_id: string
           realm_id: string
-          refresh_token: string
+          refresh_claim?: string | null
           refresh_token_expires_at: string
           scopes?: string
+          secret_id: string
           token_type?: string
           updated_at?: string
         }
         Update: {
-          access_token?: string
           access_token_expires_at?: string
+          claimed_until?: string | null
           created_at?: string
           id?: string
           organization_id?: string
           realm_id?: string
-          refresh_token?: string
+          refresh_claim?: string | null
           refresh_token_expires_at?: string
           scopes?: string
+          secret_id?: string
           token_type?: string
           updated_at?: string
         }
@@ -3764,6 +3862,7 @@ export type Database = {
         Row: {
           attempts: number
           created_at: string
+          delivery_key: string | null
           entity_id: string
           entity_name: string
           event_time: string
@@ -3780,6 +3879,7 @@ export type Database = {
         Insert: {
           attempts?: number
           created_at?: string
+          delivery_key?: string | null
           entity_id: string
           entity_name: string
           event_time: string
@@ -3796,6 +3896,7 @@ export type Database = {
         Update: {
           attempts?: number
           created_at?: string
+          delivery_key?: string | null
           entity_id?: string
           entity_name?: string
           event_time?: string
@@ -4093,6 +4194,50 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "user_entitlements"
             referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      support_access_events: {
+        Row: {
+          actor_id: string | null
+          event: string
+          grant_id: string
+          id: string
+          job_id: string | null
+          operator_ids: string[] | null
+          organization_id: string
+          reason: string | null
+          recorded_at: string
+        }
+        Insert: {
+          actor_id?: string | null
+          event: string
+          grant_id: string
+          id?: string
+          job_id?: string | null
+          operator_ids?: string[] | null
+          organization_id: string
+          reason?: string | null
+          recorded_at?: string
+        }
+        Update: {
+          actor_id?: string | null
+          event?: string
+          grant_id?: string
+          id?: string
+          job_id?: string | null
+          operator_ids?: string[] | null
+          organization_id?: string
+          reason?: string | null
+          recorded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "support_access_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -4960,6 +5105,44 @@ export type Database = {
           },
         ]
       }
+      workspace_directory_runs: {
+        Row: {
+          actor: string
+          completed_at: string | null
+          credential_id: string
+          domain: string
+          organization_id: string
+          run_id: string
+          started_at: string
+        }
+        Insert: {
+          actor: string
+          completed_at?: string | null
+          credential_id: string
+          domain: string
+          organization_id: string
+          run_id?: string
+          started_at?: string
+        }
+        Update: {
+          actor?: string
+          completed_at?: string | null
+          credential_id?: string
+          domain?: string
+          organization_id?: string
+          run_id?: string
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_directory_runs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_domains: {
         Row: {
           created_at: string
@@ -5186,6 +5369,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: undefined
       }
+      authorized_export_path: {
+        Args: { p_download: boolean; p_job_id: string; p_user_id: string }
+        Returns: string
+      }
       auto_provision_workspace_organization: {
         Args: {
           p_domain: string
@@ -5201,6 +5388,23 @@ export type Database = {
       backfill_user_profile_and_org: {
         Args: { user_id_val: string }
         Returns: Json
+      }
+      begin_directory_run: {
+        Args: { p_actor: string; p_org: string }
+        Returns: string
+      }
+      bind_quickbooks_consent: {
+        Args: {
+          p_access: string
+          p_access_until: string
+          p_consent: string
+          p_org: string
+          p_realm: string
+          p_refresh: string
+          p_refresh_until: string
+          p_scopes: string
+        }
+        Returns: boolean
       }
       bulk_set_compatibility_rules: {
         Args: { p_item_id: string; p_organization_id: string; p_rules: Json }
@@ -5325,6 +5529,14 @@ export type Database = {
         Args: { required_role: string; team_uuid: string; user_uuid: string }
         Returns: boolean
       }
+      checkout_quickbooks_pair: {
+        Args: { p_id: string; p_org: string; p_realm: string; p_window: number }
+        Returns: Json
+      }
+      claim_invitation_delivery: {
+        Args: { p_actor: string; p_id: string; p_org: string }
+        Returns: Json
+      }
       claim_provisioned_memberships: {
         Args: { p_user_id: string }
         Returns: number
@@ -5369,6 +5581,18 @@ export type Database = {
       complete_product_onboarding: {
         Args: { p_organization_id: string }
         Returns: undefined
+      }
+      consume_quickbooks_consent: {
+        Args: { p_nonce: string; p_session_token: string }
+        Returns: {
+          id: string
+          is_valid: boolean
+          nonce: string
+          organization_id: string
+          origin_url: string
+          redirect_url: string
+          user_id: string
+        }[]
       }
       convert_work_order_to_historical: {
         Args: {
@@ -5673,6 +5897,16 @@ export type Database = {
           p_priority?: string
           p_status?: string
           p_team_id?: string
+        }
+        Returns: Json
+      }
+      finish_directory_run: {
+        Args: {
+          p_actor: string
+          p_domain: string
+          p_org: string
+          p_run: string
+          p_users: Json
         }
         Returns: Json
       }
@@ -6211,6 +6445,18 @@ export type Database = {
         }
         Returns: Json
       }
+      grant_support_with_reason: {
+        Args: {
+          p_duration_hours: number
+          p_granted_by: string
+          p_operator_ids: string[]
+          p_organization_id: string
+          p_reason: string
+          p_source: string
+          p_ticket_ref: string
+        }
+        Returns: Json
+      }
       handle_invitation_account_creation: {
         Args: { p_invitation_id: string; p_user_id: string }
         Returns: Json
@@ -6590,6 +6836,15 @@ export type Database = {
         }[]
       }
       refresh_stripe_materialized_views: { Args: never; Returns: undefined }
+      release_quickbooks_claim: {
+        Args: {
+          p_claim: string
+          p_org: string
+          p_realm: string
+          p_reconnect: boolean
+        }
+        Returns: undefined
+      }
       release_reserved_slot: {
         Args: { invitation_id: string; org_id: string }
         Returns: undefined
@@ -6626,6 +6881,19 @@ export type Database = {
           p_workspace_org_id: string
         }
         Returns: Json
+      }
+      reserve_import_chunk: {
+        Args: {
+          p_actor: string
+          p_bytes: number
+          p_cells: number
+          p_import: string
+          p_index: number
+          p_org: string
+          p_rows: number
+          p_team: string
+        }
+        Returns: boolean
       }
       reserve_slot_for_invitation: {
         Args: { invitation_id: string; org_id: string }
@@ -6721,6 +6989,19 @@ export type Database = {
           raw_token: string
           token_hash: string
         }[]
+      }
+      save_quickbooks_pair: {
+        Args: {
+          p_access: string
+          p_access_until: string
+          p_claim: string
+          p_org: string
+          p_realm: string
+          p_refresh: string
+          p_refresh_until: string
+          p_scopes: string
+        }
+        Returns: boolean
       }
       search_shop: { Args: { p_org: string; p_query: string }; Returns: Json }
       select_google_workspace_members: {
@@ -6910,17 +7191,6 @@ export type Database = {
       validate_invitation_for_account_creation: {
         Args: { p_invitation_id: string }
         Returns: Json
-      }
-      validate_quickbooks_oauth_session: {
-        Args: { p_session_token: string }
-        Returns: {
-          is_valid: boolean
-          nonce: string
-          organization_id: string
-          origin_url: string
-          redirect_url: string
-          user_id: string
-        }[]
       }
     }
     Enums: {

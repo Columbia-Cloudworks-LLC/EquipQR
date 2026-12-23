@@ -9,6 +9,7 @@ import {
 import {
   pickReadyDeployment,
   terminalErrorStates,
+  waitForReadyDeployment,
 } from '@/dev/release/wait-for-vercel-deployment.mjs';
 
 const CURRENT_SHA = '74caa4bab501458e80117b7eef0a91ed4f79552e';
@@ -94,6 +95,42 @@ describe('pickReadyDeployment and terminalErrorStates', () => {
     });
 
     expect(terminalErrorStates([canceledPreSync, buildingRedeploy], CURRENT_SHA, 'main')).toEqual([]);
+  });
+});
+
+describe('waitForReadyDeployment', () => {
+  const options = {
+    token: 'test-token', projectId: 'prj_123', teamId: 'team_123', sha: CURRENT_SHA,
+    branch: 'main', expectedId: 'dpl_staged',
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('waits through list lag for the exact production rebuild even when the same SHA is already ready', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const stale = makeDeployment({ uid: 'dpl_old' });
+    const staged = makeDeployment({ uid: 'dpl_staged' });
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({}, 429))
+      .mockResolvedValueOnce(jsonResponse({ deployments: [stale] }))
+      .mockResolvedValueOnce(jsonResponse({ deployments: [stale, { ...staged, target: null }] }))
+      .mockResolvedValueOnce(jsonResponse({ deployments: [stale, { ...staged, readyState: 'BUILDING' }] }))
+      .mockResolvedValueOnce(jsonResponse({ deployments: [stale, staged] }));
+    const result = waitForReadyDeployment({ ...options, fetchImpl });
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual(staged);
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+  });
+
+  it('fails on a canceled rebuild even when another deployment is ready', async () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({
+      deployments: [makeDeployment(), makeDeployment({ uid: 'dpl_staged', readyState: 'CANCELED' })],
+    }));
+    await expect(waitForReadyDeployment({ ...options, fetchImpl })).rejects.toThrow('CANCELED');
   });
 });
 
@@ -200,7 +237,10 @@ describe('verifyProductionDeployment', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ deployments: [oldProduction] }))
-      .mockResolvedValueOnce(jsonResponse({ deployments: [oldProduction, promotedProduction] }));
+      .mockResolvedValueOnce(jsonResponse({ deployments: [oldProduction, promotedProduction] }))
+      .mockResolvedValueOnce(jsonResponse({ deploymentId: 'dpl_old', projectId: 'prj_123' }))
+      .mockResolvedValueOnce(jsonResponse({ deployments: [oldProduction, promotedProduction] }))
+      .mockResolvedValueOnce(jsonResponse({ deploymentId: 'dpl_promoted', projectId: 'prj_123' }));
 
     vi.stubGlobal('fetch', fetchMock);
 
@@ -211,13 +251,16 @@ describe('verifyProductionDeployment', () => {
         projectId: 'prj_123',
         branch: 'main',
         sha: CURRENT_SHA,
-        verifyTimeoutMs: 100,
+        verifyTimeoutMs: 5000,
         fetchTimeoutMs: 100,
         pollIntervalMs: 0,
       }),
     ).resolves.toBe(true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const aliasUrl = new URL(String(fetchMock.mock.calls[2][0]));
+    expect(aliasUrl.pathname).toBe('/v4/aliases/equipqr.app');
+    expect(aliasUrl.searchParams.get('teamId')).toBe('team_123');
 
     const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
     expect(requestUrl.pathname).toBe('/v7/deployments');

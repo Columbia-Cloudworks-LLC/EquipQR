@@ -10,6 +10,7 @@
  * Env (optional):
  *   VERCEL_TEAM_ID — default Columbia Cloudworks team id
  *   VERCEL_PROJECT_ID — default equipqr SPA project id
+ *   VERCEL_EXPECTED_DEPLOYMENT_ID - post-sync production build, if requested
  *   VERCEL_BRANCH — default main
  *   VERCEL_POLL_INTERVAL_SEC — default 20
  *   VERCEL_WAIT_TIMEOUT_MINUTES — default 45
@@ -40,6 +41,7 @@ Environment:
   GITHUB_SHA / VERCEL_COMMIT_SHA  Git commit to match (required)
   VERCEL_TEAM_ID               Default: ${DEFAULT_TEAM}
   VERCEL_PROJECT_ID            Default: ${DEFAULT_PROJECT}
+  VERCEL_EXPECTED_DEPLOYMENT_ID  Only accept this staged production build
   VERCEL_BRANCH                Default: main
   VERCEL_POLL_INTERVAL_SEC     Default: 20
   VERCEL_WAIT_TIMEOUT_MINUTES  Default: 45
@@ -112,7 +114,7 @@ export function pickReadyDeployment(deployments, sha, branch) {
  * @param {object} p
  * @returns {Promise<{ ok: true, deployments: any[] } | { ok: false, transient: boolean, detail: string }>}
  */
-async function listDeployments({ token, teamId, projectId, sha, branch, timeoutMs }) {
+async function listDeployments({ token, teamId, projectId, sha, branch, timeoutMs, fetchImpl }) {
   const u = new URL('https://api.vercel.com/v6/deployments');
   u.searchParams.set('teamId', teamId);
   u.searchParams.set('projectId', projectId);
@@ -122,6 +124,7 @@ async function listDeployments({ token, teamId, projectId, sha, branch, timeoutM
 
   return fetchVercelWithTimeout(u, {
     token,
+    fetchImpl,
     timeoutMs,
     handleResponse: (res, text) => {
       if (!res.ok) {
@@ -129,13 +132,13 @@ async function listDeployments({ token, teamId, projectId, sha, branch, timeoutM
           return {
             ok: false,
             transient: true,
-            detail: `HTTP ${res.status}: ${text.slice(0, 300)}`,
+            detail: `HTTP ${res.status}`,
           };
         }
         return {
           ok: false,
           transient: false,
-          detail: `Vercel API ${res.status}: ${text.slice(0, 400)}`,
+          detail: `Vercel API ${res.status}`,
         };
       }
 
@@ -146,7 +149,7 @@ async function listDeployments({ token, teamId, projectId, sha, branch, timeoutM
         return {
           ok: false,
           transient: true,
-          detail: `invalid JSON (${text.slice(0, 200)})`,
+          detail: 'invalid JSON',
         };
       }
       return { ok: true, deployments: data.deployments || [] };
@@ -203,28 +206,16 @@ function formatGithubStepOutputLines(name, value) {
   return [`${name}=${safeValue}`];
 }
 
-async function main() {
-  exitIfHelpRequested(usage);
-
-  const { token, teamId, projectId, branch } = readVercelEnv();
-  const sha = process.env.GITHUB_SHA || process.env.VERCEL_COMMIT_SHA || '';
+// The initial Git build may have a null target. Once a production rebuild has
+// been requested, never promote an older same-commit result during API lag.
+export async function waitForReadyDeployment({
+  token, teamId, projectId, sha, branch, expectedId = '', fetchImpl = fetch,
+  timeoutMin = envIntAtLeast('VERCEL_WAIT_TIMEOUT_MINUTES', 45, 1),
+}) {
+  if (!token) throw new Error('VERCEL_TOKEN is missing.');
+  if (!sha) throw new Error('GITHUB_SHA / VERCEL_COMMIT_SHA is required.');
   const intervalSec = envIntAtLeast('VERCEL_POLL_INTERVAL_SEC', 20, 5);
-  const timeoutMin = envIntAtLeast('VERCEL_WAIT_TIMEOUT_MINUTES', 45, 1);
   const fetchTimeoutMs = envIntAtLeast('VERCEL_FETCH_TIMEOUT_MS', 45_000, 5_000);
-
-  if (!token) {
-    process.stderr.write(
-      '::error title=wait-for-vercel-deployment::VERCEL_TOKEN is missing.\n',
-    );
-    process.exit(1);
-  }
-  if (!sha) {
-    process.stderr.write(
-      '::error title=wait-for-vercel-deployment::GITHUB_SHA / VERCEL_COMMIT_SHA is required.\n',
-    );
-    process.exit(1);
-  }
-
   const deadline = Date.now() + timeoutMin * 60_000;
   let attempt = 0;
 
@@ -241,16 +232,12 @@ async function main() {
       projectId,
       sha,
       branch,
+      fetchImpl,
       timeoutMs: fetchTimeoutMs,
     });
 
     if (!listed.ok) {
-      if (!listed.transient) {
-        process.stderr.write(
-          `::error title=wait-for-vercel-deployment::${listed.detail}\n`,
-        );
-        process.exit(1);
-      }
+      if (!listed.transient) throw new Error(listed.detail);
 
       process.stderr.write(
         `::warning title=wait-for-vercel-deployment::Transient Vercel list failure (attempt ${attempt}): ${listed.detail}. Retrying...\n`,
@@ -265,54 +252,18 @@ async function main() {
       continue;
     }
 
-    const { deployments } = listed;
+    const deployments = expectedId
+      ? listed.deployments.filter((d) => (d.uid || d.id) === expectedId && d.target === 'production')
+      : listed.deployments;
 
     const failed = terminalErrorStates(deployments, sha, branch);
     if (failed.length > 0) {
       const f = failed[0];
-      const msg = f.errorMessage || f.errorCode || 'deployment failed';
-      process.stderr.write(
-        `::error title=wait-for-vercel-deployment::Vercel deployment failed (${f.readyState || f.state}): ${msg}\n`,
-      );
-      process.exit(1);
+      throw new Error(`Vercel deployment failed (${f.readyState || f.state}).`);
     }
 
     const ready = pickReadyDeployment(deployments, sha, branch);
-    if (ready) {
-      const url = deploymentPublicUrl(ready);
-      if (!url || typeof url !== 'string' || url.trim() === '') {
-        process.stderr.write(
-          '::error title=wait-for-vercel-deployment::READY deployment missing public URL — cannot confirm deployment for operator.\n',
-        );
-        process.exit(1);
-      }
-
-      const deploymentId = ready.uid || ready.id || '';
-      const outputLines = [
-        ...formatGithubStepOutputLines('deployment_url', url),
-        ...(deploymentId ? formatGithubStepOutputLines('deployment_id', deploymentId) : []),
-      ];
-      if (outputLines.length === 0) {
-        process.stderr.write(
-          '::error title=wait-for-vercel-deployment::READY deployment URL/id failed validation — cannot emit workflow outputs.\n',
-        );
-        process.exit(1);
-      }
-
-      for (const line of outputLines) {
-        process.stdout.write(`${line}\n`);
-      }
-
-      process.stderr.write(`::notice::Vercel deployment READY: ${url}\n`);
-      if (deploymentId) {
-        process.stderr.write(`::notice::Vercel deployment id: ${deploymentId}\n`);
-      }
-      process.stderr.write(
-        `Production release readiness will promote this deployment to equipqr.app in the next workflow step.\n`,
-      );
-
-      process.exit(0);
-    }
+    if (ready) return ready;
 
     if (attempt === 1 || attempt % 5 === 0) {
       process.stderr.write(
@@ -322,10 +273,23 @@ async function main() {
     await sleep(intervalSec * 1000);
   }
 
-  process.stderr.write(
-    `::error title=wait-for-vercel-deployment::Timed out after ${timeoutMin}m waiting for READY deployment for ${sha.slice(0, 7)} on ${branch}.\n`,
-  );
-  process.exit(1);
+  throw new Error(`Timed out after ${timeoutMin}m waiting for READY deployment for ${sha.slice(0, 7)} on ${branch}.`);
+}
+
+async function main() {
+  exitIfHelpRequested(usage);
+  const ready = await waitForReadyDeployment({
+    ...readVercelEnv(),
+    sha: process.env.GITHUB_SHA || process.env.VERCEL_COMMIT_SHA || '',
+    expectedId: process.env.VERCEL_EXPECTED_DEPLOYMENT_ID,
+  });
+  const outputLines = [
+    ...formatGithubStepOutputLines('deployment_url', deploymentPublicUrl(ready)),
+    ...formatGithubStepOutputLines('deployment_id', ready.uid || ready.id || ''),
+  ];
+  if (outputLines.length !== 2) throw new Error('READY deployment URL/id failed validation.');
+  for (const line of outputLines) process.stdout.write(`${line}\n`);
+  process.stderr.write(`::notice::Vercel deployment READY: ${ready.uid || ready.id}\n`);
 }
 
 runAsCliEntry(import.meta.url, main, 'wait-for-vercel-deployment');

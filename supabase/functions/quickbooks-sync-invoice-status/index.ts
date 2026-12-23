@@ -69,7 +69,7 @@ async function refreshTokenIfNeeded(
     supabaseClient,
     clientId,
     clientSecret,
-    { onPersistError: "throw", returnCredential: true, log: logStep },
+    { returnCredential: true, log: logStep },
   );
   return {
     accessToken: result.accessToken,

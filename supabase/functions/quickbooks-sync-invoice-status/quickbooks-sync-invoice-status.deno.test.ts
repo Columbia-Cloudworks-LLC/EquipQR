@@ -22,35 +22,25 @@ const {
   handleDeletedQuickBooksInvoice,
 } = __syncTestables;
 
-/** Records update payload and chained `.eq()` filters for service-role credential writes. */
+/** Capture the organization, realm and one-use claim in each write. */
 function createQuickBooksCredentialUpdateMock(opts?: { persistError?: { message: string } }) {
   let payload: Record<string, unknown> = {};
-  const eqFilters: Array<[string, unknown]> = [];
+  let paused = false;
   return {
-    from: (_table: string) => ({
-      update: (p: Record<string, unknown>) => {
-        payload = { ...p };
-        return {
-          eq: (col: string, val: unknown) => {
-            eqFilters.push([col, val]);
-            return {
-              eq: (col2: string, val2: unknown) => {
-                eqFilters.push([col2, val2]);
-                return Promise.resolve({
-                  error: opts?.persistError ?? null,
-                });
-              },
-            };
-          },
-        };
-      },
-    }),
-    get capturedPayload() {
-      return payload;
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "checkout_quickbooks_pair") {
+        return Promise.resolve({ data: { state: "refresh", refresh: "old-refresh-token", claim: "lease" } });
+      }
+      if (name === "release_quickbooks_claim") {
+        paused = args.p_reconnect === true;
+        return Promise.resolve({ error: null });
+      }
+      assertEquals(name, "save_quickbooks_pair");
+      payload = args;
+      return Promise.resolve({ data: !opts?.persistError, error: opts?.persistError ?? null });
     },
-    get eqFilters() {
-      return eqFilters;
-    },
+    get capturedPayload() { return payload; },
+    get paused() { return paused; },
   };
 }
 
@@ -314,7 +304,6 @@ Deno.test("refreshTokenIfNeeded returns rotated tokens and updated in-memory cre
     organization_id: "org-2",
     realm_id: "realm-2",
     access_token: "old-access-token",
-    refresh_token: "old-refresh-token",
     access_token_expires_at: expiredExpiry,
     refresh_token_expires_at: futureRefresh,
   };
@@ -341,11 +330,14 @@ Deno.test("refreshTokenIfNeeded returns rotated tokens and updated in-memory cre
 
     assertEquals(result.accessToken, "new-access-token");
     assertEquals(result.credential.access_token, "new-access-token");
-    assertEquals(result.credential.refresh_token, "new-refresh-token");
+    assertEquals("refresh_token" in result.credential, false);
     assertEquals(result.credential.id, "cred-2");
-    assertEquals(mock.capturedPayload.access_token, "new-access-token");
-    assertEquals(mock.capturedPayload.refresh_token, "new-refresh-token");
-    assertEquals(mock.eqFilters, [["id", "cred-2"], ["organization_id", "org-2"]]);
+    assertEquals(mock.capturedPayload.p_access, "new-access-token");
+    assertEquals(mock.capturedPayload.p_refresh, "new-refresh-token");
+    assertEquals(mock.capturedPayload.p_org, "org-2");
+    assertEquals(mock.capturedPayload.p_realm, "realm-2");
+    assertEquals(mock.capturedPayload.p_claim, "lease");
+    assertEquals(mock.paused, false);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -359,7 +351,6 @@ Deno.test("refreshTokenIfNeeded throws when QuickBooks token refresh succeeds bu
     organization_id: "org-3",
     realm_id: "realm-3",
     access_token: "old-access-token",
-    refresh_token: "old-refresh-token",
     access_token_expires_at: expiredExpiry,
     refresh_token_expires_at: futureRefresh,
   };
@@ -390,7 +381,10 @@ Deno.test("refreshTokenIfNeeded throws when QuickBooks token refresh succeeds bu
       Error,
       "Failed to update QuickBooks credentials after refresh:",
     );
-    assertEquals(mock.eqFilters, [["id", "cred-3"], ["organization_id", "org-3"]]);
+    assertEquals(mock.capturedPayload.p_org, "org-3");
+    assertEquals(mock.capturedPayload.p_realm, "realm-3");
+    assertEquals(mock.capturedPayload.p_claim, "lease");
+    assertEquals(mock.paused, true);
   } finally {
     globalThis.fetch = originalFetch;
   }

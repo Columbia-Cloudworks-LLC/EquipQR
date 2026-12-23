@@ -11,6 +11,7 @@
  */
 
 import { isSealed, openText, sealText } from '@/lib/offlineCipher';
+import { decodeOfflineQueue } from './offlineQueueDecoder';
 import { logger } from '@/utils/logger';
 import { toast } from 'sonner';
 import type { CreateWorkOrderData } from '@/features/work-orders/hooks/useWorkOrderCreation';
@@ -652,45 +653,35 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
 export class OfflineQueueService {
   private storageKey: string;
 
-  private readonly userId: string;
-  private readFailed = false;
+  private unreadable = false;
+  private quarantined: unknown[] = [];
 
-  constructor(userId: string, orgId: string) {
-    this.userId = userId;
+  constructor(readonly userId: string, readonly orgId: string) {
     this.storageKey = `${STORAGE_KEY_PREFIX}_${userId}_${orgId}`;
   }
 
   // ── Read operations ──────────────────────────────────────────────────────
 
+  get recoveryRequired(): boolean {
+    return this.unreadable || this.quarantined.length > 0;
+  }
+
   /** Return all queue items (any status). */
   getAll(): OfflineQueueItem[] {
     try {
       const raw = localStorage.getItem(this.storageKey);
-      if (raw === null) {
-        this.readFailed = false;
-        return [];
+      const sealed = raw !== null && isSealed(raw);
+      const plain = raw !== null && sealed ? openText(this.userId, this.storageKey, raw) : raw;
+      const decoded = decodeOfflineQueue(plain, this.userId, this.orgId, MAX_ITEM_SIZE_BYTES, MAX_QUEUE_SIZE_BYTES);
+      if (plain !== null && !sealed) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, plain));
       }
-      const protectedValue = isSealed(raw);
-      const parsed: OfflineQueueItem[] = JSON.parse(
-        protectedValue ? openText(this.userId, this.storageKey, raw) : raw,
-      );
-      if (!Array.isArray(parsed) || parsed.some(item =>
-        `${STORAGE_KEY_PREFIX}_${item.userId}_${item.organizationId}` !== this.storageKey,
-      )) throw new Error('Invalid offline queue');
-      // Upgrade a pre-encryption queue in place. If it cannot fit, preserve
-      // the original and block new writes until the problem is resolved.
-      if (!protectedValue) localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, raw));
-      this.readFailed = false;
-      return parsed;
+      this.unreadable = false;
+      this.quarantined = decoded.quarantined;
+      return decoded.items;
     } catch {
-      if (!this.readFailed) {
-        toast.error('Cannot open saved changes', {
-          id: 'offline-read-error',
-          description: 'Keep this browser’s data. Reconnect and sign in to the same account to retry.',
-        });
-      }
-      this.readFailed = true;
-      logger.error('Failed to read offline queue from localStorage');
+      this.unreadable = true;
+      logger.error('Offline changes cannot be read. Original data retained.');
       return [];
     }
   }
@@ -1024,9 +1015,10 @@ export class OfflineQueueService {
 
   private persist(queue: OfflineQueueItem[]): void {
     try {
-      if (this.readFailed) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
-      if (queue.length) {
-        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, JSON.stringify(queue)));
+      if (this.unreadable) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
+      const encoded = JSON.stringify({ version: 1, items: queue, quarantined: this.quarantined });
+      if (queue.length || this.quarantined.length) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, encoded));
       } else {
         localStorage.removeItem(this.storageKey);
       }

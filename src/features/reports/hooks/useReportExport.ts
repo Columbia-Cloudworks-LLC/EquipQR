@@ -41,7 +41,6 @@ async function runReportExportWithLoadingToast(options: {
     await downloadExportJobResult(status, filename);
     loading.updateSuccess(
       `Your ${label} report is ready (${status.rowCount ?? 0} rows).`,
-      status.resultUrl ?? undefined,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to export report';

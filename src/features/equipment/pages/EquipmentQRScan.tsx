@@ -129,9 +129,19 @@ function QrPendingSyncNotice(): React.JSX.Element | null {
   );
 }
 
-const EquipmentQRScan = ({ resolved }: {
+type EquipmentQRScanProps = {
   resolved?: { equipmentId: string; organizationId: string };
-}): React.JSX.Element => {
+};
+
+const EquipmentQRScan = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
+  const { user } = useAuth();
+  const { equipmentId } = useParams();
+  const [params] = useSearchParams();
+  const identity = [user?.id, resolved?.equipmentId ?? equipmentId, resolved?.organizationId ?? params.get('org')];
+  return <EquipmentQRRecord key={JSON.stringify(identity)} resolved={resolved} />;
+};
+
+const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
   const { equipmentId: stickerId } = useParams<{ equipmentId: string }>();
   const [searchParams] = useSearchParams();
   const equipmentId = resolved?.equipmentId ?? stickerId;
@@ -212,6 +222,7 @@ const EquipmentQRScan = ({ resolved }: {
     // Downloading needs the right team ids, which only the open organization has.
     enabled: teamsReady && (isOrgAdmin || sessionCoversCacheOrg),
   });
+  const [accessDenied, setAccessDenied] = useState(false);
   const [payload, setPayload] = useState<EquipmentQRPayload | null>(null);
   const latestPmQuery = useLatestCompletedPMDetails(
     payload?.equipment.id,
@@ -252,7 +263,7 @@ const EquipmentQRScan = ({ resolved }: {
     if (authLoading) return;
     if (user || !equipmentId) return;
 
-    const orgParam = orgIdFromUrl ? `&org=${orgIdFromUrl}` : '';
+    const orgParam = orgIdFromUrl ? `&org=${encodeURIComponent(orgIdFromUrl)}` : '';
     sessionStorage.setItem('pendingRedirect', `/qr/equipment/${equipmentId}?qr=true${orgParam}`);
     window.location.replace('/auth?tab=signin');
   }, [authLoading, equipmentId, user, orgIdFromUrl]);
@@ -276,6 +287,7 @@ const EquipmentQRScan = ({ resolved }: {
     fetchEquipmentQRPayload(equipmentId, orgIdFromUrl)
       .then(result => {
         if (!cancelled) {
+          setAccessDenied(false);
           setPayload(result);
           setPayloadLoadGeneration(g => g + 1);
           // With nothing waiting to sync the server's reading is the latest.
@@ -292,7 +304,10 @@ const EquipmentQRScan = ({ resolved }: {
           // Only a lost connection may keep showing what was loaded before. If
           // the server answered and said no (access removed, equipment gone),
           // the earlier details and their actions must go.
-          if (!isConnectivityError(message, navigator.onLine)) setPayload(null);
+          if (!isConnectivityError(message, true)) {
+            setAccessDenied(true);
+            setPayload(null);
+          }
         }
       })
       .finally(() => {
@@ -345,12 +360,13 @@ const EquipmentQRScan = ({ resolved }: {
   // With no connection the live lookup cannot succeed. Show what this device
   // saved the last time it was online instead of an error.
   const offlinePayload = useMemo((): EquipmentQRPayload | null => {
+    if (accessDenied || (orgIdFromUrl && orgIdFromUrl !== cacheOrgId)) return null;
     if (payload || !equipmentId || !cacheOrgId || !cacheOrganization || !cacheUserRole) return null;
     if (!isConnectivityError(error, isOnline)) return null;
 
     const saved =
       cachedEquipment ?? cachedSummaries?.find((summary) => summary.id === equipmentId) ?? null;
-    if (!saved || saved.organization_id !== cacheOrgId) return null;
+    if (!saved || saved.id !== equipmentId || saved.organization_id !== cacheOrgId) return null;
 
     return {
       equipment: {
@@ -375,6 +391,8 @@ const EquipmentQRScan = ({ resolved }: {
     };
   }, [
     payload,
+    accessDenied,
+    orgIdFromUrl,
     equipmentId,
     cacheOrgId,
     cacheOrganization,

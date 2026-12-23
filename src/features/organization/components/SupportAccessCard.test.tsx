@@ -16,6 +16,7 @@ vi.mock('@/features/organization/hooks/useSupportAccess', async (importOriginal)
   const actual = await importOriginal<typeof import('@/features/organization/hooks/useSupportAccess')>();
   return {
     ...actual,
+    useSupportOperators: () => ({ data: ['ops@example.test'] }),
     useSupportAccessStatus: () => ({ data: state.grant }),
     useGrantSupportAccess: () => ({ mutate: state.grantMutate, isPending: false }),
     useRevokeSupportAccess: () => ({ mutate: state.revokeMutate, isPending: false }),
@@ -29,10 +30,13 @@ describe('SupportAccessCard', () => {
     state.revokeMutate.mockReset();
   });
 
-  it('grants for 72 hours by default', () => {
+  it('grants for 24 hours by default', () => {
     render(<SupportAccessCard organizationId="org-1" />);
+    expect(screen.getByRole('button', { name: 'Grant access' })).toBeDisabled();
+    expect(screen.getByText(/ops@example.test/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reason for access'), { target: { value: 'Ticket 42' } });
     fireEvent.click(screen.getByRole('button', { name: 'Grant access' }));
-    expect(state.grantMutate).toHaveBeenCalledWith(72, expect.any(Object));
+    expect(state.grantMutate).toHaveBeenCalledWith({ durationHours: 24, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }, expect.any(Object));
     expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
@@ -40,6 +44,7 @@ describe('SupportAccessCard', () => {
     state.grant = { expires_at: '2026-10-17T14:00:00Z' };
     render(<SupportAccessCard organizationId="org-1" />);
     expect(screen.getByText(/Active until/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reason for access'), { target: { value: 'Ticket 42' } });
     fireEvent.click(screen.getByRole('button', { name: 'Extend access' }));
     expect(state.grantMutate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));

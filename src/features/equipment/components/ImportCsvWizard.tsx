@@ -1,3 +1,4 @@
+import { uniqueImportKeys } from '../../../../supabase/functions/_shared/import-keys';
 import React, { useState, useCallback } from 'react';
 import Papa from 'papaparse';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -103,6 +104,11 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   }, [state.importProgress.isImporting, state.importProgress.completed, resetState, onClose, toast, queryClient, organizationId]);
 
   const handleFileUpload = useCallback((file: File) => {
+    if (!/\.csv$/i.test(file.name) || !['', 'text/csv', 'text/plain', 'application/csv',
+      'application/vnd.ms-excel'].includes(file.type.toLowerCase())) {
+      toast({ title: 'Choose a CSV file', variant: 'destructive' });
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) { // 5MB limit
       toast({
         title: "File too large",
@@ -114,10 +120,18 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const content = stripBOM(e.target?.result as string);
+      let content: string;
+      try {
+        if (!(e.target?.result instanceof ArrayBuffer)) throw new Error();
+        content = stripBOM(new TextDecoder('utf-8', { fatal: true }).decode(e.target.result));
+        if (content.includes('\0')) throw new Error();
+      } catch {
+        toast({ title: 'Save the CSV as UTF-8 before uploading', variant: 'destructive' });
+        return;
+      }
       
-      Papa.parse(content, {
-        header: true,
+      Papa.parse<string[]>(content, {
+        header: false,
         skipEmptyLines: true,
         dynamicTyping: false,
         worker: true,
@@ -131,7 +145,13 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
             return;
           }
 
-          const data = results.data as Record<string, string>[];
+          const [headers = [], ...rows] = results.data;
+          if (!uniqueImportKeys(headers) || rows.length * headers.length > 1_000_000 ||
+              rows.some(row => row.length !== headers.length || row.some(cell => cell.length > 8192))) {
+            toast({ title: 'Check column names, row widths and cell sizes', variant: 'destructive' });
+            return;
+          }
+          const data = rows.map(row => Object.fromEntries(headers.map((key, i) => [key, row[i]])));
           
           if (data.length === 0) {
             toast({
@@ -151,7 +171,6 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
             return;
           }
 
-          const headers = Object.keys(data[0]);
           const delimiter = results.meta.delimiter || ',';
 
           setState(prev => ({
@@ -182,7 +201,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       });
     };
 
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   }, [toast]);
 
   const performDryRun = useCallback(async () => {

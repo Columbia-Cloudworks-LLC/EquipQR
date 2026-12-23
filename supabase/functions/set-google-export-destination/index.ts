@@ -1,5 +1,5 @@
+import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import {
-  createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
@@ -37,7 +37,11 @@ Deno.serve(async (req) => {
       folderByEquipment,
     } = gate.data;
 
-    const adminClient = createAdminSupabaseClient();
+    const access = await authorizeOrgOperation(gate, organizationId, "set-destination");
+    if (!access) {
+      return createErrorResponse(EXPORT_DESTINATION_ADMIN_FORBIDDEN_MESSAGE, 403, { req });
+    }
+    const { adminClient } = access;
     let tokenResult;
     try {
       tokenResult = await getGoogleWorkspaceAccessToken(adminClient, organizationId);

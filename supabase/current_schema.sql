@@ -452,7 +452,7 @@ ALTER FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", 
 
 CREATE OR REPLACE FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_quantity INTEGER;
@@ -712,7 +712,7 @@ ALTER FUNCTION "public"."apply_account_deletion_storage_metadata"("p_user_id" "u
 
 CREATE OR REPLACE FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_count int := 0;
@@ -812,7 +812,7 @@ ALTER FUNCTION "public"."assert_org_operator_editable"("p_organization_id" "uuid
 
 CREATE OR REPLACE FUNCTION "public"."audit_equipment_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -938,7 +938,7 @@ ALTER FUNCTION "public"."audit_equipment_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_inventory_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1015,7 +1015,7 @@ ALTER FUNCTION "public"."audit_inventory_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_org_member_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1087,7 +1087,7 @@ ALTER FUNCTION "public"."audit_org_member_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_pm_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1167,7 +1167,7 @@ ALTER FUNCTION "public"."audit_pm_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_team_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1228,7 +1228,7 @@ ALTER FUNCTION "public"."audit_team_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_team_member_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1309,7 +1309,7 @@ ALTER FUNCTION "public"."audit_team_member_changes"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."audit_work_order_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_changes JSONB := '{}';
@@ -1395,6 +1395,49 @@ $$;
 
 
 ALTER FUNCTION "public"."audit_work_order_changes"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) RETURNS "text"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  job public.export_request_log%ROWTYPE;
+  team_ids jsonb;
+  path text;
+BEGIN
+  IF current_user <> 'service_role' AND (auth.uid() IS DISTINCT FROM p_user_id OR p_download IS NOT TRUE) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO job FROM public.export_request_log
+    WHERE id=p_job_id AND user_id=p_user_id AND job_mode='async' AND delivery='storage'
+      AND report_type IN ('equipment','work-orders');
+  IF NOT FOUND OR NOT public.is_org_member(p_user_id,job.organization_id) THEN RETURN NULL; END IF;
+  IF job.support_grant_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.organization_members m WHERE m.user_id=p_user_id AND m.organization_id=job.organization_id
+      AND m.status='support' AND m.support_grant_id=job.support_grant_id AND public.support_grant_is_live(m.support_grant_id)
+  ) THEN RETURN NULL; END IF;
+  path := job.organization_id||'/'||job.user_id||'/'||job.id||'.csv';
+  IF p_download AND (job.status <> 'completed' OR job.result_storage_path IS DISTINCT FROM path) THEN
+    RETURN NULL;
+  END IF;
+  IF public.is_org_admin(p_user_id,job.organization_id) THEN RETURN path; END IF;
+  team_ids := job.request_payload->'accessibleTeamIds';
+  IF job.report_type <> 'work-orders' OR jsonb_typeof(team_ids) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
+  IF jsonb_array_length(team_ids)=0 OR EXISTS (
+    SELECT FROM jsonb_array_elements_text(team_ids) requested(team)
+    WHERE NOT EXISTS (
+      SELECT FROM public.team_members tm JOIN public.teams t ON t.id=tm.team_id
+      WHERE t.organization_id=job.organization_id AND tm.user_id=p_user_id
+        AND tm.role IN ('requestor','viewer') AND tm.team_id::text=requested.team
+    )
+  ) THEN RETURN NULL; END IF;
+  RETURN path;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."auto_provision_workspace_organization"("p_user_id" "uuid", "p_domain" "text", "p_organization_name" "text") RETURNS TABLE("organization_id" "uuid", "domain" "text", "already_existed" boolean)
@@ -1506,7 +1549,7 @@ COMMENT ON FUNCTION "public"."auto_provision_workspace_organization"("p_user_id"
 
 CREATE OR REPLACE FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   user_email_val text;
@@ -1580,6 +1623,54 @@ ALTER FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid") OW
 
 COMMENT ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid") IS 'Backfills missing profile and organization data for a user. Used to fix users created before the auth.users trigger was in place.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  run uuid;
+BEGIN
+  IF NOT public.is_org_admin(p_actor,p_org) THEN RETURN NULL; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor::text, 18));
+  IF EXISTS (SELECT FROM public.workspace_directory_runs WHERE actor=p_actor AND started_at>now()-interval '30 seconds')
+    THEN RETURN NULL; END IF;
+  INSERT INTO public.workspace_directory_runs AS r (organization_id,actor,domain,credential_id)
+    SELECT p_org,p_actor,lower(c.domain),c.id FROM public.google_workspace_credentials c WHERE c.organization_id=p_org
+    ON CONFLICT (organization_id) DO UPDATE SET
+      run_id=excluded.run_id,actor=excluded.actor,started_at=excluded.started_at,domain=excluded.domain,
+      credential_id=excluded.credential_id,completed_at=NULL
+    WHERE r.completed_at IS NOT NULL OR r.started_at<now()-interval '120 seconds'
+    RETURNING run_id INTO run;
+  RETURN run;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  actor uuid;
+BEGIN
+  SELECT user_id INTO actor FROM public.quickbooks_oauth_sessions
+  WHERE id=p_consent AND organization_id=p_org AND used_at IS NOT NULL AND expires_at > clock_timestamp()
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM 1 FROM public.organization_members WHERE organization_id=p_org AND user_id=actor AND status='active' FOR SHARE;
+  IF NOT FOUND OR public.can_user_manage_quickbooks(actor,p_org) IS NOT TRUE THEN RETURN false; END IF;
+  DELETE FROM public.quickbooks_oauth_sessions WHERE id=p_consent;
+  RETURN public.save_quickbooks_pair(p_org,p_realm,NULL,p_access,p_refresh,p_access_until,p_refresh_until,p_scopes);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."broadcast_notification"() RETURNS "trigger"
@@ -1945,7 +2036,7 @@ COMMENT ON FUNCTION "public"."bulk_set_pm_template_rules"("p_organization_id" "u
 
 CREATE OR REPLACE FUNCTION "public"."calculate_billable_members"("org_id" "uuid") RETURNS integer
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT COUNT(*)::INTEGER
   FROM public.organization_members om
@@ -1961,7 +2052,7 @@ ALTER FUNCTION "public"."calculate_billable_members"("org_id" "uuid") OWNER TO "
 
 CREATE OR REPLACE FUNCTION "public"."calculate_organization_billing"("org_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $_$
 DECLARE
   active_users INTEGER;
@@ -2034,7 +2125,7 @@ COMMENT ON FUNCTION "public"."can_access_inventory"("p_organization_id" "uuid", 
 
 CREATE OR REPLACE FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2187,7 +2278,7 @@ COMMENT ON FUNCTION "public"."can_manage_inventory"("p_organization_id" "uuid", 
 
 CREATE OR REPLACE FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -2232,7 +2323,7 @@ ALTER FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invi
 
 CREATE OR REPLACE FUNCTION "public"."can_manage_invitation_optimized"("user_uuid" "uuid", "invitation_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -2277,7 +2368,7 @@ ALTER FUNCTION "public"."can_manage_invitation_optimized"("user_uuid" "uuid", "i
 
 CREATE OR REPLACE FUNCTION "public"."can_manage_invitation_safe"("user_uuid" "uuid", "invitation_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   org_id uuid;
@@ -2338,7 +2429,7 @@ ALTER FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organiz
 
 CREATE OR REPLACE FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_role TEXT;
@@ -2382,7 +2473,7 @@ COMMENT ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p
 
 CREATE OR REPLACE FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_transfer RECORD;
@@ -2466,7 +2557,7 @@ COMMENT ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid")
 
 CREATE OR REPLACE FUNCTION "public"."check_admin_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -2492,7 +2583,7 @@ ALTER FUNCTION "public"."check_admin_bypass_fixed"("user_uuid" "uuid", "org_id" 
 
 CREATE OR REPLACE FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   result boolean := false;
@@ -2512,7 +2603,7 @@ ALTER FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_i
 
 CREATE OR REPLACE FUNCTION "public"."check_admin_with_context"("user_uuid" "uuid", "org_id" "uuid", "bypass_context" "text" DEFAULT NULL::"text") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   result boolean := false;
@@ -2555,7 +2646,7 @@ ALTER FUNCTION "public"."check_admin_with_context"("user_uuid" "uuid", "org_id" 
 
 CREATE OR REPLACE FUNCTION "public"."check_email_exists_in_auth"("p_email" "text") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   email_exists boolean := false;
@@ -2618,9 +2709,67 @@ COMMENT ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_or
 
 
 
+CREATE OR REPLACE FUNCTION "public"."check_linked_organization"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  template uuid;
+  parent_org uuid;
+BEGIN
+  -- Keep the column-addressable FK joins used by shipped PostgREST clients.
+  IF TG_TABLE_NAME = 'work_orders' THEN
+    IF NOT EXISTS (SELECT FROM public.equipment e WHERE e.id = NEW.equipment_id
+                   AND e.organization_id = NEW.organization_id) THEN
+      RAISE EXCEPTION 'Equipment must belong to the work order organization' USING ERRCODE = '42501';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'work_order_equipment' THEN
+    IF NOT EXISTS (
+      SELECT FROM public.equipment e JOIN public.work_orders w USING (organization_id)
+      WHERE e.id = NEW.equipment_id AND w.id = NEW.work_order_id
+    ) THEN
+      RAISE EXCEPTION 'Linked equipment must belong to the work order organization' USING ERRCODE = '23514';
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('equipment', 'preventative_maintenance') THEN
+    IF TG_TABLE_NAME = 'equipment' THEN
+      IF NEW.team_id IS NOT NULL AND NOT EXISTS (
+        SELECT FROM public.teams t WHERE t.id = NEW.team_id AND t.organization_id = NEW.organization_id
+      ) THEN
+        RAISE EXCEPTION 'Team must belong to the equipment organization' USING ERRCODE = '23514';
+      END IF;
+      template := NEW.default_pm_template_id;
+    ELSE
+      template := NEW.template_id;
+    END IF;
+    IF template IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.pm_checklist_templates t WHERE t.id = template
+        AND (t.organization_id IS NULL OR t.organization_id = NEW.organization_id)
+    ) THEN
+      RAISE EXCEPTION 'Template must be shared or belong to this organization' USING ERRCODE = '23514';
+    END IF;
+  ELSIF NEW.inventory_item_id IS NOT NULL THEN
+    IF TG_TABLE_NAME = 'equipment_part_compatibility' THEN
+      SELECT e.organization_id INTO parent_org FROM public.equipment e WHERE e.id = NEW.equipment_id;
+    ELSE
+      SELECT w.organization_id INTO parent_org FROM public.work_orders w WHERE w.id = NEW.work_order_id;
+    END IF;
+    IF NOT EXISTS (
+      SELECT FROM public.inventory_items i WHERE i.id = NEW.inventory_item_id AND i.organization_id = parent_org
+    ) THEN
+      RAISE EXCEPTION 'Part must belong to the parent organization' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."check_linked_organization"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."check_member_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -2645,7 +2794,7 @@ ALTER FUNCTION "public"."check_member_bypass_fixed"("user_uuid" "uuid", "org_id"
 
 CREATE OR REPLACE FUNCTION "public"."check_org_access_direct"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2662,7 +2811,7 @@ ALTER FUNCTION "public"."check_org_access_direct"("user_uuid" "uuid", "org_id" "
 
 CREATE OR REPLACE FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2679,7 +2828,7 @@ ALTER FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "
 
 CREATE OR REPLACE FUNCTION "public"."check_org_admin_secure"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2740,7 +2889,7 @@ COMMENT ON FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_b
 
 CREATE OR REPLACE FUNCTION "public"."check_team_access_secure"("user_uuid" "uuid", "team_uuid" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2756,7 +2905,7 @@ ALTER FUNCTION "public"."check_team_access_secure"("user_uuid" "uuid", "team_uui
 
 CREATE OR REPLACE FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "team_uuid" "uuid", "required_role" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -2769,6 +2918,85 @@ $$;
 
 
 ALTER FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "team_uuid" "uuid", "required_role" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  c public.quickbooks_credentials%ROWTYPE;
+  pair jsonb;
+  claim uuid;
+BEGIN
+  SELECT * INTO c FROM public.quickbooks_credentials
+    WHERE id=p_id AND organization_id=p_org AND realm_id=p_realm FOR UPDATE;
+  IF NOT FOUND OR c.refresh_token_expires_at <= now() THEN
+    RETURN jsonb_build_object('state','reconnect');
+  END IF;
+  IF c.refresh_claim IS NOT NULL THEN
+    IF c.claimed_until > clock_timestamp() THEN RETURN jsonb_build_object('state','busy'); END IF;
+    UPDATE public.quickbooks_credentials SET access_token_expires_at=now(), refresh_token_expires_at=now() WHERE id=p_id;
+    RETURN jsonb_build_object('state','reconnect');
+  END IF;
+  SELECT s.decrypted_secret::jsonb INTO pair FROM vault.decrypted_secrets s WHERE s.id=c.secret_id;
+  IF pair->>'version' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'Unsupported credential version'; END IF;
+  IF c.access_token_expires_at > now() + make_interval(mins=>least(15,greatest(5,p_window))) THEN
+    RETURN jsonb_build_object('state','ready','access',pair->>'access','expires',c.access_token_expires_at);
+  END IF;
+  claim := gen_random_uuid();
+  UPDATE public.quickbooks_credentials SET refresh_claim=claim, claimed_until=clock_timestamp()+interval '2 minutes'
+  WHERE id=p_id;
+  RETURN jsonb_build_object('state','refresh','claim',claim,'refresh',pair->>'refresh');
+END;
+$$;
+
+
+ALTER FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  invite public.organization_invitations%ROWTYPE;
+  prior public.invitation_deliveries%ROWTYPE;
+  target bytea;
+  delivery uuid;
+BEGIN
+  SELECT * INTO invite FROM public.organization_invitations WHERE id=p_id AND organization_id=p_org
+    AND status='pending' AND expires_at>clock_timestamp() AND accepted_at IS NULL FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (SELECT FROM public.organization_members WHERE organization_id=p_org
+    AND user_id=p_actor AND status='active' AND role IN ('owner','admin')) THEN RETURN NULL; END IF;
+  target := sha256(convert_to(lower(btrim(invite.email)), 'UTF8'));
+  SELECT * INTO prior FROM public.invitation_deliveries WHERE invitation_id=p_id AND revision=invite.updated_at;
+  IF prior.sent_at IS NOT NULL THEN RETURN jsonb_build_object('state','sent'); END IF;
+  IF prior.started_at>clock_timestamp()-interval '30 seconds' THEN RETURN jsonb_build_object('state','busy'); END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text, 31));
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor::text, 32));
+  PERFORM pg_advisory_xact_lock(hashtextextended(encode(target,'hex'), 33));
+  IF (SELECT count(*) FROM public.invitation_deliveries WHERE actor=p_actor AND started_at>now()-interval '1 hour') >= 60
+    OR (SELECT count(*) FROM public.invitation_deliveries WHERE organization_id=p_org AND started_at>now()-interval '1 hour') >= 200
+    OR (SELECT count(*) FROM public.invitation_deliveries WHERE recipient=target AND started_at>now()-interval '1 hour') >= 5
+    THEN RETURN jsonb_build_object('state','limited'); END IF;
+
+  INSERT INTO public.invitation_deliveries(invitation_id,revision,organization_id,actor,recipient)
+    VALUES(p_id,invite.updated_at,p_org,p_actor,target)
+    ON CONFLICT(invitation_id,revision) DO UPDATE SET started_at=now()
+    RETURNING id INTO delivery;
+  RETURN (SELECT jsonb_build_object(
+    'state','claimed','deliveryId',delivery,'email',lower(btrim(invite.email)),
+    'role',invite.role,'message',invite.message,'token',invite.invitation_token,
+    'organizationName',o.name,'logo',o.logo,'inviterName',coalesce(pr.name,'Team member'))
+    FROM public.organizations o LEFT JOIN public.profiles pr ON pr.id=invite.invited_by
+    WHERE o.id=p_org);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") RETURNS integer
@@ -3052,7 +3280,7 @@ COMMENT ON FUNCTION "public"."cleanup_expired_invitations"() IS 'Deletes expired
 
 CREATE OR REPLACE FUNCTION "public"."cleanup_expired_quickbooks_oauth_sessions"() RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   deleted_count INTEGER;
@@ -3100,7 +3328,7 @@ ALTER FUNCTION "public"."cleanup_expired_support_access"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."cleanup_inventory_grants_on_member_removal"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   DELETE FROM public.parts_consumers
@@ -3145,7 +3373,7 @@ COMMENT ON FUNCTION "public"."cleanup_old_departure_queue"() IS 'Removes complet
 
 CREATE OR REPLACE FUNCTION "public"."cleanup_old_export_logs"() RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_deleted_count INTEGER;
@@ -3225,7 +3453,7 @@ ALTER FUNCTION "public"."clear_provisioned_member_team_role"() OWNER TO "postgre
 
 CREATE OR REPLACE FUNCTION "public"."clear_rls_context"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   PERFORM set_config('app.rls_context', '', true);
@@ -3269,6 +3497,20 @@ ALTER FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid"
 
 COMMENT ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") IS 'Marks product onboarding complete for the current user in the given organization. Idempotent.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  UPDATE public.quickbooks_oauth_sessions s SET used_at=clock_timestamp()
+  WHERE s.session_token=p_session_token AND s.nonce=p_nonce AND s.used_at IS NULL
+    AND s.expires_at > clock_timestamp() AND public.can_user_manage_quickbooks(s.user_id,s.organization_id)
+  RETURNING s.id, s.organization_id, s.user_id, s.nonce, s.redirect_url, s.origin_url, true;
+$$;
+
+
+ALTER FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
@@ -3494,7 +3736,7 @@ COMMENT ON FUNCTION "public"."count_equipment_matching_rules"("p_organization_id
 
 CREATE OR REPLACE FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid" DEFAULT NULL::"uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_user_id uuid;
@@ -3560,7 +3802,7 @@ COMMENT ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organiza
 
 CREATE OR REPLACE FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text" DEFAULT NULL::"text", "p_assignee_id" "uuid" DEFAULT NULL::"uuid", "p_due_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_completed_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_has_pm" boolean DEFAULT false, "p_pm_status" "text" DEFAULT 'pending'::"text", "p_pm_completion_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_pm_notes" "text" DEFAULT NULL::"text", "p_pm_checklist_data" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
     work_order_id UUID;
@@ -3867,7 +4109,7 @@ ALTER FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_i
 
 CREATE OR REPLACE FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -3936,7 +4178,7 @@ ALTER FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "
 
 CREATE OR REPLACE FUNCTION "public"."create_invitation_bypass"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   invitation_id uuid;
@@ -3983,7 +4225,7 @@ ALTER FUNCTION "public"."create_invitation_bypass"("p_organization_id" "uuid", "
 
 CREATE OR REPLACE FUNCTION "public"."create_invitation_bypass_optimized"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -4051,7 +4293,7 @@ ALTER FUNCTION "public"."create_invitation_bypass_optimized"("p_organization_id"
 
 CREATE OR REPLACE FUNCTION "public"."create_invitation_with_context"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   invitation_id uuid;
@@ -4228,7 +4470,7 @@ ALTER FUNCTION "public"."create_manual_external_customer_contact"("p_organizatio
 
 CREATE OR REPLACE FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean DEFAULT true) RETURNS TABLE("settings_id" "uuid", "raw_token" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_new_token text;
@@ -4297,7 +4539,7 @@ ALTER FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id"
 
 CREATE OR REPLACE FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") RETURNS TABLE("quick_form_id" "uuid", "raw_token" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_new_token text;
@@ -4358,7 +4600,7 @@ ALTER FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name"
 
 CREATE OR REPLACE FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -4509,7 +4751,7 @@ COMMENT ON FUNCTION "public"."create_work_order_notifications"("work_order_uuid"
 
 CREATE OR REPLACE FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") RETURNS TABLE("organization_id" "uuid", "domain" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id uuid;
@@ -4809,7 +5051,7 @@ ALTER FUNCTION "public"."delete_manual_external_customer_contact"("p_organizatio
 
 CREATE OR REPLACE FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_org_id uuid;
@@ -4897,7 +5139,7 @@ ALTER FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uu
 
 CREATE OR REPLACE FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean DEFAULT false) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id UUID;
@@ -5384,7 +5626,7 @@ COMMENT ON FUNCTION "public"."disconnect_google_workspace_internal"("p_organizat
 
 CREATE OR REPLACE FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text" DEFAULT NULL::"text") RETURNS TABLE("success" boolean, "message" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -5764,7 +6006,7 @@ COMMENT ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") 
 
 CREATE OR REPLACE FUNCTION "public"."expire_old_invitations"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Check if we're already inside this trigger to prevent recursion
@@ -5998,6 +6240,47 @@ ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid"
 
 COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") IS 'Exports authorized work orders. Queued exports recheck the request owner and current custody.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  r public.workspace_directory_runs%ROWTYPE;
+  stamp timestamptz := clock_timestamp();
+  result jsonb;
+BEGIN
+  SELECT * INTO r FROM public.workspace_directory_runs
+    WHERE run_id=p_run AND actor=p_actor AND organization_id=p_org AND domain=lower(p_domain)
+      AND completed_at IS NULL AND started_at>clock_timestamp()-interval '120 seconds' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Inactive directory run'; END IF;
+  PERFORM 1 FROM public.organization_members WHERE user_id=p_actor AND organization_id=p_org
+    AND role IN ('owner','admin') AND status='active' FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Directory permission changed'; END IF;
+  PERFORM 1 FROM public.google_workspace_credentials WHERE id=r.credential_id
+    AND organization_id=p_org AND lower(domain)=r.domain FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Directory domain changed'; END IF;
+  IF p_users IS NULL OR jsonb_array_length(p_users) NOT BETWEEN 1 AND 10000 OR
+    EXISTS (SELECT FROM jsonb_array_elements(p_users) u WHERE
+      nullif(u->>'id','') IS NULL OR lower(split_part(u->>'primaryEmail','@',2)) IS DISTINCT FROM r.domain)
+    THEN RAISE EXCEPTION 'Invalid directory snapshot'; END IF;
+  INSERT INTO public.google_workspace_directory_users
+    (organization_id,google_user_id,primary_email,full_name,given_name,family_name,suspended,org_unit_path,last_synced_at,updated_at)
+  SELECT p_org,u->>'id',u->>'primaryEmail',u#>>'{name,fullName}',u#>>'{name,givenName}',u#>>'{name,familyName}',
+    coalesce((u->>'suspended')::boolean,false),u->>'orgUnitPath',stamp,stamp
+  FROM jsonb_array_elements(p_users) u
+  ON CONFLICT (organization_id,google_user_id) DO UPDATE SET primary_email=excluded.primary_email,
+    full_name=excluded.full_name,given_name=excluded.given_name,family_name=excluded.family_name,
+    suspended=excluded.suspended,org_unit_path=excluded.org_unit_path,last_synced_at=stamp,updated_at=stamp;
+  result := public.reconcile_google_workspace_directory(p_org,stamp);
+  UPDATE public.workspace_directory_runs SET completed_at=clock_timestamp() WHERE run_id=p_run;
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."fulfill_dsr_deletion"("p_dsr_request_id" "uuid", "p_admin_user_id" "uuid") RETURNS "jsonb"
@@ -6323,7 +6606,7 @@ COMMENT ON FUNCTION "public"."get_alternates_for_part_number"("p_organization_id
 
 CREATE OR REPLACE FUNCTION "public"."get_audit_actor_info"() RETURNS TABLE("actor_id" "uuid", "actor_name" "text", "actor_email" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -6581,7 +6864,7 @@ ALTER FUNCTION "public"."get_current_billing_period"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."get_current_user_id"() RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT auth.uid();
 $$;
@@ -7029,7 +7312,7 @@ COMMENT ON FUNCTION "public"."get_equipment_for_inventory_item_rules"("p_organiz
 
 CREATE OR REPLACE FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_last_pm              record;
@@ -7128,42 +7411,18 @@ CREATE OR REPLACE FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") R
     SET "search_path" TO ''
     AS $$
 DECLARE
-  v_user_id uuid := (SELECT auth.uid());
-  v_row public.export_request_log%ROWTYPE;
+  actor uuid := auth.uid();
+  job public.export_request_log%ROWTYPE;
 BEGIN
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required'
-      USING ERRCODE = '42501';
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
+  SELECT * INTO job FROM public.export_request_log WHERE id=p_job_id AND user_id=actor;
+  IF NOT FOUND OR NOT public.is_org_member(actor,job.organization_id) THEN
+    RETURN jsonb_build_object('success',false,'code','not_found');
   END IF;
-
-  SELECT * INTO v_row
-  FROM public.export_request_log
-  WHERE id = p_job_id;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'code', 'not_found');
-  END IF;
-
-  IF v_row.user_id <> v_user_id
-     AND NOT public.is_org_admin(v_user_id, v_row.organization_id) THEN
-    RAISE EXCEPTION 'Access denied'
-      USING ERRCODE = '42501';
-  END IF;
-
   RETURN jsonb_build_object(
-    'success', true,
-    'jobId', v_row.id,
-    'status', v_row.status,
-    'reportType', v_row.report_type,
-    'rowCount', v_row.row_count,
-    'resultUrl', v_row.result_url,
-    'resultStoragePath', v_row.result_storage_path,
-    'errorMessage', v_row.error_message,
-    'requestedAt', v_row.requested_at,
-    'startedAt', v_row.started_at,
-    'completedAt', v_row.completed_at,
-    'jobMode', v_row.job_mode,
-    'delivery', v_row.delivery
+    'success',true,'jobId',job.id,'status',job.status,'reportType',job.report_type,
+    'rowCount',job.row_count,'errorMessage',job.error_message,'requestedAt',job.requested_at,
+    'startedAt',job.started_at,'completedAt',job.completed_at,'jobMode',job.job_mode,'delivery',job.delivery
   );
 END;
 $$;
@@ -7241,7 +7500,7 @@ COMMENT ON FUNCTION "public"."get_global_pm_template_names"() IS 'Returns names 
 
 CREATE OR REPLACE FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "domain" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "scopes" "text", "connected_email" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id uuid;
@@ -7380,7 +7639,7 @@ COMMENT ON FUNCTION "public"."get_inventory_list_metadata"("p_organization_id" "
 
 CREATE OR REPLACE FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "email" "text", "role" "text", "status" "text", "expires_at" timestamp with time zone, "message" "text", "invited_by_name" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   invitation_email text;
@@ -7443,7 +7702,7 @@ COMMENT ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") 
 
 CREATE OR REPLACE FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -7492,7 +7751,7 @@ ALTER FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "u
 
 CREATE OR REPLACE FUNCTION "public"."get_invitations_bypass_optimized"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -7643,7 +7902,7 @@ COMMENT ON FUNCTION "public"."get_matching_pm_templates"("p_organization_id" "uu
 
 CREATE OR REPLACE FUNCTION "public"."get_member_profiles_secure"("org_id" "uuid") RETURNS TABLE("id" "uuid", "name" "text", "email" "text", "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "email_private" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Check if user is a member of the organization
@@ -7680,7 +7939,7 @@ ALTER FUNCTION "public"."get_member_profiles_secure"("org_id" "uuid") OWNER TO "
 
 CREATE OR REPLACE FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   IF auth.uid() IS NULL THEN
@@ -7711,7 +7970,7 @@ ALTER FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uui
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id UUID;
@@ -7787,7 +8046,7 @@ COMMENT ON FUNCTION "public"."get_organization_deletion_stats"("p_organization_i
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_exemptions"("org_id" "uuid") RETURNS TABLE("exemption_type" "text", "exemption_value" integer, "reason" "text", "expires_at" timestamp with time zone)
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT 
     be.exemption_type,
@@ -7806,7 +8065,7 @@ ALTER FUNCTION "public"."get_organization_exemptions"("org_id" "uuid") OWNER TO 
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_member_profile"("member_user_id" "uuid") RETURNS TABLE("id" "uuid", "name" "text", "email" "text", "email_private" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone)
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT 
     p.id,
@@ -7845,7 +8104,7 @@ COMMENT ON FUNCTION "public"."get_organization_member_profile"("member_user_id" 
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_premium_features"("org_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   result jsonb;
@@ -7879,7 +8138,7 @@ ALTER FUNCTION "public"."get_organization_premium_features"("org_id" "uuid") OWN
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_slot_availability"("org_id" "uuid") RETURNS TABLE("total_purchased" integer, "used_slots" integer, "available_slots" integer, "current_period_start" timestamp with time zone, "current_period_end" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   active_slot_record RECORD;
@@ -7920,7 +8179,7 @@ ALTER FUNCTION "public"."get_organization_slot_availability"("org_id" "uuid") OW
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_slot_availability_with_exemptions"("org_id" "uuid") RETURNS TABLE("total_purchased" integer, "used_slots" integer, "available_slots" integer, "exempted_slots" integer, "current_period_start" timestamp with time zone, "current_period_end" timestamp with time zone)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   active_slot_record RECORD;
@@ -7999,7 +8258,7 @@ COMMENT ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") IS '
 
 CREATE OR REPLACE FUNCTION "public"."get_pending_transfer_requests"() RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "from_user_id" "uuid", "from_user_name" "text", "to_user_id" "uuid", "to_user_name" "text", "transfer_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id UUID;
@@ -8037,7 +8296,7 @@ COMMENT ON FUNCTION "public"."get_pending_transfer_requests"() IS 'Get all pendi
 
 CREATE OR REPLACE FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() RETURNS TABLE("id" "uuid", "workspace_org_id" "uuid", "workspace_org_name" "text", "requested_by_user_id" "uuid", "requested_by_name" "text", "requested_for_user_id" "uuid", "requested_for_name" "text", "request_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id uuid;
@@ -8075,7 +8334,7 @@ COMMENT ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"
 
 CREATE OR REPLACE FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id uuid;
@@ -8226,7 +8485,7 @@ COMMENT ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id"
 
 CREATE OR REPLACE FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "realm_id" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "refresh_token_expires_at" timestamp with time zone, "is_access_token_valid" boolean, "is_refresh_token_valid" boolean, "scopes" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -8325,7 +8584,7 @@ COMMENT ON FUNCTION "public"."get_support_access_status"("p_organization_id" "uu
 
 CREATE OR REPLACE FUNCTION "public"."get_system_user_id"() RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
 DECLARE
@@ -8365,7 +8624,7 @@ ALTER FUNCTION "public"."get_system_user_id"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Use the fixed bypass function
@@ -8400,7 +8659,7 @@ ALTER FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id"
 
 CREATE OR REPLACE FUNCTION "public"."get_user_managed_teams"("user_uuid" "uuid") RETURNS TABLE("team_id" "uuid", "team_name" "text", "organization_id" "uuid", "is_only_manager" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   RETURN QUERY
@@ -8427,7 +8686,7 @@ ALTER FUNCTION "public"."get_user_managed_teams"("user_uuid" "uuid") OWNER TO "p
 
 CREATE OR REPLACE FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT role
   FROM organization_members
@@ -8443,7 +8702,7 @@ ALTER FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_org_role_secure"("user_uuid" "uuid", "org_id" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT role
   FROM public.organization_members
@@ -8459,7 +8718,7 @@ ALTER FUNCTION "public"."get_user_org_role_secure"("user_uuid" "uuid", "org_id" 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_organization_membership"("user_uuid" "uuid") RETURNS TABLE("organization_id" "uuid", "role" "text", "status" "text")
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT om.organization_id, om.role, om.status
   FROM public.organization_members om
@@ -8473,7 +8732,7 @@ ALTER FUNCTION "public"."get_user_organization_membership"("user_uuid" "uuid") O
 
 CREATE OR REPLACE FUNCTION "public"."get_user_organizations"("user_uuid" "uuid") RETURNS TABLE("organization_id" "uuid")
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT om.organization_id
   FROM organization_members om
@@ -8487,7 +8746,7 @@ ALTER FUNCTION "public"."get_user_organizations"("user_uuid" "uuid") OWNER TO "p
 
 CREATE OR REPLACE FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -8512,7 +8771,7 @@ COMMENT ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id
 
 CREATE OR REPLACE FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("team_id" "uuid", "team_name" "text", "role" "text", "joined_date" timestamp with time zone)
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT tm.team_id, t.name as team_name, tm.role::text, tm.joined_date
   FROM public.team_members tm
@@ -8813,6 +9072,26 @@ COMMENT ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  result jsonb;
+BEGIN
+  IF coalesce(length(btrim(p_reason)),0) NOT BETWEEN 3 AND 240 THEN RAISE EXCEPTION 'Reason required'; END IF;
+  result := public.grant_support_access(p_organization_id,p_granted_by,p_operator_ids,p_duration_hours,p_source,p_ticket_ref);
+  INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,operator_ids,event,reason)
+  VALUES ((result->>'grant_id')::uuid,p_organization_id,p_granted_by,p_operator_ids,
+    CASE WHEN (result->>'extended')::boolean THEN 'extend' ELSE 'grant' END,btrim(p_reason));
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."guard_support_invitations"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -8867,7 +9146,7 @@ ALTER FUNCTION "public"."guard_support_memberships"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."handle_invitation_account_creation"("p_invitation_id" "uuid", "p_user_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   invitation_record RECORD;
@@ -8934,7 +9213,7 @@ ALTER FUNCTION "public"."handle_invitation_account_creation"("p_invitation_id" "
 
 CREATE OR REPLACE FUNCTION "public"."handle_membership_billing_update"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Update billing metrics for the affected organization
@@ -9183,7 +9462,7 @@ COMMENT ON FUNCTION "public"."handle_new_user"() IS 'Trigger for new user regist
 
 CREATE OR REPLACE FUNCTION "public"."handle_team_deletion"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Set team_id to null for all equipment assigned to the deleted team
@@ -9201,7 +9480,7 @@ ALTER FUNCTION "public"."handle_team_deletion"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."handle_team_manager_removal"("user_uuid" "uuid", "org_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   team_record RECORD;
@@ -9259,7 +9538,7 @@ ALTER FUNCTION "public"."handle_team_manager_removal"("user_uuid" "uuid", "org_i
 
 CREATE OR REPLACE FUNCTION "public"."handle_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -9338,7 +9617,7 @@ ALTER FUNCTION "public"."import_shop_rows"("p_org" "uuid", "p_kind" "text", "p_r
 
 CREATE OR REPLACE FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_from_user_id UUID;
@@ -9626,7 +9905,7 @@ ALTER FUNCTION "public"."is_equipment_team_manager"("p_user_id" "uuid", "p_equip
 
 CREATE OR REPLACE FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
   SELECT EXISTS (
@@ -9649,7 +9928,7 @@ COMMENT ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid")
 
 CREATE OR REPLACE FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
   SELECT EXISTS (
@@ -9671,7 +9950,7 @@ COMMENT ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid"
 
 CREATE OR REPLACE FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     SET "row_security" TO 'off'
     AS $$
   SELECT EXISTS (
@@ -9694,7 +9973,7 @@ COMMENT ON FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org
 
 CREATE OR REPLACE FUNCTION "public"."is_organization_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -9716,7 +9995,7 @@ COMMENT ON FUNCTION "public"."is_organization_admin"("user_uuid" "uuid", "org_id
 
 CREATE OR REPLACE FUNCTION "public"."is_organization_member"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -9796,7 +10075,7 @@ ALTER FUNCTION "public"."is_team_viewer_or_requestor"("p_user_id" "uuid", "p_tea
 
 CREATE OR REPLACE FUNCTION "public"."is_user_google_oauth_verified"("p_user_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   has_google_identity boolean := false;
@@ -9823,7 +10102,7 @@ COMMENT ON FUNCTION "public"."is_user_google_oauth_verified"("p_user_id" "uuid")
 
 CREATE OR REPLACE FUNCTION "public"."is_valid_work_order_assignee"("p_equipment_id" "uuid", "p_organization_id" "uuid", "p_assignee_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_team_id UUID;
@@ -9911,6 +10190,22 @@ $$;
 ALTER FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."keep_record_organization"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+    RAISE EXCEPTION 'Organization cannot be changed on an existing record' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."keep_record_organization"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."latest_scans_for_equipment_ids"("p_organization_id" "uuid", "p_equipment_ids" "uuid"[]) RETURNS TABLE("equipment_id" "uuid", "location" "text", "scanned_at" timestamp with time zone)
     LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
@@ -9937,7 +10232,7 @@ COMMENT ON FUNCTION "public"."latest_scans_for_equipment_ids"("p_organization_id
 
 CREATE OR REPLACE FUNCTION "public"."leave_organization"("p_organization_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id UUID;
@@ -10117,7 +10412,7 @@ COMMENT ON FUNCTION "public"."leave_organization"("p_organization_id" "uuid") IS
 
 CREATE OR REPLACE FUNCTION "public"."leave_organization_safely"("org_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   user_role TEXT;
@@ -10199,7 +10494,7 @@ COMMENT ON FUNCTION "public"."list_active_stripe_subscriptions"() IS 'Returns ac
 
 CREATE OR REPLACE FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[] DEFAULT NULL::"uuid"[]) RETURNS "uuid"[]
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   IF auth.uid() IS NULL THEN
@@ -10282,7 +10577,7 @@ COMMENT ON FUNCTION "public"."list_pm_templates"("org_id" "uuid") IS 'Lists PM t
 
 CREATE OR REPLACE FUNCTION "public"."log_audit_entry"("p_organization_id" "uuid", "p_entity_type" "text", "p_entity_id" "uuid", "p_entity_name" "text", "p_action" "text", "p_changes" "jsonb", "p_metadata" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_actor RECORD;
@@ -10555,7 +10850,7 @@ ALTER FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid",
 
 CREATE OR REPLACE FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text" DEFAULT NULL::"text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Log to a simple table for monitoring (create if not exists)
@@ -10591,7 +10886,7 @@ ALTER FUNCTION "public"."log_invitation_performance"("function_name" "text", "ex
 
 CREATE OR REPLACE FUNCTION "public"."log_invoice_export_audit"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_action" "text", "p_quickbooks_invoice_id" "text", "p_quickbooks_invoice_number" "text", "p_realm_id" "text", "p_ip_address" "text" DEFAULT NULL::"text", "p_actor_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_actor RECORD;
@@ -10727,7 +11022,7 @@ COMMENT ON FUNCTION "public"."log_invoice_export_audit"("p_organization_id" "uui
 
 CREATE OR REPLACE FUNCTION "public"."log_pm_status_change"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Only log if status actually changed and it's not a revert operation
@@ -11002,7 +11297,7 @@ ALTER FUNCTION "public"."manage_service_tag"("p_equipment" "uuid", "p_org" "uuid
 
 CREATE OR REPLACE FUNCTION "public"."migrate_personal_org_to_workspace_for_user"("p_workspace_org_id" "uuid", "p_user_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_workspace_org_name text;
@@ -11379,7 +11674,7 @@ COMMENT ON FUNCTION "public"."migrate_personal_org_to_workspace_for_user"("p_wor
 
 CREATE OR REPLACE FUNCTION "public"."migrate_personal_orgs_to_workspace"("p_workspace_org_id" "uuid", "p_domain" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_domain text;
@@ -12545,7 +12840,7 @@ COMMENT ON FUNCTION "public"."prepare_account_deletion"("p_user_id" "uuid", "p_d
 
 CREATE OR REPLACE FUNCTION "public"."preserve_user_attribution"("user_uuid" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   user_name TEXT;
@@ -12873,7 +13168,7 @@ COMMENT ON FUNCTION "public"."preview_account_deletion"("p_user_id" "uuid") IS '
 
 CREATE OR REPLACE FUNCTION "public"."process_all_pending_departures"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_queue_record RECORD;
@@ -12910,7 +13205,7 @@ COMMENT ON FUNCTION "public"."process_all_pending_departures"() IS 'Process all 
 
 CREATE OR REPLACE FUNCTION "public"."process_departure_batch"("p_queue_id" "uuid", "p_batch_size" integer DEFAULT 1000) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_queue RECORD;
@@ -13383,6 +13678,36 @@ $$;
 ALTER FUNCTION "public"."record_equipment_status_change"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."record_support_event"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_TABLE_NAME='organization_support_grants' THEN
+    IF OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL THEN
+      INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,event)
+      VALUES(NEW.id,NEW.organization_id,NEW.revoked_by,
+        CASE WHEN NEW.revoked_at=NEW.expires_at THEN 'expire' ELSE 'revoke' END);
+    END IF;
+  ELSIF TG_OP='INSERT' THEN
+    SELECT support_grant_id INTO NEW.support_grant_id FROM public.organization_members
+    WHERE organization_id=NEW.organization_id AND user_id=NEW.user_id AND status='support';
+  ELSIF NEW.support_grant_id IS NOT NULL AND NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('completed','failed') THEN
+    IF NEW.status='completed' AND NOT public.support_grant_is_live(NEW.support_grant_id) THEN
+      RAISE EXCEPTION 'Support access expired' USING ERRCODE='42501';
+    END IF;
+    INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,event,job_id)
+    VALUES(NEW.support_grant_id,NEW.organization_id,NEW.user_id,
+      CASE WHEN NEW.status='completed' THEN 'export_completed' ELSE 'export_denied' END,NEW.id);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."record_support_event"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -13533,9 +13858,23 @@ COMMENT ON FUNCTION "public"."refresh_stripe_materialized_views"() IS 'Refreshes
 
 
 
+CREATE OR REPLACE FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  UPDATE public.quickbooks_credentials SET refresh_claim=NULL, claimed_until=NULL,
+    access_token_expires_at=CASE WHEN p_reconnect THEN now() ELSE access_token_expires_at END,
+    refresh_token_expires_at=CASE WHEN p_reconnect THEN now() ELSE refresh_token_expires_at END
+  WHERE organization_id=p_org AND realm_id=p_realm AND refresh_claim=p_claim;
+$$;
+
+
+ALTER FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."release_reserved_slot"("org_id" "uuid", "invitation_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   billing_period RECORD;
@@ -13567,7 +13906,7 @@ ALTER FUNCTION "public"."release_reserved_slot"("org_id" "uuid", "invitation_id"
 
 CREATE OR REPLACE FUNCTION "public"."remove_organization_member"("p_organization_id" "uuid", "p_user_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_current_user_id UUID;
@@ -13724,7 +14063,7 @@ COMMENT ON FUNCTION "public"."remove_organization_member"("p_organization_id" "u
 
 CREATE OR REPLACE FUNCTION "public"."remove_organization_member_safely"("user_uuid" "uuid", "org_id" "uuid", "removed_by" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   user_role TEXT;
@@ -14054,7 +14393,7 @@ ALTER FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "tex
 
 CREATE OR REPLACE FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_requester_id uuid;
@@ -14192,9 +14531,38 @@ COMMENT ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace
 
 
 
+CREATE OR REPLACE FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF p_index NOT BETWEEN 0 AND 19 OR p_rows NOT BETWEEN 1 AND 500
+    OR p_bytes NOT BETWEEN 1 AND 5242880 OR p_cells NOT BETWEEN 1 AND 64000
+    OR NOT public.is_org_admin(p_actor,p_org)
+    OR (p_team IS NOT NULL AND NOT EXISTS (SELECT FROM public.teams WHERE id=p_team AND organization_id=p_org))
+    THEN RETURN false; END IF;
+  IF p_index=0 THEN
+    INSERT INTO public.equipment_import_limits(organization_id,import_id,actor_id,team_id)
+      VALUES(p_org,p_import,p_actor,p_team) ON CONFLICT DO NOTHING;
+  END IF;
+  UPDATE public.equipment_import_limits
+    SET row_count=row_count+p_rows, byte_count=byte_count+p_bytes,
+      cell_count=cell_count+p_cells, next_chunk=next_chunk+1
+    WHERE organization_id=p_org AND import_id=p_import AND actor_id=p_actor
+      AND team_id IS NOT DISTINCT FROM p_team AND next_chunk=p_index
+      AND row_count+p_rows<=10000 AND byte_count+p_bytes<=5242880 AND cell_count+p_cells<=1000000
+      AND created_at>now()-interval '24 hours';
+  RETURN FOUND;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   slot_available BOOLEAN := FALSE;
@@ -14242,7 +14610,7 @@ ALTER FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitati
 
 CREATE OR REPLACE FUNCTION "public"."resolve_effective_pm_interval_policy"("p_equipment_id" "uuid") RETURNS TABLE("interval_value" integer, "interval_type" "text", "template_name" "text", "source" "text")
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_org_id           uuid;
@@ -14367,7 +14735,7 @@ ALTER FUNCTION "public"."resolve_effective_pm_interval_policy"("p_equipment_id" 
 
 CREATE OR REPLACE FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_row record;
@@ -14444,7 +14812,7 @@ ALTER FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text
 
 CREATE OR REPLACE FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_row record;
@@ -14501,7 +14869,7 @@ ALTER FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text",
 
 CREATE OR REPLACE FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text" DEFAULT 'admin'::"text", "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_transfer RECORD;
@@ -14693,7 +15061,7 @@ COMMENT ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uu
 
 CREATE OR REPLACE FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $_$
 DECLARE
   v_request RECORD;
@@ -14829,7 +15197,7 @@ COMMENT ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_reques
 
 CREATE OR REPLACE FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_org_id uuid;
@@ -14901,9 +15269,25 @@ $$;
 ALTER FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."retire_quickbooks_pair"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' OR OLD.secret_id IS DISTINCT FROM NEW.secret_id THEN
+    DELETE FROM vault.secrets WHERE id = OLD.secret_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."retire_quickbooks_pair"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   current_status text;
@@ -14956,7 +15340,7 @@ ALTER FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "tex
 
 CREATE OR REPLACE FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   current_status work_order_status;
@@ -15113,7 +15497,7 @@ COMMENT ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid")
 
 CREATE OR REPLACE FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_org_id uuid;
@@ -15165,7 +15549,7 @@ ALTER FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") 
 
 CREATE OR REPLACE FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions'
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_org_id uuid;
@@ -15213,6 +15597,38 @@ $$;
 
 
 ALTER FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  secret uuid;
+BEGIN
+  IF coalesce(length(p_access),0) NOT BETWEEN 1 AND 8192 OR coalesce(length(p_refresh),0) NOT BETWEEN 1 AND 8192
+    OR p_access_until IS NULL OR p_refresh_until IS NULL OR p_access_until <= now() OR p_refresh_until <= now() THEN
+    RAISE EXCEPTION 'Invalid QuickBooks response';
+  END IF;
+  IF p_claim IS NOT NULL THEN
+    PERFORM 1 FROM public.quickbooks_credentials WHERE organization_id=p_org AND realm_id=p_realm
+      AND refresh_claim=p_claim AND claimed_until > clock_timestamp() FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+  END IF;
+  secret := vault.create_secret(jsonb_build_object('version',1,'access',p_access,'refresh',p_refresh)::text);
+  INSERT INTO public.quickbooks_credentials AS c
+    (organization_id,realm_id,secret_id,access_token_expires_at,refresh_token_expires_at,scopes)
+  VALUES (p_org,p_realm,secret,p_access_until,p_refresh_until,coalesce(p_scopes,'com.intuit.quickbooks.accounting'))
+  ON CONFLICT (organization_id,realm_id) DO UPDATE SET
+    secret_id=excluded.secret_id, access_token_expires_at=excluded.access_token_expires_at,
+    refresh_token_expires_at=excluded.refresh_token_expires_at, scopes=coalesce(p_scopes,c.scopes),
+    refresh_claim=NULL, claimed_until=NULL;
+  RETURN true;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."search_shop"("p_org" "uuid", "p_query" "text") RETURNS "jsonb"
@@ -15374,7 +15790,7 @@ ALTER FUNCTION "public"."service_file"("p_org" "uuid", "p_equipment" "uuid", "p_
 
 CREATE OR REPLACE FUNCTION "public"."set_bypass_triggers"("bypass" boolean DEFAULT true) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   PERFORM set_config('app.bypass_triggers', bypass::text, true);
@@ -15424,7 +15840,7 @@ ALTER FUNCTION "public"."set_geocoded_locations_updated_at"() OWNER TO "postgres
 
 CREATE OR REPLACE FUNCTION "public"."set_rls_context"("context_name" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   PERFORM set_config('app.rls_context', context_name, true);
@@ -15553,7 +15969,7 @@ ALTER FUNCTION "public"."snapshot_account_deletion_attribution"("p_user_id" "uui
 
 CREATE OR REPLACE FUNCTION "public"."snapshot_pm_working_hours"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_hours numeric;
@@ -15661,7 +16077,7 @@ ALTER FUNCTION "public"."storage_object_path_segment_uuid"("p_object_name" "text
 
 CREATE OR REPLACE FUNCTION "public"."submit_operator_checkin_public"("p_token_hash" "text", "p_operator_field_values" "jsonb", "p_client_field_values" "jsonb", "p_equipment_field_values" "jsonb", "p_checklist_answers" "jsonb", "p_template_snapshot" "jsonb", "p_is_complete" boolean, "p_required_item_count" integer, "p_answered_required_count" integer, "p_request_fingerprint" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_settings record;
@@ -15752,7 +16168,7 @@ ALTER FUNCTION "public"."submit_operator_checkin_public"("p_token_hash" "text", 
 
 CREATE OR REPLACE FUNCTION "public"."submit_quick_form_public"("p_token_hash" "text", "p_field_values" "jsonb", "p_client_context" "jsonb", "p_form_snapshot" "jsonb", "p_request_fingerprint" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_form record;
@@ -15924,7 +16340,7 @@ ALTER FUNCTION "public"."sync_equipment_last_known_location_from_scan"() OWNER T
 
 CREATE OR REPLACE FUNCTION "public"."sync_equipment_last_maintenance_from_work_order"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_completed_date date;
@@ -16082,7 +16498,7 @@ ALTER FUNCTION "public"."synthesize_historical_timeline_events"("p_historical_st
 
 CREATE OR REPLACE FUNCTION "public"."touch_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   BEGIN
     NEW.updated_at = now();
@@ -16096,7 +16512,7 @@ ALTER FUNCTION "public"."touch_updated_at"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."trigger_departure_processing"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- Only allow service role to call this
@@ -16234,7 +16650,7 @@ COMMENT ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid",
 
 CREATE OR REPLACE FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text" DEFAULT 'manual'::"text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid", "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   current_hours numeric;
@@ -16502,7 +16918,7 @@ ALTER FUNCTION "public"."update_manual_external_customer_contact"("p_organizatio
 
 CREATE OR REPLACE FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) RETURNS TABLE("success" boolean, "message" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_user_id UUID;
@@ -16592,7 +17008,7 @@ COMMENT ON FUNCTION "public"."update_notification_settings_updated_at"() IS 'Tri
 
 CREATE OR REPLACE FUNCTION "public"."update_organization_billing_metrics"("org_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   UPDATE public.organizations 
@@ -16609,7 +17025,7 @@ ALTER FUNCTION "public"."update_organization_billing_metrics"("org_id" "uuid") O
 
 CREATE OR REPLACE FUNCTION "public"."update_organization_member_count"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -16716,7 +17132,7 @@ COMMENT ON FUNCTION "public"."update_organization_storage"() IS 'Automatically u
 
 CREATE OR REPLACE FUNCTION "public"."update_pm_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   NEW.updated_at = now();
@@ -16730,7 +17146,7 @@ ALTER FUNCTION "public"."update_pm_updated_at"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."update_quickbooks_credentials_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -16744,7 +17160,7 @@ ALTER FUNCTION "public"."update_quickbooks_credentials_updated_at"() OWNER TO "p
 
 CREATE OR REPLACE FUNCTION "public"."update_quickbooks_export_logs_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -16776,7 +17192,7 @@ COMMENT ON FUNCTION "public"."update_quickbooks_invoice_status_events_updated_at
 
 CREATE OR REPLACE FUNCTION "public"."update_quickbooks_team_customers_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -16808,7 +17224,7 @@ COMMENT ON FUNCTION "public"."update_updated_at_column"() IS 'Trigger function t
 
 CREATE OR REPLACE FUNCTION "public"."update_work_order_costs_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   NEW.updated_at = now();
@@ -16945,7 +17361,7 @@ COMMENT ON FUNCTION "public"."user_has_access"("user_uuid" "uuid") IS 'Check if 
 
 CREATE OR REPLACE FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   -- This function runs with definer rights, bypassing RLS
@@ -16966,7 +17382,7 @@ ALTER FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uu
 
 CREATE OR REPLACE FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
   RETURN EXISTS (
@@ -16985,7 +17401,7 @@ ALTER FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "u
 
 CREATE OR REPLACE FUNCTION "public"."validate_google_workspace_oauth_session"("p_session_token" "text") RETURNS TABLE("organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_session record;
@@ -17026,7 +17442,7 @@ ALTER FUNCTION "public"."validate_google_workspace_oauth_session"("p_session_tok
 
 CREATE OR REPLACE FUNCTION "public"."validate_invitation_for_account_creation"("p_invitation_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   invitation_record RECORD;
@@ -17097,6 +17513,41 @@ $$;
 ALTER FUNCTION "public"."validate_invitation_for_account_creation"("p_invitation_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."validate_maintenance_values"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'equipment' THEN
+    IF NEW.working_hours < 0 OR NEW.working_hours >= 'Infinity'::numeric THEN
+      RAISE EXCEPTION 'Invalid equipment hours' USING ERRCODE='23514';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'inventory_items' THEN
+    IF NEW.default_unit_cost NOT BETWEEN 0 AND 999999.99 THEN
+      RAISE EXCEPTION 'Invalid unit cost' USING ERRCODE='23514';
+    END IF;
+  ELSE
+    IF NEW.estimated_hours NOT BETWEEN 0 AND 10000 OR NEW.equipment_working_hours_at_creation < 0
+       OR NEW.equipment_working_hours_at_creation >= 'Infinity'::numeric THEN
+      RAISE EXCEPTION 'Invalid work order hours' USING ERRCODE='23514';
+    END IF;
+    IF NEW.is_historical AND NEW.status='completed' AND
+       (NEW.completed_date IS NULL OR NOT isfinite(NEW.completed_date) OR
+        NEW.completed_date > statement_timestamp() + interval '24 hours') THEN
+      RAISE EXCEPTION 'Invalid historical completion date' USING ERRCODE='23514';
+    END IF;
+    IF NEW.is_historical AND (TG_OP='INSERT' OR NOT OLD.is_historical) THEN
+      NEW.quickbooks_sync_excluded := true;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."validate_maintenance_values"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."validate_operator_checkin_settings_org_refs"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public'
@@ -17151,71 +17602,38 @@ $$;
 ALTER FUNCTION "public"."validate_operator_checkin_submission_org_refs"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") RETURNS TABLE("organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
+CREATE OR REPLACE FUNCTION "public"."validate_part_group_links"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO ''
     AS $$
-DECLARE
-  v_session RECORD;
+DECLARE tenant uuid;
 BEGIN
-  -- Look up session
-  SELECT 
-    s.organization_id,
-    s.user_id,
-    s.nonce,
-    s.redirect_url,
-    s.origin_url,
-    s.expires_at,
-    s.used_at
-  INTO v_session
-  FROM public.quickbooks_oauth_sessions s
-  WHERE s.session_token = p_session_token;
-
-  -- Check if session exists
-  IF v_session IS NULL THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
+  IF TG_TABLE_NAME = 'part_alternate_group_members' THEN
+    SELECT organization_id INTO tenant FROM public.part_alternate_groups WHERE id=NEW.group_id;
+    IF NEW.part_identifier_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.part_identifiers WHERE id=NEW.part_identifier_id AND organization_id=tenant
+    ) THEN
+      RAISE EXCEPTION 'Identifier must belong to the group organization' USING ERRCODE='23514';
+    END IF;
+  ELSE
+    tenant := NEW.organization_id;
   END IF;
-
-  -- Check if session is expired
-  IF v_session.expires_at < NOW() THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
+  IF NEW.inventory_item_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.inventory_items WHERE id=NEW.inventory_item_id AND organization_id=tenant
+  ) THEN
+    RAISE EXCEPTION 'Part must belong to the group organization' USING ERRCODE='23514';
   END IF;
-
-  -- Check if session was already used (prevent replay attacks)
-  IF v_session.used_at IS NOT NULL THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
-  END IF;
-
-  -- Mark session as used
-  UPDATE public.quickbooks_oauth_sessions
-  SET used_at = NOW()
-  WHERE session_token = p_session_token;
-
-  -- Return session data
-  RETURN QUERY SELECT 
-    v_session.organization_id,
-    v_session.user_id,
-    v_session.nonce,
-    v_session.redirect_url,
-    v_session.origin_url,
-    true::BOOLEAN;
+  RETURN NEW;
 END;
 $$;
 
 
-ALTER FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") OWNER TO "postgres";
-
-
-COMMENT ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") IS 'Validates and consumes an OAuth session token. Returns session data if valid, marks session as used to prevent replay attacks.';
-
+ALTER FUNCTION "public"."validate_part_group_links"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."validate_work_order_assignee"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_equipment_team_id UUID;
@@ -17292,7 +17710,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_orders" (
     "created_by" "uuid" NOT NULL,
     "created_date" timestamp with time zone DEFAULT "now"() NOT NULL,
     "due_date" timestamp with time zone,
-    "estimated_hours" integer,
+    "estimated_hours" numeric,
     "completed_date" timestamp with time zone,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "acceptance_date" timestamp with time zone,
@@ -19403,6 +19821,23 @@ COMMENT ON COLUMN "public"."equipment"."use_team_location" IS 'When true, this e
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."equipment_import_limits" (
+    "organization_id" "uuid" NOT NULL,
+    "import_id" "text" NOT NULL,
+    "actor_id" "uuid" NOT NULL,
+    "team_id" "uuid",
+    "next_chunk" integer DEFAULT 0 NOT NULL,
+    "row_count" integer DEFAULT 0 NOT NULL,
+    "byte_count" integer DEFAULT 0 NOT NULL,
+    "cell_count" integer DEFAULT 0 NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "equipment_import_limits_import_id_check" CHECK ((("length"("import_id") >= 1) AND ("length"("import_id") <= 80)))
+);
+
+
+ALTER TABLE "public"."equipment_import_limits" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."equipment_location_history" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "equipment_id" "uuid" NOT NULL,
@@ -19561,6 +19996,7 @@ CREATE TABLE IF NOT EXISTS "public"."export_request_log" (
     "started_at" timestamp with time zone,
     "request_payload" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
     "pgmq_msg_id" bigint,
+    "support_grant_id" "uuid",
     CONSTRAINT "export_request_log_delivery_check" CHECK (("delivery" = ANY (ARRAY['download'::"text", 'storage'::"text", 'google_drive'::"text"]))),
     CONSTRAINT "export_request_log_job_mode_check" CHECK (("job_mode" = ANY (ARRAY['sync'::"text", 'async'::"text"]))),
     CONSTRAINT "export_request_log_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'processing'::"text", 'completed'::"text", 'failed'::"text", 'rate_limited'::"text"])))
@@ -19779,6 +20215,21 @@ ALTER TABLE "public"."inventory_transactions" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."inventory_transactions"."user_name" IS 'Denormalized user name. Populated when user leaves organization for audit trail.';
 
+
+
+CREATE TABLE IF NOT EXISTS "public"."invitation_deliveries" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "invitation_id" "uuid" NOT NULL,
+    "revision" timestamp with time zone NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "actor" "uuid" NOT NULL,
+    "recipient" "bytea" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "sent_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."invitation_deliveries" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."invitation_performance_logs" (
@@ -20791,33 +21242,26 @@ CREATE TABLE IF NOT EXISTS "public"."quickbooks_credentials" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
     "realm_id" "text" NOT NULL,
-    "access_token" "text" NOT NULL,
-    "refresh_token" "text" NOT NULL,
     "access_token_expires_at" timestamp with time zone NOT NULL,
     "refresh_token_expires_at" timestamp with time zone NOT NULL,
     "scopes" "text" DEFAULT 'com.intuit.quickbooks.accounting'::"text" NOT NULL,
     "token_type" "text" DEFAULT 'bearer'::"text" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "secret_id" "uuid" NOT NULL,
+    "refresh_claim" "uuid",
+    "claimed_until" timestamp with time zone
 );
 
 
 ALTER TABLE "public"."quickbooks_credentials" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."quickbooks_credentials" IS 'Stores QuickBooks Online OAuth credentials per organization. Each org can connect to one or more QuickBooks companies (realms).';
+COMMENT ON TABLE "public"."quickbooks_credentials" IS 'QuickBooks connection metadata. One versioned Vault secret per organization and realm.';
 
 
 
 COMMENT ON COLUMN "public"."quickbooks_credentials"."realm_id" IS 'QuickBooks company ID (realmId) - identifies the QuickBooks company connected to this organization';
-
-
-
-COMMENT ON COLUMN "public"."quickbooks_credentials"."access_token" IS 'OAuth access token - valid for 60 minutes. Used for API requests.';
-
-
-
-COMMENT ON COLUMN "public"."quickbooks_credentials"."refresh_token" IS 'OAuth refresh token - valid for 100 days. Used to obtain new access tokens.';
 
 
 
@@ -20922,6 +21366,7 @@ CREATE TABLE IF NOT EXISTS "public"."quickbooks_invoice_status_events" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "processed_at" timestamp with time zone,
+    "delivery_key" "text",
     CONSTRAINT "quickbooks_invoice_status_events_entity_check" CHECK (("entity_name" = ANY (ARRAY['Invoice'::"text", 'Payment'::"text"]))),
     CONSTRAINT "quickbooks_invoice_status_events_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'processing'::"text", 'processed'::"text", 'error'::"text"])))
 );
@@ -21083,6 +21528,23 @@ ALTER TABLE "public"."scans" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."scans"."scanned_by_name" IS 'Denormalized scanner name. Populated when user leaves organization for audit trail.';
 
+
+
+CREATE TABLE IF NOT EXISTS "public"."support_access_events" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "grant_id" "uuid" NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "actor_id" "uuid",
+    "operator_ids" "uuid"[],
+    "reason" "text",
+    "event" "text" NOT NULL,
+    "job_id" "uuid",
+    "recorded_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "support_access_events_event_check" CHECK (("event" = ANY (ARRAY['grant'::"text", 'extend'::"text", 'revoke'::"text", 'expire'::"text", 'export_completed'::"text", 'export_denied'::"text"])))
+);
+
+
+ALTER TABLE "public"."support_access_events" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."team_members" (
@@ -21429,6 +21891,20 @@ COMMENT ON COLUMN "public"."work_order_status_history"."changed_by_name" IS 'Den
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."workspace_directory_runs" (
+    "organization_id" "uuid" NOT NULL,
+    "run_id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "actor" "uuid" NOT NULL,
+    "domain" "text" NOT NULL,
+    "credential_id" "uuid" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    "completed_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."workspace_directory_runs" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."workspace_domains" (
     "domain" "text" NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -21618,6 +22094,11 @@ ALTER TABLE ONLY "public"."dsr_requests"
 
 
 
+ALTER TABLE ONLY "public"."equipment_import_limits"
+    ADD CONSTRAINT "equipment_import_limits_pkey" PRIMARY KEY ("organization_id", "import_id");
+
+
+
 ALTER TABLE ONLY "public"."equipment_location_history"
     ADD CONSTRAINT "equipment_location_history_pkey" PRIMARY KEY ("id");
 
@@ -21705,6 +22186,16 @@ ALTER TABLE ONLY "public"."inventory_items"
 
 ALTER TABLE ONLY "public"."inventory_transactions"
     ADD CONSTRAINT "inventory_transactions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_invitation_id_revision_key" UNIQUE ("invitation_id", "revision");
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_pkey" PRIMARY KEY ("id");
 
 
 
@@ -21918,6 +22409,11 @@ ALTER TABLE ONLY "public"."push_subscriptions"
 
 
 
+ALTER TABLE ONLY "public"."quickbooks_invoice_status_events"
+    ADD CONSTRAINT "qbo_delivery_per_binding" UNIQUE ("organization_id", "realm_id", "delivery_key");
+
+
+
 ALTER TABLE ONLY "public"."quick_form_submissions"
     ADD CONSTRAINT "quick_form_submissions_pkey" PRIMARY KEY ("id");
 
@@ -21940,6 +22436,11 @@ ALTER TABLE ONLY "public"."quickbooks_credentials"
 
 ALTER TABLE ONLY "public"."quickbooks_credentials"
     ADD CONSTRAINT "quickbooks_credentials_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_credentials"
+    ADD CONSTRAINT "quickbooks_credentials_secret_id_key" UNIQUE ("secret_id");
 
 
 
@@ -21990,6 +22491,11 @@ ALTER TABLE ONLY "public"."scan_follow_up_events"
 
 ALTER TABLE ONLY "public"."scans"
     ADD CONSTRAINT "scans_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."support_access_events"
+    ADD CONSTRAINT "support_access_events_pkey" PRIMARY KEY ("id");
 
 
 
@@ -22085,6 +22591,16 @@ ALTER TABLE ONLY "public"."work_order_status_history"
 
 ALTER TABLE ONLY "public"."work_orders"
     ADD CONSTRAINT "work_orders_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_run_id_key" UNIQUE ("run_id");
 
 
 
@@ -23086,6 +23602,22 @@ CREATE INDEX "idx_workspace_merge_requested_for" ON "public"."workspace_personal
 
 
 
+CREATE UNIQUE INDEX "inventory_items_id_org_uidx" ON "public"."inventory_items" USING "btree" ("id", "organization_id");
+
+
+
+CREATE INDEX "invitation_delivery_actor" ON "public"."invitation_deliveries" USING "btree" ("actor", "started_at");
+
+
+
+CREATE INDEX "invitation_delivery_org" ON "public"."invitation_deliveries" USING "btree" ("organization_id", "started_at");
+
+
+
+CREATE INDEX "invitation_delivery_recipient" ON "public"."invitation_deliveries" USING "btree" ("recipient", "started_at");
+
+
+
 CREATE UNIQUE INDEX "organization_member_claims_unique_active" ON "public"."organization_member_claims" USING "btree" ("organization_id", "public"."normalize_email"("email")) WHERE ("status" = ANY (ARRAY['selected'::"text", 'claimed'::"text"]));
 
 
@@ -23114,6 +23646,10 @@ CREATE UNIQUE INDEX "pm_interval_policies_template_slot_uidx" ON "public"."pm_in
 
 
 
+CREATE INDEX "support_access_events_grant_idx" ON "public"."support_access_events" USING "btree" ("grant_id", "recorded_at");
+
+
+
 CREATE INDEX "terms_acceptances_user_accepted_idx" ON "public"."terms_acceptances" USING "btree" ("user_id", "accepted_at" DESC);
 
 
@@ -23123,6 +23659,10 @@ CREATE INDEX "terms_acceptances_versions_idx" ON "public"."terms_acceptances" US
 
 
 CREATE UNIQUE INDEX "uq_tickets_github_issue_number" ON "public"."tickets" USING "btree" ("github_issue_number") WHERE ("github_issue_number" IS NOT NULL);
+
+
+
+CREATE INDEX "workspace_directory_runs_actor" ON "public"."workspace_directory_runs" USING "btree" ("actor", "started_at");
 
 
 
@@ -23226,11 +23766,35 @@ CREATE OR REPLACE TRIGGER "check_archive_date" BEFORE INSERT OR UPDATE OF "servi
 
 
 
+CREATE OR REPLACE TRIGGER "check_equipment_organization" BEFORE INSERT OR UPDATE OF "work_order_id", "equipment_id" ON "public"."work_order_equipment" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_equipment_organization" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_part_organization" BEFORE INSERT OR UPDATE OF "equipment_id", "inventory_item_id" ON "public"."equipment_part_compatibility" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_part_organization" BEFORE INSERT OR UPDATE OF "work_order_id", "inventory_item_id" ON "public"."work_order_costs" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
 CREATE OR REPLACE TRIGGER "check_service_custody" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_order_equipment" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_new_work"();
 
 
 
 CREATE OR REPLACE TRIGGER "check_service_custody" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "service_passport"."guard_new_work"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_template_organization" BEFORE INSERT OR UPDATE OF "team_id", "default_pm_template_id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_template_organization" BEFORE INSERT OR UPDATE OF "template_id" ON "public"."preventative_maintenance" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
 
 
 
@@ -23314,6 +23878,50 @@ CREATE OR REPLACE TRIGGER "inventory_item_images_storage_trigger" AFTER INSERT O
 
 
 
+CREATE OR REPLACE TRIGGER "keep_group_organization" BEFORE UPDATE OF "organization_id" ON "public"."part_alternate_groups" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_identifier_organization" BEFORE UPDATE OF "organization_id" ON "public"."part_identifiers" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."equipment_notes" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_item_images" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_items" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_transactions" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."pm_checklist_templates" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."preventative_maintenance" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
 CREATE OR REPLACE TRIGGER "org_member_security_notifications_trigger" AFTER INSERT OR UPDATE OF "role" ON "public"."organization_members" FOR EACH ROW EXECUTE FUNCTION "public"."notify_organization_member_security_events"();
 
 
@@ -23338,7 +23946,15 @@ CREATE OR REPLACE TRIGGER "protect_sticker_alias" BEFORE INSERT OR DELETE OR UPD
 
 
 
+CREATE OR REPLACE TRIGGER "record_support_end" AFTER UPDATE OF "revoked_at" ON "public"."organization_support_grants" FOR EACH ROW EXECUTE FUNCTION "public"."record_support_event"();
+
+
+
 CREATE OR REPLACE TRIGGER "release_cancelled_pm_cycle" AFTER UPDATE OF "status" ON "public"."work_orders" FOR EACH ROW WHEN ((("new"."status" = 'cancelled'::"public"."work_order_status") AND ("old"."status" IS DISTINCT FROM "new"."status"))) EXECUTE FUNCTION "shop_floor"."release_cancelled_pm_cycle"();
+
+
+
+CREATE OR REPLACE TRIGGER "retire_quickbooks_pair" AFTER DELETE OR UPDATE OF "secret_id" ON "public"."quickbooks_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."retire_quickbooks_pair"();
 
 
 
@@ -23355,6 +23971,10 @@ CREATE OR REPLACE TRIGGER "tr_snapshot_pm_working_hours" BEFORE UPDATE OF "statu
 
 
 CREATE OR REPLACE TRIGGER "tr_sync_equipment_last_maintenance" AFTER INSERT OR UPDATE OF "status", "completed_date" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."sync_equipment_last_maintenance_from_work_order"();
+
+
+
+CREATE OR REPLACE TRIGGER "track_support_export" BEFORE INSERT OR UPDATE OF "status" ON "public"."export_request_log" FOR EACH ROW EXECUTE FUNCTION "public"."record_support_event"();
 
 
 
@@ -23530,6 +24150,26 @@ CREATE OR REPLACE TRIGGER "update_work_orders_updated_at" BEFORE UPDATE ON "publ
 
 
 
+CREATE OR REPLACE TRIGGER "validate_group_member" BEFORE INSERT OR UPDATE OF "group_id", "part_identifier_id", "inventory_item_id" ON "public"."part_alternate_group_members" FOR EACH ROW EXECUTE FUNCTION "public"."validate_part_group_links"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_identifier_item" BEFORE INSERT OR UPDATE OF "inventory_item_id" ON "public"."part_identifiers" FOR EACH ROW EXECUTE FUNCTION "public"."validate_part_group_links"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_meter_reading" BEFORE INSERT OR UPDATE OF "working_hours" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_order_values" BEFORE INSERT OR UPDATE OF "estimated_hours", "equipment_working_hours_at_creation", "is_historical", "status", "completed_date" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_unit_cost" BEFORE INSERT OR UPDATE OF "default_unit_cost" ON "public"."inventory_items" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
+
+
+
 CREATE OR REPLACE TRIGGER "work_order_costs_updated_at" BEFORE UPDATE ON "public"."work_order_costs" FOR EACH ROW EXECUTE FUNCTION "public"."update_work_order_costs_updated_at"();
 
 
@@ -23621,6 +24261,11 @@ ALTER TABLE ONLY "public"."equipment"
 
 
 
+ALTER TABLE ONLY "public"."equipment_import_limits"
+    ADD CONSTRAINT "equipment_import_limits_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."equipment"
     ADD CONSTRAINT "equipment_last_maintenance_work_order_id_fkey" FOREIGN KEY ("last_maintenance_work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE SET NULL;
 
@@ -23652,7 +24297,7 @@ ALTER TABLE ONLY "public"."equipment_notes"
 
 
 ALTER TABLE ONLY "public"."equipment_notes"
-    ADD CONSTRAINT "equipment_notes_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "equipment_notes_equipment_id_fkey" FOREIGN KEY ("equipment_id", "organization_id") REFERENCES "public"."equipment"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23732,7 +24377,7 @@ ALTER TABLE ONLY "public"."external_customer_contacts"
 
 
 ALTER TABLE ONLY "public"."preventative_maintenance"
-    ADD CONSTRAINT "fk_pm_equipment" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "fk_pm_equipment" FOREIGN KEY ("equipment_id", "organization_id") REFERENCES "public"."equipment"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23742,7 +24387,7 @@ ALTER TABLE ONLY "public"."preventative_maintenance"
 
 
 ALTER TABLE ONLY "public"."preventative_maintenance"
-    ADD CONSTRAINT "fk_pm_work_order" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "fk_pm_work_order" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23777,7 +24422,7 @@ ALTER TABLE ONLY "public"."google_workspace_oauth_sessions"
 
 
 ALTER TABLE ONLY "public"."inventory_item_images"
-    ADD CONSTRAINT "inventory_item_images_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_items"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "inventory_item_images_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id", "organization_id") REFERENCES "public"."inventory_items"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23802,7 +24447,7 @@ ALTER TABLE ONLY "public"."inventory_items"
 
 
 ALTER TABLE ONLY "public"."inventory_transactions"
-    ADD CONSTRAINT "inventory_transactions_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_items"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "inventory_transactions_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id", "organization_id") REFERENCES "public"."inventory_items"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23818,6 +24463,16 @@ ALTER TABLE ONLY "public"."inventory_transactions"
 
 ALTER TABLE ONLY "public"."inventory_transactions"
     ADD CONSTRAINT "inventory_transactions_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_invitation_id_fkey" FOREIGN KEY ("invitation_id") REFERENCES "public"."organization_invitations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -24321,6 +24976,11 @@ ALTER TABLE ONLY "public"."scans"
 
 
 
+ALTER TABLE ONLY "public"."support_access_events"
+    ADD CONSTRAINT "support_access_events_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."team_members"
     ADD CONSTRAINT "team_members_team_id_fkey" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE CASCADE;
 
@@ -24458,6 +25118,11 @@ ALTER TABLE ONLY "public"."work_orders"
 
 ALTER TABLE ONLY "public"."work_orders"
     ADD CONSTRAINT "work_orders_primary_image_id_fkey" FOREIGN KEY ("primary_image_id") REFERENCES "public"."work_order_images"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -24766,6 +25431,9 @@ CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("pub
    FROM "public"."team_members" "tm"
   WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "equipment"."team_id") AND ("tm"."role" = 'manager'::"public"."team_member_role"))))));
 
+
+
+ALTER TABLE "public"."equipment_import_limits" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "equipment_insert" ON "public"."equipment" FOR INSERT WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
@@ -25110,6 +25778,9 @@ ALTER TABLE "public"."inventory_transactions" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "inventory_transactions_select" ON "public"."inventory_transactions" FOR SELECT USING ("public"."can_access_inventory"("organization_id"));
 
+
+
+ALTER TABLE "public"."invitation_deliveries" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."invitation_performance_logs" ENABLE ROW LEVEL SECURITY;
@@ -25669,32 +26340,6 @@ CREATE POLICY "quick_forms_update_admin" ON "public"."quick_forms" FOR UPDATE US
 ALTER TABLE "public"."quickbooks_credentials" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quickbooks_credentials_delete_policy" ON "public"."quickbooks_credentials" FOR DELETE USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_insert_policy" ON "public"."quickbooks_credentials" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_select_policy" ON "public"."quickbooks_credentials" FOR SELECT USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_update_policy" ON "public"."quickbooks_credentials" FOR UPDATE USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text"))))) WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
 ALTER TABLE "public"."quickbooks_export_logs" ENABLE ROW LEVEL SECURITY;
 
 
@@ -25736,16 +26381,6 @@ COMMENT ON POLICY "quickbooks_invoice_status_events_service_role_all" ON "public
 
 
 ALTER TABLE "public"."quickbooks_oauth_sessions" ENABLE ROW LEVEL SECURITY;
-
-
-CREATE POLICY "quickbooks_oauth_sessions_insert_policy" ON "public"."quickbooks_oauth_sessions" FOR INSERT WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("organization_id" IN ( SELECT "om"."organization_id"
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text"))))));
-
-
-
-CREATE POLICY "quickbooks_oauth_sessions_select_policy" ON "public"."quickbooks_oauth_sessions" FOR SELECT USING (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
-
 
 
 ALTER TABLE "public"."quickbooks_team_customers" ENABLE ROW LEVEL SECURITY;
@@ -25904,6 +26539,9 @@ CREATE POLICY "service_role_select_webhook_events" ON "public"."webhook_events" 
 
 CREATE POLICY "service_role_update_webhook_events" ON "public"."webhook_events" FOR UPDATE USING ((( SELECT "auth"."role"() AS "role") = 'service_role'::"text"));
 
+
+
+ALTER TABLE "public"."support_access_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."team_members" ENABLE ROW LEVEL SECURITY;
@@ -26145,6 +26783,9 @@ CREATE POLICY "work_orders_select_consolidated" ON "public"."work_orders" FOR SE
 
 CREATE POLICY "work_orders_update_consolidated" ON "public"."work_orders" FOR UPDATE USING (((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
+
+
+ALTER TABLE "public"."workspace_directory_runs" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."workspace_domains" ENABLE ROW LEVEL SECURITY;
@@ -26719,6 +27360,12 @@ GRANT ALL ON FUNCTION "public"."audit_work_order_changes"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."auto_provision_workspace_organization"("p_user_id" "uuid", "p_domain" "text", "p_organization_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."auto_provision_workspace_organization"("p_user_id" "uuid", "p_domain" "text", "p_organization_name" "text") TO "service_role";
 
@@ -26726,6 +27373,16 @@ GRANT ALL ON FUNCTION "public"."auto_provision_workspace_organization"("p_user_i
 
 REVOKE ALL ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
 
 
 
@@ -26855,6 +27512,10 @@ GRANT ALL ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_
 
 
 
+REVOKE ALL ON FUNCTION "public"."check_linked_organization"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."check_member_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."check_member_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
@@ -26889,6 +27550,16 @@ GRANT ALL ON FUNCTION "public"."check_team_access_secure"("user_uuid" "uuid", "t
 
 REVOKE ALL ON FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "team_uuid" "uuid", "required_role" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "team_uuid" "uuid", "required_role" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") TO "service_role";
 
 
 
@@ -26971,6 +27642,11 @@ GRANT ALL ON FUNCTION "public"."clear_rls_context"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") TO "service_role";
 
 
 
@@ -27193,6 +27869,11 @@ GRANT ALL ON FUNCTION "public"."export_shop_page"("p_org" "uuid", "p_section" "t
 REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") TO "service_role";
 
 
 
@@ -27477,7 +28158,11 @@ GRANT ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uui
 
 
 REVOKE ALL ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") TO "service_role";
 
 
 
@@ -27618,6 +28303,10 @@ GRANT ALL ON FUNCTION "public"."is_valid_work_order_assignee"("p_equipment_id" "
 
 REVOKE ALL ON FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."keep_record_organization"() FROM PUBLIC;
 
 
 
@@ -27895,6 +28584,10 @@ GRANT ALL ON FUNCTION "public"."record_equipment_status_change"() TO "service_ro
 
 
 
+REVOKE ALL ON FUNCTION "public"."record_support_event"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") TO "authenticated";
@@ -27908,6 +28601,11 @@ GRANT ALL ON FUNCTION "public"."refresh_quickbooks_tokens_manual"() TO "authenti
 
 
 REVOKE ALL ON FUNCTION "public"."refresh_stripe_materialized_views"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) TO "service_role";
 
 
 
@@ -27941,6 +28639,11 @@ GRANT ALL ON FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_rol
 REVOKE ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) TO "service_role";
 
 
 
@@ -27994,6 +28697,10 @@ GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template
 
 
 
+REVOKE ALL ON FUNCTION "public"."retire_quickbooks_pair"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "authenticated";
@@ -28040,6 +28747,11 @@ GRANT ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "
 REVOKE ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
 
 
 
@@ -28285,6 +28997,10 @@ GRANT ALL ON FUNCTION "public"."validate_invitation_for_account_creation"("p_inv
 
 
 
+REVOKE ALL ON FUNCTION "public"."validate_maintenance_values"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."validate_operator_checkin_settings_org_refs"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_operator_checkin_settings_org_refs"() TO "service_role";
 
@@ -28295,9 +29011,7 @@ GRANT ALL ON FUNCTION "public"."validate_operator_checkin_submission_org_refs"()
 
 
 
-REVOKE ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") TO "service_role";
-GRANT ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."validate_part_group_links"() FROM PUBLIC;
 
 
 
@@ -28523,6 +29237,10 @@ GRANT ALL ON TABLE "public"."equipment" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."equipment_import_limits" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."equipment_location_history" TO "anon";
 GRANT ALL ON TABLE "public"."equipment_location_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."equipment_location_history" TO "service_role";
@@ -28610,6 +29328,10 @@ GRANT ALL ON TABLE "public"."inventory_items" TO "service_role";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "anon";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "authenticated";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."invitation_deliveries" TO "service_role";
 
 
 
@@ -28825,8 +29547,6 @@ GRANT ALL ON TABLE "public"."quick_forms" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "service_role";
-GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "anon";
-GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "authenticated";
 
 
 
@@ -28842,8 +29562,6 @@ GRANT ALL ON TABLE "public"."quickbooks_invoice_status_events" TO "service_role"
 
 
 
-GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "anon";
-GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "authenticated";
 GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "service_role";
 
 
@@ -28869,6 +29587,10 @@ GRANT ALL ON TABLE "public"."scan_follow_up_events" TO "service_role";
 GRANT ALL ON TABLE "public"."scans" TO "anon";
 GRANT ALL ON TABLE "public"."scans" TO "authenticated";
 GRANT ALL ON TABLE "public"."scans" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."support_access_events" TO "service_role";
 
 
 
@@ -28985,6 +29707,10 @@ GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."workspace_directory_runs" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."workspace_domains" TO "anon";
 GRANT ALL ON TABLE "public"."workspace_domains" TO "authenticated";
 GRANT ALL ON TABLE "public"."workspace_domains" TO "service_role";
@@ -29032,6 +29758,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TAB
 
 
 
+
+
+
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" REVOKE ALL ON FUNCTIONS FROM PUBLIC;
 
 
 

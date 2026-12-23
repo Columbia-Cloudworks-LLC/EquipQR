@@ -296,7 +296,7 @@ export const createInventoryItem = async (
         low_stock_threshold: formData.low_stock_threshold,
         location: formData.location || null,
         ...structuredLocationFromFormData(formData),
-        default_unit_cost: formData.default_unit_cost || null,
+        default_unit_cost: formData.default_unit_cost ?? null,
         created_by: userId
       })
       .select()
@@ -371,7 +371,7 @@ export function toInventoryItemUpdate(
   }
   if (formData.location_lat !== undefined) updateData.location_lat = formData.location_lat ?? null;
   if (formData.location_lng !== undefined) updateData.location_lng = formData.location_lng ?? null;
-  if (formData.default_unit_cost !== undefined) updateData.default_unit_cost = formData.default_unit_cost || null;
+  if (formData.default_unit_cost !== undefined) updateData.default_unit_cost = formData.default_unit_cost ?? null;
   return updateData;
 }
 
