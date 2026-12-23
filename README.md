@@ -79,8 +79,6 @@ To run EquipQR on your machine, complete the following steps:
 
 The start command writes the local Supabase URL and key for you, so core development needs no shared credentials. On Windows, `dev\equipqr.bat start` runs the same stack through WSL2.
 
-The install downloads the `xlsx` package from `cdn.sheetjs.com`, not from the npm registry. Make sure that your network policy allows that host.
-
 ## External services
 
 The core app needs only the local Supabase stack. Each optional feature needs its own external service:

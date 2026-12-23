@@ -39,7 +39,7 @@ Shared Vitest harness (setup, fixtures, mocks, journey renderers) lives at repo-
 
 Playwright end-to-end specs stay under `e2e/` (separate from Vitest).
 
-Run `npm run type-check:edge` to check all Edge Function entry points, including handlers without tests. The command allows Deno to import the existing SheetJS, esm.sh and JSR dependencies. Run `npm run test:edge` to execute the `*.deno.test.ts` files next to the modules. The `Edge Function & Script Tests` job in `ci.yml` runs both commands.
+Run `npm run type-check:edge` to check all Edge Function entry points, including handlers without tests. The command allows Deno to import dependencies from esm.sh and JSR. Run `npm run test:edge` to execute the `*.deno.test.ts` files next to the modules. The `Edge Function & Script Tests` job in `ci.yml` runs both commands.
 
 ## Test infrastructure
 

@@ -1,8 +1,9 @@
 /**
  * Quick form ledger exports (#1184) — CSV, Excel, and PDF downloads of
- * selected submissions. Heavy libraries (xlsx / jspdf) load on demand.
+ * selected submissions. Heavy libraries (Excel and PDF writers) load on demand.
  */
 
+import { excelBlob } from '@/utils/excelExport';
 import { arrayToCsv, downloadBlob, downloadCsv, filenameWithDate, sanitizeSpreadsheetCell, createLetterPdfWriter } from '@/utils/exportUtils';
 import { formatQuickFormValue } from '@/features/quick-forms/types/quickForm';
 import type { QuickFormSubmission } from '@/features/quick-forms/services/quickFormSubmissionsService';
@@ -55,25 +56,10 @@ export function downloadQuickFormSubmissionsCsv(submissions: QuickFormSubmission
 export async function downloadQuickFormSubmissionsExcel(
   submissions: QuickFormSubmission[],
 ): Promise<void> {
-  const XLSX = await import('xlsx');
-  const workbook = XLSX.utils.book_new();
-
-  const submissionsSheet = XLSX.utils.aoa_to_sheet([
-    [...SUBMISSION_HEADERS],
-    ...submissions.map(submissionRow),
+  const blob = await excelBlob([
+    { sheet: 'Submissions', data: [[...SUBMISSION_HEADERS], ...submissions.map(submissionRow)] },
+    { sheet: 'Field Values', data: [[...FIELD_HEADERS], ...submissions.flatMap(fieldRows)] },
   ]);
-  XLSX.utils.book_append_sheet(workbook, submissionsSheet, 'Submissions');
-
-  const valuesSheet = XLSX.utils.aoa_to_sheet([
-    [...FIELD_HEADERS],
-    ...submissions.flatMap(fieldRows),
-  ]);
-  XLSX.utils.book_append_sheet(workbook, valuesSheet, 'Field Values');
-
-  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
   downloadBlob(blob, filenameWithDate('quick-form-submissions', 'xlsx'));
 }
 
