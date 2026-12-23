@@ -10,6 +10,7 @@
  * @see https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/536
  */
 
+import { isSealed, openText, sealText } from '@/lib/offlineCipher';
 import { decodeOfflineQueue } from './offlineQueueDecoder';
 import { logger } from '@/utils/logger';
 import { toast } from 'sonner';
@@ -669,7 +670,12 @@ export class OfflineQueueService {
   getAll(): OfflineQueueItem[] {
     try {
       const raw = localStorage.getItem(this.storageKey);
-      const decoded = decodeOfflineQueue(raw, this.userId, this.orgId, MAX_ITEM_SIZE_BYTES, MAX_QUEUE_SIZE_BYTES);
+      const sealed = raw !== null && isSealed(raw);
+      const plain = raw !== null && sealed ? openText(this.userId, this.storageKey, raw) : raw;
+      const decoded = decodeOfflineQueue(plain, this.userId, this.orgId, MAX_ITEM_SIZE_BYTES, MAX_QUEUE_SIZE_BYTES);
+      if (plain !== null && !sealed) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, plain));
+      }
       this.unreadable = false;
       this.quarantined = decoded.quarantined;
       return decoded.items;
@@ -1011,7 +1017,11 @@ export class OfflineQueueService {
     try {
       if (this.unreadable) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
       const encoded = JSON.stringify({ version: 1, items: queue, quarantined: this.quarantined });
-      localStorage.setItem(this.storageKey, encoded);
+      if (queue.length || this.quarantined.length) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, encoded));
+      } else {
+        localStorage.removeItem(this.storageKey);
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event(OFFLINE_QUEUE_CHANGED_EVENT));
       }

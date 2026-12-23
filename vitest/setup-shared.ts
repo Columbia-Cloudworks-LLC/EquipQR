@@ -77,6 +77,16 @@ export function installTestWebStorage(): void {
 
 installTestWebStorage();
 
+// jsdom has no persistent IndexedDB CryptoKeys. Use a test-only key here.
+// Actual ciphers still run, including record and organization authentication.
+vi.mock('@/lib/offlineKeys', () => ({
+  offlineKey: () => new Uint8Array(32),
+  hasOfflineKey: () => true,
+  unlockOfflineStorage: async () => true,
+  lockOfflineStorage: () => {},
+  forgetOfflineKey: async () => {},
+}));
+
 // Mock Supabase client globally to prevent real client initialization.
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: createMockSupabaseClient(),

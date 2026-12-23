@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openText, sealText } from './offlineCipher';
 import { QueryClient } from '@tanstack/react-query';
 
 const store = vi.hoisted(() => new Map<string, unknown>());
@@ -16,6 +17,7 @@ vi.mock('idb-keyval', () => ({
 
 import {
   attachOfflineReadCache,
+  createScopedQueryPersister,
   setActivePersistenceScope,
   setActivePersistenceUser,
 } from './queryPersistence';
@@ -38,15 +40,14 @@ async function seedSavedCopy(
   await flush();
   const written = [...store.keys()].find((key) => key.startsWith('equipqr:tq:'));
   if (!written) throw new Error('nothing was saved');
-  const record = JSON.parse(store.get(written) as string) as {
+  const record = JSON.parse(openText('user-1', written, store.get(written) as string)) as {
     state: { dataUpdatedAt: number };
   };
   if (dataUpdatedAt !== undefined) record.state.dataUpdatedAt = dataUpdatedAt;
-  // Query hashes are JSON arrays, so the hash starts at the first `-[`.
-  const queryHash = written.slice(written.indexOf('-[') + 1);
+  const queryHash = written.slice(written.lastIndexOf('-v1-'));
+  const storageKey = `${bucket}${queryHash}`;
   store.clear();
-  const storageKey = `${bucket}-${queryHash}`;
-  store.set(storageKey, JSON.stringify(record));
+  store.set(storageKey, sealText(bucket.split(':')[2], storageKey, JSON.stringify(record)));
   queryClient.clear();
   await flush();
   return storageKey;
@@ -71,6 +72,16 @@ describe('attachOfflineReadCache', () => {
     setActivePersistenceScope(null);
   });
 
+  it('saves price tiers for offline charges but never the signed repair scope', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    queryClient.setQueryData(['repair-desk', 'org-1', 'wo-1'], { signer: 'Example' });
+    await flush();
+    expect(store.size).toBe(0);
+    queryClient.setQueryData(['parts-pricing', 'org-1'], [{ from: 0, bps: 2500 }]);
+    await flush();
+    expect(store.size).toBe(1);
+  });
+
   it('saves a successful field-critical read under the active user and organization', async () => {
     setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
 
@@ -80,6 +91,8 @@ describe('attachOfflineReadCache', () => {
     const keys = [...store.keys()];
     expect(keys).toHaveLength(1);
     expect(keys[0].startsWith('equipqr:tq:user-1:org-1-')).toBe(true);
+    expect(keys[0]).not.toContain('summaries');
+    expect(store.get(keys[0])).not.toContain('eq-1');
   });
 
   it('does not save reads outside the allow-list or under a forbidden segment', async () => {
@@ -169,6 +182,40 @@ describe('attachOfflineReadCache', () => {
     await flush();
 
     expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+  });
+
+  it('does not persist scan locations or a late result from another shop', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-2' });
+    queryClient.setQueryData(['equipment', 'org-2', 'eq-1', 'scan-history'], [{ address: 'private' }]);
+    queryClient.setQueryData(['inventory', 'org-1', 'offline-list'], [{ id: 'stock' }]);
+    queryClient.setQueryData(['parts-pricing', 'org-1'], [{ bps: 500 }]);
+    await flush();
+    expect(store.size).toBe(0);
+  });
+
+  it.each(['future', 'timestamp', 'hash', 'key', 'corrupt'])('evicts %s cache entries', async problem => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    const queryKey = ['work-orders', 'org-1'];
+    const key = await seedSavedCopy(queryClient, 'equipqr:tq:user-1:org-1', queryKey, ['private']);
+    const row = JSON.parse(openText('user-1', key, String(store.get(key))));
+    if (problem === 'future') row.state.dataUpdatedAt = Date.now() + 60000;
+    if (problem === 'timestamp') row.state.dataUpdatedAt = String(Date.now());
+    if (problem === 'hash') row.queryHash = 'different';
+    if (problem === 'key') row.queryKey = ['admin'];
+    store.set(key, problem === 'corrupt' ? 'eq1.damaged' : sealText('user-1', key, JSON.stringify(row)));
+    queryClient.getQueryCache().build(queryClient, { queryKey });
+    await flush();
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+    expect(store.has(key)).toBe(false);
+  });
+
+  it('checks age on the per-query restoration path too', async () => {
+    setActivePersistenceScope({ userId: 'user-1', orgId: 'org-1' });
+    const queryKey = ['equipment', 'org-1'];
+    const key = await seedSavedCopy(queryClient, 'equipqr:tq:user-1:org-1', queryKey, ['stale'], Date.now() + 60000);
+    const persister = createScopedQueryPersister();
+    expect(await persister.retrieveQuery(JSON.stringify(queryKey))).toBeUndefined();
+    expect(store.has(key)).toBe(false);
   });
 
   it('discards a saved copy older than the offline window', async () => {

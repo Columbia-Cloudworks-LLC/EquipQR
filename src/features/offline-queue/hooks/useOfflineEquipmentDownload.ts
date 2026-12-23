@@ -5,6 +5,7 @@ import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pm
 import { equipment as equipmentKeys, queryKeys } from '@/lib/queryKeys';
 import { teamAccessQueryScope } from '@/features/teams/utils/teamAccessScope';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
+import { opaqueHash, openText, sealText } from '@/lib/offlineCipher';
 import { OFFLINE_CACHE_VERSION } from '@/lib/queryPersistence';
 import { logger } from '@/utils/logger';
 import type { QRActionTeamMembership } from '@/features/equipment/services/equipmentQRPermissions';
@@ -54,7 +55,10 @@ export function readRememberedTeamMemberships(
   organizationId: string,
 ): QRActionTeamMembership[] | null {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(teamScopeKey(userId, organizationId)) ?? 'null');
+    const key = teamScopeKey(userId, organizationId);
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(openText(userId, key, raw));
     return Array.isArray(parsed) && parsed.every(isTeamMembership) ? parsed : null;
   } catch {
     return null;
@@ -80,7 +84,8 @@ export function useRememberTeamMemberships(
   useEffect(() => {
     if (!userId || !organizationId || serialized === null) return;
     try {
-      localStorage.setItem(teamScopeKey(userId, organizationId), serialized);
+      const key = teamScopeKey(userId, organizationId);
+      localStorage.setItem(key, sealText(userId, key, serialized));
     } catch {
       // Without storage only the open organization works offline.
     }
@@ -96,15 +101,16 @@ export function useRememberTeamMemberships(
  * devices holding an older, smaller copy download the rest instead of
  * waiting out the interval.
  */
-const LAST_DOWNLOAD_KEY_PREFIX = 'equipqr_offline_data_v3_download_';
+const LAST_DOWNLOAD_KEY_PREFIX = 'equipqr_offline_data_v4_download_';
 const RETIRED_DOWNLOAD_KEY_PREFIXES = [
   'equipqr_offline_equipment_download_',
   'equipqr_offline_data_download_',
   'equipqr_offline_data_v2_download_',
+  'equipqr_offline_data_v3_download_',
 ];
 
 const lastDownloadKey = (userId: string, organizationId: string, scope: string) =>
-  `${LAST_DOWNLOAD_KEY_PREFIX}${OFFLINE_CACHE_VERSION}_${userId}_${organizationId}_${scope}`;
+  `${LAST_DOWNLOAD_KEY_PREFIX}${OFFLINE_CACHE_VERSION}_${userId}_${organizationId}_${opaqueHash(scope)}`;
 
 /** Drop markers left by other app versions so they do not pile up. */
 function removeOtherVersionMarkers(): void {

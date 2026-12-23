@@ -1,3 +1,4 @@
+import { openText } from '@/lib/offlineCipher';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -25,6 +26,7 @@ beforeEach(() => {
     removeItem: (key: string) => store.delete(key),
   });
   vi.stubGlobal('crypto', {
+    getRandomValues: crypto.getRandomValues.bind(crypto),
     randomUUID: () => '00000000-0000-4000-8000-' + String(++sequence).padStart(12, '0'),
   });
   vi.spyOn(Date, 'now').mockImplementation(() => epoch + sequence);
@@ -170,7 +172,7 @@ describe('Local queue persistence and replay', () => {
       expect(queue.getAll()).toEqual([valid]);
       expect(queue.recoveryRequired).toBe(true);
       queue.remove(valid.id);
-      expect(JSON.parse(store.get(key)!).quarantined).toHaveLength(2);
+      expect(JSON.parse(openText(scope.userId, key, store.get(key)!)).quarantined).toHaveLength(2);
     }));
 
   it('treats a truncated queue as empty on read and recovers when intact bytes are restored', () =>
