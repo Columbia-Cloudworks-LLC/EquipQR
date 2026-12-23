@@ -1509,6 +1509,54 @@ export type Database = {
           },
         ]
       }
+      invitation_deliveries: {
+        Row: {
+          actor: string
+          id: string
+          invitation_id: string
+          organization_id: string
+          recipient: string
+          revision: string
+          sent_at: string | null
+          started_at: string
+        }
+        Insert: {
+          actor: string
+          id?: string
+          invitation_id: string
+          organization_id: string
+          recipient: string
+          revision: string
+          sent_at?: string | null
+          started_at?: string
+        }
+        Update: {
+          actor?: string
+          id?: string
+          invitation_id?: string
+          organization_id?: string
+          recipient?: string
+          revision?: string
+          sent_at?: string | null
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invitation_deliveries_invitation_id_fkey"
+            columns: ["invitation_id"]
+            isOneToOne: false
+            referencedRelation: "organization_invitations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invitation_deliveries_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invitation_performance_logs: {
         Row: {
           created_at: string | null
@@ -5436,6 +5484,10 @@ export type Database = {
       }
       checkout_quickbooks_pair: {
         Args: { p_id: string; p_org: string; p_realm: string; p_window: number }
+        Returns: Json
+      }
+      claim_invitation_delivery: {
+        Args: { p_actor: string; p_id: string; p_org: string }
         Returns: Json
       }
       claim_provisioned_memberships: {

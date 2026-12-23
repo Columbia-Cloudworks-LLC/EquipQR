@@ -17,6 +17,7 @@ import { sendResendEmail } from "../_shared/resend-send-email.ts";
 import {
   requireAuthenticatedPost,
   verifyOrgAdmin,
+  createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
@@ -25,21 +26,18 @@ import {
 } from "../_shared/supabase-clients.ts";
 import { MissingSecretError, requireSecret } from "../_shared/require-secret.ts";
 
+import { z } from "https://esm.sh/zod@4.4.3";
+import { readBoundedBody } from "../_shared/bounded-body.ts";
+
 const FUNCTION_NAME = "send-invitation-email";
 
-const logStep = (step: string, details?: unknown) => {
-  const detailsStr = details ? ` - ${JSON.stringify(details)}` : "";
-  console.log(`[SEND-INVITATION] ${step}${detailsStr}`);
-};
-
-interface InvitationEmailRequest {
-  invitationId: string;
-  email: string;
-  role: string;
-  organizationName: string;
-  inviterName: string;
-  message?: string;
-}
+export const requestSchema = z.object({ invitationId: z.guid() });
+export const deliverySchema = z.object({
+  state: z.literal("claimed"), deliveryId: z.guid(), email: z.email().max(320),
+  role: z.enum(["admin", "member"]), organizationName: z.string().min(1).max(256),
+  inviterName: z.string().max(256), message: z.string().max(2000).nullish(),
+  token: z.guid(), logo: z.string().max(4096).nullish(),
+});
 
 // HTML escape function to prevent XSS in email templates
 const escapeHtml = (unsafe: string): string => {
@@ -74,15 +72,20 @@ export async function deliverInvitationEmail(
     organizationName: string;
     emailHtml: string;
     invitationId: string;
+    deliveryId: string;
+    correlationId: string;
   },
   sendEmail: SendInvitationEmailFn = sendResendEmail,
 ): Promise<Response> {
   const responseOpts = { req: params.req };
 
-  logStep("Sending email", { invitationId: params.invitationId });
+  const log = (outcome: string) => console.log(JSON.stringify({
+    outcome, invitationId: params.invitationId, correlationId: params.correlationId,
+  }));
 
   const emailResponse = await sendEmail({
     apiKey: params.resendApiKey,
+    idempotencyKey: "invitation/" + params.deliveryId,
     from: "EquipQR <invite@equipqr.app>",
     to: [params.email],
     subject: buildInvitationEmailSubject(params.organizationName),
@@ -90,15 +93,11 @@ export async function deliverInvitationEmail(
   });
 
   if (emailResponse.error) {
-    logStep("Resend API rejected send", {
-      invitationId: params.invitationId,
-      errorName: emailResponse.error.name,
-      errorMessage: emailResponse.error.message,
-    });
+    log("Resend API rejected send");
     return createErrorResponse("Failed to send invitation email", 500, responseOpts);
   }
 
-  logStep("Email sent successfully", { emailId: emailResponse.data?.id });
+  log("Email sent successfully");
 
   return createJsonResponse({
     success: true,
@@ -111,7 +110,7 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
   if (corsResponse) return corsResponse;
 
   try {
-    logStep("Function started");
+
 
     const resendApiKey = requireSecret("RESEND_API_KEY", {
       functionName: FUNCTION_NAME,
@@ -122,106 +121,38 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       return authContext;
     }
     const { supabase, user } = authContext;
-    logStep("User authenticated", { userId: user.id });
-
-    const {
-      invitationId,
-      email,
-      role,
-      organizationName,
-      inviterName,
-      message,
-    }: InvitationEmailRequest = await req.json();
-
-    logStep("Request received", { invitationId, role, organizationName });
-
-    // First, get the invitation to determine the organization
-    // RLS will ensure user can only see invitations for orgs they have access to
-    const { data: invitation, error: invitationError } = await supabase
-      .from("organization_invitations")
-      .select(
-        `
-        id,
-        invitation_token,
-        organization_id,
-        organizations!inner(name, logo)
-      `
-      )
-      .eq("id", invitationId)
-      .single();
-
-    if (invitationError || !invitation) {
-      logStep("Invitation not found or access denied", {
-        error: invitationError?.message,
-      });
-      return createErrorResponse("Invitation not found", 404, { req });
+    let invitationId: string;
+    try {
+      // Older clients may still include presentation fields. Discard all of them.
+      invitationId = requestSchema.parse(JSON.parse(await readBoundedBody(req, 16384))).invitationId;
+    } catch {
+      return createErrorResponse("Invalid invitation", 400, { req });
     }
-
-    // Defense-in-depth: Verify user has admin/owner role, not just read access.
-    //
-    // WHY THIS IS NECESSARY (do not remove as "redundant"):
-    // RLS on organization_invitations may allow read access to members who can see
-    // their own invitations or pending invitations to their org. However, only
-    // admins/owners should be able to SEND invitation emails. This check ensures
-    // the caller actually has admin privileges, not just read access via RLS.
-    // Without this check, a non-admin member could potentially trigger invitation
-    // emails for invitations they can read but shouldn't be able to act on.
-    const isAdmin = await verifyOrgAdmin(
-      supabase,
-      user.id,
-      invitation.organization_id
-    );
-    if (!isAdmin) {
-      logStep("User is not admin of organization", {
-        userId: user.id,
-        orgId: invitation.organization_id,
-      });
-      return createErrorResponse(
-        "Only organization admins can send invitation emails",
-        403,
-        { req },
-      );
+    const { data: visible } = await supabase.from("organization_invitations")
+      .select("organization_id").eq("id", invitationId).maybeSingle();
+    if (!visible || !await verifyOrgAdmin(supabase, user.id, visible.organization_id)) {
+      return createErrorResponse("Forbidden", 403, { req });
     }
-
-    logStep("Invitation token retrieved", {
-      token: invitation.invitation_token,
+    const admin = createAdminSupabaseClient();
+    const { data: claimed, error } = await admin.rpc("claim_invitation_delivery", {
+      p_id: invitationId, p_actor: user.id, p_org: visible.organization_id,
     });
-
-    // Sanitize user inputs to prevent XSS
+    if (error || !claimed) return createErrorResponse("Invitation not found", 404, { req });
+    if (claimed.state === "sent") return createJsonResponse({ success: true }, 200, { req });
+    if (claimed.state === "busy" || claimed.state === "limited") {
+      return createErrorResponse("Too many requests", 429, { req });
+    }
+    const parsed = deliverySchema.safeParse(claimed);
+    if (!parsed.success) return createErrorResponse("Invalid invitation", 400, { req });
+    const { organizationName, inviterName, role, email, message, logo, token, deliveryId } = parsed.data;
+    const organizationLogo = logo?.startsWith("https://") ? escapeHtml(logo) : undefined;
     const safeOrganizationName = escapeHtml(organizationName);
     const safeInviterName = escapeHtml(inviterName);
     const safeRole = escapeHtml(role);
     const safeMessage = message ? escapeHtml(message) : undefined;
 
-    // Extract organization logo from the joined data with runtime type validation.
-    // The database join returns organizations as an object, but we validate the
-    // shape at runtime to guard against schema changes that could cause failures.
-    const rawOrg = invitation.organizations;
-    const isValidOrgShape = (
-      obj: unknown
-    ): obj is { name: string; logo?: string | null } => {
-      return (
-        typeof obj === "object" &&
-        obj !== null &&
-        "name" in obj &&
-        typeof (obj as { name: unknown }).name === "string" &&
-        (!("logo" in obj) ||
-          typeof (obj as { logo: unknown }).logo === "string" ||
-          (obj as { logo: unknown }).logo === null)
-      );
-    };
-
-    if (!isValidOrgShape(rawOrg)) {
-      logStep("WARNING: Unexpected organizations shape in invitation", {
-        invitationId,
-        orgType: typeof rawOrg,
-      });
-    }
-
-    const organizationLogo = isValidOrgShape(rawOrg) ? rawOrg.logo : undefined;
-
     const baseUrl = resolvePublicSiteUrl();
-    const invitationUrl = `${baseUrl}/invitation/${invitation.invitation_token}`;
+    const invitationUrl = `${baseUrl}/invitation/${token}`;
 
     // Construct absolute URLs for logos
     // Use purple medium logo (preferred branding that works on any background)
@@ -246,7 +177,7 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
               ? `
           <!-- Organization Logo -->
           <div style="text-align: center; margin-bottom: 16px;">
-            <img src="${organizationLogo}" alt="${organizationName} Logo" style="height: 56px; width: auto; display: block; margin: 0 auto;" />
+            <img src="${organizationLogo}" alt="${safeOrganizationName} Logo" style="height: 56px; width: auto; display: block; margin: 0 auto;" />
           </div>
           `
               : ""
@@ -303,7 +234,8 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
     `;
 
     // Send the email
-    return await deliverInvitationEmail({
+    const response = await deliverInvitationEmail({
+      deliveryId, correlationId: _ctx.correlationId,
       req,
       resendApiKey,
       email,
@@ -311,15 +243,17 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       emailHtml,
       invitationId,
     });
+    if (response.ok) {
+      const recorded = await admin.from("invitation_deliveries")
+        .update({ sent_at: new Date().toISOString() }).eq("id", deliveryId);
+      if (recorded.error) return createErrorResponse("Failed to confirm delivery", 503, { req });
+    }
+    return response;
   } catch (error: unknown) {
     if (error instanceof MissingSecretError) {
       return createErrorResponse(error, 500, { req });
     }
-    // Log the full error server-side for debugging
-    logStep("ERROR", {
-      message: error instanceof Error ? error.message : "Unknown error",
-      stack: error instanceof Error ? error.stack : undefined,
-    });
+    console.error(JSON.stringify({ correlationId: _ctx.correlationId, outcome: "invitation_failed" }));
     // Return generic message to client - never expose error.message directly
     return createErrorResponse("Failed to send invitation email", 500, { req });
   }

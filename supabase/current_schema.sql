@@ -2943,6 +2943,50 @@ $$;
 ALTER FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  invite public.organization_invitations%ROWTYPE;
+  prior public.invitation_deliveries%ROWTYPE;
+  target bytea;
+  delivery uuid;
+BEGIN
+  SELECT * INTO invite FROM public.organization_invitations WHERE id=p_id AND organization_id=p_org
+    AND status='pending' AND expires_at>clock_timestamp() AND accepted_at IS NULL FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (SELECT FROM public.organization_members WHERE organization_id=p_org
+    AND user_id=p_actor AND status='active' AND role IN ('owner','admin')) THEN RETURN NULL; END IF;
+  target := sha256(convert_to(lower(btrim(invite.email)), 'UTF8'));
+  SELECT * INTO prior FROM public.invitation_deliveries WHERE invitation_id=p_id AND revision=invite.updated_at;
+  IF prior.sent_at IS NOT NULL THEN RETURN jsonb_build_object('state','sent'); END IF;
+  IF prior.started_at>clock_timestamp()-interval '30 seconds' THEN RETURN jsonb_build_object('state','busy'); END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text, 31));
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor::text, 32));
+  PERFORM pg_advisory_xact_lock(hashtextextended(encode(target,'hex'), 33));
+  IF (SELECT count(*) FROM public.invitation_deliveries WHERE actor=p_actor AND started_at>now()-interval '1 hour') >= 60
+    OR (SELECT count(*) FROM public.invitation_deliveries WHERE organization_id=p_org AND started_at>now()-interval '1 hour') >= 200
+    OR (SELECT count(*) FROM public.invitation_deliveries WHERE recipient=target AND started_at>now()-interval '1 hour') >= 5
+    THEN RETURN jsonb_build_object('state','limited'); END IF;
+
+  INSERT INTO public.invitation_deliveries(invitation_id,revision,organization_id,actor,recipient)
+    VALUES(p_id,invite.updated_at,p_org,p_actor,target)
+    ON CONFLICT(invitation_id,revision) DO UPDATE SET started_at=now()
+    RETURNING id INTO delivery;
+  RETURN (SELECT jsonb_build_object(
+    'state','claimed','deliveryId',delivery,'email',lower(btrim(invite.email)),
+    'role',invite.role,'message',invite.message,'token',invite.invitation_token,
+    'organizationName',o.name,'logo',o.logo,'inviterName',coalesce(pr.name,'Team member'))
+    FROM public.organizations o LEFT JOIN public.profiles pr ON pr.id=invite.invited_by
+    WHERE o.id=p_org);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -18025,6 +18069,21 @@ COMMENT ON COLUMN "public"."inventory_transactions"."user_name" IS 'Denormalized
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."invitation_deliveries" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "invitation_id" "uuid" NOT NULL,
+    "revision" timestamp with time zone NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "actor" "uuid" NOT NULL,
+    "recipient" "bytea" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "sent_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."invitation_deliveries" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."invitation_performance_logs" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "function_name" "text" NOT NULL,
@@ -19952,6 +20011,16 @@ ALTER TABLE ONLY "public"."inventory_transactions"
 
 
 
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_invitation_id_revision_key" UNIQUE ("invitation_id", "revision");
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."invitation_performance_logs"
     ADD CONSTRAINT "invitation_performance_logs_pkey" PRIMARY KEY ("id");
 
@@ -21299,6 +21368,18 @@ CREATE UNIQUE INDEX "inventory_items_id_org_uidx" ON "public"."inventory_items" 
 
 
 
+CREATE INDEX "invitation_delivery_actor" ON "public"."invitation_deliveries" USING "btree" ("actor", "started_at");
+
+
+
+CREATE INDEX "invitation_delivery_org" ON "public"."invitation_deliveries" USING "btree" ("organization_id", "started_at");
+
+
+
+CREATE INDEX "invitation_delivery_recipient" ON "public"."invitation_deliveries" USING "btree" ("recipient", "started_at");
+
+
+
 CREATE UNIQUE INDEX "organization_member_claims_unique_active" ON "public"."organization_member_claims" USING "btree" ("organization_id", "public"."normalize_email"("email")) WHERE ("status" = ANY (ARRAY['selected'::"text", 'claimed'::"text"]));
 
 
@@ -22043,6 +22124,16 @@ ALTER TABLE ONLY "public"."inventory_transactions"
 
 ALTER TABLE ONLY "public"."inventory_transactions"
     ADD CONSTRAINT "inventory_transactions_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_invitation_id_fkey" FOREIGN KEY ("invitation_id") REFERENCES "public"."organization_invitations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."invitation_deliveries"
+    ADD CONSTRAINT "invitation_deliveries_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -23276,6 +23367,9 @@ ALTER TABLE "public"."inventory_transactions" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "inventory_transactions_select" ON "public"."inventory_transactions" FOR SELECT USING ("public"."can_access_inventory"("organization_id"));
 
+
+
+ALTER TABLE "public"."invitation_deliveries" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."invitation_performance_logs" ENABLE ROW LEVEL SECURITY;
@@ -25029,6 +25123,11 @@ GRANT ALL ON FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org"
 
 
 
+REVOKE ALL ON FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."claim_invitation_delivery"("p_id" "uuid", "p_actor" "uuid", "p_org" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") TO "service_role";
 
@@ -26549,6 +26648,10 @@ GRANT ALL ON TABLE "public"."inventory_items" TO "service_role";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "anon";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "authenticated";
 GRANT ALL ON TABLE "public"."inventory_transactions" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."invitation_deliveries" TO "service_role";
 
 
 

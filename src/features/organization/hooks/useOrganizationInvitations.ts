@@ -6,7 +6,6 @@ import { getAuthClaims } from '@/lib/authClaims';
 import { logInvitationMutationFailure } from '@/features/organization/utils/logInvitationMutationFailure';
 import { logInvitationMutationSuccess } from '@/features/organization/utils/logInvitationMutationSuccess';
 import {
-  fetchInvitationEmailContext,
   sendInvitationEmail,
 } from '@/features/organization/utils/invitationEmailDelivery';
 import { resolveInvitationInviterMaps } from '@/features/organization/utils/invitationInviterMaps';
@@ -110,10 +109,7 @@ export const useCreateInvitation = (organizationId: string) => {
       try {
         // Use the atomic function that eliminates circular dependencies
         if (import.meta.env.DEV) {
-          logger.debug('[INVITATION] Creating invitation', {
-            email: requestData.email,
-            organizationId
-          });
+          logger.debug('[INVITATION] Creating invitation');
         }
         
         const { data: invitationId, error } = await supabase.rpc('create_invitation_atomic', {
@@ -126,17 +122,13 @@ export const useCreateInvitation = (organizationId: string) => {
 
         if (error) {
           if (import.meta.env.DEV) {
-            logger.error('[INVITATION] Creation error', error);
+            logger.error('[INVITATION] Creation error');
           }
           throw error;
         }
 
-        const executionTime = performance.now() - startTime;
         if (import.meta.env.DEV) {
-          logger.debug('[INVITATION] Creation completed', {
-            durationMs: executionTime,
-            invitationId
-          });
+          logger.debug('[INVITATION] Creation completed');
         }
 
         await logInvitationMutationSuccess('create_invitation', startTime);
@@ -144,7 +136,7 @@ export const useCreateInvitation = (organizationId: string) => {
         // Get the created invitation data for return
         const { data: createdRows, error: fetchError } = await supabase
           .from('organization_invitations')
-          .select('id, organization_id, email, role, status, expires_at, accepted_at, created_at, invitation_token')
+          .select('id, organization_id, email, role, status, expires_at, accepted_at, created_at')
           .eq('id', invitationId)
           .eq('organization_id', organizationId);
 
@@ -152,7 +144,7 @@ export const useCreateInvitation = (organizationId: string) => {
 
         if (fetchError) {
           if (import.meta.env.DEV) {
-            logger.error('[INVITATION] Fetch created invitation error', fetchError);
+            logger.error('[INVITATION] Fetch created invitation error');
           }
           throw fetchError;
         }
@@ -171,41 +163,29 @@ export const useCreateInvitation = (organizationId: string) => {
               });
               
               if (reserveError && import.meta.env.DEV) {
-                logger.warn('[INVITATION] Failed to reserve slot', reserveError);
+                logger.warn('[INVITATION] Failed to reserve slot');
               }
-            } catch (reserveError) {
+            } catch {
               if (import.meta.env.DEV) {
-                logger.warn('[INVITATION] Slot reservation error', reserveError);
+                logger.warn('[INVITATION] Slot reservation error');
               }
             }
           })();
         }
 
-        const emailContext = await fetchInvitationEmailContext(organizationId, claims.sub);
         try {
-          await sendInvitationEmail(
-            {
-              invitationId: createdInvitation.id,
-              email: requestData.email,
-              role: requestData.role,
-              message: requestData.message,
-            },
-            emailContext,
-          );
+          await sendInvitationEmail(createdInvitation.id);
         } catch (emailError) {
-          logger.error('[INVITATION] Failed to send invitation email', emailError);
+          logger.error('[INVITATION] Failed to send invitation email');
           throw Object.assign(new Error('INVITATION_EMAIL_SEND_FAILED'), { cause: emailError });
         }
 
         if (import.meta.env.DEV) {
-          logger.info('[INVITATION] Email sent successfully', { email: requestData.email });
+          logger.info('[INVITATION] Email sent successfully');
         }
 
         if (import.meta.env.DEV) {
-          logger.info('[INVITATION] Successfully created invitation', {
-            invitationId: createdInvitation.id,
-            email: requestData.email
-          });
+          logger.info('[INVITATION] Successfully created invitation');
         }
         return createdInvitation;
         
@@ -220,7 +200,7 @@ export const useCreateInvitation = (organizationId: string) => {
       toast.success('Invitation sent successfully');
     },
     onError: (error: Error) => {
-      logger.error('Error creating invitation', error);
+      logger.error('Error creating invitation');
       
       // Handle specific error types from the optimized function
       if (error.message?.includes('PERMISSION_DENIED')) {
@@ -247,7 +227,7 @@ export const useResendInvitation = (organizationId: string) => {
 
   return useMutation({
     mutationFn: async (invitationId: string) => {
-      const { sub } = await assertCanManageInvitation(organizationId, invitationId, 'resend');
+      await assertCanManageInvitation(organizationId, invitationId, 'resend');
 
       const { data, error } = await supabase
         .from('organization_invitations')
@@ -266,17 +246,8 @@ export const useResendInvitation = (organizationId: string) => {
         throw new Error('Invitation not found');
       }
 
-      const emailContext = await fetchInvitationEmailContext(organizationId, sub);
       try {
-        await sendInvitationEmail(
-          {
-            invitationId: updatedInvitation.id,
-            email: updatedInvitation.email,
-            role: updatedInvitation.role,
-            message: updatedInvitation.message,
-          },
-          emailContext,
-        );
+        await sendInvitationEmail(updatedInvitation.id);
       } catch {
         throw new Error('Failed to send invitation email');
       }
@@ -288,7 +259,7 @@ export const useResendInvitation = (organizationId: string) => {
       toast.success('Invitation resent successfully');
     },
     onError: (error) => {
-      logger.error('Error resending invitation', error);
+      logger.error('Error resending invitation');
       if (error instanceof Error && error.message === 'Failed to send invitation email') {
         toast.error('Invitation was updated but the email could not be sent');
       } else {
