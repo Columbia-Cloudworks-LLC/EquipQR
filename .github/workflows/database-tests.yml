@@ -9,6 +9,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
       - 'supabase/config.toml'
+      - 'dev/ci/check-private-storage.mjs'
       - 'dev/security-definer-rpc-allowlists.json'
       - 'dev/validate-security-definer-allowlist-sync.mjs'
       - '.github/workflows/database-tests.yml'
@@ -33,6 +34,8 @@ jobs:
         run: bash dev/linux/dev.sh start
       - name: Run database tests
         run: bash dev/linux/run.sh npm run test:db
+      - name: Exercise private Storage operations
+        run: bash dev/linux/run.sh node dev/ci/check-private-storage.mjs
       - name: Stop the stack
         if: always()
         run: bash dev/linux/dev.sh stop
