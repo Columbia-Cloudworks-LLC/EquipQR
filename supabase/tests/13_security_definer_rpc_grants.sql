@@ -330,8 +330,7 @@ SELECT is(
           'update_member_quickbooks_permission',
           'update_work_order_note',
           'user_is_org_admin',
-          'user_is_org_member',
-          'validate_quickbooks_oauth_session'
+          'user_is_org_member'
         ])
       )),
   0,

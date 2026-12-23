@@ -106,8 +106,7 @@ SELECT set_eq(
     'authenticated:public.update_member_quickbooks_permission(uuid, uuid, boolean)',
     'authenticated:public.update_work_order_note(uuid, uuid, uuid, text, boolean)',
     'authenticated:public.user_is_org_admin(uuid, uuid)',
-    'authenticated:public.user_is_org_member(uuid, uuid)',
-    'authenticated:public.validate_quickbooks_oauth_session(text)'
+    'authenticated:public.user_is_org_member(uuid, uuid)'
   ]::text[], 'every client-visible definer signature has explicit approval'
 );
 SELECT is_empty($$

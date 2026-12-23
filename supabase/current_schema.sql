@@ -1510,6 +1510,28 @@ COMMENT ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid
 
 
 
+CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  actor uuid;
+BEGIN
+  SELECT user_id INTO actor FROM public.quickbooks_oauth_sessions
+  WHERE id=p_consent AND organization_id=p_org AND used_at IS NOT NULL AND expires_at > clock_timestamp()
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM 1 FROM public.organization_members WHERE organization_id=p_org AND user_id=actor AND status='active' FOR SHARE;
+  IF NOT FOUND OR public.can_user_manage_quickbooks(actor,p_org) IS NOT TRUE THEN RETURN false; END IF;
+  DELETE FROM public.quickbooks_oauth_sessions WHERE id=p_consent;
+  RETURN public.save_quickbooks_pair(p_org,p_realm,NULL,p_access,p_refresh,p_access_until,p_refresh_until,p_scopes);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."broadcast_notification"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3278,6 +3300,20 @@ ALTER FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid"
 
 COMMENT ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") IS 'Marks product onboarding complete for the current user in the given organization. Idempotent.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  UPDATE public.quickbooks_oauth_sessions s SET used_at=clock_timestamp()
+  WHERE s.session_token=p_session_token AND s.nonce=p_nonce AND s.used_at IS NULL
+    AND s.expires_at > clock_timestamp() AND public.can_user_manage_quickbooks(s.user_id,s.organization_id)
+  RETURNING s.id, s.organization_id, s.user_id, s.nonce, s.redirect_url, s.origin_url, true;
+$$;
+
+
+ALTER FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
@@ -17046,68 +17082,6 @@ $$;
 ALTER FUNCTION "public"."validate_operator_checkin_submission_org_refs"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") RETURNS TABLE("organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_session RECORD;
-BEGIN
-  -- Look up session
-  SELECT 
-    s.organization_id,
-    s.user_id,
-    s.nonce,
-    s.redirect_url,
-    s.origin_url,
-    s.expires_at,
-    s.used_at
-  INTO v_session
-  FROM public.quickbooks_oauth_sessions s
-  WHERE s.session_token = p_session_token;
-
-  -- Check if session exists
-  IF v_session IS NULL THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
-  END IF;
-
-  -- Check if session is expired
-  IF v_session.expires_at < NOW() THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
-  END IF;
-
-  -- Check if session was already used (prevent replay attacks)
-  IF v_session.used_at IS NOT NULL THEN
-    RETURN QUERY SELECT NULL::UUID, NULL::UUID, NULL::TEXT, NULL::TEXT, NULL::TEXT, false::BOOLEAN;
-    RETURN;
-  END IF;
-
-  -- Mark session as used
-  UPDATE public.quickbooks_oauth_sessions
-  SET used_at = NOW()
-  WHERE session_token = p_session_token;
-
-  -- Return session data
-  RETURN QUERY SELECT 
-    v_session.organization_id,
-    v_session.user_id,
-    v_session.nonce,
-    v_session.redirect_url,
-    v_session.origin_url,
-    true::BOOLEAN;
-END;
-$$;
-
-
-ALTER FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") OWNER TO "postgres";
-
-
-COMMENT ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") IS 'Validates and consumes an OAuth session token. Returns session data if valid, marks session as used to prevent replay attacks.';
-
-
-
 CREATE OR REPLACE FUNCTION "public"."validate_work_order_assignee"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -18934,6 +18908,7 @@ CREATE TABLE IF NOT EXISTS "public"."quickbooks_invoice_status_events" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "processed_at" timestamp with time zone,
+    "delivery_key" "text",
     CONSTRAINT "quickbooks_invoice_status_events_entity_check" CHECK (("entity_name" = ANY (ARRAY['Invoice'::"text", 'Payment'::"text"]))),
     CONSTRAINT "quickbooks_invoice_status_events_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'processing'::"text", 'processed'::"text", 'error'::"text"])))
 );
@@ -19902,6 +19877,11 @@ ALTER TABLE ONLY "public"."push_subscriptions"
 
 ALTER TABLE ONLY "public"."push_subscriptions"
     ADD CONSTRAINT "push_subscriptions_user_endpoint_unique" UNIQUE ("user_id", "endpoint");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_invoice_status_events"
+    ADD CONSTRAINT "qbo_delivery_per_binding" UNIQUE ("organization_id", "realm_id", "delivery_key");
 
 
 
@@ -23573,16 +23553,6 @@ COMMENT ON POLICY "quickbooks_invoice_status_events_service_role_all" ON "public
 ALTER TABLE "public"."quickbooks_oauth_sessions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quickbooks_oauth_sessions_insert_policy" ON "public"."quickbooks_oauth_sessions" FOR INSERT WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("organization_id" IN ( SELECT "om"."organization_id"
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text"))))));
-
-
-
-CREATE POLICY "quickbooks_oauth_sessions_select_policy" ON "public"."quickbooks_oauth_sessions" FOR SELECT USING (("user_id" = ( SELECT "auth"."uid"() AS "uid")));
-
-
-
 ALTER TABLE "public"."quickbooks_team_customers" ENABLE ROW LEVEL SECURITY;
 
 
@@ -24536,6 +24506,11 @@ GRANT ALL ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uu
 
 
 
+REVOKE ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."broadcast_notification"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."broadcast_notification"() TO "service_role";
 
@@ -24781,6 +24756,11 @@ GRANT ALL ON FUNCTION "public"."clear_rls_context"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") TO "service_role";
 
 
 
@@ -26043,12 +26023,6 @@ GRANT ALL ON FUNCTION "public"."validate_operator_checkin_submission_org_refs"()
 
 
 
-REVOKE ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") TO "service_role";
-GRANT ALL ON FUNCTION "public"."validate_quickbooks_oauth_session"("p_session_token" "text") TO "authenticated";
-
-
-
 REVOKE ALL ON FUNCTION "public"."validate_work_order_assignee"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_work_order_assignee"() TO "service_role";
 
@@ -26440,8 +26414,6 @@ GRANT ALL ON TABLE "public"."quickbooks_invoice_status_events" TO "service_role"
 
 
 
-GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "anon";
-GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "authenticated";
 GRANT ALL ON TABLE "public"."quickbooks_oauth_sessions" TO "service_role";
 
 

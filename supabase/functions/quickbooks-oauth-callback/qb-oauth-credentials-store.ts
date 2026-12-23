@@ -25,6 +25,7 @@ export async function storeQuickBooksCredentials(
   supabaseClient: SupabaseClient,
   params: {
     organizationId: string;
+    consentId: string;
     realmId: string;
     tokenData: IntuitTokenResponse;
     accessTokenExpiresAt: Date;
@@ -32,8 +33,8 @@ export async function storeQuickBooksCredentials(
     now: Date;
   },
 ): Promise<void> {
-  const saved = await supabaseClient.rpc("save_quickbooks_pair", {
-    p_org: params.organizationId, p_realm: params.realmId, p_claim: null,
+  const saved = await supabaseClient.rpc("bind_quickbooks_consent", {
+    p_org: params.organizationId, p_realm: params.realmId, p_consent: params.consentId,
     p_access: params.tokenData.access_token, p_refresh: params.tokenData.refresh_token,
     p_access_until: params.accessTokenExpiresAt.toISOString(),
     p_refresh_until: params.refreshTokenExpiresAt.toISOString(),

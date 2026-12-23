@@ -3764,6 +3764,7 @@ export type Database = {
         Row: {
           attempts: number
           created_at: string
+          delivery_key: string | null
           entity_id: string
           entity_name: string
           event_time: string
@@ -3780,6 +3781,7 @@ export type Database = {
         Insert: {
           attempts?: number
           created_at?: string
+          delivery_key?: string | null
           entity_id: string
           entity_name: string
           event_time: string
@@ -3796,6 +3798,7 @@ export type Database = {
         Update: {
           attempts?: number
           created_at?: string
+          delivery_key?: string | null
           entity_id?: string
           entity_name?: string
           event_time?: string
@@ -5191,6 +5194,19 @@ export type Database = {
         Args: { user_id_val: string }
         Returns: Json
       }
+      bind_quickbooks_consent: {
+        Args: {
+          p_access: string
+          p_access_until: string
+          p_consent: string
+          p_org: string
+          p_realm: string
+          p_refresh: string
+          p_refresh_until: string
+          p_scopes: string
+        }
+        Returns: boolean
+      }
       bulk_set_compatibility_rules: {
         Args: { p_item_id: string; p_organization_id: string; p_rules: Json }
         Returns: number
@@ -5353,6 +5369,18 @@ export type Database = {
       complete_product_onboarding: {
         Args: { p_organization_id: string }
         Returns: undefined
+      }
+      consume_quickbooks_consent: {
+        Args: { p_nonce: string; p_session_token: string }
+        Returns: {
+          id: string
+          is_valid: boolean
+          nonce: string
+          organization_id: string
+          origin_url: string
+          redirect_url: string
+          user_id: string
+        }[]
       }
       convert_work_order_to_historical: {
         Args: {
@@ -6826,17 +6854,6 @@ export type Database = {
       validate_invitation_for_account_creation: {
         Args: { p_invitation_id: string }
         Returns: Json
-      }
-      validate_quickbooks_oauth_session: {
-        Args: { p_session_token: string }
-        Returns: {
-          is_valid: boolean
-          nonce: string
-          organization_id: string
-          origin_url: string
-          redirect_url: string
-          user_id: string
-        }[]
       }
     }
     Enums: {

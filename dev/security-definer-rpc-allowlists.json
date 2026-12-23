@@ -114,8 +114,7 @@
     "update_historical_work_order_note_timestamp",
     "update_manual_external_customer_contact",
     "update_member_quickbooks_permission",
-    "update_work_order_note",
-    "validate_quickbooks_oauth_session"
+    "update_work_order_note"
   ],
   "invokerClientRpc": [
     "assert_inventory_read_access",

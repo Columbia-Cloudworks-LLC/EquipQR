@@ -55,7 +55,16 @@ function main() {
   const migrationPath = resolveLockdownMigrationPath();
   const migration = fs.readFileSync(migrationPath, 'utf8');
 
-  const migrationAuth = extractArray(migration, 'authenticated_allowlist');
+  // Individual removals can follow the last bulk grant migration.
+  // pgTAP verifies the exact remaining overloads against the live catalog.
+  const retired = new Set();
+  for (const name of fs.readdirSync(migrationsDir).filter(n => n.endsWith('.sql') && n > path.basename(migrationPath))) {
+    const sql = fs.readFileSync(path.join(migrationsDir, name), 'utf8');
+    for (const match of sql.matchAll(/^DROP FUNCTION public\.([a-z0-9_]+)\([^;]*\);/gm)) {
+      retired.add(match[1]);
+    }
+  }
+  const migrationAuth = extractArray(migration, 'authenticated_allowlist').filter(name => !retired.has(name));
   const migrationAnon = extractArray(migration, 'anon_allowlist');
   const migrationRls = extractArray(migration, 'rls_helper_allowlist');
   const migrationInvoker = extractArray(migration, 'invoker_client_allowlist');
