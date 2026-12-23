@@ -1,3 +1,4 @@
+import { inspectWorkbook } from '@vitest-harness/utils/workbook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readPdfBlobPages } from '@vitest-harness/utils/pdf-text';
 import type { FormattedAuditEntry } from '@/types/audit';
@@ -82,12 +83,8 @@ describe('auditSelectionExport', () => {
 
   describe('Excel', () => {
     async function readWorkbook() {
-      const XLSX = await import('xlsx');
       const { blob, filename } = lastDownload();
-      const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
-      const rows = (name: string) =>
-        XLSX.utils.sheet_to_json<string[]>(workbook.Sheets[name]!, { header: 1, defval: '' });
-      return { filename, sheetNames: workbook.SheetNames, rows };
+      return { filename, ...await inspectWorkbook(blob) };
     }
 
     it('writes an entries sheet and a per-field changes sheet', async () => {
