@@ -566,6 +566,50 @@ export type Database = {
           },
         ]
       }
+      equipment_import_limits: {
+        Row: {
+          actor_id: string
+          byte_count: number
+          cell_count: number
+          created_at: string
+          import_id: string
+          next_chunk: number
+          organization_id: string
+          row_count: number
+          team_id: string | null
+        }
+        Insert: {
+          actor_id: string
+          byte_count?: number
+          cell_count?: number
+          created_at?: string
+          import_id: string
+          next_chunk?: number
+          organization_id: string
+          row_count?: number
+          team_id?: string | null
+        }
+        Update: {
+          actor_id?: string
+          byte_count?: number
+          cell_count?: number
+          created_at?: string
+          import_id?: string
+          next_chunk?: number
+          organization_id?: string
+          row_count?: number
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_import_limits_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       equipment_location_history: {
         Row: {
           address_city: string | null
@@ -6775,6 +6819,19 @@ export type Database = {
           p_workspace_org_id: string
         }
         Returns: Json
+      }
+      reserve_import_chunk: {
+        Args: {
+          p_actor: string
+          p_bytes: number
+          p_cells: number
+          p_import: string
+          p_index: number
+          p_org: string
+          p_rows: number
+          p_team: string
+        }
+        Returns: boolean
       }
       reserve_slot_for_invitation: {
         Args: { invitation_id: string; org_id: string }

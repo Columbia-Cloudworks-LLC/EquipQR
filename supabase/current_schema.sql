@@ -14428,6 +14428,35 @@ COMMENT ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace
 
 
 
+CREATE OR REPLACE FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF p_index NOT BETWEEN 0 AND 19 OR p_rows NOT BETWEEN 1 AND 500
+    OR p_bytes NOT BETWEEN 1 AND 5242880 OR p_cells NOT BETWEEN 1 AND 64000
+    OR NOT public.is_org_admin(p_actor,p_org)
+    OR (p_team IS NOT NULL AND NOT EXISTS (SELECT FROM public.teams WHERE id=p_team AND organization_id=p_org))
+    THEN RETURN false; END IF;
+  IF p_index=0 THEN
+    INSERT INTO public.equipment_import_limits(organization_id,import_id,actor_id,team_id)
+      VALUES(p_org,p_import,p_actor,p_team) ON CONFLICT DO NOTHING;
+  END IF;
+  UPDATE public.equipment_import_limits
+    SET row_count=row_count+p_rows, byte_count=byte_count+p_bytes,
+      cell_count=cell_count+p_cells, next_chunk=next_chunk+1
+    WHERE organization_id=p_org AND import_id=p_import AND actor_id=p_actor
+      AND team_id IS NOT DISTINCT FROM p_team AND next_chunk=p_index
+      AND row_count+p_rows<=10000 AND byte_count+p_bytes<=5242880 AND cell_count+p_cells<=1000000
+      AND created_at>now()-interval '24 hours';
+  RETURN FOUND;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -17690,6 +17719,23 @@ COMMENT ON COLUMN "public"."equipment"."use_team_location" IS 'When true, this e
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."equipment_import_limits" (
+    "organization_id" "uuid" NOT NULL,
+    "import_id" "text" NOT NULL,
+    "actor_id" "uuid" NOT NULL,
+    "team_id" "uuid",
+    "next_chunk" integer DEFAULT 0 NOT NULL,
+    "row_count" integer DEFAULT 0 NOT NULL,
+    "byte_count" integer DEFAULT 0 NOT NULL,
+    "cell_count" integer DEFAULT 0 NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "equipment_import_limits_import_id_check" CHECK ((("length"("import_id") >= 1) AND ("length"("import_id") <= 80)))
+);
+
+
+ALTER TABLE "public"."equipment_import_limits" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."equipment_location_history" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "equipment_id" "uuid" NOT NULL,
@@ -19921,6 +19967,11 @@ ALTER TABLE ONLY "public"."dsr_requests"
 
 
 
+ALTER TABLE ONLY "public"."equipment_import_limits"
+    ADD CONSTRAINT "equipment_import_limits_pkey" PRIMARY KEY ("organization_id", "import_id");
+
+
+
 ALTER TABLE ONLY "public"."equipment_location_history"
     ADD CONSTRAINT "equipment_location_history_pkey" PRIMARY KEY ("id");
 
@@ -21927,6 +21978,11 @@ ALTER TABLE ONLY "public"."equipment"
 
 
 
+ALTER TABLE ONLY "public"."equipment_import_limits"
+    ADD CONSTRAINT "equipment_import_limits_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."equipment"
     ADD CONSTRAINT "equipment_last_maintenance_work_order_id_fkey" FOREIGN KEY ("last_maintenance_work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE SET NULL;
 
@@ -23027,6 +23083,9 @@ CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("pub
    FROM "public"."team_members" "tm"
   WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "equipment"."team_id") AND ("tm"."role" = 'manager'::"public"."team_member_role"))))));
 
+
+
+ALTER TABLE "public"."equipment_import_limits" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "equipment_insert" ON "public"."equipment" FOR INSERT WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
@@ -26159,6 +26218,11 @@ GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspa
 
 
 
+REVOKE ALL ON FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text", "p_actor" "uuid", "p_team" "uuid", "p_index" integer, "p_rows" integer, "p_bytes" integer, "p_cells" integer) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "authenticated";
@@ -26558,6 +26622,10 @@ GRANT ALL ON TABLE "public"."dsr_requests" TO "service_role";
 GRANT ALL ON TABLE "public"."equipment" TO "anon";
 GRANT ALL ON TABLE "public"."equipment" TO "authenticated";
 GRANT ALL ON TABLE "public"."equipment" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."equipment_import_limits" TO "service_role";
 
 
 
