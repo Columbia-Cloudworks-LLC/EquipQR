@@ -4963,6 +4963,44 @@ export type Database = {
           },
         ]
       }
+      workspace_directory_runs: {
+        Row: {
+          actor: string
+          completed_at: string | null
+          credential_id: string
+          domain: string
+          organization_id: string
+          run_id: string
+          started_at: string
+        }
+        Insert: {
+          actor: string
+          completed_at?: string | null
+          credential_id: string
+          domain: string
+          organization_id: string
+          run_id?: string
+          started_at?: string
+        }
+        Update: {
+          actor?: string
+          completed_at?: string | null
+          credential_id?: string
+          domain?: string
+          organization_id?: string
+          run_id?: string
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_directory_runs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_domains: {
         Row: {
           created_at: string
@@ -5197,6 +5235,10 @@ export type Database = {
       backfill_user_profile_and_org: {
         Args: { user_id_val: string }
         Returns: Json
+      }
+      begin_directory_run: {
+        Args: { p_actor: string; p_org: string }
+        Returns: string
       }
       bind_quickbooks_consent: {
         Args: {
@@ -5684,6 +5726,16 @@ export type Database = {
           p_priority?: string
           p_status?: string
           p_team_id?: string
+        }
+        Returns: Json
+      }
+      finish_directory_run: {
+        Args: {
+          p_actor: string
+          p_domain: string
+          p_org: string
+          p_run: string
+          p_users: Json
         }
         Returns: Json
       }

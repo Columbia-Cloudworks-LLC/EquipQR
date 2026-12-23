@@ -1,5 +1,5 @@
 /** Limit decoded bytes even for streaming requests without Content-Length. */
-export async function readBoundedBody(request: Request, limit: number): Promise<string> {
+export async function readBoundedBody(request: Request | Response, limit: number): Promise<string> {
   if (Number(request.headers.get("content-length")) > limit) throw new RangeError("Body too large");
   const reader = request.body?.getReader();
   if (!reader) throw new TypeError("Missing body");

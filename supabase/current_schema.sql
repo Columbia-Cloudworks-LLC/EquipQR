@@ -1549,6 +1549,32 @@ COMMENT ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uuid
 
 
 
+CREATE OR REPLACE FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  run uuid;
+BEGIN
+  IF NOT public.is_org_admin(p_actor,p_org) THEN RETURN NULL; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor::text, 18));
+  IF EXISTS (SELECT FROM public.workspace_directory_runs WHERE actor=p_actor AND started_at>now()-interval '30 seconds')
+    THEN RETURN NULL; END IF;
+  INSERT INTO public.workspace_directory_runs AS r (organization_id,actor,domain,credential_id)
+    SELECT p_org,p_actor,lower(c.domain),c.id FROM public.google_workspace_credentials c WHERE c.organization_id=p_org
+    ON CONFLICT (organization_id) DO UPDATE SET
+      run_id=excluded.run_id,actor=excluded.actor,started_at=excluded.started_at,domain=excluded.domain,
+      credential_id=excluded.credential_id,completed_at=NULL
+    WHERE r.completed_at IS NOT NULL OR r.started_at<now()-interval '120 seconds'
+    RETURNING run_id INTO run;
+  RETURN run;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -6058,6 +6084,47 @@ ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid"
 
 COMMENT ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) IS 'Returns pre-shaped work-order export rows as JSONB with only requested columns; enforces admin vs team scope (#1193).';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  r public.workspace_directory_runs%ROWTYPE;
+  stamp timestamptz := clock_timestamp();
+  result jsonb;
+BEGIN
+  SELECT * INTO r FROM public.workspace_directory_runs
+    WHERE run_id=p_run AND actor=p_actor AND organization_id=p_org AND domain=lower(p_domain)
+      AND completed_at IS NULL AND started_at>clock_timestamp()-interval '120 seconds' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Inactive directory run'; END IF;
+  PERFORM 1 FROM public.organization_members WHERE user_id=p_actor AND organization_id=p_org
+    AND role IN ('owner','admin') AND status='active' FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Directory permission changed'; END IF;
+  PERFORM 1 FROM public.google_workspace_credentials WHERE id=r.credential_id
+    AND organization_id=p_org AND lower(domain)=r.domain FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Directory domain changed'; END IF;
+  IF p_users IS NULL OR jsonb_array_length(p_users) NOT BETWEEN 1 AND 10000 OR
+    EXISTS (SELECT FROM jsonb_array_elements(p_users) u WHERE
+      nullif(u->>'id','') IS NULL OR lower(split_part(u->>'primaryEmail','@',2)) IS DISTINCT FROM r.domain)
+    THEN RAISE EXCEPTION 'Invalid directory snapshot'; END IF;
+  INSERT INTO public.google_workspace_directory_users
+    (organization_id,google_user_id,primary_email,full_name,given_name,family_name,suspended,org_unit_path,last_synced_at,updated_at)
+  SELECT p_org,u->>'id',u->>'primaryEmail',u#>>'{name,fullName}',u#>>'{name,givenName}',u#>>'{name,familyName}',
+    coalesce((u->>'suspended')::boolean,false),u->>'orgUnitPath',stamp,stamp
+  FROM jsonb_array_elements(p_users) u
+  ON CONFLICT (organization_id,google_user_id) DO UPDATE SET primary_email=excluded.primary_email,
+    full_name=excluded.full_name,given_name=excluded.given_name,family_name=excluded.family_name,
+    suspended=excluded.suspended,org_unit_path=excluded.org_unit_path,last_synced_at=stamp,updated_at=stamp;
+  result := public.reconcile_google_workspace_directory(p_org,stamp);
+  UPDATE public.workspace_directory_runs SET completed_at=clock_timestamp() WHERE run_id=p_run;
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."fulfill_dsr_deletion"("p_dsr_request_id" "uuid", "p_admin_user_id" "uuid") RETURNS "jsonb"
@@ -19530,6 +19597,20 @@ COMMENT ON COLUMN "public"."work_orders"."quickbooks_sync_excluded" IS 'When tru
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."workspace_directory_runs" (
+    "organization_id" "uuid" NOT NULL,
+    "run_id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "actor" "uuid" NOT NULL,
+    "domain" "text" NOT NULL,
+    "credential_id" "uuid" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    "completed_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."workspace_directory_runs" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."workspace_domains" (
     "domain" "text" NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -20072,6 +20153,16 @@ ALTER TABLE ONLY "public"."work_order_status_history"
 
 ALTER TABLE ONLY "public"."work_orders"
     ADD CONSTRAINT "work_orders_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_run_id_key" UNIQUE ("run_id");
 
 
 
@@ -21054,6 +21145,10 @@ CREATE INDEX "terms_acceptances_versions_idx" ON "public"."terms_acceptances" US
 
 
 CREATE UNIQUE INDEX "uq_tickets_github_issue_number" ON "public"."tickets" USING "btree" ("github_issue_number") WHERE ("github_issue_number" IS NOT NULL);
+
+
+
+CREATE INDEX "workspace_directory_runs_actor" ON "public"."workspace_directory_runs" USING "btree" ("actor", "started_at");
 
 
 
@@ -22385,6 +22480,11 @@ ALTER TABLE ONLY "public"."work_orders"
 
 ALTER TABLE ONLY "public"."work_orders"
     ADD CONSTRAINT "work_orders_primary_image_id_fkey" FOREIGN KEY ("primary_image_id") REFERENCES "public"."work_order_images"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."workspace_directory_runs"
+    ADD CONSTRAINT "workspace_directory_runs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -23965,6 +24065,9 @@ CREATE POLICY "work_orders_update_consolidated" ON "public"."work_orders" FOR UP
 
 
 
+ALTER TABLE "public"."workspace_directory_runs" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."workspace_domains" ENABLE ROW LEVEL SECURITY;
 
 
@@ -24527,6 +24630,11 @@ GRANT ALL ON FUNCTION "public"."backfill_user_profile_and_org"("user_id_val" "uu
 
 
 
+REVOKE ALL ON FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
 
@@ -24998,6 +25106,11 @@ GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "
 REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "service_role";
 GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") TO "service_role";
 
 
 
@@ -26579,6 +26692,10 @@ GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
 GRANT ALL ON TABLE "public"."work_orders" TO "anon";
 GRANT ALL ON TABLE "public"."work_orders" TO "authenticated";
 GRANT ALL ON TABLE "public"."work_orders" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."workspace_directory_runs" TO "service_role";
 
 
 
