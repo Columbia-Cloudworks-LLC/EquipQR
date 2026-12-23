@@ -74,88 +74,53 @@ export function parseEquipQRTarget(
   rawValue: string,
   currentOrigin: string = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080'
 ): ParseEquipQRTargetResult {
+  const malformed = { ok: false, reason: 'malformed', message: 'Could not read this QR link.' } as const;
+  const unsupported = { ok: false, reason: 'unsupported', message: 'Unsupported EquipQR link.' } as const;
+  if (typeof rawValue !== 'string' || rawValue.length > 2048) return malformed;
   const trimmed = rawValue.trim();
-  if (!trimmed) {
-    return { ok: false, reason: 'empty', message: 'No QR content.' };
-  }
+  if (!trimmed) return { ok: false, reason: 'empty', message: 'No QR content.' };
+  if (trimmed.includes('\\') || Array.from(trimmed).some(c => c.charCodeAt(0) < 32)) return malformed;
 
-  let url: URL;
   try {
-    url = new URL(trimmed, currentOrigin);
+    const url = new URL(trimmed, currentOrigin);
+    const baseOrigin = new URL(currentOrigin).origin;
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password ||
+        (url.origin !== baseOrigin && !EQUIPQR_QR_ORIGINS.has(url.origin))) {
+      return { ok: false, reason: 'external', message: 'This QR code is not an EquipQR link.' };
+    }
+
+    // Check before URL normalization can remove dot segments. Only decode each identifier once.
+    const rawPath = trimmed.split(/[?#]/, 1)[0];
+    if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(rawPath)) return malformed;
+    const segments = url.pathname.replace(/\/$/, '').split('/');
+    if (segments[1] !== 'qr' || ![3, 4].includes(segments.length)) return unsupported;
+    const legacy = segments.length === 3;
+    const kind = legacy ? 'equipment' : segments[2];
+    const id = decodeURIComponent(segments[legacy ? 2 : 3]);
+    if (!/^[A-Za-z0-9_-]{1,256}$/.test(id)) return malformed;
+    if (legacy && RESERVED_QR_FIRST_SEGMENTS.has(id.toLowerCase())) return unsupported;
+    // URLSearchParams alone replaces malformed UTF-8 with a replacement character.
+    decodeURIComponent(url.search);
+    const params = url.searchParams;
+    if ([...params.keys()].some(key => params.getAll(key).length !== 1)) return malformed;
+    const orgId = params.get('org') ?? undefined;
+    if (orgId !== undefined && !/^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,127}$/.test(orgId)) return malformed;
+    switch (kind) {
+      case 'equipment':
+        return { ok: true, kind, equipmentId: id, orgId, path: equipmentQRPath(id, orgId) };
+      case 'inventory':
+        return { ok: true, kind, itemId: id, path: inventoryQRPath(id) };
+      case 'work-order':
+        return { ok: true, kind: 'workOrder', workOrderId: id, path: workOrderQRPath(id) };
+      case 'operator-check-in':
+        return { ok: true, kind: 'operatorCheckIn', token: id, path: operatorCheckInQRPath(id) };
+      case 'quick-form':
+        return { ok: true, kind: 'quickForm', token: id, path: quickFormQRPath(id) };
+      default: return unsupported;
+    }
   } catch {
-    return { ok: false, reason: 'malformed', message: 'Could not read this QR link.' };
+    return malformed;
   }
-
-  let baseOrigin: string;
-  try {
-    baseOrigin = new URL(currentOrigin).origin;
-  } catch {
-    return { ok: false, reason: 'malformed', message: 'Could not read this QR link.' };
-  }
-
-  const originAllowed = url.origin === baseOrigin || EQUIPQR_QR_ORIGINS.has(url.origin);
-
-  if (!originAllowed) {
-    return { ok: false, reason: 'external', message: 'This QR code is not an EquipQR link.' };
-  }
-
-  const pathname = url.pathname.replace(/\/+$/, '') || '/';
-  const segments = pathname.split('/').filter(Boolean);
-
-  if (segments[0] !== 'qr') {
-    return { ok: false, reason: 'unsupported', message: 'Unsupported EquipQR link.' };
-  }
-
-  const second = segments[1];
-  const third = segments[2];
-
-  if (second === 'equipment' && third) {
-    const equipmentId = encodeURIComponent(third);
-    const orgId = url.searchParams.get('org') ?? undefined;
-    const path = orgId
-      ? `/qr/equipment/${equipmentId}?org=${encodeURIComponent(orgId)}`
-      : `/qr/equipment/${equipmentId}`;
-    return { ok: true, kind: 'equipment', equipmentId: third, path, orgId };
-  }
-
-  if (second === 'inventory' && third) {
-    return { ok: true, kind: 'inventory', itemId: third, path: `/qr/inventory/${encodeURIComponent(third)}` };
-  }
-
-  if (second === 'work-order' && third) {
-    return { ok: true, kind: 'workOrder', workOrderId: third, path: `/qr/work-order/${encodeURIComponent(third)}` };
-  }
-
-  if (second === 'operator-check-in' && third) {
-    return {
-      ok: true,
-      kind: 'operatorCheckIn',
-      token: decodeURIComponent(third),
-      path: `/qr/operator-check-in/${encodeURIComponent(third)}`,
-    };
-  }
-
-  if (second === 'quick-form' && third) {
-    return {
-      ok: true,
-      kind: 'quickForm',
-      token: decodeURIComponent(third),
-      path: `/qr/quick-form/${encodeURIComponent(third)}`,
-    };
-  }
-
-  // Legacy `/qr/:equipmentId` (must not shadow reserved multi-segment routes)
-  if (segments.length === 2 && second && !RESERVED_QR_FIRST_SEGMENTS.has(second)) {
-    const equipmentId = second;
-    const encodedEquipmentId = encodeURIComponent(equipmentId);
-    const orgId = url.searchParams.get('org') ?? undefined;
-    const path = orgId
-      ? `/qr/equipment/${encodedEquipmentId}?org=${encodeURIComponent(orgId)}`
-      : `/qr/equipment/${encodedEquipmentId}`;
-    return { ok: true, kind: 'equipment', equipmentId, path, orgId };
-  }
-
-  return { ok: false, reason: 'unsupported', message: 'Unsupported EquipQR link.' };
 }
 
 // ── Full-URL builder ──
