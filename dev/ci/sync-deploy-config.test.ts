@@ -285,6 +285,47 @@ describe('run', () => {
     }
   });
 
+  it.each(['production', 'preview'])('rejects unusable %s verification secrets before any API call', async target => {
+    for (const mode of ['check', 'apply']) {
+      for (const secret of [sitekey, sitekey.toUpperCase(), '0x' + '0'.repeat(40), ' padded ', '']) {
+        const secrets = { ...edgeSecrets(), HCAPTCHA_SECRET_KEY: secret };
+        const { calls, fetchImpl } = fakeApi({
+          ...existingCaptcha,
+          'GET /v1/projects/ref123/secrets': () => Object.entries(secrets)
+            .map(([name, value]) => ({ name, digest: sha256Hex(value) })),
+        });
+        await expect(run({
+          env: {
+            SYNC_TARGET: target,
+            SYNC_MODE: mode,
+            VERCEL_TOKEN: 't',
+            SUPABASE_ACCESS_TOKEN: 's',
+            SYNC_VARS_JSON: syncVars({ SYNC_PREVIEW_EDGE: 'true', SUPABASE_PROJECT_REF: 'ref123' }),
+            ...secretEnv(secrets),
+          },
+          fetchImpl,
+        })).rejects.toThrow('HCAPTCHA_SECRET_KEY');
+        expect(calls).toHaveLength(0);
+        expect(stdout).not.toHaveBeenCalled();
+        expect(stderr).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('rejects a variable shadowing the private hCaptcha secret without disclosing it', async () => {
+    const { calls, fetchImpl } = fakeApi(existingCaptcha);
+    await expect(run({
+      env: {
+        SYNC_TARGET: 'production',
+        SYNC_MODE: 'apply',
+        VERCEL_TOKEN: 't',
+        SYNC_VARS_JSON: syncVars({ HCAPTCHA_SECRET_KEY: 'unexpected-variable' }),
+        SYNC_SECRET_HCAPTCHA_SECRET_KEY: 'server-only',
+      },
+      fetchImpl,
+    })).rejects.toThrow(/^Set HCAPTCHA_SECRET_KEY to the live siteverify secret in production GitHub environment secrets\.$/);
+    expect(calls).toHaveLength(0);
+  });
 
   it('check mode reports drift without writing', async () => {
     const { calls, fetchImpl } = fakeApi({

@@ -1,7 +1,7 @@
 {
   "name": "equipqr",
   "private": true,
-  "version": "3.42.6",
+  "version": "3.42.7",
   "type": "module",
   "engines": {
     "node": "24.x"
