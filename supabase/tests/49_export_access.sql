@@ -1,5 +1,10 @@
 BEGIN;
-SELECT plan(6);
+SELECT plan(8);
+SELECT ok(NOT (SELECT prosecdef FROM pg_proc
+  WHERE oid='public.authorized_export_path(uuid,uuid,boolean)'::regprocedure),
+  'Download authorization executes with caller RLS');
+SELECT ok(NOT has_function_privilege('anon','public.authorized_export_path(uuid,uuid,boolean)','EXECUTE'),
+  'Download authorization is unavailable before login');
 CREATE TEMP TABLE ctx AS SELECT user_id actor, gen_random_uuid() org,gen_random_uuid() job
 FROM public.organization_members WHERE role='owner' AND status='active' LIMIT 1;
 GRANT SELECT ON ctx TO authenticated,service_role;

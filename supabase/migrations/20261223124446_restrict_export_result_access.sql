@@ -39,7 +39,11 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.authorized_export_path(uuid,uuid,boolean) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.authorized_export_path(uuid,uuid,boolean) TO authenticated,service_role;
+-- User downloads execute under the caller's RLS. The worker rechecks the job owner.
+-- rpc-authenticated-grant-allowed: authorized_export_path
+-- rpc-allowlist: invokerClientRpc
+GRANT EXECUTE ON FUNCTION public.authorized_export_path(uuid,uuid,boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.authorized_export_path(uuid,uuid,boolean) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.get_export_job_status(p_job_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$

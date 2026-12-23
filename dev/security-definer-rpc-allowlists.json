@@ -120,6 +120,7 @@
   ],
   "invokerClientRpc": [
     "assert_inventory_read_access",
+    "authorized_export_path",
     "bulk_set_compatibility_rules",
     "bulk_set_pm_template_rules",
     "can_access_inventory",
