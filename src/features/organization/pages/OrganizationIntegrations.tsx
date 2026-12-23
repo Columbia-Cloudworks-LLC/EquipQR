@@ -2,8 +2,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useOrganizationIntegrationOAuthCallbacks } from '@/features/organization/hooks/useOrganizationIntegrationOAuthCallbacks';
 import OrganizationIntegrationsPanel from '@/features/organization/components/OrganizationIntegrationsPanel';
 import { OrganizationHubPage } from '@/features/organization/components/OrganizationHubPage';
-import { Card, CardContent } from '@/components/ui/card';
-import { Plug } from 'lucide-react';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 
 const OrganizationIntegrations = () => {
   const { currentOrganization, isLoading } = useOrganization();
@@ -17,16 +16,11 @@ const OrganizationIntegrations = () => {
       organization={currentOrganization}
       isLoading={isLoading}
       title="Integrations"
-      icon={Plug}
       description={(name) => `Connect third-party services for ${name}`}
-      hasAccess={currentUserRole !== 'member'}
+      hasAccess={isShopAdmin(currentOrganization)}
     >
       {() => (
-        <Card>
-          <CardContent className="px-3 py-4 sm:px-6 sm:py-6">
-            <OrganizationIntegrationsPanel currentUserRole={currentUserRole} />
-          </CardContent>
-        </Card>
+        <OrganizationIntegrationsPanel currentUserRole={currentUserRole} />
       )}
     </OrganizationHubPage>
   );

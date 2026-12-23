@@ -1,4 +1,5 @@
-import { Navigate, Route } from 'react-router-dom';
+import { Route } from 'react-router-dom';
+import { LegacyAuditLog } from './LegacyAuditLog';
 import {
   Dashboard,
   Equipment,
@@ -75,7 +76,7 @@ export const dashboardRouteElements = (
     <Route path="/alternate-groups/:groupId" element={<InventoryAccessGuard title="Alternate groups access required"><AlternateGroupDetail /></InventoryAccessGuard>} />
     <Route path="/support" element={<DashboardSupport />} />
     {/* Audit log moved under organization settings (#1122); keep old bookmarks working. */}
-    <Route path="/audit-log" element={<Navigate to="/dashboard/organization/audit-log" replace />} />
+    <Route path="/audit-log" element={<LegacyAuditLog />} />
     <Route path="/dsr" element={<DSRCockpitPage />} />
     <Route path="/dsr/:requestId" element={<DSRCasePage />} />
   </>

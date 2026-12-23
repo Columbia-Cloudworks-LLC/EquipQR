@@ -65,9 +65,7 @@ test.describe('Location maps desktop @pr-evidence', () => {
 
     await gotoDashboard('/dashboard/organization');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { name: /organization settings/i })).toBeVisible({
-      timeout: 60_000,
-    });
+    await page.getByRole('link', { name: /inventory location/i }).click();
     await expect(page.getByRole('heading', { name: 'Inventory Default Location' })).toBeVisible();
     await evidencePause(page, 800);
     await evidenceScreenshot(page, '07-organization-inventory-default');

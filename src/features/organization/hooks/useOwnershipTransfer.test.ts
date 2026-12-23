@@ -47,6 +47,7 @@ vi.mock('react-router-dom', () => ({
 import { supabase } from '@/integrations/supabase/client';
 import {
   usePendingTransferRequests,
+  usePendingTransferForUser,
   useInitiateTransfer,
   useAcceptTransfer,
   useRejectTransfer,
@@ -65,6 +66,25 @@ describe('useOwnershipTransfer hooks', () => {
   });
 
   describe('usePendingTransferRequests', () => {
+    it('selects only the active organization when switching between pending transfers', async () => {
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: [
+          { id: 'a', organization_id: 'org-1' },
+          { id: 'b', organization_id: 'org-2' },
+        ],
+        error: null,
+      } as never);
+
+      const { result, rerender } = renderHook((org: string) => usePendingTransferForUser(org), {
+        wrapper: createWrapper(), initialProps: 'org-2',
+      });
+      await waitFor(() => expect(result.current.data?.id).toBe('b'));
+      rerender('org-3');
+      expect(result.current.data).toBeNull();
+      rerender('org-1');
+      expect(result.current.data?.id).toBe('a');
+    });
+
     it('should fetch pending transfer requests', async () => {
       const mockTransfers = [
         {

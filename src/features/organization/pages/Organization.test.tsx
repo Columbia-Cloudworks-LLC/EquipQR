@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
-import { customRender } from '@vitest-harness/utils/renderUtils';
+import { customRender, renderAsPersona } from '@vitest-harness/utils/renderUtils';
 
 const {
   mockInvalidateQueries,
@@ -25,6 +25,7 @@ const mockOrganizationState = vi.hoisted(() => ({
     id: 'org-123',
     name: 'Test Org',
     userRole: 'owner',
+    userStatus: 'active',
   },
   isLoading: false,
 }));
@@ -84,8 +85,8 @@ vi.mock('@/hooks/usePermissions', () => ({
   }),
 }));
 
-vi.mock('@/features/organization/components/OrganizationSubnav', () => ({
-  OrganizationSubnav: () => <nav aria-label="Organization sections">Organization Subnav</nav>,
+vi.mock('@/features/organization/components/OrganizationOverview', () => ({
+  OrganizationOverview: () => <div>Shop defaults</div>,
 }));
 
 vi.mock('@/features/organization/components/OrganizationSettings', () => ({
@@ -119,6 +120,7 @@ describe('Organization page OAuth callbacks', () => {
       id: 'org-123',
       name: 'Test Org',
       userRole: 'owner',
+      userStatus: 'active',
     };
     mockOrganizationState.isLoading = false;
     mockCanManageOrganization.mockReturnValue(true);
@@ -141,17 +143,23 @@ describe('Organization page OAuth callbacks', () => {
     expect(options).toEqual({ replace: true });
   });
 
-  // Access is gated only by canManageOrganization(); the org role does not change what renders here.
-  it('renders the organization tab bar and form when the user can manage the organization', () => {
-    mockOrganizationState.currentOrganization.userRole = 'admin';
-    mockCanManageOrganization.mockReturnValue(true);
-
+  it('renders the overview for a manager and links the editor independently', () => {
     customRender(<Organization />);
+    expect(screen.getByText('Shop defaults')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
 
-    expect(
-      screen.getByRole('navigation', { name: 'Organization sections' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Organization Settings' })).toBeInTheDocument();
+  it.each(['support', 'ownership'])('denies direct owner-only links to admins (%s)', section => {
+    mockOrganizationState.currentOrganization.userRole = 'admin';
+    renderAsPersona(<Organization />, 'admin', { initialEntries: ['/dashboard/organization#' + section] });
+    expect(screen.getByRole('alert')).toHaveTextContent('Restricted Access');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the edit form available to admins', () => {
+    mockOrganizationState.currentOrganization.userRole = 'admin';
+    renderAsPersona(<Organization />, 'admin', { initialEntries: ['/dashboard/organization#edit'] });
+    expect(screen.getByRole('heading', { name: 'Organization profile' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Organization Name' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

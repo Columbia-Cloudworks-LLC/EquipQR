@@ -1,8 +1,19 @@
-
-import React from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ExternalLink, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { SettingsProvider } from '@/contexts/SettingsContext';
 import { useSettings } from '@/contexts/useSettings';
 import PersonalizationSettings from '@/components/settings/PersonalizationSettings';
@@ -14,261 +25,209 @@ import { SecurityStatus } from '@/components/security/SecurityStatus';
 import { SessionStatus } from '@/components/session/SessionStatus';
 import NotificationSettings from '@/components/settings/NotificationSettings';
 import MFASettings from '@/components/settings/MFASettings';
-import { SettingsNav } from '@/components/settings/SettingsNav';
+import { accountSection } from '@/components/settings/settingsRoutes';
 import { isMFAEnabled } from '@/lib/flags';
 import { useAppToast } from '@/hooks/useAppToast';
-import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useUser } from '@/contexts/useUser';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useResolvedAvatarUrl } from '@/hooks/useResolvedAvatarUrl';
 import Page from '@/components/layout/Page';
-import { AlertTriangle, ExternalLink, Loader2 } from 'lucide-react';
-import { trimmedAvatarPath, userDisplayInitials } from '@/utils/userDisplayInitials';
 import DeleteAccountDialog from '@/components/settings/DeleteAccountDialog';
 
+const sections = {
+  profile: ['Profile & display', 'Update your identity and choose how EquipQR looks to you.'],
+  security: ['Sign-in & security', 'Review your sign-in protection and current session.'],
+  notifications: ['Notifications', 'Choose which work order changes you hear about for each team.'],
+  privacy: ['Personal privacy', 'Manage email visibility, QR scan location and optional analytics.'],
+};
 
-const SettingsContent = () => {
+function AccountActions() {
   const { resetSettings } = useSettings();
-  const { user } = useAuth();
-  const { currentUser } = useUser();
-  const { currentOrganization } = useOrganization();
-  const { data: headerAvatarUrl, isPending: isHeaderAvatarPending } = useResolvedAvatarUrl(currentUser?.avatar_url);
   const appToast = useAppToast();
-  const [deleteAccountOpen, setDeleteAccountOpen] = React.useState(false);
-  const canManageDsr =
-    currentOrganization?.userRole === 'owner' ||
-    currentOrganization?.userRole === 'admin';
+  const [deleting, setDeleting] = useState(false);
 
-  const { data: profile, refetch: refetchProfile } = useQuery({
-    queryKey: ['profile', user?.id],
+  return (
+    <section className="settings-card divide-y" id="danger-zone">
+      <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <h2 className="font-semibold">Reset preferences</h2>
+          <p className="text-sm text-muted-foreground">Restore default preferences on this browser.</p>
+        </div>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" size="sm">
+              Reset
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Reset your preferences to their default values. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  resetSettings();
+                  appToast.success({ description: 'Settings have been reset to default values' });
+                }}
+              >
+                Reset settings
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="max-w-md">
+          <h2 className="font-semibold">Delete account</h2>
+          <p className="text-sm text-muted-foreground">
+            Permanently delete your EquipQR login and personal data. Your work history stays with each
+            organization.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" className="text-destructive" onClick={() => setDeleting(true)}>
+          Delete account
+        </Button>
+      </div>
+      <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} />
+    </section>
+  );
+}
+
+function Profile() {
+  const { currentUser } = useUser();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#personalization' || hash === '#danger-zone') {
+      const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView?.());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [hash]);
+
+  return (
+    <>
+      <section id="profile" className="settings-card space-y-5 p-5 sm:p-6">
+        <div>
+          <h2 className="text-lg font-semibold">{currentUser?.name || 'Profile'}</h2>
+          <p className="text-sm text-muted-foreground">{currentUser?.email}</p>
+        </div>
+        <ProfileSettings key={currentUser?.id} />
+      </section>
+      <section id="personalization" className="settings-card scroll-mt-4 space-y-4 p-5 sm:p-6">
+        <h2 className="text-lg font-semibold">Personalization</h2>
+        <PersonalizationSettings />
+      </section>
+      <AccountActions />
+    </>
+  );
+}
+
+function PersonalPrivacy() {
+  const { user } = useAuth();
+  const { currentOrganization: org } = useOrganization();
+  const { data, isError, refetch } = useQuery({
+    queryKey: ['profile', user?.id, 'settings-privacy'],
     queryFn: async () => {
-      if (!user) return null;
-      const { data, error } = await supabase
+      if (!user) throw new Error('Sign in to see your preferences.');
+      const { data: profile, error } = await supabase
         .from('profiles')
         .select('email_private, limit_sensitive_pi')
         .eq('id', user.id)
         .single();
-
       if (error) throw error;
-      return data;
+      return profile;
     },
     enabled: !!user,
   });
 
-  const handleResetSettings = () => {
-    resetSettings();
-    appToast.success({ description: 'Settings have been reset to default values' });
-  };
-
-  const initials = userDisplayInitials(currentUser?.name);
-  const headerAvatarPath = trimmedAvatarPath(currentUser?.avatar_url);
-  const isHeaderAvatarResolving =
-    isHeaderAvatarPending && headerAvatarPath.length > 0 && !/^https?:\/\//i.test(headerAvatarPath);
-
   return (
-    <div className="space-y-6">
-      {/* Page header with user identity */}
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Manage your account preferences and application settings.
-        </p>
-        {currentUser && (
-          <div className="flex items-center gap-3 mt-3">
-            <Avatar className="h-8 w-8">
-              <AvatarImage src={headerAvatarUrl || undefined} alt={currentUser.name || ''} />
-              <AvatarFallback className="text-xs">
-                {isHeaderAvatarResolving ? <Loader2 className="h-3 w-3 animate-spin" /> : initials}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <p className="text-sm font-medium leading-none">{currentUser.name}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{currentUser.email}</p>
-            </div>
+    <section id="privacy" className="space-y-5">
+      <div className="settings-card space-y-4 p-4 sm:p-6">
+        <h2 className="font-semibold">Across your organizations</h2>
+        {isError ? (
+          <div role="alert">
+            Could not load your preferences.{' '}
+            <Button variant="outline" onClick={() => refetch()}>
+              Retry
+            </Button>
           </div>
+        ) : !data ? (
+          <p role="status">Loading preferences…</p>
+        ) : (
+          <>
+            <EmailPrivacySettings
+              key={'email-' + data.email_private}
+              currentEmailPrivate={data.email_private === true}
+              onUpdate={() => refetch()}
+            />
+            <SensitivePrivacySettings
+              key={'gps-' + data.limit_sensitive_pi}
+              currentLimitSensitivePi={data.limit_sensitive_pi === true}
+              onUpdate={() => refetch()}
+            />
+            <p role="status" className="flex gap-2 text-sm text-muted-foreground">
+              <MapPin size={18} className="shrink-0" aria-hidden />
+              {data.limit_sensitive_pi
+                ? 'Your personal choice blocks GPS collection for your QR scans in every shop.'
+                : !org
+                  ? 'GPS collection also requires an organization setting and device permission.'
+                  : org.scanLocationCollectionEnabled
+                    ? org.name + ' allows scan locations. Your device must also grant permission.'
+                    : org.name + ' has turned off QR scan location collection.'}
+            </p>
+          </>
         )}
       </div>
-
-      {/* Sidebar + content layout */}
-      <div className="flex flex-col md:flex-row gap-8">
-        <SettingsNav />
-
-        <div className="flex-1 min-w-0 divide-y">
-          {/* Profile */}
-          <section id="profile" className="pb-8 scroll-mt-20">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">
-              <div className="pt-0.5">
-                <h2 className="text-sm font-semibold">Profile</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Your display name, avatar, and account email
-                </p>
-              </div>
-              <div className="md:col-span-2 space-y-5">
-                <ProfileSettings />
-              </div>
-            </div>
-          </section>
-
-          {/* Personalization */}
-          <section id="personalization" className="py-8 scroll-mt-20">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">
-              <div className="pt-0.5">
-                <h2 className="text-sm font-semibold">Personalization</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Sidebar color, timezone, and date format preferences
-                </p>
-              </div>
-              <div className="md:col-span-2 space-y-5">
-                <PersonalizationSettings />
-              </div>
-            </div>
-          </section>
-
-          {/* Notifications */}
-          <section id="notifications" className="py-8 scroll-mt-20">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">
-              <div className="pt-0.5">
-                <h2 className="text-sm font-semibold">Notifications</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Configure work order notification preferences per team
-                </p>
-              </div>
-              <div className="md:col-span-2">
-                <NotificationSettings />
-              </div>
-            </div>
-          </section>
-
-          {/* Privacy */}
-          <section id="privacy" className="py-8 scroll-mt-20">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">
-              <div className="pt-0.5">
-                <h2 className="text-sm font-semibold">Privacy</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Control your email visibility and data collection preferences
-                </p>
-              </div>
-              <div className="md:col-span-2 space-y-4">
-                <EmailPrivacySettings
-                  currentEmailPrivate={profile?.email_private || false}
-                  onUpdate={() => refetchProfile()}
-                />
-
-                <SensitivePrivacySettings
-                  currentLimitSensitivePi={(profile as Record<string, unknown>)?.limit_sensitive_pi === true}
-                  onUpdate={() => refetchProfile()}
-                />
-
-                <TelemetryConsentSettings />
-
-                {/* Privacy Rights */}
-                <div className="pt-2 space-y-3">
-                  <p className="text-sm text-muted-foreground">
-                    You can exercise your privacy rights or learn more about our data practices.
-                  </p>
-                  <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-                    <Button variant="outline" size="sm" asChild>
-                      <Link to="/privacy-request">Submit Privacy Request</Link>
-                    </Button>
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link to="/privacy-policy">
-                        <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
-                        View Privacy Policy
-                      </Link>
-                    </Button>
-                    {canManageDsr ? (
-                      <Button variant="ghost" size="sm" asChild>
-                        <Link to="/dashboard/dsr">DSR Cockpit</Link>
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Security */}
-          <section id="security" className="py-8 scroll-mt-20">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">
-              <div className="pt-0.5">
-                <h2 className="text-sm font-semibold">Security</h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Monitor your session and account security status
-                </p>
-              </div>
-              <div className="md:col-span-2 space-y-4">
-                {isMFAEnabled() ? <MFASettings /> : null}
-                <SessionStatus />
-                <SecurityStatus />
-              </div>
-            </div>
-          </section>
-
-          {/* Danger Zone */}
-          <div className="pt-8" id="danger-zone">
-            <div className="rounded-lg border border-destructive/50 overflow-hidden">
-              <div className="bg-destructive/5 border-b border-destructive/30 px-4 py-3">
-                <h3 className="text-sm font-semibold text-destructive flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4" />
-                  Danger Zone
-                </h3>
-              </div>
-              <div className="px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Reset All Settings</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Reset all settings to their default values. This action cannot be undone.
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleResetSettings}
-                    className="border-destructive/50 text-destructive hover:bg-destructive hover:text-destructive-foreground w-full sm:w-auto"
-                  >
-                    Reset
-                  </Button>
-                </div>
-              </div>
-              <div className="border-t border-destructive/30 px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Delete Account</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Permanently delete your EquipQR login and personal data. Organization work history
-                    you contributed stays with those organizations.
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDeleteAccountOpen(true)}
-                    className="border-destructive/50 text-destructive hover:bg-destructive hover:text-destructive-foreground w-full sm:w-auto"
-                  >
-                    Delete account
-                  </Button>
-                </div>
-              </div>
-            </div>
-            <DeleteAccountDialog open={deleteAccountOpen} onOpenChange={setDeleteAccountOpen} />
-          </div>
+      <TelemetryConsentSettings />
+      <div className="settings-card space-y-3 p-4 sm:p-6">
+        <h2 className="font-semibold">Your privacy rights</h2>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/privacy-request">Submit Privacy Request</Link>
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/privacy-policy">
+              <ExternalLink size={15} aria-hidden />
+              View Privacy Policy
+            </Link>
+          </Button>
         </div>
       </div>
-    </div>
+    </section>
   );
-};
+}
 
-const Settings = () => {
+export default function Settings() {
+  const { hash } = useLocation();
+  const section = accountSection(hash);
+  const [title, description] = sections[section];
   return (
     <SettingsProvider>
-      <Page maxWidth="7xl" padding="responsive">
-        <SettingsContent />
+      <Page maxWidth="4xl" padding="responsive" className="space-y-5">
+        <div>
+          <span className="settings-eyebrow text-muted-foreground">My account</span>
+          <h1 className="text-2xl font-bold sm:text-3xl">{title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+        {section === 'profile' && <Profile />}
+        {section === 'privacy' && <PersonalPrivacy />}
+        {section === 'notifications' && (
+          <section id="notifications">
+            <NotificationSettings />
+          </section>
+        )}
+        {section === 'security' && (
+          <section id="security" className="space-y-4">
+            {isMFAEnabled() && <MFASettings />}
+            <SessionStatus />
+            <SecurityStatus />
+          </section>
+        )}
       </Page>
     </SettingsProvider>
   );
-};
-
-export default Settings;
+}

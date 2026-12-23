@@ -39,7 +39,7 @@ it('opens by keyboard and rejects all-wildcard searches', async () => {
 
 it('preserves server matches, keyboard choices and the current organization', async () => {
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Search shop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search shop, Ctrl / ⌘ K' }));
   const field = await input();
   fireEvent.change(field, { target: { value: ' 1R*750 ' } });
   const row = await screen.findByRole('option', { name: /Air filter/ });
@@ -59,7 +59,7 @@ it('opens an unlinked customer and allows returning to search', async () => {
     return chain;
   });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Search shop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search shop, Ctrl / ⌘ K' }));
   fireEvent.change(await input(), { target: { value: 'qua' } });
   fireEvent.click(await screen.findByRole('option'));
   expect(await screen.findByText('No linked teams or machines.')).toBeInTheDocument();
@@ -71,7 +71,7 @@ it('distinguishes a failed request from an empty result', async () => {
   api.rpc.mockReturnValueOnce({ abortSignal: async () => ({ error: new Error('unavailable') }) })
     .mockReturnValue({ abortSignal: async () => ({ data: [] }) });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Search shop' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search shop, Ctrl / ⌘ K' }));
   fireEvent.change(await input(), { target: { value: 'loader' } });
   fireEvent.click(await screen.findByText('Retry'));
   expect(await screen.findByText(/No matches/)).toBeInTheDocument();

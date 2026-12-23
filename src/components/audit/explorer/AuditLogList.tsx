@@ -65,8 +65,8 @@ interface RowProps {
   onRowClick: (entry: FormattedAuditEntry, modifiers: RowClickModifiers) => void;
   onCheckboxToggle: (entry: FormattedAuditEntry) => void;
   createdAtLabel: string;
-  /** When false, omit listbox option role (parent virtual row owns `role="option"`). */
-  rootRole?: 'option' | false;
+  style?: React.CSSProperties;
+  rowIndex?: number;
 }
 
 type AuditVirtualRowProps = {
@@ -89,20 +89,15 @@ function AuditVirtualRow({
   const entry = entries[index];
   if (!entry) return null;
   return (
-    <div
+    <AuditListRow
       style={style}
-      role="option"
-      aria-selected={selectedIds.has(entry.id)}
-    >
-      <AuditListRow
-        entry={entry}
-        selected={selectedIds.has(entry.id)}
-        onRowClick={onRowClick}
-        onCheckboxToggle={onCheckboxToggle}
-        createdAtLabel={formatDateTime(entry.created_at)}
-        rootRole={false}
-      />
-    </div>
+      rowIndex={index + 1}
+      entry={entry}
+      selected={selectedIds.has(entry.id)}
+      onRowClick={onRowClick}
+      onCheckboxToggle={onCheckboxToggle}
+      createdAtLabel={formatDateTime(entry.created_at)}
+    />
   );
 }
 
@@ -112,7 +107,8 @@ function AuditListRow({
   onRowClick,
   onCheckboxToggle,
   createdAtLabel,
-  rootRole = 'option',
+  style,
+  rowIndex,
 }: RowProps) {
   const handleClick = (e: React.MouseEvent) => {
     onRowClick(entry, modifiersFromEvent(e));
@@ -128,61 +124,67 @@ function AuditListRow({
 
   return (
     <div
-      role={rootRole === false ? undefined : rootRole}
-      aria-selected={rootRole === false ? undefined : selected}
+      role="row"
+      style={style}
+      aria-rowindex={rowIndex}
+      aria-selected={selected}
       data-testid="audit-log-list-row"
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      tabIndex={rootRole === 'option' ? 0 : undefined}
+      tabIndex={0}
       className={cn(
         'group flex items-center gap-3 h-9 px-3 cursor-pointer text-xs select-none',
         'border-b border-border/40 last:border-b-0 transition-colors',
         selected ? 'bg-accent/60' : 'hover:bg-muted/40'
       )}
     >
-      <Checkbox
-        checked={selected}
-        onCheckedChange={() => onCheckboxToggle(entry)}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-        aria-label={`Select audit entry for ${entry.entity_name ?? 'unknown entity'}`}
-        className="h-3.5 w-3.5 shrink-0"
-        data-testid="audit-log-row-checkbox"
-      />
-      <span
-        data-testid="audit-log-severity-stripe"
-        className="block w-1 h-5 rounded-sm shrink-0"
-        style={{ backgroundColor: ACTION_SEVERITY_COLOR[entry.action] }}
-        aria-hidden="true"
-      />
-      <span className="font-mono tabular-nums text-[11px] text-muted-foreground min-w-27.5 shrink-0">
-        {createdAtLabel}
+      <span role="gridcell" className="flex shrink-0">
+        <Checkbox
+          checked={selected}
+          onCheckedChange={() => onCheckboxToggle(entry)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          aria-label={`Select audit entry for ${entry.entity_name ?? 'unknown entity'}`}
+          className="h-3.5 w-3.5 shrink-0"
+          data-testid="audit-log-row-checkbox"
+        />
       </span>
-      <Badge
-        variant="outline"
-        className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
-      >
-        {entry.entityTypeLabel}
-      </Badge>
-      <Badge
-        variant={getActionBadgeVariant(entry.action)}
-        className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
-      >
-        {entry.actionLabel}
-      </Badge>
-      <span className="font-medium truncate min-w-0 basis-45">
-        {entry.entity_name ?? 'Unknown'}
-      </span>
-      <span className="text-muted-foreground truncate min-w-0 basis-30">
-        {entry.actor_name}
-      </span>
-      <span className="text-muted-foreground/80 truncate min-w-0 flex-1">
-        {Object.keys(entry.changes).length > 0 ? (
-          <ChangesSummary changes={entry.changes} />
-        ) : (
-          <span className="italic">No changes</span>
-        )}
-      </span>
+      <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          data-testid="audit-log-severity-stripe"
+          className="block w-1 h-5 rounded-sm shrink-0"
+          style={{ backgroundColor: ACTION_SEVERITY_COLOR[entry.action] }}
+          aria-hidden="true"
+        />
+        <span className="font-mono tabular-nums text-[11px] text-muted-foreground min-w-27.5 shrink-0">
+          {createdAtLabel}
+        </span>
+        <Badge
+          variant="outline"
+          className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
+        >
+          {entry.entityTypeLabel}
+        </Badge>
+        <Badge
+          variant={getActionBadgeVariant(entry.action)}
+          className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
+        >
+          {entry.actionLabel}
+        </Badge>
+        <span className="font-medium truncate min-w-0 basis-45">
+          {entry.entity_name ?? 'Unknown'}
+        </span>
+        <span className="text-muted-foreground truncate min-w-0 basis-30">
+          {entry.actor_name}
+        </span>
+        <span className="text-muted-foreground/80 truncate min-w-0 flex-1">
+          {Object.keys(entry.changes).length > 0 ? (
+            <ChangesSummary changes={entry.changes} />
+          ) : (
+            <span className="italic">No changes</span>
+          )}
+        </span>
+      </div>
     </div>
   );
 }
@@ -292,11 +294,13 @@ export function AuditLogList({
     );
   }
 
+  // Each row has its own checkbox. A listbox option cannot contain an
+  // interactive control, so both renderers expose the same multiselect grid.
   if (entries.length < VIRTUALIZATION_THRESHOLD) {
     return (
       <div
         ref={containerRef}
-        role="listbox"
+        role="grid"
         aria-label="Audit log entries"
         aria-multiselectable="true"
         tabIndex={0}
@@ -322,16 +326,18 @@ export function AuditLogList({
   return (
     <div
       ref={containerRef}
-      role="listbox"
+      role="grid"
       aria-label="Audit log entries"
       aria-multiselectable="true"
       tabIndex={0}
       onKeyDown={handleKeyDown}
+      aria-rowcount={entries.length}
       data-testid="audit-log-list-virtual"
       className="w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
       style={{ height }}
     >
       <List
+        role="rowgroup"
         listRef={listRef}
         rowComponent={AuditVirtualRow}
         rowCount={entries.length}

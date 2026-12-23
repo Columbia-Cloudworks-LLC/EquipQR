@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Link2, RefreshCw, Users, Loader2, Unlink, ShieldAlert } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useAppToast } from '@/hooks/useAppToast';
 import {
   getGoogleWorkspaceConnectionStatus,
@@ -42,6 +43,8 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
   const { currentOrganization } = useOrganization();
   const queryClient = useQueryClient();
   const { toast } = useAppToast();
+  const { formatTime } = useFormatTimestamp();
+  const [syncSummary, setSyncSummary] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
 
@@ -77,10 +80,12 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
 
   const handleSync = async () => {
     if (!organizationId) return;
+    setSyncSummary('');
     setIsSyncing(true);
     try {
       const result = await syncGoogleWorkspaceUsers(organizationId);
       const revocationSummary = describeGoogleWorkspaceSyncRevocations(result);
+      setSyncSummary(result.usersSynced + ' users loaded at ' + formatTime(new Date()) + '.' + revocationSummary);
       toast({
         title: 'Directory synced',
         description: `${result.usersSynced} users loaded.${revocationSummary}`,
@@ -261,6 +266,29 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
             </>
           }
         />
+
+        <div className="space-y-2 border-t pt-4 text-sm">
+          <p className="text-muted-foreground">
+            Directory access reads user profiles. Sync refreshes the directory without inviting people.
+            Review users in People &amp; access before importing them.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Google may combine earlier approvals. Export features request additional Drive, Docs and Sheets permissions.
+          </p>
+          {connectionStatus?.is_connected && (
+            <details>
+              <summary className="cursor-pointer font-medium">Review granted permissions</summary>
+              {connectionStatus.connected_email && <p className="mt-2">Authorized by {connectionStatus.connected_email}</p>}
+              {connectionStatus.scopes?.trim() ? (
+                <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-muted-foreground">
+                  {Array.from(new Set(connectionStatus.scopes.trim().split(/\s+/))).map(scope =>
+                    <li key={scope} className="break-all">{scope}</li>)}
+                </ul>
+              ) : <p>Google did not report the granted permissions.</p>}
+            </details>
+          )}
+          {syncSummary && connectionStatus?.is_connected && <p role="status">{syncSummary}</p>}
+        </div>
 
         {connectionHealth === 'missing_permissions' && (
           <Alert>

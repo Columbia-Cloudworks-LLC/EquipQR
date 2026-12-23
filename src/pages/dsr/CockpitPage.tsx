@@ -4,6 +4,7 @@ import Page from '@/components/layout/Page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useDsrQueue } from '@/features/dsr/hooks/useDsrQueue';
 import { DsrQueueRail } from '@/features/dsr/components/DsrQueueRail';
@@ -12,7 +13,7 @@ import { DsrAdminAccessGate } from '@/features/dsr/components/DsrAdminAccessGate
 function DSRCockpitPage() {
   const { currentOrganization } = useOrganization();
   const { canManageOrganization } = usePermissions();
-  const canManageDsr = canManageOrganization();
+  const canManageDsr = isShopAdmin(currentOrganization) && canManageOrganization();
   const organizationId = canManageDsr ? currentOrganization?.id ?? null : null;
   const queueQuery = useDsrQueue(organizationId);
 

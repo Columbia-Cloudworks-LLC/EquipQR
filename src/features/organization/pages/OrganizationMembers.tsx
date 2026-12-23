@@ -6,12 +6,12 @@ import { OrganizationHubPage } from '@/features/organization/components/Organiza
 import UnifiedMembersList from '@/features/organization/components/UnifiedMembersList';
 import { PendingProvisionedStaffCard } from '@/features/onboarding/components/PendingProvisionedStaffCard';
 import { AccessRequests } from '@/features/equipment/passport/AccessRequests';
-import { Users } from 'lucide-react';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 
 const OrganizationMembers = () => {
   const { currentOrganization, isLoading } = useOrganization();
   const { data: members = [], isLoading: membersLoading } = useOrganizationMembersQuery(
-    currentOrganization?.id || '',
+    isShopAdmin(currentOrganization) ? currentOrganization?.id || '' : '',
   );
   const permissions = usePagePermissions(currentOrganization);
   const incomingMergeRequests = useIncomingWorkspaceMergeRequests(currentOrganization?.id);
@@ -22,10 +22,9 @@ const OrganizationMembers = () => {
     <OrganizationHubPage
       organization={currentOrganization}
       isLoading={isLoading}
-      title="Members"
-      icon={Users}
+      title="People & access"
       description={(name) => `Invite teammates and import users from Google Workspace for ${name}.`}
-      hasAccess={currentUserRole !== 'member'}
+      hasAccess={isShopAdmin(currentOrganization)}
       incomingMergeRequests={incomingMergeRequests}
     >
       {(organization) => (

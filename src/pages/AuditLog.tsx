@@ -16,8 +16,8 @@ import Page from '@/components/layout/Page';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { AuditExplorer } from '@/components/audit/explorer';
-import { OrganizationSubnav } from '@/features/organization/components/OrganizationSubnav';
 import { AUDIT_ENTITY_TYPES, type AuditEntityType, type AuditLogFilters } from '@/types/audit';
 
 /**
@@ -54,7 +54,7 @@ function AuditLog() {
   }
 
   const isAdmin =
-    currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin';
+    isShopAdmin(currentOrganization);
 
   if (!isAdmin) {
     return (
@@ -73,7 +73,6 @@ function AuditLog() {
 
   return (
     <Page maxWidth="full" padding="responsive">
-      <OrganizationSubnav />
       <div className="space-y-5">
         {/* Header */}
         <div className="flex items-center gap-2">

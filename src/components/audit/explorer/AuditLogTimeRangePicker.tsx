@@ -85,7 +85,7 @@ export function AuditLogTimeRangePicker({
       : 'Custom';
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <ToggleGroup
         type="single"
         size="sm"
@@ -94,13 +94,14 @@ export function AuditLogTimeRangePicker({
           if (!v) return;
           onChange(v as AuditLogTimePreset);
         }}
+        className="flex-wrap"
         aria-label="Time range preset"
       >
         {PRESET_BUTTONS.map((btn) => (
           <ToggleGroupItem
             key={btn.value}
             value={btn.value}
-            className="h-7 px-2 text-xs"
+            className="h-8 whitespace-nowrap px-2 text-xs"
             aria-label={btn.ariaLabel}
           >
             {btn.label}
@@ -113,7 +114,7 @@ export function AuditLogTimeRangePicker({
           <Button
             variant={preset === 'custom' ? 'default' : 'outline'}
             size="sm"
-            className="h-7 gap-1.5 px-2 text-xs"
+            className="min-h-8 max-w-full gap-1.5 whitespace-normal px-2 text-xs"
             aria-label="Custom date range"
           >
             <Calendar className="h-3 w-3" />

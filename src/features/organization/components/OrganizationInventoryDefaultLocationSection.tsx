@@ -16,6 +16,7 @@ import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import { useGoogleMapsKey } from '@/hooks/useGoogleMapsKey';
 import { useIsDarkTheme, useThemeVersion } from '@/hooks/useThemeVersion';
 import type { SessionOrganization } from '@/types/session';
+import { useSettingsDraft } from '@/components/settings/useSettingsDraft';
 import { toast } from 'sonner';
 
 type OrganizationInventoryDefaultLocationSectionProps = {
@@ -71,6 +72,9 @@ export function OrganizationInventoryDefaultLocationSection({
   useEffect(() => {
     setLocationName(organization.inventoryDefaultLocationName ?? '');
   }, [organization.inventoryDefaultLocationName, organization.id]);
+
+  useSettingsDraft(locationName !== (organization.inventoryDefaultLocationName ?? '') ||
+    editor.isCleared || editor.pendingPlace !== initialPlace);
 
   const handleSave = useCallback(async () => {
     setIsSaving(true);

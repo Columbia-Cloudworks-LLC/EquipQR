@@ -36,7 +36,8 @@ import { resolveSidebarColor, sidebarInk } from "@/lib/sidebarColor";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useSidebar } from "@/components/ui/sidebar-context";
 import Logo from "@/components/ui/Logo";
-import { ORGANIZATION_INTEGRATIONS_PATH, ORGANIZATION_MEMBERS_PATH } from "@/features/organization/constants/routes";
+import { ORGANIZATION_INTEGRATIONS_PATH, ORGANIZATION_SETTINGS_PATH } from "@/features/organization/constants/routes";
+import { isShopAdmin, orgLinks } from '@/components/settings/settingsRoutes';
 import { useInventoryAccess } from "@/features/inventory/hooks/useInventoryAccess";
 
 interface NavigationItem {
@@ -83,7 +84,7 @@ const navigationGroups: NavigationGroup[] = [
     label: "Manage",
     items: [
       { title: "Teams", url: "/dashboard/teams", icon: Users },
-      { title: "Organization", url: ORGANIZATION_MEMBERS_PATH, icon: Building },
+      { title: "Organization", url: ORGANIZATION_SETTINGS_PATH, icon: Building },
       { title: "Integrations", url: ORGANIZATION_INTEGRATIONS_PATH, icon: Plug, adminOnly: true },
     ],
   },
@@ -104,6 +105,7 @@ const AppSidebar = () => {
   const color = resolveSidebarColor(user?.user_metadata?.sidebar_color, currentOrganization?.backgroundColor);
   const highlight = { backgroundColor: color, color: sidebarInk(color) };
 
+  const showSettings = isShopAdmin(currentOrganization);
   const isAdmin =
     currentOrganization?.userRole === 'owner' ||
     currentOrganization?.userRole === 'admin';
@@ -111,7 +113,7 @@ const AppSidebar = () => {
 
   const renderNavItem = (item: NavigationItem) => {
     const isActive =
-      item.url === ORGANIZATION_MEMBERS_PATH
+      item.url === ORGANIZATION_SETTINGS_PATH
         ? location.pathname.startsWith('/dashboard/organization') &&
           !location.pathname.startsWith(ORGANIZATION_INTEGRATIONS_PATH)
         : location.pathname === item.url ||
@@ -126,7 +128,7 @@ const AppSidebar = () => {
             isActive && "font-semibold ring-1 ring-inset ring-current/20"
           )}
         >
-          <Link aria-current={isActive ? "page" : undefined} to={item.url} onClick={handleNavClick}>
+          <Link aria-current={isActive ? "page" : undefined} to={item.url === ORGANIZATION_SETTINGS_PATH && !showSettings ? orgLinks.access : item.url} onClick={handleNavClick}>
             <item.icon className="h-4 w-4" />
             <span>{item.title}</span>
           </Link>
@@ -139,6 +141,7 @@ const AppSidebar = () => {
     .map((group) => ({
       label: group.label,
       items: group.items.filter((item) => {
+        if (item.url === ORGANIZATION_INTEGRATIONS_PATH && !showSettings) return false;
         if (item.adminOnly && !isAdmin) return false;
         if (item.inventoryAccessRequired && !canViewInventory) return false;
         return true;

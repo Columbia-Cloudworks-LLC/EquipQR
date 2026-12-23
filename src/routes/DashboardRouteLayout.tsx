@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { Routes } from 'react-router-dom';
+import { Routes, useLocation } from 'react-router-dom';
 import { TeamProvider } from '@/contexts/TeamContext';
 import { SelectedTeamProvider } from '@/contexts/SelectedTeamContext';
 import { SimpleOrganizationProvider } from '@/contexts/SimpleOrganizationProvider';
@@ -23,6 +23,10 @@ import { OptionalOfflineQueueProvider } from '@/routes/OptionalOfflineQueueProvi
 import { dashboardRouteElements } from '@/routes/DashboardRoutes';
 import GlobalWorkOrderLauncher from '@/features/work-orders/launcher/GlobalWorkOrderLauncher';
 
+import { lazyWithRetry } from '@/routes/lazyWithRetry';
+import { isSettingsPath } from '@/components/settings/settingsRoutes';
+
+const SettingsFrame = lazyWithRetry(() => import('@/components/settings/SettingsFrame'), 'SettingsFrame');
 const BrandedTopBar = () => <TopBar />;
 
 const authLoadingFallback = (
@@ -53,6 +57,63 @@ const onboardingLoadingFallback = (
   />
 );
 
+function DashboardMain() {
+  return (
+    <>
+      {OFFLINE_QUEUE_ENABLED && <PendingSyncBanner />}
+      <SupportAccessBanner />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 overflow-auto min-w-0 pb-16 md:pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <Suspense fallback={<PageSkeleton />}>
+          <Routes>
+            {dashboardRouteElements}
+          </Routes>
+        </Suspense>
+      </main>
+      <LegalFooter />
+    </>
+  );
+}
+
+function DashboardChrome() {
+  const { pathname } = useLocation();
+  if (isSettingsPath(pathname)) {
+    return (
+      <Suspense fallback={<DashboardLoadingShell statusLabel="Loading settings" message="Opening settings." />}>
+        <SettingsFrame><DashboardMain /></SettingsFrame>
+      </Suspense>
+    );
+  }
+  return (
+    <>
+      <Suspense
+        fallback={
+          <div className="w-64 border-r bg-sidebar">
+            <div className="animate-pulse h-full bg-sidebar-accent/20" />
+          </div>
+        }
+      >
+        <AppSidebar />
+      </Suspense>
+      <SidebarInset className="flex-1 min-w-0">
+        <Suspense
+          fallback={
+            <div className="h-14 sm:h-16 border-b">
+              <div className="animate-pulse h-full bg-muted/20" />
+            </div>
+          }
+        >
+          <BrandedTopBar />
+        </Suspense>
+        <DashboardMain />
+      </SidebarInset>
+    </>
+  );
+}
+
 export const DashboardRouteLayout = () => (
   <ProtectedRoute loadingFallback={authLoadingFallback}>
     <SimpleOrganizationProvider>
@@ -67,40 +128,7 @@ export const DashboardRouteLayout = () => (
                     <div className="flex min-h-screen w-full">
                       <IdleSessionTimeoutGuard />
                       <GoogleReviewPrompt />
-                      <Suspense
-                        fallback={
-                          <div className="w-64 border-r bg-sidebar">
-                            <div className="animate-pulse h-full bg-sidebar-accent/20" />
-                          </div>
-                        }
-                      >
-                        <AppSidebar />
-                      </Suspense>
-                      <SidebarInset className="flex-1 min-w-0">
-                        <Suspense
-                          fallback={
-                            <div className="h-14 sm:h-16 border-b">
-                              <div className="animate-pulse h-full bg-muted/20" />
-                            </div>
-                          }
-                        >
-                          <BrandedTopBar />
-                        </Suspense>
-                        {OFFLINE_QUEUE_ENABLED && <PendingSyncBanner />}
-                        <SupportAccessBanner />
-                        <main
-                          id="main-content"
-                          tabIndex={-1}
-                          className="flex-1 overflow-auto min-w-0 pb-16 md:pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                          <Suspense fallback={<PageSkeleton />}>
-                            <Routes>
-                              {dashboardRouteElements}
-                            </Routes>
-                          </Suspense>
-                        </main>
-                        <LegalFooter />
-                      </SidebarInset>
+                      <DashboardChrome />
                       <Suspense fallback={null}>
                         <BottomNav />
                       </Suspense>

@@ -504,6 +504,7 @@ const SingleImageUpload: React.FC<SingleImageUploadProps> = ({
         ref={upload.fileInputRef}
         id={upload.inputId}
         type="file"
+        aria-label={label ? undefined : variant === 'avatar' ? 'Upload profile photo' : 'Upload image'}
         accept={acceptedTypes.join(',')}
         onChange={upload.handleInputChange}
         disabled={disabled || upload.isProcessing}

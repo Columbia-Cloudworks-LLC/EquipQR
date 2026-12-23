@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@vitest-harness/utils/test-utils';
+import { fireEvent, renderAsPersona, screen } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Settings from './Settings';
 
@@ -45,10 +45,6 @@ vi.mock('sonner', () => ({
   }
 }));
 
-vi.mock('@/components/settings/SettingsNav', () => ({
-  SettingsNav: () => <nav data-testid="settings-nav">Settings Nav</nav>
-}));
-
 vi.mock('@/components/settings/PersonalizationSettings', () => ({
   default: () => <div data-testid="personalization-settings">Personalization Settings</div>
 }));
@@ -86,76 +82,50 @@ vi.mock('@/components/settings/DeleteAccountDialog', () => ({
 }));
 
 describe('Settings Page', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  beforeEach(() => vi.clearAllMocks());
+
+  function open(hash = '') {
+    renderAsPersona(<Settings />, 'owner', { initialEntries: ['/dashboard/settings' + hash] });
+  }
+
+  it.each(['', '#profile', '#personalization', '#danger-zone'])('keeps the profile entry point %s', hash => {
+    open(hash);
+    expect(screen.getByRole('heading', { name: 'Profile & display' })).toBeInTheDocument();
+    expect(screen.getByText('Test User')).toBeInTheDocument();
+    expect(screen.getByText('test@test.com')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-settings')).toBeInTheDocument();
+    expect(screen.getByTestId('personalization-settings')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
+    expect(screen.queryByTestId('session-status')).not.toBeInTheDocument();
   });
 
-  describe('Core Rendering', () => {
-    it('renders page title and description', () => {
-      render(<Settings />);
-
-      expect(screen.getByText('Settings')).toBeInTheDocument();
-      expect(screen.getByText(/Manage your account preferences and application settings/)).toBeInTheDocument();
-    });
-
-    it('renders user identity strip', () => {
-      render(<Settings />);
-
-      expect(screen.getByText('Test User')).toBeInTheDocument();
-      expect(screen.getByText('test@test.com')).toBeInTheDocument();
-    });
-
-    it('composes the navigation and every settings section', () => {
-      render(<Settings />);
-
-      for (const testId of [
-        'settings-nav',
-        'profile-settings',
-        'personalization-settings',
-        'notification-settings',
-        'email-privacy-settings',
-        'security-status',
-        'session-status',
-        'sensitive-privacy-settings',
-        'telemetry-consent-settings',
-      ]) {
-        expect(screen.getByTestId(testId)).toBeInTheDocument();
-      }
-    });
-
-    it('renders privacy rights links', () => {
-      render(<Settings />);
-      expect(screen.getByText('Submit Privacy Request')).toBeInTheDocument();
-      expect(screen.getByText('View Privacy Policy')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /dsr cockpit/i })).toHaveAttribute(
-        'href',
-        '/dashboard/dsr',
-      );
-    });
-
-    it('renders section headings in sidebar layout', () => {
-      render(<Settings />);
-      expect(screen.getByText('Profile')).toBeInTheDocument();
-      expect(screen.getByText('Personalization')).toBeInTheDocument();
-      expect(screen.getByText('Notifications')).toBeInTheDocument();
-      expect(screen.getByText('Privacy')).toBeInTheDocument();
-      expect(screen.getByText('Security')).toBeInTheDocument();
-    });
+  it('reviews a reset without changing settings on cancel', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Reset all settings?');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  describe('Danger Zone', () => {
-    it('renders danger zone with reset button', () => {
-      render(<Settings />);
+  it('opens notification preferences separately', () => {
+    open('#notifications');
+    expect(screen.getByTestId('notification-settings')).toBeInTheDocument();
+    expect(screen.queryByTestId('profile-settings')).not.toBeInTheDocument();
+  });
 
-      expect(screen.getByText('Danger Zone')).toBeInTheDocument();
-      expect(screen.getByText('Reset All Settings')).toBeInTheDocument();
-      expect(screen.getByText(/Reset all settings to their default values/)).toBeInTheDocument();
-    });
+  it('opens the session and security status from a bookmark', () => {
+    open('#security');
+    expect(screen.getByTestId('session-status')).toBeInTheDocument();
+    expect(screen.getByTestId('security-status')).toBeInTheDocument();
+  });
 
-    it('renders reset button', () => {
-      render(<Settings />);
-
-      expect(screen.getByRole('button', { name: /reset/i })).toBeInTheDocument();
-    });
+  it('waits for saved privacy choices and keeps request links separate from administration', async () => {
+    open('#privacy');
+    expect(await screen.findByTestId('email-privacy-settings')).toBeInTheDocument();
+    expect(screen.getByTestId('sensitive-privacy-settings')).toBeInTheDocument();
+    expect(screen.getByTestId('telemetry-consent-settings')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Submit Privacy Request' })).toHaveAttribute('href', '/privacy-request');
+    expect(screen.getByRole('link', { name: 'View Privacy Policy' })).toHaveAttribute('href', '/privacy-policy');
+    expect(screen.queryByRole('link', { name: /DSR cockpit/i })).not.toBeInTheDocument();
   });
 });

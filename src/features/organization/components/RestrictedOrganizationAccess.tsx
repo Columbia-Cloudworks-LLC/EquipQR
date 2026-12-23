@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button';
 
 interface RestrictedOrganizationAccessProps {
   currentOrganizationName: string;
+  ownerOnly?: boolean;
 }
 
 const RestrictedOrganizationAccess: React.FC<RestrictedOrganizationAccessProps> = ({
-  currentOrganizationName
+  currentOrganizationName,
+  ownerOnly = false,
 }) => {
   const { organizations, switchOrganization } = useOrganization();
   const navigate = useNavigate();
@@ -43,11 +45,12 @@ const RestrictedOrganizationAccess: React.FC<RestrictedOrganizationAccessProps> 
             <div className="space-y-4">
               <div>
                 <h3 className="font-semibold text-foreground">
-                  Administrator Access Required
+                  {ownerOnly ? 'Owner Access Required' : 'Administrator Access Required'}
                 </h3>
                 <p className="text-muted-foreground mt-2">
-                  You need to be an organization administrator to manage this page. 
-                  Contact an existing organization admin if you require access to this page
+                  {ownerOnly
+                    ? 'Only the organization owner can manage this page. Contact the owner for help'
+                    : 'You need to be an organization administrator to manage this page. Contact an existing organization admin if you require access to this page'}
                   {ownedOrganizations.length > 0 && (
                     <>
                       , or{' '}

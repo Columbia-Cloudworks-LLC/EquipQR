@@ -23,11 +23,11 @@ function SearchButton({ org, name }: { org: string; name: string }) {
 
   return (
     <>
-      <Button type="button" aria-label="Search shop" aria-keyshortcuts="Control+k Meta+k"
+      <Button type="button" aria-label="Search shop, Ctrl / ⌘ K" aria-keyshortcuts="Control+k Meta+k"
         variant="outline" size="sm" className="shrink-0 border-transparent px-2 lg:border-input lg:px-3"
         onClick={() => setOpen(true)}>
         <Search aria-hidden />
-        <span className="hidden lg:inline">Search shop</span>
+        <span className="hidden lg:inline">Search shop</span>{' '}
         <kbd aria-hidden className="ml-3 hidden text-xs text-muted-foreground xl:inline">Ctrl / ⌘ K</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

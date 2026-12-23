@@ -60,6 +60,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Changed
 
+- **Settings** — Search personal preferences and shop controls in one place. Review scan privacy, connected apps, and temporary support access before making changes.
+
 - **Work orders** — Review jobs side by side with the queue or switch to cards. On a phone, open **Actions** to add a note, attach a photo or find exports.
 
 - **Sidebar colors** — Choose a personal sidebar color in Settings or follow your organization’s default. The dashboard now uses the same yellow and charcoal palette as the website.

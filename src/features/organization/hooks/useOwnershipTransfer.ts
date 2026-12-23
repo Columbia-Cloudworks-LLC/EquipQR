@@ -78,16 +78,13 @@ export const usePendingTransferRequests = () => {
   });
 };
 
-/**
- * Get the pending transfer request for the current user
- * Returns the first one if there are multiple (shouldn't happen normally)
- */
-export const usePendingTransferForUser = () => {
+/** The RPC includes transfers across all of the user's organizations. */
+export const usePendingTransferForUser = (organizationId: string) => {
   const { data: requests, ...rest } = usePendingTransferRequests();
   
   return {
     ...rest,
-    data: requests?.[0] || null,
+    data: requests?.find(request => request.organization_id === organizationId) ?? null,
   };
 };
 
