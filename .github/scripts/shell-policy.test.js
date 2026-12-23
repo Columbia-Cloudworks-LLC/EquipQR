@@ -18,5 +18,14 @@ test('four entry routes require camera access and both policies', async () => {
     return new Response(shell, { headers });
   });
   assert.equal(new Set(seen).size, 4);
+  for (const [key, source] of [
+    ['Content-Security-Policy', " 'unsafe-eval'"],
+    ['Content-Security-Policy-Report-Only', ' https://*.googleapis.com'],
+  ]) {
+    const drift = new Headers(headers);
+    drift.set(key, drift.get(key).replace("script-src 'self'", "script-src 'self'" + source));
+    await assert.rejects(checkRoutes('https://example.invalid', async () =>
+      new Response(shell, { headers: drift })), /Unexpected browser security headers/);
+  }
   await assert.rejects(checkRoutes('https://example.invalid', async () => new Response(shell)));
 });

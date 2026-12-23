@@ -71,6 +71,9 @@ const vendorChunkModules: Record<string, string[]> = {
 };
 
 function resolveManualChunk(id: string): string | undefined {
+  // Keep Zod configuration in the same module as Zod. Imported feature
+  // chunks can construct schemas before the entry module body runs.
+  if (id.endsWith('/src/lib/configureZod.ts')) return 'vendor-forms';
   if (!id.includes('node_modules')) {
     return undefined;
   }
