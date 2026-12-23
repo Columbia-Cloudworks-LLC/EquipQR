@@ -3,7 +3,7 @@
 -- and the guards that stop admins or support from making access permanent.
 
 BEGIN;
-SELECT plan(57);
+SELECT plan(61);
 
 -- Users: owner, admin, two operators, outsider. Each gets a personal org.
 INSERT INTO auth.users (
@@ -380,9 +380,13 @@ RESET ROLE;
 SELECT is(public.cleanup_expired_support_access(), 2, 'Cleanup removes the expired support rows');
 
 -- A new grant after expiry closes the old one and opens a new one.
-INSERT INTO pgtap_sa VALUES ('grant3', public.grant_support_access(
+INSERT INTO pgtap_sa VALUES ('grant3', public.grant_support_with_reason(
   '96000000-0000-0000-0000-000000000001'::uuid, '16000000-0000-0000-0000-000000000001'::uuid,
-  ARRAY['16000000-0000-0000-0000-000000000003'::uuid], 24, 'settings'));
+  ARRAY['16000000-0000-0000-0000-000000000003'::uuid], 24, 'settings', NULL, 'Investigate ticket'));
+
+SELECT ok(EXISTS(SELECT FROM public.support_access_events WHERE grant_id=(SELECT (v->>'grant_id')::uuid FROM pgtap_sa WHERE k='grant3') AND reason='Investigate ticket'), 'Grant has a reason');
+INSERT INTO public.export_request_log(id,user_id,organization_id,report_type,job_mode,delivery)
+  VALUES ('96000000-0000-0000-0000-000000000099','16000000-0000-0000-0000-000000000003','96000000-0000-0000-0000-000000000001','equipment','async','storage');
 
 SELECT is(
   (SELECT count(*)::integer FROM public.organization_support_grants
@@ -408,6 +412,11 @@ SELECT set_config('request.jwt.claim.sub', '16000000-0000-0000-0000-000000000001
 SELECT set_config('request.jwt.claims', json_build_object('sub', '16000000-0000-0000-0000-000000000001')::text, true);
 SELECT ok(public.revoke_support_access('96000000-0000-0000-0000-000000000001'::uuid), 'The owner can revoke');
 RESET ROLE;
+SELECT throws_ok($$UPDATE public.export_request_log SET status='completed' WHERE id='96000000-0000-0000-0000-000000000099'$$,'42501',NULL,'Delayed work denied after revocation');
+UPDATE public.export_request_log SET status='failed' WHERE id='96000000-0000-0000-0000-000000000099';
+SELECT ok(EXISTS(SELECT FROM public.support_access_events WHERE job_id='96000000-0000-0000-0000-000000000099' AND event='export_denied'),'Denied work has a job ID');
+SELECT ok(EXISTS(SELECT FROM public.support_access_events WHERE grant_id=(SELECT (v->>'grant_id')::uuid FROM pgtap_sa WHERE k='grant3') AND event='revoke'),'Revocation has the same grant ID');
+
 
 SELECT ok(NOT public.is_org_member('16000000-0000-0000-0000-000000000003'::uuid, '96000000-0000-0000-0000-000000000001'::uuid),
   'Revoked support has no access');

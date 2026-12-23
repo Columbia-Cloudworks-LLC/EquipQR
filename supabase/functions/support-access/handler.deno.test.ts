@@ -14,11 +14,11 @@ const owner: User = {
   created_at: "2026-10-14T00:00:00Z",
 };
 
-function post(body: unknown): Request {
+function post(body: Record<string, unknown>): Request {
   return new Request("https://example.test/functions/v1/support-access", {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: "https://equipqr.app", Authorization: "Bearer t" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ expectedOperators: ["ops@equipqr.test"], reason: "Review ticket", ...body }),
   });
 }
 
@@ -88,7 +88,7 @@ Deno.test("an empty operator allowlist reconciles live support memberships and g
     assertEquals(calls.reconciled, [[]]);
   }));
 
-Deno.test("defaults to 72 hours and passes the caller as the granter", () =>
+Deno.test("defaults to 24 hours and passes the caller as the granter", () =>
   quiet(async () => {
     const { deps, calls } = setup();
     const res = await handleSupportAccess(post({ organizationId: ORG_ID }), "c", deps);
@@ -97,7 +97,8 @@ Deno.test("defaults to 72 hours and passes the caller as the granter", () =>
       organizationId: ORG_ID,
       grantedBy: OWNER_ID,
       operatorIds: [OPERATOR_ID],
-      durationHours: 72,
+      durationHours: 24,
+      reason: "Review ticket",
       source: "settings",
       ticketRef: null,
     });
@@ -143,4 +144,14 @@ Deno.test("a conflicting operator membership is reported as 409", () =>
     });
     const res = await handleSupportAccess(post({ organizationId: ORG_ID }), "c", deps);
     assertEquals(res.status, 409);
+  }));
+
+Deno.test("operator review never grants access or accepts a stale operator list", () =>
+  quiet(async () => {
+    const { deps, calls } = setup();
+    const review = await handleSupportAccess(post({ organizationId: ORG_ID, action: "operators" }), "c", deps);
+    assertEquals((await review.json()).operators, ["ops@equipqr.test"]);
+    const denied = await handleSupportAccess(post({ organizationId: ORG_ID, expectedOperators: [] }), "c", deps);
+    assertEquals(denied.status, 409);
+    assertEquals(calls.grants, []);
   }));

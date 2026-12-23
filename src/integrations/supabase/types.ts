@@ -993,6 +993,7 @@ export type Database = {
           row_count: number
           started_at: string | null
           status: string
+          support_grant_id: string | null
           user_id: string
         }
         Insert: {
@@ -1011,6 +1012,7 @@ export type Database = {
           row_count?: number
           started_at?: string | null
           status?: string
+          support_grant_id?: string | null
           user_id: string
         }
         Update: {
@@ -1029,6 +1031,7 @@ export type Database = {
           row_count?: number
           started_at?: string | null
           status?: string
+          support_grant_id?: string | null
           user_id?: string
         }
         Relationships: [
@@ -4099,6 +4102,50 @@ export type Database = {
           },
         ]
       }
+      support_access_events: {
+        Row: {
+          actor_id: string | null
+          event: string
+          grant_id: string
+          id: string
+          job_id: string | null
+          operator_ids: string[] | null
+          organization_id: string
+          reason: string | null
+          recorded_at: string
+        }
+        Insert: {
+          actor_id?: string | null
+          event: string
+          grant_id: string
+          id?: string
+          job_id?: string | null
+          operator_ids?: string[] | null
+          organization_id: string
+          reason?: string | null
+          recorded_at?: string
+        }
+        Update: {
+          actor_id?: string | null
+          event?: string
+          grant_id?: string
+          id?: string
+          job_id?: string | null
+          operator_ids?: string[] | null
+          organization_id?: string
+          reason?: string | null
+          recorded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "support_access_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       team_members: {
         Row: {
           id: string
@@ -6271,6 +6318,18 @@ export type Database = {
           p_organization_id: string
           p_source: string
           p_ticket_ref?: string
+        }
+        Returns: Json
+      }
+      grant_support_with_reason: {
+        Args: {
+          p_duration_hours: number
+          p_granted_by: string
+          p_operator_ids: string[]
+          p_organization_id: string
+          p_reason: string
+          p_source: string
+          p_ticket_ref: string
         }
         Returns: Json
       }

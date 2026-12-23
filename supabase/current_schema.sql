@@ -1341,6 +1341,10 @@ BEGIN
     WHERE id=p_job_id AND user_id=p_user_id AND job_mode='async' AND delivery='storage'
       AND report_type IN ('equipment','work-orders');
   IF NOT FOUND OR NOT public.is_org_member(p_user_id,job.organization_id) THEN RETURN NULL; END IF;
+  IF job.support_grant_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.organization_members m WHERE m.user_id=p_user_id AND m.organization_id=job.organization_id
+      AND m.status='support' AND m.support_grant_id=job.support_grant_id AND public.support_grant_is_live(m.support_grant_id)
+  ) THEN RETURN NULL; END IF;
   path := job.organization_id||'/'||job.user_id||'/'||job.id||'.csv';
   IF p_download AND (job.status <> 'completed' OR job.result_storage_path IS DISTINCT FROM path) THEN
     RETURN NULL;
@@ -8926,6 +8930,26 @@ COMMENT ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  result jsonb;
+BEGIN
+  IF coalesce(length(btrim(p_reason)),0) NOT BETWEEN 3 AND 240 THEN RAISE EXCEPTION 'Reason required'; END IF;
+  result := public.grant_support_access(p_organization_id,p_granted_by,p_operator_ids,p_duration_hours,p_source,p_ticket_ref);
+  INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,operator_ids,event,reason)
+  VALUES ((result->>'grant_id')::uuid,p_organization_id,p_granted_by,p_operator_ids,
+    CASE WHEN (result->>'extended')::boolean THEN 'extend' ELSE 'grant' END,btrim(p_reason));
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."guard_support_invitations"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -13457,6 +13481,36 @@ $$;
 ALTER FUNCTION "public"."record_equipment_status_change"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."record_support_event"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_TABLE_NAME='organization_support_grants' THEN
+    IF OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL THEN
+      INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,event)
+      VALUES(NEW.id,NEW.organization_id,NEW.revoked_by,
+        CASE WHEN NEW.revoked_at=NEW.expires_at THEN 'expire' ELSE 'revoke' END);
+    END IF;
+  ELSIF TG_OP='INSERT' THEN
+    SELECT support_grant_id INTO NEW.support_grant_id FROM public.organization_members
+    WHERE organization_id=NEW.organization_id AND user_id=NEW.user_id AND status='support';
+  ELSIF NEW.support_grant_id IS NOT NULL AND NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('completed','failed') THEN
+    IF NEW.status='completed' AND NOT public.support_grant_is_live(NEW.support_grant_id) THEN
+      RAISE EXCEPTION 'Support access expired' USING ERRCODE='42501';
+    END IF;
+    INSERT INTO public.support_access_events(grant_id,organization_id,actor_id,event,job_id)
+    VALUES(NEW.support_grant_id,NEW.organization_id,NEW.user_id,
+      CASE WHEN NEW.status='completed' THEN 'export_completed' ELSE 'export_denied' END,NEW.id);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."record_support_event"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."refresh_quickbooks_tokens_manual"() RETURNS TABLE("credentials_count" integer, "message" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -17636,6 +17690,7 @@ CREATE TABLE IF NOT EXISTS "public"."export_request_log" (
     "started_at" timestamp with time zone,
     "request_payload" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
     "pgmq_msg_id" bigint,
+    "support_grant_id" "uuid",
     CONSTRAINT "export_request_log_delivery_check" CHECK (("delivery" = ANY (ARRAY['download'::"text", 'storage'::"text", 'google_drive'::"text"]))),
     CONSTRAINT "export_request_log_job_mode_check" CHECK (("job_mode" = ANY (ARRAY['sync'::"text", 'async'::"text"]))),
     CONSTRAINT "export_request_log_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'processing'::"text", 'completed'::"text", 'failed'::"text", 'rate_limited'::"text"])))
@@ -19154,6 +19209,23 @@ COMMENT ON COLUMN "public"."scans"."scanned_by_name" IS 'Denormalized scanner na
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."support_access_events" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "grant_id" "uuid" NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "actor_id" "uuid",
+    "operator_ids" "uuid"[],
+    "reason" "text",
+    "event" "text" NOT NULL,
+    "job_id" "uuid",
+    "recorded_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "support_access_events_event_check" CHECK (("event" = ANY (ARRAY['grant'::"text", 'extend'::"text", 'revoke'::"text", 'expire'::"text", 'export_completed'::"text", 'export_denied'::"text"])))
+);
+
+
+ALTER TABLE "public"."support_access_events" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."team_members" (
     "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
     "team_id" "uuid" NOT NULL,
@@ -20058,6 +20130,11 @@ ALTER TABLE ONLY "public"."scan_follow_up_events"
 
 ALTER TABLE ONLY "public"."scans"
     ADD CONSTRAINT "scans_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."support_access_events"
+    ADD CONSTRAINT "support_access_events_pkey" PRIMARY KEY ("id");
 
 
 
@@ -21136,6 +21213,10 @@ CREATE UNIQUE INDEX "pm_interval_policies_template_slot_uidx" ON "public"."pm_in
 
 
 
+CREATE INDEX "support_access_events_grant_idx" ON "public"."support_access_events" USING "btree" ("grant_id", "recorded_at");
+
+
+
 CREATE INDEX "terms_acceptances_user_accepted_idx" ON "public"."terms_acceptances" USING "btree" ("user_id", "accepted_at" DESC);
 
 
@@ -21360,6 +21441,10 @@ CREATE OR REPLACE TRIGGER "prevent_invoice_details_reassignment" BEFORE UPDATE O
 
 
 
+CREATE OR REPLACE TRIGGER "record_support_end" AFTER UPDATE OF "revoked_at" ON "public"."organization_support_grants" FOR EACH ROW EXECUTE FUNCTION "public"."record_support_event"();
+
+
+
 CREATE OR REPLACE TRIGGER "retire_quickbooks_pair" AFTER DELETE OR UPDATE OF "secret_id" ON "public"."quickbooks_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."retire_quickbooks_pair"();
 
 
@@ -21377,6 +21462,10 @@ CREATE OR REPLACE TRIGGER "tr_snapshot_pm_working_hours" BEFORE UPDATE OF "statu
 
 
 CREATE OR REPLACE TRIGGER "tr_sync_equipment_last_maintenance" AFTER INSERT OR UPDATE OF "status", "completed_date" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."sync_equipment_last_maintenance_from_work_order"();
+
+
+
+CREATE OR REPLACE TRIGGER "track_support_export" BEFORE INSERT OR UPDATE OF "status" ON "public"."export_request_log" FOR EACH ROW EXECUTE FUNCTION "public"."record_support_event"();
 
 
 
@@ -22340,6 +22429,11 @@ ALTER TABLE ONLY "public"."scans"
 
 ALTER TABLE ONLY "public"."scans"
     ADD CONSTRAINT "scans_scanned_by_fkey" FOREIGN KEY ("scanned_by") REFERENCES "public"."profiles"("id");
+
+
+
+ALTER TABLE ONLY "public"."support_access_events"
+    ADD CONSTRAINT "support_access_events_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -23824,6 +23918,9 @@ CREATE POLICY "service_role_select_webhook_events" ON "public"."webhook_events" 
 
 CREATE POLICY "service_role_update_webhook_events" ON "public"."webhook_events" FOR UPDATE USING ((( SELECT "auth"."role"() AS "role") = 'service_role'::"text"));
 
+
+
+ALTER TABLE "public"."support_access_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."team_members" ENABLE ROW LEVEL SECURITY;
@@ -25395,7 +25492,11 @@ GRANT ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uui
 
 
 REVOKE ALL ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."grant_support_access"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."grant_support_with_reason"("p_organization_id" "uuid", "p_granted_by" "uuid", "p_operator_ids" "uuid"[], "p_duration_hours" integer, "p_source" "text", "p_ticket_ref" "text", "p_reason" "text") TO "service_role";
 
 
 
@@ -25784,6 +25885,10 @@ GRANT ALL ON FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "u
 
 REVOKE ALL ON FUNCTION "public"."record_equipment_status_change"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."record_equipment_status_change"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."record_support_event"() FROM PUBLIC;
 
 
 
@@ -26573,6 +26678,10 @@ GRANT ALL ON TABLE "public"."scan_follow_up_events" TO "service_role";
 GRANT ALL ON TABLE "public"."scans" TO "anon";
 GRANT ALL ON TABLE "public"."scans" TO "authenticated";
 GRANT ALL ON TABLE "public"."scans" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."support_access_events" TO "service_role";
 
 
 
