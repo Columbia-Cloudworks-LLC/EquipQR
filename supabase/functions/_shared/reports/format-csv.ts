@@ -2,7 +2,7 @@
  * CSV formatting for table-shaped Fleet Export Console reports (#1192).
  */
 
-import { buildCsvTable, escapeCSVValue } from "../csv-export.ts";
+import { buildCsvTable } from "../csv-export.ts";
 import {
   buildEquipmentCsvFromRows,
   buildWorkOrdersCsvFromRows,
@@ -17,6 +17,11 @@ import {
   formatUnitCost,
 } from "./inventory-formatters.ts";
 import type { FleetReportType, ReportCsvResult, ReportRow } from "./types.ts";
+
+// buildCsvTable encodes the final headers and cells exactly once.
+function cellText(value: unknown): string {
+  return String(value ?? "");
+}
 
 export function formatHasPm(hasPm: unknown): string {
   return hasPm ? "Yes" : "No";
@@ -101,14 +106,14 @@ function buildInventoryCsv(rows: ReportRow[], columns: string[]): ReportCsvResul
   }
 
   const columnMap: Record<string, (item: ReportRow) => string> = {
-    name: (item) => escapeCSVValue(item.name),
-    description: (item) => escapeCSVValue(item.description),
-    sku: (item) => escapeCSVValue(item.sku),
-    external_id: (item) => escapeCSVValue(item.external_id),
-    quantity_on_hand: (item) => escapeCSVValue(item.quantity_on_hand),
-    low_stock_threshold: (item) => escapeCSVValue(item.low_stock_threshold),
+    name: (item) => cellText(item.name),
+    description: (item) => cellText(item.description),
+    sku: (item) => cellText(item.sku),
+    external_id: (item) => cellText(item.external_id),
+    quantity_on_hand: (item) => cellText(item.quantity_on_hand),
+    low_stock_threshold: (item) => cellText(item.low_stock_threshold),
     default_unit_cost: (item) => formatUnitCost(item.default_unit_cost as number | null),
-    location: (item) => escapeCSVValue(item.location),
+    location: (item) => cellText(item.location),
     is_low_stock: (item) => computeIsLowStock(
       item.quantity_on_hand as number,
       item.low_stock_threshold as number,
@@ -128,7 +133,7 @@ function buildInventoryCsv(rows: ReportRow[], columns: string[]): ReportCsvResul
 }
 
 function formatEquipmentNameCell(item: ReportRow): string {
-  return escapeCSVValue((item.equipment as Record<string, unknown>)?.name ?? "");
+  return cellText((item.equipment as Record<string, unknown>)?.name ?? "");
 }
 
 function buildScansCsv(rows: ReportRow[], columns: string[]): ReportCsvResult {
@@ -139,10 +144,10 @@ function buildScansCsv(rows: ReportRow[], columns: string[]): ReportCsvResult {
   const columnMap: Record<string, (item: ReportRow) => string> = {
     equipment_name: formatEquipmentNameCell,
     scanned_by_name: (item) =>
-      escapeCSVValue((item.profiles as Record<string, unknown>)?.full_name ?? ""),
+      cellText((item.profiles as Record<string, unknown>)?.full_name ?? ""),
     scanned_at: (item) => formatScannedAt(item.scanned_at as string),
-    location: (item) => escapeCSVValue(item.location),
-    notes: (item) => escapeCSVValue(item.notes),
+    location: (item) => cellText(item.location),
+    notes: (item) => cellText(item.notes),
   };
 
   return {
@@ -158,21 +163,21 @@ function buildOperatorCheckinsCsv(rows: ReportRow[], columns: string[]): ReportC
 
   const columnMap: Record<string, (item: ReportRow) => string> = {
     equipment_name: formatEquipmentNameCell,
-    template_name: (item) => escapeCSVValue(formatTemplateName(item)),
+    template_name: (item) => cellText(formatTemplateName(item)),
     serial_number: (item) =>
-      escapeCSVValue((item.equipment as Record<string, unknown>)?.serial_number ?? ""),
+      cellText((item.equipment as Record<string, unknown>)?.serial_number ?? ""),
     submitted_at: (item) => formatSubmittedAt(item.submitted_at as string),
-    captured_fields_summary: (item) => escapeCSVValue(formatCapturedFieldsSummary(item)),
-    captured_fields_json: (item) => escapeCSVValue(JSON.stringify({
+    captured_fields_summary: (item) => cellText(formatCapturedFieldsSummary(item)),
+    captured_fields_json: (item) => cellText(JSON.stringify({
       operator: item.operator_field_values ?? [],
       client: item.client_field_values ?? [],
       equipment: item.equipment_field_values ?? [],
     })),
-    is_complete: (item) => escapeCSVValue(item.is_complete ? "Yes" : "No"),
+    is_complete: (item) => cellText(item.is_complete ? "Yes" : "No"),
     checklist_summary: (item) =>
-      escapeCSVValue(`${item.answered_required_count}/${item.required_item_count}`),
+      cellText(`${item.answered_required_count}/${item.required_item_count}`),
     checklist_answers_json: (item) =>
-      escapeCSVValue(JSON.stringify(item.checklist_answers ?? [])),
+      cellText(JSON.stringify(item.checklist_answers ?? [])),
   };
 
   return {
@@ -192,14 +197,14 @@ function buildQuickFormsCsv(rows: ReportRow[], columns: string[]): ReportCsvResu
   }
 
   const columnMap: Record<string, (item: ReportRow) => string> = {
-    form_name: (item) => escapeCSVValue(formatQuickFormName(item)),
+    form_name: (item) => cellText(formatQuickFormName(item)),
     submitted_at: (item) => formatSubmittedAt(item.submitted_at as string),
     captured_fields_summary: (item) =>
-      escapeCSVValue(formatQuickFormCapturedFieldsSummary(item)),
-    timezone: (item) => escapeCSVValue(formatQuickFormTimezone(item)),
-    gps: (item) => escapeCSVValue(formatQuickFormGps(item)),
-    field_values_json: (item) => escapeCSVValue(JSON.stringify(item.field_values ?? [])),
-    submission_id: (item) => escapeCSVValue(item.id as string),
+      cellText(formatQuickFormCapturedFieldsSummary(item)),
+    timezone: (item) => cellText(formatQuickFormTimezone(item)),
+    gps: (item) => cellText(formatQuickFormGps(item)),
+    field_values_json: (item) => cellText(JSON.stringify(item.field_values ?? [])),
+    submission_id: (item) => cellText(item.id as string),
   };
 
   return {
@@ -222,24 +227,24 @@ function buildAlternateGroupsCsv(
   }
 
   const columnMap: Record<string, (item: FlattenedAlternateGroupMember) => string> = {
-    group_name: (item) => escapeCSVValue(item.group_name),
-    group_status: (item) => escapeCSVValue(item.group_status),
-    group_description: (item) => escapeCSVValue(item.group_description),
-    member_type: (item) => escapeCSVValue(item.member_type),
+    group_name: (item) => cellText(item.group_name),
+    group_status: (item) => cellText(item.group_status),
+    group_description: (item) => cellText(item.group_description),
+    member_type: (item) => cellText(item.member_type),
     is_primary: (item) => formatPrimaryFlag(item.is_primary),
-    item_name: (item) => escapeCSVValue(item.item_name),
-    item_sku: (item) => escapeCSVValue(item.item_sku),
-    quantity_on_hand: (item) => escapeCSVValue(item.quantity_on_hand),
+    item_name: (item) => cellText(item.item_name),
+    item_sku: (item) => cellText(item.item_sku),
+    quantity_on_hand: (item) => cellText(item.quantity_on_hand),
     is_low_stock: (item) => {
       if (item.item_name === null) return "";
       return computeIsLowStock(item.quantity_on_hand, item.low_stock_threshold);
     },
     default_unit_cost: (item) => formatUnitCost(item.default_unit_cost),
-    location: (item) => escapeCSVValue(item.location),
-    identifier_type: (item) => escapeCSVValue(item.identifier_type),
-    identifier_value: (item) => escapeCSVValue(item.identifier_value),
-    identifier_manufacturer: (item) => escapeCSVValue(item.identifier_manufacturer),
-    group_notes: (item) => escapeCSVValue(item.group_notes),
+    location: (item) => cellText(item.location),
+    identifier_type: (item) => cellText(item.identifier_type),
+    identifier_value: (item) => cellText(item.identifier_value),
+    identifier_manufacturer: (item) => cellText(item.identifier_manufacturer),
+    group_notes: (item) => cellText(item.group_notes),
   };
 
   return {
