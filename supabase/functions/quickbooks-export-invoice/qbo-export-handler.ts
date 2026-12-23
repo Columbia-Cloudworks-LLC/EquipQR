@@ -266,7 +266,7 @@ export async function handleQuickBooksExportInvoice(
       supabaseClient,
       clientId,
       clientSecret,
-      { onPersistError: "silent", log: logStep },
+      { log: logStep },
     );
 
     const reviewContext = await loadInvoiceReviewContext(

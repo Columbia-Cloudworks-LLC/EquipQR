@@ -22,7 +22,6 @@ export const MobileFirstDesignFeature = lazy(() => import('@/pages/features/Mobi
 export const EquipmentQRScan = lazy(() => import('@/features/equipment/pages/EquipmentQRScan'));
 export const InventoryQRRedirect = lazy(() => import('@/pages/InventoryQRRedirect'));
 export const WorkOrderQRRedirect = lazy(() => import('@/pages/WorkOrderQRRedirect'));
-export const LegacyEquipmentQRRedirect = lazy(() => import('@/pages/LegacyEquipmentQRRedirect'));
 export const Support = lazy(() => import('@/pages/Support'));
 export const InvitationAccept = lazy(() => import('@/pages/InvitationAccept'));
 export const TermsOfService = lazy(() => import('@/pages/TermsOfService'));

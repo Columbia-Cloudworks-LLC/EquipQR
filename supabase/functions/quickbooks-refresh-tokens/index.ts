@@ -1,5 +1,5 @@
 // Using Deno.serve (built-in)
-import { postIntuitTokenRequest } from "../_shared/quickbooks-token-request.ts";
+import { refreshQuickBooksAccessTokenIfNeeded } from "../_shared/quickbooks-token.ts";
 import { createRedactedLogStep } from "../_shared/redacted-logger.ts";
 import { MissingSecretError } from "../_shared/require-secret.ts";
 import { serveQuickBooksFunction } from "../_shared/quickbooks-serve.ts";
@@ -29,74 +29,11 @@ const REFRESH_WINDOW_MINUTES = 15;
 // Prevents hitting Intuit rate limits when many orgs are connected
 const CONCURRENCY_LIMIT = 5;
 
-interface IntuitTokenResponse {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
-  expires_in: number;
-  x_refresh_token_expires_in: number;
-  scope?: string;
-}
-
-interface QuickBooksCredential {
-  id: string;
-  organization_id: string;
-  realm_id: string;
-  refresh_token: string;
-  access_token_expires_at: string;
-  refresh_token_expires_at: string;
-  scopes: string;
-}
-
 interface RefreshResult {
   organizationId: string;
   realmId: string;
   success: boolean;
   error?: string;
-}
-
-async function refreshToken(
-  credential: QuickBooksCredential,
-  clientId: string,
-  clientSecret: string
-): Promise<{ success: boolean; newTokens?: IntuitTokenResponse; intuitTid?: string | null; error?: string }> {
-  try {
-    // Capture intuit_tid for troubleshooting
-    const { response: tokenResponse, intuitTid } = await postIntuitTokenRequest(
-      {
-        grant_type: "refresh_token",
-        refresh_token: credential.refresh_token,
-      },
-      clientId,
-      clientSecret,
-    );
-
-    if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
-      // Sanitize error text - truncate and log full details server-side only
-      // Log full error server-side for debugging
-      console.error(`[QUICKBOOKS-REFRESH] Token refresh failed: ${tokenResponse.status}`, {
-        statusText: tokenResponse.statusText,
-        errorText: errorText, // Full error logged server-side only
-        intuit_tid: intuitTid,
-      });
-      // Return generic error message to prevent information exposure
-      return { 
-        success: false, 
-        intuitTid,
-        error: `Token refresh failed (status: ${tokenResponse.status})` 
-      };
-    }
-
-    const tokenData: IntuitTokenResponse = await tokenResponse.json();
-    return { success: true, newTokens: tokenData, intuitTid };
-
-  } catch (error) {
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : String(error) 
-    };
-  }
 }
 
 serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
@@ -135,7 +72,7 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
     // 2. Refresh token has NOT expired yet
     const { data: credentials, error: queryError } = await supabaseClient
       .from('quickbooks_credentials')
-      .select('id, organization_id, realm_id, refresh_token, access_token_expires_at, refresh_token_expires_at, scopes')
+      .select('id, organization_id, realm_id, access_token_expires_at, refresh_token_expires_at, scopes')
       .lt('access_token_expires_at', refreshThreshold.toISOString())
       .gt('refresh_token_expires_at', now.toISOString());
 
@@ -176,66 +113,9 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
           realmId: credential.realm_id 
         });
 
-        const refreshResult = await refreshToken(credential, clientId, clientSecret);
-
-        if (refreshResult.success && refreshResult.newTokens) {
-          // Calculate new expiration timestamps
-          const newAccessExpiresAt = new Date(now.getTime() + refreshResult.newTokens.expires_in * 1000);
-          const newRefreshExpiresAt = new Date(now.getTime() + refreshResult.newTokens.x_refresh_token_expires_in * 1000);
-
-          // Update the credential in the database
-          const { error: updateError } = await supabaseClient
-            .from('quickbooks_credentials')
-            .update({
-              access_token: refreshResult.newTokens.access_token,
-              refresh_token: refreshResult.newTokens.refresh_token,
-              access_token_expires_at: newAccessExpiresAt.toISOString(),
-              refresh_token_expires_at: newRefreshExpiresAt.toISOString(),
-              token_type: refreshResult.newTokens.token_type || 'bearer',
-              scopes: refreshResult.newTokens.scope || credential.scopes,
-              updated_at: now.toISOString(),
-            })
-            .eq('id', credential.id);
-
-          if (updateError) {
-            logStep("Failed to update credential", { 
-              organizationId: credential.organization_id,
-              realmId: credential.realm_id,
-              error: updateError.message 
-            });
-            return {
-              organizationId: credential.organization_id,
-              realmId: credential.realm_id,
-              success: false,
-              error: "Database update failed" // Generic error to prevent information exposure
-            };
-          } else {
-            logStep("Token refreshed successfully", { 
-              organizationId: credential.organization_id,
-              realmId: credential.realm_id,
-              newAccessExpiresAt: newAccessExpiresAt.toISOString(),
-              intuit_tid: refreshResult.intuitTid,
-            });
-            return {
-              organizationId: credential.organization_id,
-              realmId: credential.realm_id,
-              success: true
-            };
-          }
-        } else {
-          logStep("Token refresh failed", { 
-            organizationId: credential.organization_id,
-            realmId: credential.realm_id,
-            error: refreshResult.error,
-            intuit_tid: refreshResult.intuitTid,
-          });
-          return {
-            organizationId: credential.organization_id,
-            realmId: credential.realm_id,
-            success: false,
-            error: refreshResult.error
-          };
-        }
+        await refreshQuickBooksAccessTokenIfNeeded(credential, supabaseClient, clientId, clientSecret,
+          { windowMinutes: REFRESH_WINDOW_MINUTES, log: logStep });
+        return { organizationId: credential.organization_id, realmId: credential.realm_id, success: true };
       });
 
       // Wait for this batch to complete

@@ -10,6 +10,7 @@ import {
   SUPPORT_ACCESS_DURATIONS,
   type SupportAccessHours,
   useGrantSupportAccess,
+  useSupportOperators,
   useRevokeSupportAccess,
   useSupportAccessStatus,
 } from '@/features/organization/hooks/useSupportAccess';
@@ -27,11 +28,13 @@ export function SupportAccessCard({ organizationId }: SupportAccessCardProps) {
   const { data: grant } = useSupportAccessStatus(organizationId);
   const grantAccess = useGrantSupportAccess(organizationId);
   const revoke = useRevokeSupportAccess(organizationId);
+  const { data: operators } = useSupportOperators(organizationId);
+  const [reason, setReason] = useState('');
   const [hours, setHours] = useState<SupportAccessHours>(DEFAULT_SUPPORT_ACCESS_HOURS);
   const { formatDateTime } = useFormatTimestamp();
 
   const handleGrant = () =>
-    grantAccess.mutate(hours, {
+    grantAccess.mutate({ durationHours: hours, reason: reason.trim(), expectedOperators: operators ?? [] }, {
       onSuccess: (result) =>
         toast.success(
           `${result.extended ? 'Support access extended' : 'Support access granted'} until ${formatDateTime(result.expiresAt)}`,
@@ -55,6 +58,10 @@ export function SupportAccessCard({ organizationId }: SupportAccessCardProps) {
           )}
         </div>
       </div>
+      <p className="text-sm">{operators ? 'Operators who will receive access — ' + operators.join(', ') : 'Waiting for verified operator identities'}</p>
+      <Label htmlFor="support-reason">Reason for access</Label>
+      <input className="w-full rounded-md border bg-background p-2" id="support-reason" value={reason}
+        onChange={event => setReason(event.target.value)} maxLength={240} placeholder="Ticket number or short description" />
       <div className="flex flex-wrap items-end gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="support-access-duration">{grant ? 'Extend for' : 'Duration'}</Label>
@@ -71,7 +78,7 @@ export function SupportAccessCard({ organizationId }: SupportAccessCardProps) {
             </SelectContent>
           </Select>
         </div>
-        <Button onClick={handleGrant} disabled={grantAccess.isPending}>
+        <Button onClick={handleGrant} disabled={grantAccess.isPending || !operators?.length || reason.trim().length < 3}>
           {grantAccess.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
           {grant ? 'Extend access' : 'Grant access'}
         </Button>

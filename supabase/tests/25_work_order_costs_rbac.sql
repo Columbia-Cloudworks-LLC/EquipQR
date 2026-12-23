@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(19);
+SELECT plan(37);
 
 -- ============================================================================
 -- Work order costs RBAC — customer roles (requestor/viewer) and plain members
@@ -265,6 +265,46 @@ SELECT is(
   9,
   'Parts Manager can adjust inventory without a work order'
 );
+
+-- One operation can be retried, distinct operations may have identical values.
+SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"25000000-0000-0000-0000-000000000001"}', true);
+SELECT is(public.adjust_inventory_quantity_once('25000000-aaaa-0000-0000-000000000001', '25000000-e012-0000-0000-000000000001', '25000000-ffff-0000-0000-000000000001', 2, 'Delivery'), 11, 'Receive two units');
+SELECT is(public.adjust_inventory_quantity_once('25000000-aaaa-0000-0000-000000000001', '25000000-e012-0000-0000-000000000001', '25000000-ffff-0000-0000-000000000001', 2, 'Delivery'), 11, 'Lost response does not repeat receipt');
+SELECT is(public.adjust_inventory_quantity_once('25000000-aaaa-0000-0000-000000000001', '25000000-e013-0000-0000-000000000001', '25000000-ffff-0000-0000-000000000001', 2, 'Delivery'), 13, 'Independent identical receipt still counts');
+SELECT throws_ok($test$SELECT public.adjust_inventory_quantity_once('25000000-aaaa-0000-0000-000000000001', '25000000-e012-0000-0000-000000000001', '25000000-ffff-0000-0000-000000000001', 4, 'Delivery')$test$, '22023', 'Inventory request id reused', 'Reused request id rejected');
+SELECT is(public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e010-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Filter', 2, 1200, '25000000-ffff-0000-0000-000000000001'), '25000000-e010-0000-0000-000000000001'::uuid, 'Part and charge saved');
+SELECT is(public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e010-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Filter', 2, 1200, '25000000-ffff-0000-0000-000000000001'), '25000000-e010-0000-0000-000000000001'::uuid, 'Retry returns the same cost');
+SELECT is(public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e011-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Labor', 1.25, 7500), '25000000-e011-0000-0000-000000000001'::uuid, 'Fractional labor hours saved');
+SELECT is(public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e011-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Labor', 1.25, 7500), '25000000-e011-0000-0000-000000000001'::uuid, 'Labor retry returns the same cost');
+SELECT throws_ok($test$SELECT public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e014-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Filter', 2, -1, '25000000-ffff-0000-0000-000000000001')$test$, '23514', NULL, 'Rejected cost rolls back the movement');
+SELECT is((SELECT quantity_on_hand FROM public.inventory_items WHERE id = '25000000-ffff-0000-0000-000000000001'), 11, 'Exactly one deduction, no change from labor or rejected charge');
+SELECT is((SELECT count(*) FROM public.work_order_costs WHERE id IN ('25000000-e010-0000-0000-000000000001', '25000000-e011-0000-0000-000000000001')), 2::bigint, 'Just one part and one labor line');
+SELECT throws_ok($test$SELECT public.record_work_order_charge('25000000-aaff-0000-0000-000000000001', '25000000-e010-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Filter', 2, 1200, '25000000-ffff-0000-0000-000000000001')$test$, '42501', 'Work order unavailable', 'Organization mismatch blocked even on a retry');
+SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000003', true);
+SELECT set_config('request.jwt.claims', '{"sub":"25000000-0000-0000-0000-000000000003"}', true);
+SELECT throws_ok($test$SELECT public.record_work_order_charge('25000000-aaaa-0000-0000-000000000001', '25000000-e011-0000-0000-000000000001', '25000000-dddd-0000-0000-000000000001', 'Labor', 1.25, 7500)$test$, '42501', 'Work order unavailable', 'Requestors cannot replay charges');
+SELECT throws_ok($test$SELECT public.adjust_inventory_quantity_once('25000000-aaaa-0000-0000-000000000001', '25000000-e012-0000-0000-000000000001', '25000000-ffff-0000-0000-000000000001', 2, 'Delivery')$test$, '42501', 'Inventory change not permitted', 'Requestors cannot replay stock receipts');
+
+-- A field technician can use both paths. Reject data that would round on insert.
+SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000002', true);
+SELECT set_config('request.jwt.claims', '{"sub":"25000000-0000-0000-0000-000000000002"}', true);
+SELECT is(public.record_work_order_charge(
+  '25000000-aaaa-0000-0000-000000000001', '25000000-e015-0000-0000-000000000001',
+  '25000000-dddd-0000-0000-000000000001', 'Labor', 0.75, 8500
+), '25000000-e015-0000-0000-000000000001'::uuid, 'Technician adds fractional labor');
+SELECT is(public.record_work_order_charge(
+  '25000000-aaaa-0000-0000-000000000001', '25000000-e016-0000-0000-000000000001',
+  '25000000-dddd-0000-0000-000000000001', 'Filter', 1, 1200, '25000000-ffff-0000-0000-000000000001'
+), '25000000-e016-0000-0000-000000000001'::uuid, 'Parts Consumer technician charges a part');
+SELECT throws_ok($test$SELECT public.record_work_order_charge(
+  '25000000-aaaa-0000-0000-000000000001', '25000000-e017-0000-0000-000000000001',
+  '25000000-dddd-0000-0000-000000000001', 'Labor', 1.234, 8500
+)$test$, '22023', 'Invalid charge', 'Reject hidden rounding of labor hours');
+SELECT throws_ok($test$SELECT public.record_work_order_charge(
+  '25000000-aaaa-0000-0000-000000000001', '25000000-e015-0000-0000-000000000001',
+  '25000000-dddd-0000-0000-000000000001', 'Labor', 1.50, 8500
+)$test$, '22023', 'Charge id reused', 'Reject mismatched cost retry');
 
 SELECT * FROM finish();
 ROLLBACK;

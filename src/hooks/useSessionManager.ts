@@ -1,3 +1,4 @@
+import { purgeRemovedOrganizationReads } from '@/lib/offlineAccount';
 import { useState, useCallback } from 'react';
 import { User } from '@supabase/supabase-js';
 import type { SessionData, SessionTeamMembership, SessionOrganization } from '@/types/session';
@@ -70,6 +71,8 @@ export const useSessionManager = ({ user, authLoading, onSessionUpdate, onError 
           storedData?.currentOrganizationId ?? undefined
         );
 
+      void purgeRemovedOrganizationReads(user.id, organizations.map(org => org.id))
+        .catch(() => logger.warn('Offline read cleanup incomplete'));
       const newSessionData = createSessionData(organizations, currentOrganizationId, teamMemberships);
 
       onSessionUpdate(newSessionData);

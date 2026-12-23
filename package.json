@@ -1,7 +1,7 @@
 {
   "name": "equipqr",
   "private": true,
-  "version": "3.42.2",
+  "version": "3.42.3",
   "type": "module",
   "engines": {
     "node": "24.x"
@@ -35,7 +35,7 @@
   },
   "scripts": {
     "dev": "bash dev/linux/dev.sh start",
-    "build": "tsx dev/generate-sitemap.ts && vite build",
+    "build": "tsx dev/generate-sitemap.ts && vite build && node dev/ci/check-client-build.mjs && node dev/ci/check-shell-policy.mjs",
     "build:dev": "vite build --mode development",
     "lint": "node dev/lint-catalog.mjs --mode project --only eslint",
     "lint:md": "node dev/lint-catalog.mjs --mode project --only markdownlint",
@@ -43,6 +43,7 @@
     "lint:file": "node dev/lint-catalog.mjs --mode hook --path",
     "lint:actions": "node dev/lint-catalog.mjs --mode project --only actionlint",
     "preview": "vite preview",
+    "verify:offline-storage": "node dev/verify-offline-storage.mjs",
     "verify:preview-access": "node dev/verify-preview-access.mjs",
     "verify:push-delivery": "deno run --config supabase/functions/deno.json --node-modules-dir=none --allow-env --allow-net --allow-run --allow-read dev/push-delivery-smoke.deno.ts",
     "verify:spa-routing": "node dev/verify-spa-shell.mjs",
@@ -147,6 +148,8 @@
     "@gsap/react": "2.1.2",
     "@hcaptcha/react-hcaptcha": "^2.2.0",
     "@hookform/resolvers": "^5.9.1",
+    "@noble/ciphers": "1.3.0",
+    "@noble/hashes": "1.8.0",
     "@radix-ui/react-accordion": "^1.2.20",
     "@radix-ui/react-alert-dialog": "1.1.23",
     "@radix-ui/react-avatar": "^1.1.11",
@@ -231,10 +234,12 @@
     "@vitejs/plugin-react": "6.1.1",
     "@vitest/coverage-v8": "5.0.3",
     "d3-geo": "3.1.1",
+    "esbuild": "^0.25.0",
     "eslint": "^10.11.0",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
+    "fast-check": "5.0.1",
     "globals": "^17.6.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",

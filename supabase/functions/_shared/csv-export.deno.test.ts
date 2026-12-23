@@ -1,4 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
+import { buildEquipmentCsvFromRows } from "./export-csv-from-rows.ts";
 import { escapeCSVValue } from "./csv-export.ts";
 
 Deno.test("escapeCSVValue neutralizes spreadsheet formula prefixes", () => {
@@ -20,4 +21,11 @@ Deno.test("escapeCSVValue still escapes commas, quotes, and newlines", () => {
 Deno.test("escapeCSVValue returns empty string for null and undefined", () => {
   assertEquals(escapeCSVValue(null), "");
   assertEquals(escapeCSVValue(undefined), "");
+});
+
+Deno.test("custom headers and values are quoted once and inherited columns are skipped", () => {
+  const result = buildEquipmentCsvFromRows([
+    { custom_attributes: { "@Label": "row\rbreak" } }, { custom_attributes: {} },
+  ], ["constructor", "custom_attributes"]);
+  assertEquals(result.csvContent, "'@Label\n\"row\rbreak\"\n");
 });

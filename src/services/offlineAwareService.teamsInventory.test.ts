@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OfflineAwareWorkOrderService } from './offlineAwareService';
 import { OfflineQueueService } from './offlineQueueService';
 
-const { mockCreateTeam, mockCreateItem, mockUpdateItem, mockAdjust, mockNewestMovement, mockEquipmentUpdate } = vi.hoisted(() => ({
+const { mockCreateTeam, mockCreateItem, mockUpdateItem, mockAdjust, mockCharge, mockEquipmentUpdate } = vi.hoisted(() => ({
   mockCreateTeam: vi.fn(),
   mockCreateItem: vi.fn(),
   mockUpdateItem: vi.fn(),
   mockAdjust: vi.fn(),
-  mockNewestMovement: vi.fn(),
+  mockCharge: vi.fn(),
   mockEquipmentUpdate: vi.fn(),
 }));
 
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn() } }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), rpc: mockCharge } }));
 vi.mock('@/features/teams/services/repositories/TeamRepository', () => ({
   default: { createTeamWithCreator: (...args: unknown[]) => mockCreateTeam(...args) },
 }));
@@ -19,7 +19,6 @@ vi.mock('@/features/inventory/services/inventoryService', () => ({
   createInventoryItem: (...args: unknown[]) => mockCreateItem(...args),
   updateInventoryItem: (...args: unknown[]) => mockUpdateItem(...args),
   adjustInventoryQuantity: (...args: unknown[]) => mockAdjust(...args),
-  getNewestInventoryMovementTime: (...args: unknown[]) => mockNewestMovement(...args),
 }));
 vi.mock('@/features/equipment/services/EquipmentService', () => ({
   EquipmentService: { update: (...args: unknown[]) => mockEquipmentUpdate(...args) },
@@ -50,7 +49,7 @@ describe('teams, inventory and equipment edits with no connection', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    mockNewestMovement.mockResolvedValue('2026-11-24T12:00:00.000Z');
+    mockCharge.mockReset();
     queue = new OfflineQueueService(USER, ORG);
     service = new OfflineAwareWorkOrderService(ORG, USER);
   });
@@ -93,6 +92,27 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(queue.getCount()).toBe(0);
   });
 
+  it('keeps the original labor id when the first online reply is lost', async () => {
+    setOnline(true);
+    mockCharge.mockResolvedValueOnce({ error: { message: 'TypeError: Failed to fetch' } });
+    const labor = { costId: 'line', workOrderId: 'job', description: 'Labor', quantity: 1.25, unitPriceCents: 8500 };
+    expect((await service.saveCharge(labor)).queuedOffline).toBe(true);
+    expect(mockCharge).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
+      p_cost_id: 'line', p_quantity: 1.25, p_item_id: undefined,
+    }));
+    expect(queue.getAll()[0]).toMatchObject({ type: 'work_order_labor', payload: { ...labor, submitted: true } });
+  });
+
+  it('leaves an explicit charge rejection out of the offline queue', async () => {
+    setOnline(true);
+    const denied = { message: 'Work order is closed', code: '42501' };
+    mockCharge.mockResolvedValueOnce({ error: denied });
+    await expect(service.saveCharge({
+      costId: 'line', workOrderId: 'job', description: 'Labor', quantity: 2, unitPriceCents: 6500,
+    })).rejects.toEqual(denied);
+    expect(queue.getAll()).toHaveLength(0);
+  });
+
   it('queues a stock change whose answer was lost, with what sync needs to avoid counting it twice', async () => {
     setOnline(true);
     // Supabase reports a failed request as a plain object, not an Error.
@@ -103,13 +123,12 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(result.queuedOffline).toBe(true);
     expect(queue.getAll()[0]).toMatchObject({
       type: 'inventory_adjust',
-      payload: { itemId: 'item-1', delta: 2, reason: 'Delivery', lastMovementBeforeReplay: '2026-11-24T12:00:00.000Z' },
+      payload: { itemId: 'item-1', delta: 2, reason: 'Delivery', requestId: mockAdjust.mock.calls[0][2] },
     });
   });
 
   it('queues a stock change without sending it when the connection is already gone', async () => {
-    setOnline(true);
-    mockNewestMovement.mockRejectedValueOnce({ message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' });
+    setOnline(false);
 
     const result = await service.adjustInventoryQuantity({ itemId: 'item-1', delta: 2, reason: 'Delivery' });
 

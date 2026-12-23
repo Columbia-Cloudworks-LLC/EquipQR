@@ -2,7 +2,7 @@
  * Process Export Job Edge Function (#1193)
  *
  * Invoked by queue-worker for each message on the `exports` pgmq queue.
- * Authorization already happened in enqueue_export_job; this worker uses the
+ * Recheck scope before creating the file and again before completion. Use the
  * service role to fetch org-scoped rows (minimal columns), build CSV, upload
  * to the private export-results bucket, and update export_request_log.
  *
@@ -32,7 +32,6 @@ import {
 } from "../_shared/reports/types.ts";
 
 const FUNCTION_NAME = "process-export-job";
-const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 type ExportQueryError = { message: string } | null;
 
@@ -78,13 +77,6 @@ export type ExportJobAdminClient = {
         bytes: Uint8Array,
         opts?: { contentType?: string; upsert?: boolean },
       ) => Promise<{ error: { message: string } | null }>;
-      createSignedUrl: (
-        path: string,
-        expiresIn: number,
-      ) => Promise<{
-        data: { signedUrl: string } | null;
-        error: { message: string } | null;
-      }>;
     };
   };
 };
@@ -242,6 +234,13 @@ async function runExportAndStore(
     accessibleTeamIds = scope.teamIds ?? undefined;
   }
 
+  async function checkScope() {
+    const permission = await adminClient.rpc?.("authorized_export_path", {
+      p_job_id: message.export_log_id, p_user_id: message.user_id, p_download: false,
+    });
+    if (!permission?.data || permission.error) throw new Error("Export permission no longer active");
+  }
+  await checkScope();
   const rows = await fetchReportRows(asReportDataClient(adminClient), {
     reportType: message.report_type as FleetReportType,
     organizationId: message.organization_id,
@@ -276,28 +275,21 @@ async function runExportAndStore(
     throw new Error(uploadError.message);
   }
 
-  const { data: signed, error: signedError } = await adminClient.storage
-    .from(EXPORT_RESULTS_BUCKET)
-    .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
+  await checkScope();
 
-  if (signedError) {
-    logExportJobStep("signed-url-failed", {
-      export_log_id: message.export_log_id,
-      error: signedError.message,
-    });
-  }
-
-  await adminClient
+  const { error: completedError } = await adminClient
     .from("export_request_log")
     .update({
       status: "completed",
       row_count: built.rowCount,
       completed_at: new Date().toISOString(),
       result_storage_path: storagePath,
-      result_url: signed?.signedUrl ?? null,
+      result_url: null,
       error_message: null,
     })
     .eq("id", message.export_log_id);
+
+  if (completedError) throw new Error("Could not confirm export completion");
 
   try {
     await adminClient.from("notifications").insert({
@@ -310,7 +302,6 @@ async function runExportAndStore(
         export_log_id: message.export_log_id,
         report_type: message.report_type,
         row_count: built.rowCount,
-        result_storage_path: storagePath,
       },
       is_global: false,
     });
@@ -324,7 +315,6 @@ async function runExportAndStore(
   logExportJobStep("completed", {
     export_log_id: message.export_log_id,
     row_count: built.rowCount,
-    storage_path: storagePath,
   });
 
   return { ok: true, rowCount: built.rowCount };

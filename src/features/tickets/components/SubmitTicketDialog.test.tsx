@@ -26,8 +26,9 @@ vi.mock('../utils/sessionDiagnostics', () => ({
 }));
 
 vi.mock('@/features/organization/hooks/useSupportAccess', () => ({
-  DEFAULT_SUPPORT_ACCESS_HOURS: 72,
+  DEFAULT_SUPPORT_ACCESS_HOURS: 24,
   grantSupportAccess: state.grant,
+  useSupportOperators: () => ({ data: ['ops@example.test'] }),
 }));
 
 function renderDialog() {
@@ -64,16 +65,17 @@ describe('SubmitTicketDialog support access', () => {
     expect(state.grant).not.toHaveBeenCalled();
   });
 
-  it('grants 72 hours tied to the ticket when the owner opts in', async () => {
+  it('grants 24 hours tied to the ticket when the owner opts in', async () => {
     renderDialog();
-    fireEvent.click(screen.getByLabelText(/Let EquipQR Support access my organization for 72 hours/));
+    fireEvent.click(screen.getByLabelText(/Let EquipQR Support access my organization for 24 hours/));
     fillAndSubmit();
     await waitFor(() =>
       expect(state.grant).toHaveBeenCalledWith({
         organizationId: 'org-1',
-        durationHours: 72,
+        durationHours: 24,
         source: 'bug_report',
         ticketRef: 'ticket-9',
+        expectedOperators: ['ops@example.test'],
       }),
     );
   });

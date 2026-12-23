@@ -55,10 +55,33 @@ function main() {
   const migrationPath = resolveLockdownMigrationPath();
   const migration = fs.readFileSync(migrationPath, 'utf8');
 
-  const migrationAuth = extractArray(migration, 'authenticated_allowlist');
+  // Individual removals can follow the last bulk grant migration.
+  // pgTAP verifies the exact remaining overloads against the live catalog.
+  const retired = new Set();
+  for (const name of fs.readdirSync(migrationsDir).filter(n => n.endsWith('.sql') && n > path.basename(migrationPath))) {
+    const sql = fs.readFileSync(path.join(migrationsDir, name), 'utf8');
+    for (const match of sql.matchAll(/^DROP FUNCTION public\.([a-z0-9_]+)\([^;]*\);/gm)) {
+      retired.add(match[1]);
+    }
+  }
+  const migrationAuth = extractArray(migration, 'authenticated_allowlist').filter(name => !retired.has(name));
   const migrationAnon = extractArray(migration, 'anon_allowlist');
   const migrationRls = extractArray(migration, 'rls_helper_allowlist');
   const migrationInvoker = extractArray(migration, 'invoker_client_allowlist');
+
+  // Include explicitly classified, additive grants after the last bulk
+  // lockdown. Match the GRANT itself so a comment alone grants no exemption.
+  const additive = /^-- rpc-allowlist: (authenticatedPublicRpc|invokerClientRpc|anonPublicRpc|rlsPredicateHelpers)\r?\nGRANT EXECUTE ON FUNCTION (public|service_passport|shop_floor|repair_desk)\.([a-z0-9_]+)\([^;]*\) TO (authenticated|anon);$/gm;
+  for (const file of fs.readdirSync(migrationsDir)) {
+    if (!file.endsWith('.sql') || file <= path.basename(migrationPath)) continue;
+    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+    for (const [, kind, schema, name, role] of sql.matchAll(additive)) {
+      if (kind === 'rlsPredicateHelpers' && role === 'authenticated') migrationRls.push(name);
+      if (kind === 'anonPublicRpc' && schema === 'public' && role === 'anon') migrationAnon.push(name);
+      if (kind === 'invokerClientRpc' && schema === 'public' && role === 'authenticated') migrationInvoker.push(name);
+      if (kind === 'authenticatedPublicRpc' && role === 'authenticated') migrationAuth.push(name);
+    }
+  }
 
   const jsonAuth = [...allowlists.authenticatedPublicRpc].sort();
   const jsonAnon = [...allowlists.anonPublicRpc].sort();

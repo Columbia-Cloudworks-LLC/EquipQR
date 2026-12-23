@@ -11,6 +11,18 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.3] - 2026-12-23
+
+### Security
+
+- Tightened organization and support access to equipment, work orders, parts, photos and exports.
+- Added safeguards for QuickBooks connections, Google Workspace imports, invitations and offline work.
+- Improved validation of CSV files, spreadsheet downloads and scanned QR labels.
+
+### Fixed
+
+- Work orders now retain fractional estimates, and saved zero values remain visible.
+
 ## [3.42.2] - 2026-12-22
 
 ### Fixed

@@ -25,6 +25,7 @@ export async function storeQuickBooksCredentials(
   supabaseClient: SupabaseClient,
   params: {
     organizationId: string;
+    consentId: string;
     realmId: string;
     tokenData: IntuitTokenResponse;
     accessTokenExpiresAt: Date;
@@ -32,25 +33,15 @@ export async function storeQuickBooksCredentials(
     now: Date;
   },
 ): Promise<void> {
-  const { error: upsertError } = await supabaseClient
-    .from("quickbooks_credentials")
-    .upsert({
-      organization_id: params.organizationId,
-      realm_id: params.realmId,
-      access_token: params.tokenData.access_token,
-      refresh_token: params.tokenData.refresh_token,
-      access_token_expires_at: params.accessTokenExpiresAt.toISOString(),
-      refresh_token_expires_at: params.refreshTokenExpiresAt.toISOString(),
-      scopes: params.tokenData.scope || "com.intuit.quickbooks.accounting",
-      token_type: params.tokenData.token_type || "bearer",
-      updated_at: params.now.toISOString(),
-    }, {
-      onConflict: "organization_id,realm_id",
-    });
-
-  if (upsertError) {
-    logStep("Failed to store credentials", { error: upsertError.message });
-    throw new Error(`Failed to store QuickBooks credentials: ${upsertError.message}`);
+  const saved = await supabaseClient.rpc("bind_quickbooks_consent", {
+    p_org: params.organizationId, p_realm: params.realmId, p_consent: params.consentId,
+    p_access: params.tokenData.access_token, p_refresh: params.tokenData.refresh_token,
+    p_access_until: params.accessTokenExpiresAt.toISOString(),
+    p_refresh_until: params.refreshTokenExpiresAt.toISOString(),
+    p_scopes: params.tokenData.scope || "com.intuit.quickbooks.accounting",
+  });
+  if (saved.error || saved.data !== true) {
+    throw new Error("Failed to store QuickBooks credentials");
   }
 
   logStep("Credentials stored successfully", {

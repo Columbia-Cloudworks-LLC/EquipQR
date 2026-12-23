@@ -52,7 +52,8 @@ export function serverChangedWorkOrderField(
 }
 
 export function normalizeOfflineFieldValue(field: string, ourValue: unknown): unknown {
-  return field === 'dueDate' || field === 'estimatedHours' ? (ourValue || null) : ourValue;
+  if (field === 'estimatedHours') return ourValue ?? null;
+  return field === 'dueDate' ? (ourValue || null) : ourValue;
 }
 
 function applyMergedSnapshotValue(

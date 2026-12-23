@@ -113,27 +113,8 @@ jobs:
           exit 1
         fi
 
-    - name: Install dependencies (with fallback) (Linux)
-      shell: bash
-      run: |
-        set -e
-        install_with_retry() {
-          local max_attempts=3
-          local attempt=1
-          while [ $attempt -le $max_attempts ]; do
-            echo "npm ci attempt $attempt/$max_attempts"
-            if npm ci --prefer-offline --no-audit; then
-              return 0
-            fi
-            if [ $attempt -lt $max_attempts ]; then
-              sleep $((attempt * 15))
-            fi
-            attempt=$((attempt + 1))
-          done
-          return 1
-        }
-
-        install_with_retry
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
     - name: Verify Node runtime and @types/node policy
       run: npm run verify:node-policy
@@ -194,6 +175,9 @@ jobs:
     - name: Run Edge Function Deno tests
       run: npm run test:edge
 
+    - name: Install locked test dependencies
+      run: bash dev/ci/install-locked.sh --ignore-scripts
+
     - name: Run .github/scripts node:test suites
       run: npm run test:gh-scripts
 
@@ -250,11 +234,8 @@ jobs:
           exit 1
         fi
 
-    - name: Install dependencies (with fallback)
-      shell: bash
-      run: |
-        set -e
-        npm ci --prefer-offline --no-audit || (rm -f package-lock.json && npm install --package-lock-only --no-audit && npm ci --prefer-offline --no-audit)
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
     - name: Run shard ${{ matrix.shard }}/${{ matrix.shard_total }}
       run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ matrix.shard_total }}
@@ -310,11 +291,8 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
 
-    - name: Install dependencies (with fallback)
-      shell: bash
-      run: |
-        set -e
-        npm ci --prefer-offline --no-audit || (rm -f package-lock.json && npm install --package-lock-only --no-audit && npm ci --prefer-offline --no-audit)
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
     - name: Download shard coverage artifacts
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -458,14 +436,11 @@ jobs:
           exit 1
         fi
 
-    - name: Install dependencies (with fallback)
-      run: |
-        set -e
-        npm ci --prefer-offline --no-audit || (rm -f package-lock.json && npm install --package-lock-only --no-audit && npm ci --prefer-offline --no-audit)
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
-    - name: Run enhanced security audit
-      run: npx npm-audit-ci --moderate
-      continue-on-error: true
+    - name: Audit the locked dependency graph
+      run: npm audit --audit-level=moderate
 
     - name: Initialize CodeQL
       uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2
@@ -522,27 +497,8 @@ jobs:
           exit 1
         fi
 
-    - name: Install dependencies (with fallback) (Linux)
-      shell: bash
-      run: |
-        set -e
-        install_with_retry() {
-          local max_attempts=3
-          local attempt=1
-          while [ $attempt -le $max_attempts ]; do
-            echo "npm ci attempt $attempt/$max_attempts"
-            if npm ci --prefer-offline --no-audit; then
-              return 0
-            fi
-            if [ $attempt -lt $max_attempts ]; then
-              sleep $((attempt * 15))
-            fi
-            attempt=$((attempt + 1))
-          done
-          return 1
-        }
-
-        install_with_retry
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
     - name: Cache build output
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -630,11 +586,8 @@ jobs:
           exit 1
         fi
 
-    - name: Install dependencies (with fallback) (Linux)
-      shell: bash
-      run: |
-        set -e
-        npm ci --prefer-offline --no-audit || (rm -f package-lock.json && npm install --package-lock-only --no-audit && npm ci --prefer-offline --no-audit)
+    - name: Install locked dependencies
+      run: bash dev/ci/install-locked.sh
 
     - name: Restore build cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

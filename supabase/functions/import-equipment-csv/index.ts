@@ -1,3 +1,4 @@
+import { parseImport } from "./input.ts";
 /**
  * Import Equipment CSV Edge Function
  *
@@ -9,6 +10,7 @@
 import { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import {
   verifyOrgAdmin,
+  createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
 } from "../_shared/supabase-clients.ts";
@@ -64,16 +66,6 @@ interface UpdateOp {
   updateData: EquipmentWritePayload;
 }
 
-interface ImportRequest {
-  dryRun: boolean;
-  rows: Record<string, string>[];
-  mappings: ColumnMapping[];
-  importId: string;
-  teamId: string | null;
-  organizationId: string;
-  chunkIndex?: number;
-}
-
 interface ImportFailure {
   row: number;
   reason: string;
@@ -82,7 +74,8 @@ interface ImportFailure {
 Deno.serve((req) => handleAuthenticatedExportPost(
   req,
   async ({ supabase, user }) => {
-    const body: ImportRequest = await req.json();
+    const body = await parseImport(req).catch(() => null);
+    if (!body) return createErrorResponse("Invalid import data", 400);
     const { dryRun, rows, mappings, importId, teamId, organizationId } = body;
 
     const isAdmin = await verifyOrgAdmin(supabase, user.id, organizationId);
@@ -97,6 +90,11 @@ Deno.serve((req) => handleAuthenticatedExportPost(
       return await handleDryRun(supabase, organizationId, rows, mappings);
     }
 
+    const quota = await createAdminSupabaseClient().rpc("reserve_import_chunk", {
+      p_org: organizationId, p_actor: user.id, p_team: teamId, p_import: importId,
+      p_index: body.chunkIndex, p_rows: rows.length, p_bytes: body.bytes, p_cells: body.cells,
+    });
+    if (quota.error || !quota.data) return createErrorResponse("Invalid import chunk or import limit exceeded", 400);
     return await handleImport(
       supabase,
       organizationId,
@@ -217,6 +215,9 @@ async function handleImport(
     mappings
   );
 
+  if (prepFailures.length) {
+    return createJsonResponse({ created: 0, merged: 0, failed: rows.length, failures: prepFailures }, 400);
+  }
   const { toInsert, toInsertRowIndices, updateOps } = partitionPreparedRows(
     preparedRows,
     organizationId,
@@ -493,10 +494,11 @@ function mapRow(
   mappings: ColumnMapping[]
 ): MappedRow {
   const result: MappedRow = {
-    customAttributes: {},
+    customAttributes: Object.create(null),
   };
 
   for (const mapping of mappings) {
+    if (!Object.hasOwn(row, mapping.header)) continue;
     const value = row[mapping.header];
     if (!value || value.trim() === "") continue;
 

@@ -201,7 +201,6 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   EquipmentQRScan: () => <div data-testid="equipment-qr-scan-page">Equipment QR Scan</div>,
   InventoryQRRedirect: () => null,
   WorkOrderQRRedirect: () => null,
-  LegacyEquipmentQRRedirect: () => null,
   Support: () => <div data-testid="support-page">Support</div>,
   InvitationAccept: () => null,
   TermsOfService: () => <div data-testid="terms-page">Terms</div>,

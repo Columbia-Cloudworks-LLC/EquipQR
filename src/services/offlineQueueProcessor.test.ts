@@ -189,7 +189,7 @@ describe('OfflineQueueProcessor', () => {
     processor = new OfflineQueueProcessor(queueService, queryClient);
 
     // Defaults: valid session + valid user
-    mockGetSession.mockResolvedValue({ data: { session: { access_token: 'tok' } } });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: USER_ID } } } });
     mockSupabaseAuth.mockResolvedValue({ data: { claims: { sub: USER_ID } }, error: null });
     // One File per requested photo ref, named after its blob key.
     mockLoadQueueItemImageFiles.mockImplementation(
@@ -409,9 +409,19 @@ describe('OfflineQueueProcessor', () => {
 
   // ── Session refresh ────────────────────────────────────────────────────
 
+  it('stops before replay if another user signs in during sync', async () => {
+    const item = createPendingItem();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    mockGetSession.mockResolvedValueOnce({ data: { session: { user: { id: USER_ID } } } })
+      .mockResolvedValueOnce({ data: { session: { user: { id: 'other' } } } });
+    expect((await processor.processAll()).interrupted).toBe(true);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(queueService.getPendingCount()).toBe(1);
+  });
+
   it('refreshes session when getSession returns null', async () => {
     mockGetSession.mockResolvedValueOnce({ data: { session: null } });
-    mockRefreshSession.mockResolvedValueOnce({ error: null });
+    mockRefreshSession.mockResolvedValueOnce({ data: { session: { user: { id: USER_ID } } }, error: null });
 
     queueService.enqueue({
       type: 'work_order_create',
@@ -635,7 +645,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(0);
-    const [item] = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    const [item] = new OfflineQueueService(USER_ID, ORG_ID).getAll();
     expect(item).toMatchObject({ type: 'equipment_scan', status: 'pending', retryCount: 0 });
   });
 
