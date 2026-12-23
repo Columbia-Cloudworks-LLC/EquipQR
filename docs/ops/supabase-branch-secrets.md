@@ -58,7 +58,7 @@ once the cutover in `preview-persistent-branch.md` begins.
 
 | Secret Name | Required For | Example Value | Notes |
 |------------|--------------|---------------|-------|
-| `HCAPTCHA_SECRET_KEY` | `verify-hcaptcha` | `0x...` | hCaptcha secret key for server-side verification |
+| `TURNSTILE_SECRET_KEY` | Supabase Auth, privacy requests, quick forms and operator check-ins | `0x...` | Set the private verification key in GitHub environment secrets. |
 
 ### Encryption & Cryptography
 
@@ -115,8 +115,8 @@ OAuth callback URIs are derived from `SUPABASE_URL` — do **not** set `QB_OAUTH
 - `GOOGLE_MAPS_BROWSER_KEY` ✅ (legacy `VITE_GOOGLE_MAPS_BROWSER_KEY` accepted as fallback)
 - `GOOGLE_MAPS_MAP_ID` ⚠️ (Optional — unlocks vector basemaps + AdvancedMarkerElement)
 
-#### `verify-hcaptcha`
-- `HCAPTCHA_SECRET_KEY` ✅
+#### Public check-ins, quick forms and privacy requests
+- `TURNSTILE_SECRET_KEY` ✅
 
 ### Operator Functions
 
@@ -245,7 +245,7 @@ DFY_OPERATOR_USER_IDS=<operator-user-id-1>,<operator-user-id-2>
 RESEND_API_KEY=<your-resend-api-key>
 
 # Authentication
-HCAPTCHA_SECRET_KEY=<your-hcaptcha-secret>
+TURNSTILE_SECRET_KEY=<your-turnstile-secret>
 
 # Google Maps
 GOOGLE_MAPS_SERVER_KEY=<your-google-maps-api-key>

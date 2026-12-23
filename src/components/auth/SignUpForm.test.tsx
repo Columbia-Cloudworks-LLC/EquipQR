@@ -37,7 +37,7 @@ describe('SignUpForm', () => {
       expect(screen.queryByLabelText(/full name/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-      expect(screen.queryByRole('group', { name: /hcaptcha/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: /turnstile/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /create account & organization/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /retry saving legal acceptance/i })).not.toBeInTheDocument();
     });
@@ -51,7 +51,7 @@ describe('SignUpForm', () => {
       expect(screen.getByLabelText(/organization name/i)).toBeInTheDocument();
       expect(screen.getByLabelText('Password')).toBeInTheDocument();
       expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
-      expect(screen.getByRole('group', { name: /hcaptcha/i })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: /turnstile/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /create account & organization/i })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign up with email/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign up with google/i })).not.toBeInTheDocument();
@@ -251,7 +251,7 @@ describe('SignUpForm', () => {
     });
   });
 
-  describe('HCaptcha Integration', () => {
+  describe('Turnstile Integration', () => {
     it('should handle captcha error', () => {
       const onError = vi.fn();
       withRouter(<SignUpForm {...defaultSignUpFormProps} onError={onError} />);

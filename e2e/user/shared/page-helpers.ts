@@ -115,7 +115,7 @@ export function attachConsoleErrorCollector(page: Page): string[] {
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
-      if (/favicon|hcaptcha|google.*maps|ResizeObserver/i.test(text)) {
+      if (/favicon|google.*maps|ResizeObserver/i.test(text)) {
         return;
       }
       errors.push(text);
@@ -133,7 +133,7 @@ export function assertNoCriticalConsoleErrors(
 ): void {
   const allow404 = options?.allowResourceNotFound === true;
   const critical = errors.filter((e) => {
-    if (/favicon|hcaptcha|google.*maps|ResizeObserver/i.test(e)) {
+    if (/favicon|google.*maps|ResizeObserver/i.test(e)) {
       return false;
     }
     if (allow404 && /Failed to load resource.*(404|406)/i.test(e)) {

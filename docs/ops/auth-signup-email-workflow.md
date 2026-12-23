@@ -29,7 +29,7 @@ Secrets are not stored in this document. The SMTP password is a Resend API key c
 ```mermaid
 flowchart TD
   A[Visitor opens equipqr.app] --> B[Visitor chooses Sign Up]
-  B --> C[React SignUpForm validates fields, password policy, terms, and hCaptcha token when enabled]
+  B --> C[React SignUpForm validates fields, password policy, terms, and Turnstile token when enabled]
   C --> D[authSignupService calls supabase.auth.signUp]
   D --> E[POST supabase.equipqr.app/auth/v1/signup]
   E --> F[Supabase Auth creates pending auth.users record]
@@ -48,7 +48,7 @@ flowchart TD
 ## Numbered Flow
 
 1. A user visits `https://equipqr.app` and opens the signup tab.
-2. `SignUpForm` validates required fields, password complexity, terms acceptance, and the hCaptcha token when the site key is enabled.
+2. `SignUpForm` validates required fields, password complexity, terms acceptance, and the Turnstile token when the site key is enabled.
 3. `SignUpForm` calls `signUpWithEmail()` in `src/services/authSignupService.ts`.
 4. `signUpWithEmail()` calls `supabase.auth.signUp()` with:
    - the submitted email and password,
@@ -108,4 +108,4 @@ Use this checklist after any Auth, SMTP, DNS, or signup-flow change.
 
 ## Hardening Follow-Up
 
-Supabase Auth CAPTCHA is currently the next useful hardening step. The frontend already supports hCaptcha token collection when `VITE_HCAPTCHA_SITEKEY` is present; Supabase Auth should also have CAPTCHA verification enabled so Auth itself enforces the token before accepting signup attempts.
+Supabase Auth verifies Turnstile tokens for email signup, password sign-in and recovery. Enable it only after checking the deployed client. See the [Turnstile rollout guide](turnstile.md).

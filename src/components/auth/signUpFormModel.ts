@@ -23,8 +23,8 @@ export type SignUpValidationContext = {
   termsAccepted: boolean;
   acceptanceTouched: boolean;
   submitAttempted: boolean;
-  hcaptchaEnabled: boolean;
-  hcaptchaToken: string | null;
+  captchaEnabled: boolean;
+  captchaToken: string | null;
 };
 
 export function isSignupEmailValid(email: string): boolean {
@@ -113,7 +113,7 @@ export function isSignupFormValid(ctx: SignUpValidationContext): boolean {
     !ctx.orgNameError &&
     ctx.termsAccepted;
 
-  return ctx.hcaptchaEnabled ? Boolean(baseValid && ctx.hcaptchaToken) : Boolean(baseValid);
+  return ctx.captchaEnabled ? Boolean(baseValid && ctx.captchaToken) : Boolean(baseValid);
 }
 
 export function buildSignupUserMetadata(

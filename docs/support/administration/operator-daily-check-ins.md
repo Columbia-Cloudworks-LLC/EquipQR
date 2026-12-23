@@ -85,7 +85,7 @@ When an operator scans a daily check-in QR:
 
 1. The public page loads the assigned template and equipment context.
 2. The operator completes required data fields and checklist items.
-3. hCaptcha (when configured) and server-side rate limits protect abuse.
+3. Turnstile and server-side rate limits protect against abuse.
 4. Submission is **insert-only** — operators cannot edit prior ledger rows.
 
 If **scan location collection** is enabled for your organization, GPS is captured only when the template includes a **GPS location** client context field. Submission still succeeds if the operator denies location permission.

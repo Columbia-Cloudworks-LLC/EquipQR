@@ -26,14 +26,14 @@ This runbook covers the operational procedures for handling CCPA/CPRA Data Subje
 ## Intake
 
 1. Consumer submits via `/privacy-request` form or emails `privacy@equipqr.app`.
-2. The `submit-privacy-request` edge function validates input, verifies hCaptcha, checks rate limits, and inserts into `dsr_requests`.
+2. The `submit-privacy-request` edge function validates input, verifies Turnstile, checks rate limits, and inserts into `dsr_requests`.
 3. An `intake_received` event is automatically logged in `dsr_request_events`.
 4. The request starts in `received` (unauthenticated) or `verifying` (authenticated) status.
 5. `due_at` is set to 45 calendar days from receipt.
 
 ### Abuse Controls
 
-- hCaptcha required when `HCAPTCHA_SECRET_KEY` is configured
+- Turnstile verification required on hosted deployments
 - Maximum 3 requests per email address per 24 hours
 - Duplicate suppression: same email + type within 1 hour is rejected
 

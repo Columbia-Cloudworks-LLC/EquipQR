@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.7] - 2026-12-23
+
+### Changed
+
+- Cloudflare Turnstile now verifies email signup, password sign-in, privacy requests, daily operator check-ins and quick forms. A failed submission gets a fresh verification challenge.
+
 ## [3.42.6] - 2026-12-23
 
 ### Fixed

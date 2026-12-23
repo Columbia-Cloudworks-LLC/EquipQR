@@ -20,9 +20,9 @@ Go to https://equipqr.app/privacy-request (linked in the footer under 'Do Not Se
 - **Request type** — Access, Correction, Deletion, Do Not Sell / Share, or Limit Use of Sensitive Personal Information.
 - **Details** — optional context to help us process the request faster.
 
-## 3. Complete the hCaptcha
+## 3. Complete the Turnstile check
 
-If the captcha appears, complete it before submitting. It prevents automated abuse of the intake endpoint.
+Wait for verification and select the checkbox if prompted. It prevents automated abuse of the intake endpoint.
 
 ## 4. Submit and expect a response
 

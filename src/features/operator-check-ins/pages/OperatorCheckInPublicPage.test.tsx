@@ -26,7 +26,7 @@ vi.mock('@/components/seo/PageSEO', () => ({
   PageSEO: () => null,
 }));
 
-vi.mock('@/components/ui/HCaptcha', () => ({
+vi.mock('@/components/ui/TurnstileWidget', () => ({
   default: ({
     onSuccess,
   }: {
@@ -173,7 +173,7 @@ describe('OperatorCheckInPublicPage', () => {
   });
 
   it('keeps submit disabled until captcha onSuccess provides a token', async () => {
-    vi.stubEnv('VITE_HCAPTCHA_SITEKEY', '10000000-ffff-ffff-ffff-000000000001');
+    vi.stubEnv('VITE_TURNSTILE_SITEKEY', '1x00000000000000000000AA');
     mockLoadOperatorCheckinForm.mockResolvedValue({
       ...mockFormResponse,
       captchaRequired: true,

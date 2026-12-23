@@ -25,7 +25,7 @@ vi.mock('@/components/seo/PageSEO', () => ({
   PageSEO: () => null,
 }));
 
-vi.mock('@/components/ui/HCaptcha', () => ({
+vi.mock('@/components/ui/TurnstileWidget', () => ({
   default: ({
     onSuccess,
   }: {
@@ -45,7 +45,7 @@ describe('QuickFormPublicPage captcha wiring', () => {
   beforeEach(() => {
     mockLoadQuickForm.mockReset();
     mockSubmitQuickForm.mockReset();
-    vi.stubEnv('VITE_HCAPTCHA_SITEKEY', '10000000-ffff-ffff-ffff-000000000001');
+    vi.stubEnv('VITE_TURNSTILE_SITEKEY', '1x00000000000000000000AA');
     mockLoadQuickForm.mockResolvedValue({
       form: {
         id: 'form-1',
