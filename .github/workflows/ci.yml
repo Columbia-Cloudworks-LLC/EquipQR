@@ -543,6 +543,11 @@ jobs:
     - name: Verify SPA routing contract
       run: npm run verify:spa-routing
 
+    - name: Verify the proposed script policy in Chromium
+      run: |
+        node_modules/.bin/playwright install chromium --only-shell
+        npm run verify:csp
+
     - name: Analyze bundle size
       run: npx size-limit --json || echo "Size limit check completed with warnings"
       continue-on-error: true

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { buildCsp, buildReportOnlyCsp } from '../csp.ts';
 
 export function checkShell(html) {
   const document = new JSDOM(html).window.document;
@@ -25,10 +26,9 @@ export async function checkRoutes(origin, request = fetch) {
   for (const path of ['/dashboard', '/auth', '/invitation/probe', '/qr/equipment/probe']) {
     const response = await request(new URL(path, origin), { redirect: 'error' });
     const get = key => response.headers.get(key) ?? '';
-    const trial = get('content-security-policy-report-only');
-    if (!response.ok || !get('content-security-policy').includes("script-src-attr 'none'") ||
-      !get('permissions-policy').includes('camera=(self)') ||
-      !trial.includes("script-src 'self'") || trial.includes("'unsafe-inline'")) {
+    if (!response.ok || get('content-security-policy') !== buildCsp() ||
+      get('content-security-policy-report-only') !== buildReportOnlyCsp() ||
+      !get('permissions-policy').includes('camera=(self)')) {
       throw new Error('Unexpected browser security headers on ' + path);
     }
     checkShell(await response.text());
