@@ -7131,7 +7131,7 @@ COMMENT ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" 
 
 CREATE OR REPLACE FUNCTION "public"."get_effective_pm_interval_policy_for_equipment"("p_equipment_id" "uuid") RETURNS TABLE("interval_value" integer, "interval_type" "text", "template_name" "text", "source" "text", "schedule_mode" "text")
     LANGUAGE "plpgsql" STABLE
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
   v_equipment_org_id uuid;
@@ -7800,7 +7800,7 @@ ALTER FUNCTION "public"."get_invitations_bypass_optimized"("user_uuid" "uuid", "
 
 CREATE OR REPLACE FUNCTION "public"."get_latest_completed_pm"("equipment_uuid" "uuid") RETURNS TABLE("id" "uuid", "work_order_id" "uuid", "completed_at" timestamp with time zone, "completed_by" "uuid", "work_order_title" "text")
     LANGUAGE "sql" STABLE
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
   SELECT 
     pm.id,

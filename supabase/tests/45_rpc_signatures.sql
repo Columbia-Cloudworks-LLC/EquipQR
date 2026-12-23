@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(7);
+SELECT plan(8);
 
 -- Intentionally freeze fully typed overloads here. The name-based policy
 -- allowlist in 13 remains the source of the business role classifications.
@@ -117,6 +117,16 @@ SELECT is_empty($$
         AND option_value IN ('""', 'public, pg_temp', 'public, extensions, pg_temp')
     ))
 $$, 'definers have a trusted creator and a pinned path');
+SELECT is(
+  (SELECT count(*) FROM pg_proc
+   WHERE oid IN (
+     'public.can_access_work_order_costs(uuid,uuid)'::regprocedure,
+     'public.get_equipment_pm_status(uuid)'::regprocedure,
+     'public.get_effective_pm_interval_policy_for_equipment(uuid)'::regprocedure,
+     'public.get_latest_completed_pm(uuid)'::regprocedure
+   ) AND proconfig @> ARRAY['search_path=public, pg_temp']),
+  4::bigint, 'work order and PM paths stay pinned across fresh installs and release upgrades'
+);
 SELECT is_empty($$
   SELECT n.nspname FROM pg_namespace n CROSS JOIN pg_roles r
   WHERE n.nspname IN ('public', 'pgmq_public', 'extensions')
