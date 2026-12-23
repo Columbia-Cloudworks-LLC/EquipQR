@@ -1325,6 +1325,45 @@ $$;
 ALTER FUNCTION "public"."audit_work_order_changes"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) RETURNS "text"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  job public.export_request_log%ROWTYPE;
+  team_ids jsonb;
+  path text;
+BEGIN
+  IF current_user <> 'service_role' AND (auth.uid() IS DISTINCT FROM p_user_id OR p_download IS NOT TRUE) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO job FROM public.export_request_log
+    WHERE id=p_job_id AND user_id=p_user_id AND job_mode='async' AND delivery='storage'
+      AND report_type IN ('equipment','work-orders');
+  IF NOT FOUND OR NOT public.is_org_member(p_user_id,job.organization_id) THEN RETURN NULL; END IF;
+  path := job.organization_id||'/'||job.user_id||'/'||job.id||'.csv';
+  IF p_download AND (job.status <> 'completed' OR job.result_storage_path IS DISTINCT FROM path) THEN
+    RETURN NULL;
+  END IF;
+  IF public.is_org_admin(p_user_id,job.organization_id) THEN RETURN path; END IF;
+  team_ids := job.request_payload->'accessibleTeamIds';
+  IF job.report_type <> 'work-orders' OR jsonb_typeof(team_ids) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
+  IF jsonb_array_length(team_ids)=0 OR EXISTS (
+    SELECT FROM jsonb_array_elements_text(team_ids) requested(team)
+    WHERE NOT EXISTS (
+      SELECT FROM public.team_members tm JOIN public.teams t ON t.id=tm.team_id
+      WHERE t.organization_id=job.organization_id AND tm.user_id=p_user_id
+        AND tm.role IN ('requestor','viewer') AND tm.team_id::text=requested.team
+    )
+  ) THEN RETURN NULL; END IF;
+  RETURN path;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."auto_provision_workspace_organization"("p_user_id" "uuid", "p_domain" "text", "p_organization_name" "text") RETURNS TABLE("organization_id" "uuid", "domain" "text", "already_existed" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -7148,42 +7187,18 @@ CREATE OR REPLACE FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") R
     SET "search_path" TO ''
     AS $$
 DECLARE
-  v_user_id uuid := (SELECT auth.uid());
-  v_row public.export_request_log%ROWTYPE;
+  actor uuid := auth.uid();
+  job public.export_request_log%ROWTYPE;
 BEGIN
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required'
-      USING ERRCODE = '42501';
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
+  SELECT * INTO job FROM public.export_request_log WHERE id=p_job_id AND user_id=actor;
+  IF NOT FOUND OR NOT public.is_org_member(actor,job.organization_id) THEN
+    RETURN jsonb_build_object('success',false,'code','not_found');
   END IF;
-
-  SELECT * INTO v_row
-  FROM public.export_request_log
-  WHERE id = p_job_id;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'code', 'not_found');
-  END IF;
-
-  IF v_row.user_id <> v_user_id
-     AND NOT public.is_org_admin(v_user_id, v_row.organization_id) THEN
-    RAISE EXCEPTION 'Access denied'
-      USING ERRCODE = '42501';
-  END IF;
-
   RETURN jsonb_build_object(
-    'success', true,
-    'jobId', v_row.id,
-    'status', v_row.status,
-    'reportType', v_row.report_type,
-    'rowCount', v_row.row_count,
-    'resultUrl', v_row.result_url,
-    'resultStoragePath', v_row.result_storage_path,
-    'errorMessage', v_row.error_message,
-    'requestedAt', v_row.requested_at,
-    'startedAt', v_row.started_at,
-    'completedAt', v_row.completed_at,
-    'jobMode', v_row.job_mode,
-    'delivery', v_row.delivery
+    'success',true,'jobId',job.id,'status',job.status,'reportType',job.report_type,
+    'rowCount',job.row_count,'errorMessage',job.error_message,'requestedAt',job.requested_at,
+    'startedAt',job.started_at,'completedAt',job.completed_at,'jobMode',job.job_mode,'delivery',job.delivery
   );
 END;
 $$;
@@ -24493,6 +24508,12 @@ GRANT ALL ON FUNCTION "public"."audit_team_member_changes"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."audit_work_order_changes"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."audit_work_order_changes"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "public"."authorized_export_path"("p_job_id" "uuid", "p_user_id" "uuid", "p_download" boolean) TO "authenticated";
 
 
 

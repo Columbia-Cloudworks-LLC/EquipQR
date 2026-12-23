@@ -15,6 +15,7 @@ import {
   handleCorsPreflightIfNeeded,
   withCorrelationId,
   requireAuthenticatedPost,
+  createAdminSupabaseClient,
 } from "../_shared/supabase-clients.ts";
 import {
   exportReportRequestSchema,
@@ -46,6 +47,21 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     }
 
     const { supabase, user } = authContext;
+    const jobId = new URL(req.url).searchParams.get("download");
+    if (jobId !== null) {
+      if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(jobId)) {
+        return createErrorResponse("Invalid job ID", 400, { req });
+      }
+      const { data: path, error } = await supabase.rpc("authorized_export_path", {
+        p_job_id: jobId, p_user_id: user.id, p_download: true,
+      });
+      if (error || !path) return createErrorResponse("Forbidden", 403, { req });
+      const signed = await createAdminSupabaseClient().storage.from("export-results").createSignedUrl(path, 300);
+      if (signed.error || !signed.data) return createErrorResponse("Export unavailable", 404, { req });
+      const response = createJsonResponse({ url: signed.data.signedUrl }, 200, { req });
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
 
     const parsedBody = await parseRequestJson(req, exportReportRequestSchema);
     if (!parsedBody.success) {

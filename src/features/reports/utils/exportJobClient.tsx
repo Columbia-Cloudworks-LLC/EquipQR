@@ -2,7 +2,6 @@ import { toast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { supabase } from '@/integrations/supabase/client';
 import { downloadBlob } from '@/utils/exportUtils';
-import { logger } from '@/utils/logger';
 
 export type ExportJobStatus = {
   success: boolean;
@@ -10,8 +9,6 @@ export type ExportJobStatus = {
   status?: string;
   reportType?: string;
   rowCount?: number;
-  resultUrl?: string | null;
-  resultStoragePath?: string | null;
   errorMessage?: string | null;
   code?: string;
 };
@@ -120,26 +117,14 @@ export async function downloadExportJobResult(
   status: ExportJobStatus,
   filename: string,
 ): Promise<void> {
-  if (!status.resultUrl && !status.resultStoragePath) {
-    throw new Error('Export completed but no download URL was returned');
-  }
-
-  if (status.resultStoragePath) {
-    const { data, error } = await supabase.storage
-      .from('export-results')
-      .download(status.resultStoragePath);
-    if (error || !data) {
-      logger.error('Failed to download export from storage', {
-        error: error?.message,
-        path: status.resultStoragePath,
-      });
-      throw new Error(error?.message ?? 'Failed to download export');
-    }
-    downloadBlob(data, filename);
-    return;
-  }
-
-  const response = await fetch(status.resultUrl!);
+  if (!status.jobId || status.status !== 'completed') throw new Error('Export is not ready');
+  // Always reauthorize on download. Never use a persisted URL or a client-supplied object path.
+  const { data, error } = await supabase.functions.invoke<{ url: string }>(
+    'export-report?download=' + encodeURIComponent(status.jobId),
+    { body: {} },
+  );
+  if (error || !data?.url) throw new Error('Export is no longer available');
+  const response = await fetch(data.url, { cache: 'no-store', referrerPolicy: 'no-referrer' });
   if (!response.ok) {
     throw new Error(`Failed to download export (${response.status})`);
   }

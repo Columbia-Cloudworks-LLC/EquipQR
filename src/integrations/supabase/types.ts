@@ -5178,6 +5178,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: undefined
       }
+      authorized_export_path: {
+        Args: { p_download: boolean; p_job_id: string; p_user_id: string }
+        Returns: string
+      }
       auto_provision_workspace_organization: {
         Args: {
           p_domain: string
