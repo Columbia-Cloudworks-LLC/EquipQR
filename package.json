@@ -35,7 +35,7 @@
   },
   "scripts": {
     "dev": "bash dev/linux/dev.sh start",
-    "build": "tsx dev/generate-sitemap.ts && vite build",
+    "build": "tsx dev/generate-sitemap.ts && vite build && node dev/ci/check-client-build.mjs",
     "build:dev": "vite build --mode development",
     "lint": "node dev/lint-catalog.mjs --mode project --only eslint",
     "lint:md": "node dev/lint-catalog.mjs --mode project --only markdownlint",
