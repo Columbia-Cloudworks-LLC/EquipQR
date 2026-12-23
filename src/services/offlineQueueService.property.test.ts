@@ -175,6 +175,23 @@ describe('Local queue persistence and replay', () => {
       expect(JSON.parse(openText(scope.userId, key, store.get(key)!)).quarantined).toHaveLength(2);
     }));
 
+  it('preserves an incomplete final Base64 group until the stored record is restored', () => {
+    const [queue] = start();
+    const item = queue.enqueue({
+      ...scope, type: 'work_order_update', payload: { workOrderId: 'wo-0', data: { title: 'Repair' } },
+    });
+    const [[key, intact]] = store;
+    expect(intact.endsWith('=')).toBe(true);
+    const incomplete = intact.slice(0, -1);
+    store.set(key, incomplete);
+    expect(queue.getAll()).toEqual([]);
+    expect(queue.recoveryRequired).toBe(true);
+    expect(store.get(key)).toBe(incomplete);
+    store.set(key, intact);
+    expect(queue.getAll()).toEqual([item]);
+    expect(queue.recoveryRequired).toBe(false);
+  });
+
   it('treats a truncated queue as empty on read and recovers when intact bytes are restored', () =>
     check(fc.tuple(edit, fc.nat({ max: 500 })), ([{ index, title }, cut]) => {
       const [queue, other] = start();
