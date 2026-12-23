@@ -536,6 +536,8 @@ jobs:
         VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
         VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         VITE_APP_VERSION: ${{ env.VITE_APP_VERSION }}
+        # Isolated browser fixture only. Hosted builds get the live key from deployment sync.
+        VITE_HCAPTCHA_SITEKEY: '10000000-ffff-ffff-ffff-000000000001'
 
     - name: Verify SPA routing contract
       run: npm run verify:spa-routing
@@ -543,7 +545,7 @@ jobs:
     - name: Verify the proposed script policy in Chromium
       run: |
         node_modules/.bin/playwright install chromium --only-shell
-        npm run verify:csp
+        npm run verify:csp -- --require-hcaptcha
 
     - name: Analyze bundle size
       run: npx size-limit --json || echo "Size limit check completed with warnings"

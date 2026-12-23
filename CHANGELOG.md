@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.6] - 2026-12-23
+
+### Fixed
+
+- Restored the hCaptcha challenge on email signup and privacy requests. Public check-ins and quick forms can also display the challenge when required.
+
 ## [3.42.5] - 2026-12-23
 
 ### Fixed
