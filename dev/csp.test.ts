@@ -10,7 +10,7 @@ describe('csp', () => {
     const trial = headers.find((h: { key: string }) => h.key === 'Content-Security-Policy-Report-Only').value;
     expect(trial).toBe(buildReportOnlyCsp());
     expect(trial.split('; ')).toEqual([
-      "script-src 'self' 'wasm-unsafe-eval' https://hcaptcha.com https://*.hcaptcha.com https://maps.googleapis.com https://apis.google.com https://accounts.google.com https://*.gstatic.com https://*.clarity.ms https://www.googletagmanager.com",
+      "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://maps.googleapis.com https://apis.google.com https://accounts.google.com https://*.gstatic.com https://*.clarity.ms https://www.googletagmanager.com",
       "worker-src 'self' blob:",
       'report-to csp-local',
     ]);
@@ -23,7 +23,7 @@ describe('csp', () => {
     expect(trial).not.toContain("'unsafe-inline'");
     expect(trial).not.toContain('report-uri');
     expect(trial).not.toContain('https://*.googleapis.com');
-    for (const origin of ['https://maps.googleapis.com', 'https://accounts.google.com', 'https://*.hcaptcha.com']) {
+    for (const origin of ['https://maps.googleapis.com', 'https://accounts.google.com', 'https://challenges.cloudflare.com']) {
       expect(trial).toContain(origin);
     }
     expect(buildCsp()).toContain("object-src 'none'");

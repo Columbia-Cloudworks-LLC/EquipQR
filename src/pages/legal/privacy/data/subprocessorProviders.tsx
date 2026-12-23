@@ -70,29 +70,28 @@ export const subprocessorProviders: SubprocessorProvider[] = [
               ],
   },
   {
-    title: "4.3 hCaptcha (Intuition Machines, Inc.)",
+    title: "4.3 Cloudflare Turnstile (Cloudflare, Inc.)",
     items: [
                 {
                   label: 'Purpose:',
-                  content: 'Bot and abuse protection on account signup forms.',
+                  content: 'Protection against automated abuse during password authentication and public form submissions.',
                 },
                 {
-                  label: 'Data sent to hCaptcha:',
+                  label: 'Data sent to Cloudflare Turnstile:',
                   content: (
                     <>
-                      The CAPTCHA response token generated in your browser, plus the originating page URL.
-                      hCaptcha may also collect your IP address and browser characteristics as part of its
-                      challenge evaluation per its own{' '}
-                      <ExternalLink href="https://www.hcaptcha.com/privacy" className="hover:text-foreground">
-                        privacy policy
+                      Cloudflare processes a short-lived token and browser signals, including your IP address
+                      and device characteristics, to assess the request. See the{' '}
+                      <ExternalLink href="https://developers.cloudflare.com/turnstile/reference/turnstile-privacy-addendum/" className="hover:text-foreground">
+                        Turnstile Privacy Addendum
                       </ExternalLink>
                       .
                     </>
                   ),
                 },
                 {
-                  label: 'Data received from hCaptcha:',
-                  content: 'A pass/fail verification result.',
+                  label: 'Data received from Cloudflare Turnstile:',
+                  content: 'A verification result and the associated hostname and action.',
                 },
                 {
                   label: 'Data stored in EquipQR:',

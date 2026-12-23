@@ -22,7 +22,7 @@ import {
   validateQuickFormValues,
 } from "../_shared/quick-form-validation.ts";
 import { requireQuickFormToken } from "../_shared/quick-form-public-auth.ts";
-import { isHcaptchaRequired, verifyEnforcedCaptcha } from "../_shared/hcaptcha-gate.ts";
+import { isTurnstileRequired, verifyTurnstile } from "../_shared/turnstile-gate.ts";
 
 /** Public endpoint: Supabase session auth is intentionally omitted; access is gated by the form token hash. */
 
@@ -83,7 +83,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
         fields: formData.fields,
         collectLocation: formData.collectLocation === true,
       },
-      captchaRequired: isHcaptchaRequired(),
+      captchaRequired: isTurnstileRequired(),
     }, 200, { req });
   }
 
@@ -91,7 +91,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     return createErrorResponse("Unsupported action", 400, { req });
   }
 
-  const captchaOk = await verifyEnforcedCaptcha(body.captchaToken, "QUICK-FORM");
+  const captchaOk = await verifyTurnstile(body.captchaToken, "quick_form");
   if (!captchaOk) {
     return createErrorResponse("CAPTCHA verification failed", 403, { req });
   }

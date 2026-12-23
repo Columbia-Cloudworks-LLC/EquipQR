@@ -57,7 +57,7 @@ export function PrivacySecuritySection() {
                 },
                 {
                   label: 'Bot protection:',
-                  content: 'hCaptcha protects signup forms against automated abuse.',
+                  content: 'Cloudflare Turnstile protects password authentication and public forms against automated abuse.',
                 },
                 {
                   label: 'Rate limiting:',

@@ -1,3 +1,4 @@
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -21,7 +22,7 @@ import {
   PRIVACY_REQUEST_DETAILS_MAX_LENGTH,
   PRIVACY_REQUEST_NAME_MAX_LENGTH,
 } from '@/features/legal/privacyRequestLimits';
-import HCaptchaComponent from '@/components/ui/HCaptcha';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -41,15 +42,15 @@ export default function PrivacyRequest() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [hcaptchaToken, setHcaptchaToken] = useState<string | null>(null);
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
 
-  const hcaptchaEnabled = Boolean(import.meta.env.VITE_HCAPTCHA_SITEKEY);
+  const captchaEnabled = Boolean(import.meta.env.VITE_TURNSTILE_SITEKEY);
 
   const isValid =
     fullName.trim().length > 0 &&
     EMAIL_PATTERN.test(email) &&
     requestType.length > 0 &&
-    (!hcaptchaEnabled || hcaptchaToken !== null);
+    (!captchaEnabled || captchaToken !== null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -76,7 +77,7 @@ export default function PrivacyRequest() {
             email: email.trim(),
             requestType,
             details: details.trim() || undefined,
-            captchaToken: hcaptchaToken,
+            captchaToken,
           }),
         },
       );
@@ -100,6 +101,7 @@ export default function PrivacyRequest() {
       setSubmitError(userMessage);
       toast.error(userMessage);
     } finally {
+      resetCaptcha();
       setIsSubmitting(false);
     }
   }
@@ -152,7 +154,7 @@ export default function PrivacyRequest() {
                       setEmail('');
                       setRequestType('');
                       setDetails('');
-                      setHcaptchaToken(null);
+                      resetCaptcha();
                       setSubmitted(false);
                     }}
                   >
@@ -223,11 +225,13 @@ export default function PrivacyRequest() {
                   />
                 </div>
 
-                {hcaptchaEnabled && (
-                  <HCaptchaComponent
-                    onSuccess={(token) => setHcaptchaToken(token)}
-                    onError={() => setHcaptchaToken(null)}
-                    onExpire={() => setHcaptchaToken(null)}
+                {captchaEnabled && (
+                  <TurnstileWidget
+                    key={captchaAttempt}
+                    action="privacy_request"
+                    onSuccess={(token) => setCaptchaToken(token)}
+                    onError={() => setCaptchaToken(null)}
+                    onExpire={() => setCaptchaToken(null)}
                   />
                 )}
 

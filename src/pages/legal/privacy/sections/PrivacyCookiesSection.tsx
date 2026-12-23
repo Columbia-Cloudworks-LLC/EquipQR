@@ -22,7 +22,7 @@ export function PrivacyCookiesSection() {
               (until you clear site data). Preference cookies and optional UI preferences are written
               only after Accept. Strictly necessary mechanisms (sign-in tokens, QR login redirects,
               offline queues, and the consent preference itself) remain available after Reject so you
-              can still use core product flows. Security widgets such as hCaptcha and map surfaces
+              can still use core product flows. Security widgets such as Cloudflare Turnstile and map surfaces
               may still load when those features are used; they are not advertising trackers.
             </p>
 

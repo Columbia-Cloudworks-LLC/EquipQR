@@ -6,7 +6,7 @@
  * request is linked to their user_id automatically.
  *
  * Abuse controls:
- *   - hCaptcha verification (when HCAPTCHA_SECRET_KEY is configured)
+ *   - Turnstile verification bound to the privacy request form
  *   - Per-email rate limiting (max 3 requests per email per 24 hours)
  *   - Duplicate suppression (same email + type within 1 hour)
  */
@@ -19,8 +19,7 @@ import {
   handleCorsPreflightIfNeeded,
   withCorrelationId,
 } from "../_shared/supabase-clients.ts";
-import { verifyHcaptchaToken } from "../_shared/hcaptcha-gate.ts";
-import { optionalSecret } from "../_shared/require-secret.ts";
+import { verifyTurnstile } from "../_shared/turnstile-gate.ts";
 import { privacyRequestSizeError } from "../_shared/privacy-request-validation.ts";
 
 const VALID_TYPES = ["access", "deletion", "correction", "opt_out", "limit_use"] as const;
@@ -30,15 +29,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RATE_LIMIT_MAX_REQUESTS = 3;
 const RATE_LIMIT_WINDOW_HOURS = 24;
 const DEDUPE_WINDOW_MINUTES = 60;
-
-async function verifyCaptcha(token: string): Promise<boolean> {
-  // hCaptcha is optional for this endpoint; absent secret means
-  // CAPTCHA verification is skipped in dev / test environments.
-  const secret = optionalSecret("HCAPTCHA_SECRET_KEY");
-  if (!secret) return true;
-
-  return verifyHcaptchaToken(secret, token, "PRIVACY-REQUEST");
-}
 
 async function checkRateLimit(
   admin: ReturnType<typeof createAdminSupabaseClient>,
@@ -138,15 +128,8 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
       return createErrorResponse(sizeError, 400, { req });
     }
 
-    const hcaptchaConfigured = Boolean(optionalSecret("HCAPTCHA_SECRET_KEY"));
-    if (hcaptchaConfigured) {
-      if (!captchaToken || typeof captchaToken !== "string") {
-        return createErrorResponse("CAPTCHA verification is required", 400, { req });
-      }
-      const captchaValid = await verifyCaptcha(captchaToken);
-      if (!captchaValid) {
-        return createErrorResponse("CAPTCHA verification failed", 400, { req });
-      }
+    if (!await verifyTurnstile(captchaToken, "privacy_request")) {
+      return createErrorResponse("CAPTCHA verification failed", 400, { req });
     }
 
     const normalizedEmail = email.trim().toLowerCase();

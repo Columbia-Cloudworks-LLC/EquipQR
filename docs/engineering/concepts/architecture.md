@@ -36,7 +36,7 @@ EquipQR is a modern, cloud-native fleet equipment management platform built with
 ┌─────────────────────────────────────────────────────────────────┐
 │                  External Services                              │
 ├─────────────────────────────────────────────────────────────────┤
-│  Google Maps │ Google Workspace │ Email (Resend) │ hCaptcha    │
+│  Google Maps │ Google Workspace │ Email (Resend) │ Turnstile   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 

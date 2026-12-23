@@ -1,10 +1,11 @@
 
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ArrowLeft, Loader2, Mail, XCircle } from 'lucide-react';
-import HCaptchaComponent from '@/components/ui/HCaptcha';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import { AuthGoogleSignInButton } from '@/pages/AuthGoogleSignInButton';
 import { getCurrentAuthSession, signUpWithEmail } from '@/services/authSignupService';
 import { validatePasswordComplexity, calculatePasswordStrength } from '@/lib/passwordPolicy';
@@ -62,8 +63,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     confirmPassword: '',
     organizationName: '',
   });
-  const [hcaptchaToken, setHcaptchaToken] = useState<string | null>(null);
-  const hcaptchaEnabled = Boolean(import.meta.env.VITE_HCAPTCHA_SITEKEY);
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
+  const captchaEnabled = Boolean(import.meta.env.VITE_TURNSTILE_SITEKEY);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordMatch, setPasswordMatch] = useState<boolean | null>(null);
   const [orgNameError, setOrgNameError] = useState<string | null>(null);
@@ -88,8 +89,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       termsAccepted,
       acceptanceTouched,
       submitAttempted,
-      hcaptchaEnabled,
-      hcaptchaToken,
+      captchaEnabled,
+      captchaToken,
     }),
     [
       formData,
@@ -101,8 +102,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       termsAccepted,
       acceptanceTouched,
       submitAttempted,
-      hcaptchaEnabled,
-      hcaptchaToken,
+      captchaEnabled,
+      captchaToken,
     ],
   );
 
@@ -205,12 +206,11 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         password: formData.password,
         emailRedirectTo: redirectUrl,
         data: signUpData,
-        ...(hcaptchaEnabled && hcaptchaToken ? { captchaToken: hcaptchaToken } : {}),
+        ...(captchaEnabled && captchaToken ? { captchaToken } : {}),
       });
 
       if (error) {
         onError(error.message);
-        setHcaptchaToken(null);
         setIsLoading(false);
         return;
       }
@@ -227,7 +227,6 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
             onError(
               'Your account was created, but we could not save legal acceptance evidence. Use “Retry acceptance” below or sign out and sign in again after verifying email.',
             );
-            setHcaptchaToken(null);
             setIsLoading(false);
             return;
           }
@@ -237,7 +236,6 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
           onError(
             'Your account was created, but we could not reach the server to save legal acceptance. Check your connection and use “Retry acceptance” below.',
           );
-          setHcaptchaToken(null);
           setIsLoading(false);
           return;
         }
@@ -253,7 +251,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       );
     } catch (error) {
       onError(error instanceof Error ? error.message : 'An error occurred during sign up');
-      setHcaptchaToken(null);
+    } finally {
+      resetCaptcha();
     }
 
     setIsLoading(false);
@@ -284,17 +283,17 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     setIsLoading(false);
   };
 
-  const handleHCaptchaVerify = (token: string) => {
-    setHcaptchaToken(token);
+  const handleTurnstileVerify = (token: string) => {
+    setCaptchaToken(token);
   };
 
-  const handleHCaptchaError = () => {
-    setHcaptchaToken(null);
+  const handleTurnstileError = () => {
+    setCaptchaToken(null);
     onError('CAPTCHA verification failed. Please try again.');
   };
 
-  const handleHCaptchaExpire = () => {
-    setHcaptchaToken(null);
+  const handleTurnstileExpire = () => {
+    setCaptchaToken(null);
     onError('CAPTCHA expired. Please complete it again.');
   };
 
@@ -430,11 +429,13 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         }}
       />
 
-      {hcaptchaEnabled && (
-        <HCaptchaComponent
-          onSuccess={handleHCaptchaVerify}
-          onError={handleHCaptchaError}
-          onExpire={handleHCaptchaExpire}
+      {captchaEnabled && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="signup"
+          onSuccess={handleTurnstileVerify}
+          onError={handleTurnstileError}
+          onExpire={handleTurnstileExpire}
         />
       )}
 
@@ -467,7 +468,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       <button
         type="button"
         className="flex w-full items-center justify-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
-        onClick={() => setEmailSignupOpen(false)}
+        onClick={() => { resetCaptcha(); setEmailSignupOpen(false); }}
       >
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to Google signup

@@ -240,15 +240,15 @@ verify_jwt = true
 verify_jwt = false
 # Public CCPA/CPRA DSR intake endpoint. No JWT required for anonymous submitters.
 # Authenticated users may include a Bearer token to link the request to their account.
-# Abuse controls: hCaptcha verification + per-email rate limiting within the function.
+# Abuse controls: Turnstile verification + per-email rate limiting within the function.
 
 [functions.operator-check-in]
 verify_jwt = false
-# Public operator daily check-in load/submit (#1091). Token-scoped; hCaptcha + rate limits.
+# Public operator daily check-in load/submit (#1091). Token-scoped; Turnstile + rate limits.
 
 [functions.quick-form]
 verify_jwt = false
-# Public quick form load/submit (#1184). Token-scoped; hCaptcha + rate limits.
+# Public quick form load/submit (#1184). Token-scoped; Turnstile + rate limits.
 
 [functions.manage-dsr-request]
 verify_jwt = false
@@ -264,7 +264,7 @@ verify_jwt = true
 
 [functions.verify-hcaptcha]
 verify_jwt = false
-# Public hCaptcha token verification endpoint. Called before privacy request submission.
+# Retired endpoint. Returns 410 without consuming a challenge or reading credentials.
 
 [functions.healthcheck]
 verify_jwt = false

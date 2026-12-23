@@ -27,7 +27,11 @@ function secretEnv(secrets: Record<string, string>): Record<string, string> {
 }
 
 function edgeSecrets(): Record<string, string> {
-  return Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`]));
+  return {
+    ...Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`])),
+    TURNSTILE_SECRET_KEY: '0x' + 'B'.repeat(33),
+    PUBLIC_SITE_URL: 'https://equipqr.app',
+  };
 }
 
 describe('resolveGithubValue', () => {
@@ -155,14 +159,14 @@ describe('planVercel', () => {
 describe('planEdge', () => {
   it('writes only missing or drifted secrets, compared by digest', () => {
     const plan = planEdge({
-      desired: { RESEND_API_KEY: 'same', HCAPTCHA_SECRET_KEY: 'new' },
+      desired: { RESEND_API_KEY: 'same', TURNSTILE_SECRET_KEY: 'new' },
       remote: [
         { name: 'RESEND_API_KEY', value: sha256Hex('same') },
-        { name: 'HCAPTCHA_SECRET_KEY', value: sha256Hex('old') },
+        { name: 'TURNSTILE_SECRET_KEY', value: sha256Hex('old') },
       ],
     });
     expect(plan.errors).toEqual([]);
-    expect(plan.writes).toEqual([{ name: 'HCAPTCHA_SECRET_KEY', value: 'new' }]);
+    expect(plan.writes).toEqual([{ name: 'TURNSTILE_SECRET_KEY', value: 'new' }]);
   });
 
   it('deletes the operator allowlist from Supabase when GitHub no longer defines it', () => {
@@ -253,22 +257,21 @@ describe('run', () => {
   });
 
   const project = 'prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA';
-  const sitekey = 'c8422134-1f58-47ea-a00f-fd9340e5316a';
+  const sitekey = '0x' + 'A'.repeat(22);
   const configuredCaptcha = {
-    id: 'captcha', key: 'VITE_HCAPTCHA_SITEKEY', target: ['preview', 'production'],
+    id: 'captcha', key: 'VITE_TURNSTILE_SITEKEY', target: ['preview', 'production'],
   };
   const existingCaptcha = {
     [`GET /v10/projects/${project}/env`]: () => ({ envs: [configuredCaptcha] }),
     [`GET /v1/projects/${project}/env/captcha`]: () => ({ value: sitekey }),
   };
-  const syncVars = (vars: Record<string, string>) => JSON.stringify({ HCAPTCHA_SITEKEY: sitekey, ...vars });
+  const syncVars = (vars: Record<string, string>) => JSON.stringify({ TURNSTILE_SITEKEY: sitekey, ...vars });
 
   it.each(['production', 'preview'])('rejects missing or test %s site keys before any API call', async target => {
     for (const key of [
       undefined, ' ', 'invalid', '00000000-0000-0000-0000-000000000000',
-      '10000000-ffff-ffff-ffff-000000000001',
-      '20000000-ffff-ffff-ffff-000000000002',
-      '30000000-ffff-ffff-ffff-000000000003',
+      '1x00000000000000000000AA', '2x00000000000000000000AB', '3x00000000000000000000FF',
+      '0x' + 'B'.repeat(33),
     ]) {
       const { calls, fetchImpl } = fakeApi(existingCaptcha);
       await expect(run({
@@ -276,15 +279,38 @@ describe('run', () => {
           SYNC_TARGET: target,
           SYNC_MODE: 'apply',
           VERCEL_TOKEN: 't',
-          SYNC_VARS_JSON: JSON.stringify({ HCAPTCHA_SITEKEY: key }),
-          SYNC_SECRET_HCAPTCHA_SECRET_KEY: 'server-only',
+          SYNC_VARS_JSON: JSON.stringify({ TURNSTILE_SITEKEY: key }),
+          SYNC_SECRET_TURNSTILE_SECRET_KEY: 'server-only',
         },
         fetchImpl,
-      })).rejects.toThrow('HCAPTCHA_SITEKEY');
+      })).rejects.toThrow('TURNSTILE_SITEKEY');
       expect(calls).toHaveLength(0);
     }
   });
 
+  it.each(['production', 'preview'])('rejects wrong %s server settings before any API call', async target => {
+    const origin = target === 'preview' ? 'https://preview.equipqr.app' : 'https://equipqr.app';
+    const secret = edgeSecrets().TURNSTILE_SECRET_KEY;
+    for (const mode of ['check', 'apply']) {
+      for (const [value, override] of [
+        [sitekey, {}], ['', {}], ['1x0000000000000000000000000000000AA', {}],
+        [secret, { TURNSTILE_SECRET_KEY: secret }], [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
+      ] as const) {
+        const { calls, fetchImpl } = fakeApi(existingCaptcha);
+        await expect(run({
+          env: {
+            SYNC_TARGET: target, SYNC_MODE: mode, VERCEL_TOKEN: 't',
+            SYNC_VARS_JSON: syncVars({ SYNC_PREVIEW_EDGE: 'true', PUBLIC_SITE_URL: origin, ...override }),
+            ...secretEnv({ ...edgeSecrets(), TURNSTILE_SECRET_KEY: value }),
+          },
+          fetchImpl,
+        })).rejects.toThrow(/TURNSTILE_SECRET_KEY|PUBLIC_SITE_URL/);
+        expect(calls).toHaveLength(0);
+        expect(stdout).not.toHaveBeenCalled();
+        expect(stderr).not.toHaveBeenCalled();
+      }
+    }
+  });
 
   it('check mode reports drift without writing', async () => {
     const { calls, fetchImpl } = fakeApi({
@@ -610,7 +636,7 @@ describe('run', () => {
       });
       expect(calls).toContainEqual({
         method: 'POST', path: `/v10/projects/${project}/env`,
-        body: { key: 'VITE_HCAPTCHA_SITEKEY', value: sitekey, type: 'encrypted', target: ['production'] },
+        body: { key: 'VITE_TURNSTILE_SITEKEY', value: sitekey, type: 'encrypted', target: ['production'] },
       });
       expect(calls.at(-1)).toEqual({
         method: 'POST', path: '/v13/deployments',
@@ -692,6 +718,7 @@ describe('run', () => {
         SUPABASE_ACCESS_TOKEN: 's',
         SYNC_VARS_JSON: syncVars({
           SYNC_PREVIEW_EDGE: 'true',
+          PUBLIC_SITE_URL: 'https://preview.equipqr.app',
           SUPABASE_PROJECT_REF: 'ymxkzronkhwxzcdcbnwq',
         }),
         ...secretEnv(edgeSecrets()),

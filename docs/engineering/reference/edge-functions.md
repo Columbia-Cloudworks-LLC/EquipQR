@@ -80,7 +80,7 @@ The following functions handle privacy requests, account deletion, and consent r
 | `manage-dsr-request` | Off | Serves the organization-scoped DSR admin workflow: lifecycle actions, queue reads, notices, and evidence exports. |
 | `delete-account` | Off | Runs self-service account deletion, including the read-only eligibility preview. |
 | `record-terms-acceptance` | Required | Records the acceptance of the terms and the privacy policy at signup, with IP address and user agent evidence. |
-| `verify-hcaptcha` | Off | Verifies a hCaptcha token. |
+| `verify-hcaptcha` | Off | Retired. Returns HTTP 410. Each public form verifies its own Turnstile response. |
 
 ## Support, provisioning, and tickets
 

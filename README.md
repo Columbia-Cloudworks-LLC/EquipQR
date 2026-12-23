@@ -90,7 +90,7 @@ The core app needs only the local Supabase stack. Each optional feature needs it
 | Directory sync and Google Drive export | Google Workspace, with a Google Cloud OAuth client |
 | Invoice export | QuickBooks Online, with an Intuit developer app |
 | Fleet map | Google Maps |
-| Bot protection on signup and privacy requests | hCaptcha |
+| Bot protection for password sign-in, signup and public forms | [Cloudflare Turnstile](./docs/operations/how-to/turnstile.md) |
 | Push notifications | Web Push, with Voluntary Application Server Identification (VAPID) keys |
 
 The file `.env.example` names every environment variable. Deployed configuration lives only in GitHub Environments. See [agent secrets and access](./docs/operations/reference/agent-secrets-and-access.md).

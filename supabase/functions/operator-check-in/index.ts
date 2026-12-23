@@ -16,7 +16,7 @@ import {
   withCorrelationId,
 } from "../_shared/supabase-clients.ts";
 import { requireOperatorCheckinAssignmentToken } from "../_shared/operator-checkin-public-auth.ts";
-import { isHcaptchaRequired, verifyEnforcedCaptcha } from "../_shared/hcaptcha-gate.ts";
+import { isTurnstileRequired, verifyTurnstile } from "../_shared/turnstile-gate.ts";
 import {
   normalizeTextValue,
   parseTemplateData,
@@ -170,7 +170,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
   );
 
   if (body.action === "load") {
-    const captchaRequired = isHcaptchaRequired();
+    const captchaRequired = isTurnstileRequired();
     const settingsId = typeof settings.id === "string" ? settings.id : null;
     let alreadySubmittedToday = false;
     let lastSubmittedAt: string | null = null;
@@ -215,7 +215,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     return createErrorResponse("Unsupported action", 400, { req });
   }
 
-  const captchaOk = await verifyEnforcedCaptcha(body.captchaToken, "OPERATOR-CHECKIN");
+  const captchaOk = await verifyTurnstile(body.captchaToken, "operator_check_in");
   if (!captchaOk) {
     return createErrorResponse("CAPTCHA verification failed", 403, { req });
   }

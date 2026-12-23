@@ -30,8 +30,8 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   isLoading: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, name: string, captchaToken?: string) => Promise<{ error: Error | null }>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: Error | null }>;
   signInWithGoogle: (options?: { organizationName?: string }) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
@@ -237,6 +237,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string,
     name: string,
+    captchaToken?: string,
   ): Promise<{ error: Error | null }> => {
     const redirectUrl = `${window.location.origin}/`;
     const trimmedEmail = email.trim();
@@ -251,6 +252,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password,
       options: {
         emailRedirectTo: redirectUrl,
+        ...(captchaToken ? { captchaToken } : {}),
         data: {
           name: trimmedName
         }
@@ -260,12 +262,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { error };
   };
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, captchaToken?: string) => {
     clearPendingSignupOrganizationName();
     setIsLoading(true);
     const { error } = await supabase.auth.signInWithPassword({
       email,
-      password
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
     });
 
     if (error) {
