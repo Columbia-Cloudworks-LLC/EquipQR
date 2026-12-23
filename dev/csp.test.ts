@@ -4,6 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { buildCsp, extractCspFromVercelConfig } from './csp';
 
 describe('csp', () => {
+  it('tests external scripts without sending invitation or QR URLs to a collector', () => {
+    const config = JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8'));
+    const headers = config.headers.find((h: { source: string }) => h.source === '/(.*)').headers;
+    const trial = headers.find((h: { key: string }) => h.key === 'Content-Security-Policy-Report-Only').value;
+    expect(trial).toContain("script-src 'self'");
+    expect(trial).not.toContain("'unsafe-inline'");
+    expect(trial).not.toContain('report-uri');
+    expect(trial).not.toContain('https://*.googleapis.com');
+    for (const origin of ['https://maps.googleapis.com', 'https://accounts.google.com', 'https://*.hcaptcha.com']) {
+      expect(trial).toContain(origin);
+    }
+    expect(buildCsp()).toContain("object-src 'none'");
+    expect(buildCsp()).toContain("script-src-attr 'none'");
+  });
+
   it('vercel.json Content-Security-Policy matches buildCsp() production output', () => {
     const vercelPath = join(process.cwd(), 'vercel.json');
     const config = JSON.parse(readFileSync(vercelPath, 'utf-8')) as {
