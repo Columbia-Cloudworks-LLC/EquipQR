@@ -8,6 +8,22 @@
  * in sync via `dev/csp.test.ts`.
  */
 
+// Report the proposed script change independently of the active policy.
+// Without worker-src, browsers would also apply the trial to Maps blob workers.
+const WORKER_SRC = "worker-src 'self' blob:";
+const TRIAL_SCRIPT_SRC = "script-src 'self' 'wasm-unsafe-eval' https://hcaptcha.com https://*.hcaptcha.com https://maps.googleapis.com https://apis.google.com https://accounts.google.com https://*.gstatic.com https://*.clarity.ms https://www.googletagmanager.com";
+
+export function buildReportOnlyCsp(): string {
+  return [TRIAL_SCRIPT_SRC, WORKER_SRC, 'report-to csp-local'].join('; ');
+}
+
+/** Applied only in the isolated browser checks until connected testing passes. */
+export function buildCandidateCsp(): string {
+  return CSP_DIRECTIVES.map((rule) =>
+    rule.startsWith('script-src ') ? TRIAL_SCRIPT_SRC : rule
+  ).join('; ');
+}
+
 /** Production CSP directives — canonical list for vercel.json. */
 export const CSP_DIRECTIVES: readonly string[] = [
   "default-src 'self'",
@@ -34,7 +50,7 @@ export const CSP_DIRECTIVES: readonly string[] = [
   "img-src 'self' data: blob: https: https://*.googleapis.com https://*.gstatic.com",
   "media-src 'self' blob: https://*.supabase.co https://*.equipqr.app",
   "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com",
-  "worker-src 'self' blob:",
+  WORKER_SRC,
   "frame-ancestors 'self'",
 ] as const;
 

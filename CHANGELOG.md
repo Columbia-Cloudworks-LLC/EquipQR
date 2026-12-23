@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.5] - 2026-12-23
+
+### Fixed
+
+- Form validation now runs without triggering browser security warnings. Fleet Map background workers use the same permissions in the trial and current policies.
+
 ## [3.42.4] - 2026-12-23
 
 ### Security
