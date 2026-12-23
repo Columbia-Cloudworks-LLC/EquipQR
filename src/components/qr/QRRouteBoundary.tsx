@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { parseEquipQRTarget } from '@/utils/qr';
 
@@ -10,5 +10,5 @@ export function QRRouteBoundary({ children }: { children?: ReactNode }) {
   if (target.kind === 'equipment' && !pathname.startsWith('/qr/equipment/')) {
     return <Navigate replace to={target.path} />;
   }
-  return <div key={target.path} className="contents">{children}</div>;
+  return <Fragment key={target.path}>{children}</Fragment>;
 }
