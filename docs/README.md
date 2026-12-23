@@ -189,6 +189,7 @@ The following runbooks give the steps for one operational task each:
 - [Google Workspace (operator / agent)](./operations/how-to/configure-google-workspace-oauth.md)
 - [QuickBooks OAuth and environment](./operations/how-to/configure-quickbooks-oauth.md)
 - [Supabase branch secrets configuration](./operations/how-to/configure-supabase-branch-secrets.md)
+- [Roll out Cloudflare Turnstile](./operations/how-to/turnstile.md)
 - [Deployment guide](./operations/how-to/deploy-equipqr.md)
 - [Account deletion operator runbook](./operations/how-to/handle-account-deletion.md)
 - [Push notification delivery](./operations/how-to/investigate-push-notification-delivery.md)

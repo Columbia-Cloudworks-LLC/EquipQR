@@ -47,7 +47,7 @@ export function PrivacyUsageSection() {
                 {
                   label: 'Security and abuse prevention:',
                   content:
-                    'To detect and prevent unauthorized access, bot abuse (via hCaptcha), and fraudulent activity.',
+                    'To detect and prevent unauthorized access, bot abuse (via Cloudflare Turnstile), and fraudulent activity.',
                 },
                 {
                   label: 'Service improvement:',

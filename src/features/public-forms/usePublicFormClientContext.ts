@@ -1,8 +1,9 @@
 /**
  * Shared client-context hooks for public token-gated forms: optional GPS
- * capture with consent status and hCaptcha wiring.
+ * capture with consent status and Cloudflare Turnstile wiring.
  */
 
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import { useEffect, useState } from 'react';
 
 export type PublicFormGpsStatus = 'idle' | 'pending' | 'granted' | 'denied';
@@ -41,24 +42,28 @@ export function usePublicFormGeolocation(enabled: boolean): PublicFormGeolocatio
 }
 
 export interface PublicFormCaptchaState {
-  hcaptchaToken: string | null;
-  setHcaptchaToken: (token: string | null) => void;
+  captchaAttempt: number;
+  resetCaptcha: () => void;
+  captchaToken: string | null;
+  setCaptchaToken: (token: string | null) => void;
   /** Render the CAPTCHA widget (required + site key configured). */
   showCaptcha: boolean;
   /** Required by the server but no site key in this build — block submits. */
   captchaMisconfigured: boolean;
 }
 
-/** hCaptcha visibility/misconfiguration state shared by public form pages. */
+/** Cloudflare Turnstile visibility/misconfiguration state shared by public form pages. */
 export function usePublicFormCaptcha(captchaRequired: boolean): PublicFormCaptchaState {
-  const [hcaptchaToken, setHcaptchaToken] = useState<string | null>(null);
-  const hcaptchaSiteKey = import.meta.env.VITE_HCAPTCHA_SITEKEY as string | undefined;
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
+  const captchaSiteKey = import.meta.env.VITE_TURNSTILE_SITEKEY as string | undefined;
 
   return {
-    hcaptchaToken,
-    setHcaptchaToken,
-    showCaptcha: captchaRequired && Boolean(hcaptchaSiteKey),
-    captchaMisconfigured: captchaRequired && !hcaptchaSiteKey,
+    captchaToken,
+    setCaptchaToken,
+    captchaAttempt,
+    resetCaptcha,
+    showCaptcha: captchaRequired && Boolean(captchaSiteKey),
+    captchaMisconfigured: captchaRequired && !captchaSiteKey,
   };
 }
 

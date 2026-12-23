@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ExternalLink } from '@/components/ui/external-link';
 import { OPERATOR_DAILY_CHECK_INS_DOCS_URL } from '@/lib/documentationUrl';
-import HCaptchaComponent from '@/components/ui/HCaptcha';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
@@ -57,8 +57,10 @@ export default function OperatorCheckInPublicPage() {
     setSubmitted,
     submittedAt,
     setSubmittedAt,
-    hcaptchaToken,
-    setHcaptchaToken,
+    captchaToken,
+    setCaptchaToken,
+    captchaAttempt,
+    resetCaptcha,
     showCaptcha,
     captchaMisconfigured,
     coords,
@@ -123,7 +125,7 @@ export default function OperatorCheckInPublicPage() {
     !captchaMisconfigured &&
     fieldValidation.isComplete &&
     checklistValidation.isComplete &&
-    (!captchaRequired || hcaptchaToken !== null);
+    (!captchaRequired || captchaToken !== null);
 
   const validationMessages = useMemo(
     () => [...fieldValidation.errors, ...checklistValidation.errors],
@@ -136,8 +138,8 @@ export default function OperatorCheckInPublicPage() {
       if (value === false) return false;
       return true;
     });
-    return Object.keys(answers).length > 0 || hasOperatorInput || hcaptchaToken !== null;
-  }, [answers, operatorValues, hcaptchaToken]);
+    return Object.keys(answers).length > 0 || hasOperatorInput || captchaToken !== null;
+  }, [answers, operatorValues, captchaToken]);
 
   function getReadOnlyValue(field: OperatorChecklistDataField): string {
     if (field.source === 'equipment_snapshot') {
@@ -171,7 +173,7 @@ export default function OperatorCheckInPublicPage() {
         latitude: coords?.lat ?? null,
         longitude: coords?.lng ?? null,
         location: coords ? `${coords.lat}, ${coords.lng}` : null,
-        captchaToken: hcaptchaToken ?? undefined,
+        captchaToken: captchaToken ?? undefined,
       });
       setSubmittedAt(result.submittedAt);
       setSubmitted(true);
@@ -179,6 +181,7 @@ export default function OperatorCheckInPublicPage() {
       const message = err instanceof Error ? err.message : 'Unable to submit check-in.';
       toast.error(message);
     } finally {
+      resetCaptcha();
       setSubmitting(false);
     }
   }
@@ -197,7 +200,7 @@ export default function OperatorCheckInPublicPage() {
   function handleResetForm() {
     setOperatorValues({});
     setAnswers({});
-    setHcaptchaToken(null);
+    resetCaptcha();
   }
 
   if (loading) {
@@ -301,9 +304,11 @@ export default function OperatorCheckInPublicPage() {
         ))}
 
         {showCaptcha && (
-          <HCaptchaComponent
-            onSuccess={(token) => setHcaptchaToken(token)}
-            onExpire={() => setHcaptchaToken(null)}
+          <TurnstileWidget
+            key={captchaAttempt}
+            action="operator_check_in"
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
           />
         )}
 
@@ -319,7 +324,7 @@ export default function OperatorCheckInPublicPage() {
           </Alert>
         )}
 
-        {captchaRequired && !hcaptchaToken && !captchaMisconfigured && (
+        {captchaRequired && !captchaToken && !captchaMisconfigured && (
           <p className="text-xs text-muted-foreground text-center">Complete the CAPTCHA below to submit.</p>
         )}
 
