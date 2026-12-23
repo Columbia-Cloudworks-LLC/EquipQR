@@ -15,6 +15,21 @@ ALTER TABLE public.quickbooks_credentials
 UPDATE public.quickbooks_credentials
 SET secret_id = vault.create_secret(jsonb_build_object(
   'version', 1, 'access', access_token, 'refresh', refresh_token)::text);
+-- Verify every pair before removing the old columns. A failed copy rolls back
+-- the Vault writes, metadata and privileges in the same transaction.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.quickbooks_credentials AS c
+    LEFT JOIN vault.decrypted_secrets AS s ON s.id = c.secret_id
+    WHERE (s.decrypted_secret::jsonb ->> 'access') IS DISTINCT FROM c.access_token
+       OR (s.decrypted_secret::jsonb ->> 'refresh') IS DISTINCT FROM c.refresh_token
+  ) THEN
+    RAISE EXCEPTION 'QuickBooks credential migration verification failed';
+  END IF;
+END;
+$$;
+-- safe-drop: both original values match the organization-bound Vault copy above.
 ALTER TABLE public.quickbooks_credentials
   ALTER COLUMN secret_id SET NOT NULL,
   ADD UNIQUE (secret_id),
