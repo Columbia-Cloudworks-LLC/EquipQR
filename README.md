@@ -76,8 +76,6 @@ EquipQR uses external services. For exact environment variables and where theyâ€
     cd equipqr && npm i
     ```
 
-    > Note: This repo intentionally installs `xlsx` from `cdn.sheetjs.com` (not npm registry). Ensure your CI and network policy allow access to that host during `npm install`.
-
 2. **Configure Environment**
     Start the local stack; it writes the local Supabase URL and key to `.env.local`. Optional integration keys go in `.env` (app) and `supabase/functions/.env` (Edge), copied by hand from `.env.example`.
 
