@@ -8,7 +8,8 @@
  *
  * - Vercel: `VITE_<NAME>` for every NAME in VERCEL_PUBLIC_KEYS that GitHub defines
  *   as an environment **variable**. Secrets are never read for Vercel, because
- *   VITE_ values ship in the browser bundle. Keys missing in GitHub are skipped,
+ *   VITE_ values ship in the browser bundle. Both targets require a live hCaptcha
+ *   site key. Other keys missing in GitHub are skipped,
  *   never deleted. For preview, an existing override scoped to the `preview` git
  *   branch is kept equal to the same GitHub value.
  * - Supabase: every NAME in EDGE_REQUIRED_KEYS / EDGE_OPTIONAL_KEYS. Production
@@ -506,6 +507,13 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   const projectId = env.VERCEL_PROJECT_ID || DEFAULT_PROJECT;
 
   const { vercel, skippedVercel, edge, missingEdge } = collectDesired({ vars, secrets, target });
+  // A configured server secret cannot render a browser challenge. Fail before
+  // reading remote config or writing anything, even if a stale Vercel key exists.
+  // Live site keys are UUIDs. The vendor's test keys use reserved ffff groups.
+  const sitekey = vercel.VITE_HCAPTCHA_SITEKEY;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sitekey ?? '')) {
+    throw new Error(`Set HCAPTCHA_SITEKEY to a live public hCaptcha site key in the ${target} GitHub environment.`);
+  }
   const errors = missingEdge.map((name) => `Required ${target} secret ${name} is not set in GitHub.`);
 
   // Plan everything before writing anything.
