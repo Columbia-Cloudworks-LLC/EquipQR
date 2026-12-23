@@ -15,6 +15,8 @@
     "user_is_org_member"
   ],
   "authenticatedPublicRpc": [
+    "adjust_inventory_quantity_once",
+    "record_work_order_charge",
     "accept_invitation_atomic",
     "adjust_inventory_quantity",
     "apply_pending_admin_grants_for_user",

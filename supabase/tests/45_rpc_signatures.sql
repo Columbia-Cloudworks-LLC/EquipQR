@@ -13,6 +13,7 @@ SELECT set_eq(
     'anon:public.get_invitation_by_token_secure(uuid)',
     'anon:public.resolve_operator_checkin_by_token(text)',
     'anon:public.resolve_quick_form_by_token(text)',
+    'authenticated:public.adjust_inventory_quantity_once(uuid, uuid, uuid, integer, text, uuid)',
     'authenticated:public.accept_invitation_atomic(uuid, uuid)',
     'authenticated:public.adjust_inventory_quantity(uuid, integer, text, uuid)',
     'authenticated:public.apply_pending_admin_grants_for_user(uuid)',

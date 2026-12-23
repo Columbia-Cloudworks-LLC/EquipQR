@@ -69,6 +69,20 @@ function main() {
   const migrationRls = extractArray(migration, 'rls_helper_allowlist');
   const migrationInvoker = extractArray(migration, 'invoker_client_allowlist');
 
+  // Include explicitly classified, additive grants after the last bulk
+  // lockdown. Match the GRANT itself so a comment alone grants no exemption.
+  const additive = /^-- rpc-allowlist: (authenticatedPublicRpc|invokerClientRpc|anonPublicRpc|rlsPredicateHelpers)\r?\nGRANT EXECUTE ON FUNCTION (public|service_passport|shop_floor|repair_desk)\.([a-z0-9_]+)\([^;]*\) TO (authenticated|anon);$/gm;
+  for (const file of fs.readdirSync(migrationsDir)) {
+    if (!file.endsWith('.sql') || file <= path.basename(migrationPath)) continue;
+    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+    for (const [, kind, schema, name, role] of sql.matchAll(additive)) {
+      if (kind === 'rlsPredicateHelpers' && role === 'authenticated') migrationRls.push(name);
+      if (kind === 'anonPublicRpc' && schema === 'public' && role === 'anon') migrationAnon.push(name);
+      if (kind === 'invokerClientRpc' && schema === 'public' && role === 'authenticated') migrationInvoker.push(name);
+      if (kind === 'authenticatedPublicRpc' && role === 'authenticated') migrationAuth.push(name);
+    }
+  }
+
   const jsonAuth = [...allowlists.authenticatedPublicRpc].sort();
   const jsonAnon = [...allowlists.anonPublicRpc].sort();
   const jsonRls = [...allowlists.rlsPredicateHelpers].sort();

@@ -233,6 +233,7 @@ SELECT is(
           'can_access_work_order_costs',
           'can_manage_invitation_atomic',
           'can_manage_manual_external_customer_contact',
+          'adjust_inventory_quantity_once',
           'can_user_manage_quickbooks',
           'cancel_ownership_transfer',
           'check_admin_permission_safe',

@@ -178,7 +178,7 @@ describe('OfflineQueueService', () => {
     // Check localStorage
     const raw = localStorage.getItem(STORAGE_KEY);
     expect(raw).toBeTruthy();
-    const parsed = JSON.parse(raw!);
+    const parsed = JSON.parse(raw!).items;
     expect(parsed).toHaveLength(1);
     expect(parsed[0].id).toBe(item.id);
   });
