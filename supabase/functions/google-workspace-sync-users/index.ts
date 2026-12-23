@@ -1,3 +1,4 @@
+import { isReconcileRpcSchemaDriftError } from "./gw-sync-reconcile.ts";
 import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import {
@@ -88,7 +89,12 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     const { data: reconcile, error } = await adminClient.rpc("finish_directory_run", {
       p_run: run.data, p_actor: actor, p_org: organizationId, p_domain: domain, p_users: users,
     });
-    if (error || !reconcile) return createErrorResponse("Failed to reconcile directory access", 500, { req });
+    if (error || !reconcile) {
+      if (error && isReconcileRpcSchemaDriftError(error.message)) {
+        logStep("Directory sync requires the current database migration");
+      }
+      return createErrorResponse("Failed to reconcile directory access", 500, { req });
+    }
     const totalUsers = users.length;
     logStep("Sync complete", {
       totalUsers,
