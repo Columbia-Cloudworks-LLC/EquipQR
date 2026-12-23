@@ -1,60 +1,123 @@
-import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, ClipboardList } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useIncomingWorkspaceMergeRequests } from '@/features/organization/hooks/useIncomingWorkspaceMergeRequests';
-import { useOrganizationIntegrationOAuthCallbacks } from '@/features/organization/hooks/useOrganizationIntegrationOAuthCallbacks';
-import {
-  ORGANIZATION_INTEGRATIONS_PATH,
-  ORGANIZATION_MEMBERS_PATH,
-} from '@/features/organization/constants/routes';
-import { OrganizationHubPage } from '@/features/organization/components/OrganizationHubPage';
-import { OrganizationSettings } from '@/features/organization/components/OrganizationSettings';
+import { useIncomingWorkspaceMergeRequests } from '../hooks/useIncomingWorkspaceMergeRequests';
+import { useOrganizationIntegrationOAuthCallbacks } from '../hooks/useOrganizationIntegrationOAuthCallbacks';
+import { OrganizationHubPage } from '../components/OrganizationHubPage';
+import { OrganizationSettings } from '../components/OrganizationSettings';
+import { OrganizationOverview } from '../components/OrganizationOverview';
+import { SupportAccessCard } from '../components/SupportAccessCard';
+import { ShopFiles } from '@/features/shop-files/ShopFiles';
 import { usePermissions } from '@/hooks/usePermissions';
-import { Card, CardContent } from '@/components/ui/card';
-import { Settings } from 'lucide-react';
+import {
+  isShopAdmin,
+  orgLinks,
+  organizationSections as sections,
+  type OrganizationSection,
+} from '@/components/settings/settingsRoutes';
 
-const Organization = () => {
-  const { currentOrganization, isLoading } = useOrganization();
-  const navigate = useNavigate();
+function ShopSettings({ section }: { section: OrganizationSection }) {
+  const { currentOrganization: org, isLoading } = useOrganization();
   const { canManageOrganization } = usePermissions();
   useOrganizationIntegrationOAuthCallbacks();
-
-  useEffect(() => {
-    if (window.location.hash === '#integrations') {
-      navigate(ORGANIZATION_INTEGRATIONS_PATH, { replace: true });
-      return;
-    }
-    if (window.location.hash === '#members') {
-      navigate(ORGANIZATION_MEMBERS_PATH, { replace: true });
-    }
-  }, [navigate]);
-
-  const incomingMergeRequests = useIncomingWorkspaceMergeRequests(currentOrganization?.id);
-
-  const currentUserRole: 'owner' | 'admin' | 'member' =
-    currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin'
-      ? currentOrganization.userRole
-      : 'member';
+  const requests = useIncomingWorkspaceMergeRequests(org?.id);
+  const [title, description] = sections[section];
+  const admin = isShopAdmin(org) && canManageOrganization();
+  const owner = admin && org?.userRole === 'owner';
+  const ownerOnly = section === '#support' || section === '#ownership';
+  const personal = section === '#access';
 
   return (
     <OrganizationHubPage
-      organization={currentOrganization}
+      organization={org}
       isLoading={isLoading}
-      title="Organization Settings"
-      icon={Settings}
-      description={(name) => `Update branding, privacy, and organization details for ${name}.`}
-      hasAccess={canManageOrganization()}
-      incomingMergeRequests={incomingMergeRequests}
+      title={title}
+      description={name => description + ' ' + name + '.'}
+      hasAccess={personal || (ownerOnly ? owner : admin)}
+      incomingMergeRequests={requests}
+      ownerOnly={ownerOnly}
+      showHeader={section !== ''}
     >
-      {(organization) => (
-        <Card>
-          <CardContent className="px-3 py-4 sm:px-6 sm:py-6">
-            <OrganizationSettings organization={organization} currentUserRole={currentUserRole} />
-          </CardContent>
-        </Card>
-      )}
+      {organization => {
+        if (personal && owner) return <Navigate replace to={orgLinks.ownership} />;
+        if (personal && !admin)
+          return (
+            <section className="settings-card space-y-3 p-5">
+              <h2 className="font-semibold">
+                {organization.isSupportAccess ? 'Temporary support access' : 'Organization member'}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Contact an owner or admin to change your access. Your personal settings apply across
+                organizations.
+              </p>
+              <Link
+                to="/dashboard/teams"
+                className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+              >
+                View teams <ArrowRight size={15} aria-hidden />
+              </Link>
+            </section>
+          );
+        if (section === '#support') return <SupportAccessCard organizationId={organization.id} />;
+        if (section === '#data')
+          return (
+            <>
+              <Link
+                className="settings-card flex items-center gap-4 p-5 hover:bg-muted"
+                to={orgLinks.requests}
+              >
+                <ClipboardList className="shrink-0" aria-hidden />
+                <div className="flex-1">
+                  <h2 className="font-semibold">Privacy requests</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Open the DSR cockpit to review identities, deadlines and evidence.
+                  </p>
+                </div>
+                <ArrowRight size={18} aria-hidden />
+              </Link>
+              <div className="settings-card px-5">
+                <ShopFiles
+                  key={organization.id}
+                  org={organization.id}
+                  name={organization.name}
+                  owner={owner}
+                />
+              </div>
+            </>
+          );
+        if (section === '') return <OrganizationOverview organization={organization} />;
+        return (
+          <>
+            <Link
+              to={orgLinks.overview}
+              className="inline-flex items-center gap-2 text-sm font-medium hover:underline"
+            >
+              <ArrowLeft size={16} aria-hidden />
+              Overview
+            </Link>
+            <div className="settings-card p-5">
+              <OrganizationSettings
+                key={organization.id + section}
+                organization={organization}
+                currentUserRole={organization.userRole}
+                section={section}
+              />
+            </div>
+          </>
+        );
+      }}
     </OrganizationHubPage>
   );
-};
+}
 
-export default Organization;
+export default function Organization() {
+  const { hash, search } = useLocation();
+  // Forward legacy deep links before processing any OAuth result. Only the
+  // destination should consume callback parameters and show a toast.
+  if (hash === '#members' || hash === '#integrations') {
+    const pathname = hash === '#members' ? orgLinks.members : orgLinks.integrations;
+    return <Navigate to={{ pathname, search }} replace />;
+  }
+  const section = Object.hasOwn(sections, hash) ? (hash as OrganizationSection) : '';
+  return <ShopSettings section={section} />;
+}

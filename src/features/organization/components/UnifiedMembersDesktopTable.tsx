@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { UnifiedMemberRole } from './UnifiedMemberRole';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -19,7 +19,6 @@ import {
   getStatusLabel,
 } from '@/features/organization/utils/unifiedMemberPresentation';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
-import { getRoleBadgeVariant } from '@/utils/badgeVariants';
 
 const thClass = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
@@ -129,24 +128,7 @@ export function UnifiedMembersDesktopTable({
               </TableCell>
               <TableCell className="py-3 font-mono text-sm">{member.email}</TableCell>
               <TableCell className="py-3">
-                {canManageMembers && member.organizationRole !== 'owner' && member.type === 'member' ? (
-                  <Select
-                    value={member.organizationRole}
-                    onValueChange={(value) => onRoleChange(member.id, value as 'admin' | 'member')}
-                  >
-                    <SelectTrigger className="w-24 h-8">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value="member">Member</SelectItem>
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Badge variant={getRoleBadgeVariant(member.organizationRole)} className="capitalize">
-                    {member.organizationRole}
-                  </Badge>
-                )}
+                <UnifiedMemberRole member={member} canManageMembers={canManageMembers} onRoleChange={onRoleChange} />
               </TableCell>
               <TableCell className="py-3">
                 {member.status === 'pending_gws' ? (

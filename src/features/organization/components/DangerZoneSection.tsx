@@ -37,7 +37,7 @@ export const DangerZoneSection: React.FC<DangerZoneSectionProps> = ({
 
   const isOwner = currentUserRole === 'owner';
 
-  const { data: pendingTransfer, isLoading: transferLoading } = usePendingTransferForUser();
+  const { data: pendingTransfer, isLoading: transferLoading } = usePendingTransferForUser(organization.id);
 
   const transferableAdmins = admins;
 

@@ -217,6 +217,10 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   QuickFormPublicPage: () => null,
 }));
 
+vi.mock('@/components/settings/SettingsFrame', () => ({
+  default: ({ children }: { children: React.ReactNode }) => <div data-testid="settings-frame">{children}</div>,
+}));
+
 vi.mock('@/routes/lazyDashboardPages', () => ({
   AppSidebar: () => <div data-testid="app-sidebar">Sidebar</div>,
   TopBar: () => <div data-testid="top-bar">TopBar</div>,

@@ -123,8 +123,9 @@ describe('App', () => {
     expect(screen.getByText('Equipment Scanner')).toBeInTheDocument();
   });
 
-  it('renders DSR cockpit route for dashboard users', () => {
+  it('renders the DSR cockpit inside settings for dashboard users', async () => {
     renderApp(['/dashboard/dsr']);
-    expect(screen.getByText('DSR Cockpit')).toBeInTheDocument();
+    const frame = await screen.findByTestId('settings-frame');
+    expect(frame).toContainElement(screen.getByText('DSR Cockpit'));
   });
 });

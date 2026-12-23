@@ -32,12 +32,14 @@ const { mockScrollToRow } = vi.hoisted(() => ({
 vi.mock('react-window', () => ({
   List({
     rowComponent: Row,
+    role,
     rowCount,
     rowHeight,
     rowProps,
     listRef,
     style,
   }: {
+    role?: string;
     rowComponent: React.ComponentType<
       Record<string, unknown> & {
         index: number;
@@ -67,7 +69,7 @@ vi.mock('react-window', () => ({
     }, [listRef]);
     const rh = typeof rowHeight === 'number' ? rowHeight : 36;
     return (
-      <div data-testid="virtual-list-stub" data-row-count={rowCount} style={style}>
+      <div role={role} data-testid="virtual-list-stub" data-row-count={rowCount} style={style}>
         {Array.from({ length: rowCount }, (_, index) => (
           <React.Fragment key={index}>
             <Row
@@ -208,14 +210,14 @@ describe('AuditLogList', () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  it('marks the listbox as multiselectable and reflects selection state', () => {
+  it('marks the grid as multiselectable and reflects selection state', () => {
     const entries = [makeEntry('a'), makeEntry('b')];
     renderList({ entries, selectedIds: new Set(['b']) });
 
-    expect(screen.getByRole('listbox')).toHaveAttribute('aria-multiselectable', 'true');
-    const options = screen.getAllByRole('option');
-    expect(options[0]).toHaveAttribute('aria-selected', 'false');
-    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('grid')).toHaveAttribute('aria-multiselectable', 'true');
+    const rows = screen.getAllByRole('row');
+    expect(rows[0]).toHaveAttribute('aria-selected', 'false');
+    expect(rows[1]).toHaveAttribute('aria-selected', 'true');
   });
 
   it('renders the severity stripe in the action color', () => {
@@ -252,41 +254,45 @@ describe('AuditLogList', () => {
     expect(virtualList).toHaveStyle({ width: '100%' });
   });
 
-  it('virtual rows use listbox option semantics (no react-window listitem role bleed)', () => {
+  it('virtual rows use grid row semantics (no react-window listitem role bleed)', () => {
     const entries = Array.from({ length: VIRTUALIZATION_THRESHOLD }, (_, i) =>
       makeEntry(String(i))
     );
     renderList({ entries });
 
-    const listbox = screen.getByRole('listbox');
-    const options = screen.getAllByRole('option');
-    expect(options.length).toBeGreaterThan(0);
-    expect(listbox.querySelectorAll('[role="listitem"]')).toHaveLength(0);
+    const grid = screen.getByRole('grid');
+    const rows = screen.getAllByRole('row');
+    expect(rows.length).toBeGreaterThan(0);
+    expect(grid).toHaveAttribute('aria-rowcount', String(entries.length));
+    expect(screen.getByRole('rowgroup')).toContainElement(rows[0]);
+    expect(rows[0]).toHaveAttribute('aria-rowindex', '1');
+    expect(rows[0].querySelector('[role="gridcell"] [role="checkbox"]')).toBeInTheDocument();
+    expect(grid.querySelectorAll('[role="listitem"]')).toHaveLength(0);
   });
 
   it('moves selection on ArrowDown / ArrowUp / Enter', () => {
     const entries = [makeEntry('a'), makeEntry('b'), makeEntry('c')];
     const { onRowClick } = renderList({ entries, selectedIds: new Set(['a']) });
 
-    const listbox = screen.getByRole('listbox');
-    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    const grid = screen.getByRole('grid');
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
     expect(onRowClick).toHaveBeenLastCalledWith(entries[1], expect.anything());
 
-    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
     expect(onRowClick).toHaveBeenLastCalledWith(entries[2], expect.anything());
 
-    fireEvent.keyDown(listbox, { key: 'ArrowUp' });
+    fireEvent.keyDown(grid, { key: 'ArrowUp' });
     expect(onRowClick).toHaveBeenLastCalledWith(entries[1], expect.anything());
 
-    fireEvent.keyDown(listbox, { key: 'Enter' });
+    fireEvent.keyDown(grid, { key: 'Enter' });
     expect(onRowClick).toHaveBeenLastCalledWith(entries[1], expect.anything());
   });
 
-  it('invokes onEscape when Escape is pressed on the listbox', () => {
+  it('invokes onEscape when Escape is pressed on the grid', () => {
     const entries = [makeEntry('a')];
     const { onEscape } = renderList({ entries });
 
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'Escape' });
     expect(onEscape).toHaveBeenCalledTimes(1);
   });
 
@@ -296,8 +302,8 @@ describe('AuditLogList', () => {
     );
     renderList({ entries, selectedIds: new Set(['0']) });
 
-    const listbox = screen.getByRole('listbox');
-    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    const grid = screen.getByRole('grid');
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
     expect(mockScrollToRow).toHaveBeenCalledWith({ index: 1, align: 'smart' });
   });
 

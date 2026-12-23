@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import type { SimpleOrganization } from '@/contexts/SimpleOrganizationContext';
 import type { WorkspaceMergeRequest } from '@/features/organization/types/workspacePersonalOrgMerge';
-import { OrganizationSubnav } from '@/features/organization/components/OrganizationSubnav';
 import RestrictedOrganizationAccess from '@/features/organization/components/RestrictedOrganizationAccess';
 import { WorkspaceMergeRequestsCard } from '@/features/organization/components/WorkspaceMergeRequestsCard';
 import Page from '@/components/layout/Page';
@@ -11,10 +9,11 @@ interface OrganizationHubPageProps {
   organization: SimpleOrganization | null;
   isLoading: boolean;
   title: string;
-  icon: LucideIcon;
+  showHeader?: boolean;
   description: (organizationName: string) => string;
   /** Whether the current user may see this page's content. */
   hasAccess: boolean;
+  ownerOnly?: boolean;
   /**
    * Incoming personal-org merge requests. When given, they are shown above the
    * content, and users without access can still review them.
@@ -28,9 +27,10 @@ export const OrganizationHubPage = ({
   organization,
   isLoading,
   title,
-  icon: Icon,
+  showHeader = true,
   description,
   hasAccess,
+  ownerOnly,
   incomingMergeRequests = [],
   children,
 }: OrganizationHubPageProps) => {
@@ -71,7 +71,7 @@ export const OrganizationHubPage = ({
 
     return (
       <Page maxWidth="7xl" padding="responsive">
-        <RestrictedOrganizationAccess currentOrganizationName={organization.name} />
+        <RestrictedOrganizationAccess currentOrganizationName={organization.name} ownerOnly={ownerOnly} />
       </Page>
     );
   }
@@ -79,21 +79,15 @@ export const OrganizationHubPage = ({
   return (
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-4 sm:space-y-6">
-        <OrganizationSubnav />
-
         {mergeRequestsCard}
 
-        <div className="pb-1 sm:pb-4 border-b">
-          <div className="flex items-start gap-3">
-            <div className="rounded-lg border bg-muted/40 p-2.5 shrink-0">
-              <Icon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">{title}</h1>
-              <p className="text-sm text-muted-foreground mt-1">{description(organization.name)}</p>
-            </div>
+        {showHeader && (
+          <div>
+            <div className="settings-eyebrow text-muted-foreground">Organization</div>
+            <h1 className="text-2xl font-bold sm:text-3xl">{title}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{description(organization.name)}</p>
           </div>
-        </div>
+        )}
 
         {children(organization)}
       </div>

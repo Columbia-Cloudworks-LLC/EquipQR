@@ -6,7 +6,7 @@ test('personal sidebar color survives reload @pr-evidence', async ({ page, conte
   await pinContextToApex(context);
   await gotoDashboard('/dashboard/settings');
   const picker = page.getByRole('group', { name: 'Sidebar color' });
-  const header = page.locator('[data-sidebar="header"]');
+  const header = page.locator('.settings-nav a[aria-current="page"]:visible');
   await expect(picker).toBeVisible();
   const previous = await picker.locator('input:checked').inputValue();
   const select = async (id: string) => {

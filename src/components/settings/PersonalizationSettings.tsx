@@ -18,7 +18,7 @@ const PersonalizationSettings = () => {
           value={settings.timezone}
           onValueChange={(value: string) => updateSetting('timezone', value)}
         >
-          <SelectTrigger>
+          <SelectTrigger id="timezone">
             <SelectValue placeholder="Select timezone" />
           </SelectTrigger>
           <SelectContent>
@@ -39,7 +39,7 @@ const PersonalizationSettings = () => {
             updateSetting('dateFormat', value)
           }
         >
-          <SelectTrigger>
+          <SelectTrigger id="dateFormat">
             <SelectValue placeholder="Select date format" />
           </SelectTrigger>
           <SelectContent>

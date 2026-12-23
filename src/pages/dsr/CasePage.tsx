@@ -4,6 +4,7 @@ import { AlertCircle } from 'lucide-react';
 import Page from '@/components/layout/Page';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useDsrCase, useDsrMutation } from '@/features/dsr/hooks/useDsrCase';
 import { DsrCaseWorkspace } from '@/features/dsr/components/DsrCaseWorkspace';
@@ -14,7 +15,7 @@ function DSRCasePage() {
   const { requestId } = useParams();
   const { currentOrganization } = useOrganization();
   const { canManageOrganization } = usePermissions();
-  const canManageDsr = canManageOrganization();
+  const canManageDsr = isShopAdmin(currentOrganization) && canManageOrganization();
   const organizationId = canManageDsr ? currentOrganization?.id ?? null : null;
   const caseQuery = useDsrCase(organizationId, requestId ?? null);
   const mutation = useDsrMutation(organizationId, requestId ?? null);

@@ -55,7 +55,7 @@ describe('AuditLog page', () => {
 
   it('denies access for non-admin members (#1122)', () => {
     mockUseOrganization.mockReturnValue({
-      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'member' },
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'member', userStatus: 'active' },
     });
 
     render(<AuditLog />);
@@ -69,15 +69,13 @@ describe('AuditLog page', () => {
 
   it('renders the explorer (and stats cards) for an org admin', () => {
     mockUseOrganization.mockReturnValue({
-      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin' },
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin', userStatus: 'active' },
     });
 
     render(<AuditLog />);
 
     // Page header is present.
     expect(screen.getByRole('heading', { name: /Audit Log/i })).toBeInTheDocument();
-    // Organization settings subnav is mounted (audit log lives under org settings, #1122).
-    expect(screen.getByRole('navigation', { name: /organization sections/i })).toBeInTheDocument();
     // Stats cards render with the mocked totals.
     expect(screen.getByText(/Total Entries/i)).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();

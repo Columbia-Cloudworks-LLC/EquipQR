@@ -13,6 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import WorkspaceAvatar from '@/components/layout/WorkspaceAvatar';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin, orgLinks } from '@/components/settings/settingsRoutes';
 import { cn } from '@/lib/utils';
 
 /** Helper to format role for display */
@@ -28,20 +29,29 @@ interface OrganizationSwitcherProps {
    * - `topbar` — compact, single-line trigger styled to flow inside the global
    *   breadcrumb in `TopBar` (logo + org name + chevron; no role line).
    */
-  variant?: 'sidebar' | 'topbar';
+  variant?: 'sidebar' | 'topbar' | 'settings';
+  beforeSwitch?: () => boolean;
 }
 
 const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
   className,
   variant = 'sidebar',
+  beforeSwitch,
 }) => {
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } = useOrganization();
   const navigate = useNavigate();
   const [logoError, setLogoError] = useState(false);
 
   const handleOrganizationSwitch = async (organizationId: string) => {
+    if (currentOrganization?.id === organizationId && variant === 'settings') return;
+    if (beforeSwitch && !beforeSwitch()) return;
     const switched = await switchOrganization(organizationId);
     if (switched === false) {
+      return;
+    }
+    if (variant === 'settings') {
+      const next = userOrganizations.find(item => item.id === organizationId);
+      navigate(isShopAdmin(next ?? null) ? orgLinks.overview : orgLinks.access);
       return;
     }
     navigate('/dashboard');
@@ -123,7 +133,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
                   {currentOrganization.name}
                 </span>
                 <span className="text-[10px] sm:text-xs text-muted-foreground">
-                  {formatRole(currentOrganization.userRole)}
+                  {currentOrganization.isSupportAccess ? 'Support' : formatRole(currentOrganization.userRole)}
                 </span>
               </div>
             </div>
@@ -155,7 +165,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
               </div>
               <div className="flex items-center gap-1 mt-1">
                 <span className="text-[10px] sm:text-xs text-muted-foreground">
-                  {formatRole(organization.userRole)}
+                  {organization.isSupportAccess ? 'Support' : formatRole(organization.userRole)}
                 </span>
                 {organization.userStatus !== 'active' && (
                   <Badge variant="outline" className="text-[10px] sm:text-xs px-1 py-0">

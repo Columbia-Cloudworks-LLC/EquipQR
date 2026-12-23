@@ -44,7 +44,7 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
             <Link
               to="/releases"
               className={`${linkClassName} font-medium`}
-              aria-label={`View release notes for EquipQR version ${APP_VERSION}`}
+              aria-label={`View release notes for EquipQR version v${APP_VERSION}`}
             >
               v{APP_VERSION}
             </Link>
@@ -112,7 +112,7 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
 function ContextAwareLegalFooter(): JSX.Element {
   const organization = useSimpleOrganizationSafe();
   const role = organization?.currentOrganization?.userRole;
-  const canManageDsr = role === 'owner' || role === 'admin';
+  const canManageDsr = !organization?.currentOrganization?.isSupportAccess && (role === 'owner' || role === 'admin');
 
   return <LegalFooterView canManageDsr={canManageDsr} />;
 }

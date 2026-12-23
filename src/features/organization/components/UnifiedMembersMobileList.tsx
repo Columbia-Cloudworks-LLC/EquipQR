@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { UnifiedMemberRole } from './UnifiedMemberRole';
 import { UnifiedMemberPermissionRows } from '@/features/organization/components/UnifiedMemberPermissionRows';
 import { UnifiedMemberAvatar } from '@/features/organization/components/UnifiedMemberAvatar';
 import { UnifiedMemberRowActions } from '@/features/organization/components/UnifiedMemberRowActions';
@@ -9,7 +9,6 @@ import {
   getStatusIcon,
   getStatusLabel,
 } from '@/features/organization/utils/unifiedMemberPresentation';
-import { getRoleBadgeVariant } from '@/utils/badgeVariants';
 
 export function UnifiedMembersMobileList({
   unifiedMembers,
@@ -73,24 +72,7 @@ export function UnifiedMembersMobileList({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {canManageMembers && member.organizationRole !== 'owner' && member.type === 'member' ? (
-              <Select
-                value={member.organizationRole}
-                onValueChange={(value) => onRoleChange(member.id, value as 'admin' | 'member')}
-              >
-                <SelectTrigger className="w-24 h-7 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="member">Member</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : (
-              <Badge variant={getRoleBadgeVariant(member.organizationRole)} className="capitalize text-xs">
-                {member.organizationRole}
-              </Badge>
-            )}
+            <UnifiedMemberRole member={member} canManageMembers={canManageMembers} onRoleChange={onRoleChange} compact />
           </div>
           <UnifiedMemberPermissionRows
             member={member}

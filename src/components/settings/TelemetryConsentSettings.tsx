@@ -32,13 +32,16 @@ export const TelemetryConsentSettings: React.FC = () => {
   };
 
   return (
-    <SettingsToggleRow
-      id="telemetry-consent"
-      label="Help improve EquipQR with usage analytics"
-      description={descriptions.join(' ')}
-      checked={canUseTelemetry}
-      onCheckedChange={handleChange}
-      icon={<Activity className="h-4 w-4" />}
-    />
+    <div className="settings-card space-y-3 p-4 sm:p-6">
+      <h2 className="font-semibold">On this browser</h2>
+      <SettingsToggleRow
+        id="telemetry-consent"
+        label="Help improve EquipQR with usage analytics"
+        description={descriptions.join(' ')}
+        checked={canUseTelemetry}
+        onCheckedChange={handleChange}
+        icon={<Activity className="h-4 w-4" />}
+      />
+    </div>
   );
 };

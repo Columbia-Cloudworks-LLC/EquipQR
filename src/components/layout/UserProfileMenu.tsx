@@ -48,10 +48,9 @@ const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ className }) => {
   const displayName = currentUser?.name?.trim() || 'User';
   const displayEmail = currentUser?.email || '';
   const initials = userDisplayInitials(displayName);
-  const triggerLabel =
-    unreadCount > 0
-      ? `User menu (${displayName}, ${unreadCount} unread notifications)`
-      : `User menu (${displayName})`;
+  const avatarLabel = resolvedAvatarUrl ? '' : ` ${initials}`;
+  const triggerLabel = `User menu (${displayName})${avatarLabel}` +
+    (unreadCount > 0 ? ` ${unreadCount} unread notifications` : '');
 
   return (
     <DropdownMenu modal={!isMobile} open={menuOpen} onOpenChange={setMenuOpen}>
@@ -72,7 +71,7 @@ const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ className }) => {
             <AvatarFallback className="bg-sidebar-primary text-[10px] text-sidebar-primary-foreground">
               {initials}
             </AvatarFallback>
-          </Avatar>
+          </Avatar>{' '}
           {unreadCount > 0 && (
             <Badge
               variant="destructive"
