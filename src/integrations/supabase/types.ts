@@ -3637,41 +3637,44 @@ export type Database = {
       }
       quickbooks_credentials: {
         Row: {
-          access_token: string
           access_token_expires_at: string
+          claimed_until: string | null
           created_at: string
           id: string
           organization_id: string
           realm_id: string
-          refresh_token: string
+          refresh_claim: string | null
           refresh_token_expires_at: string
           scopes: string
+          secret_id: string
           token_type: string
           updated_at: string
         }
         Insert: {
-          access_token: string
           access_token_expires_at: string
+          claimed_until?: string | null
           created_at?: string
           id?: string
           organization_id: string
           realm_id: string
-          refresh_token: string
+          refresh_claim?: string | null
           refresh_token_expires_at: string
           scopes?: string
+          secret_id: string
           token_type?: string
           updated_at?: string
         }
         Update: {
-          access_token?: string
           access_token_expires_at?: string
+          claimed_until?: string | null
           created_at?: string
           id?: string
           organization_id?: string
           realm_id?: string
-          refresh_token?: string
+          refresh_claim?: string | null
           refresh_token_expires_at?: string
           scopes?: string
+          secret_id?: string
           token_type?: string
           updated_at?: string
         }
@@ -5311,6 +5314,10 @@ export type Database = {
         Args: { required_role: string; team_uuid: string; user_uuid: string }
         Returns: boolean
       }
+      checkout_quickbooks_pair: {
+        Args: { p_id: string; p_org: string; p_realm: string; p_window: number }
+        Returns: Json
+      }
       claim_provisioned_memberships: {
         Args: { p_user_id: string }
         Returns: number
@@ -6509,6 +6516,15 @@ export type Database = {
         }[]
       }
       refresh_stripe_materialized_views: { Args: never; Returns: undefined }
+      release_quickbooks_claim: {
+        Args: {
+          p_claim: string
+          p_org: string
+          p_realm: string
+          p_reconnect: boolean
+        }
+        Returns: undefined
+      }
       release_reserved_slot: {
         Args: { invitation_id: string; org_id: string }
         Returns: undefined
@@ -6613,6 +6629,19 @@ export type Database = {
           raw_token: string
           token_hash: string
         }[]
+      }
+      save_quickbooks_pair: {
+        Args: {
+          p_access: string
+          p_access_until: string
+          p_claim: string
+          p_org: string
+          p_realm: string
+          p_refresh: string
+          p_refresh_until: string
+          p_scopes: string
+        }
+        Returns: boolean
       }
       select_google_workspace_members: {
         Args: {

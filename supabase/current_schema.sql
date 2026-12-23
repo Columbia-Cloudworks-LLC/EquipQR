@@ -2756,6 +2756,41 @@ $$;
 ALTER FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "team_uuid" "uuid", "required_role" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  c public.quickbooks_credentials%ROWTYPE;
+  pair jsonb;
+  claim uuid;
+BEGIN
+  SELECT * INTO c FROM public.quickbooks_credentials
+    WHERE id=p_id AND organization_id=p_org AND realm_id=p_realm FOR UPDATE;
+  IF NOT FOUND OR c.refresh_token_expires_at <= now() THEN
+    RETURN jsonb_build_object('state','reconnect');
+  END IF;
+  IF c.refresh_claim IS NOT NULL THEN
+    IF c.claimed_until > clock_timestamp() THEN RETURN jsonb_build_object('state','busy'); END IF;
+    UPDATE public.quickbooks_credentials SET access_token_expires_at=now(), refresh_token_expires_at=now() WHERE id=p_id;
+    RETURN jsonb_build_object('state','reconnect');
+  END IF;
+  SELECT s.decrypted_secret::jsonb INTO pair FROM vault.decrypted_secrets s WHERE s.id=c.secret_id;
+  IF pair->>'version' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'Unsupported credential version'; END IF;
+  IF c.access_token_expires_at > now() + make_interval(mins=>least(15,greatest(5,p_window))) THEN
+    RETURN jsonb_build_object('state','ready','access',pair->>'access','expires',c.access_token_expires_at);
+  END IF;
+  claim := gen_random_uuid();
+  UPDATE public.quickbooks_credentials SET refresh_claim=claim, claimed_until=clock_timestamp()+interval '2 minutes'
+  WHERE id=p_id;
+  RETURN jsonb_build_object('state','refresh','claim',claim,'refresh',pair->>'refresh');
+END;
+$$;
+
+
+ALTER FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -13401,6 +13436,20 @@ COMMENT ON FUNCTION "public"."refresh_stripe_materialized_views"() IS 'Refreshes
 
 
 
+CREATE OR REPLACE FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  UPDATE public.quickbooks_credentials SET refresh_claim=NULL, claimed_until=NULL,
+    access_token_expires_at=CASE WHEN p_reconnect THEN now() ELSE access_token_expires_at END,
+    refresh_token_expires_at=CASE WHEN p_reconnect THEN now() ELSE refresh_token_expires_at END
+  WHERE organization_id=p_org AND realm_id=p_realm AND refresh_claim=p_claim;
+$$;
+
+
+ALTER FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."release_reserved_slot"("org_id" "uuid", "invitation_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -14747,6 +14796,22 @@ $$;
 ALTER FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."retire_quickbooks_pair"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' OR OLD.secret_id IS DISTINCT FROM NEW.secret_id THEN
+    DELETE FROM vault.secrets WHERE id = OLD.secret_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."retire_quickbooks_pair"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -15037,6 +15102,38 @@ $$;
 
 
 ALTER FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  secret uuid;
+BEGIN
+  IF coalesce(length(p_access),0) NOT BETWEEN 1 AND 8192 OR coalesce(length(p_refresh),0) NOT BETWEEN 1 AND 8192
+    OR p_access_until IS NULL OR p_refresh_until IS NULL OR p_access_until <= now() OR p_refresh_until <= now() THEN
+    RAISE EXCEPTION 'Invalid QuickBooks response';
+  END IF;
+  IF p_claim IS NOT NULL THEN
+    PERFORM 1 FROM public.quickbooks_credentials WHERE organization_id=p_org AND realm_id=p_realm
+      AND refresh_claim=p_claim AND claimed_until > clock_timestamp() FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+  END IF;
+  secret := vault.create_secret(jsonb_build_object('version',1,'access',p_access,'refresh',p_refresh)::text);
+  INSERT INTO public.quickbooks_credentials AS c
+    (organization_id,realm_id,secret_id,access_token_expires_at,refresh_token_expires_at,scopes)
+  VALUES (p_org,p_realm,secret,p_access_until,p_refresh_until,coalesce(p_scopes,'com.intuit.quickbooks.accounting'))
+  ON CONFLICT (organization_id,realm_id) DO UPDATE SET
+    secret_id=excluded.secret_id, access_token_expires_at=excluded.access_token_expires_at,
+    refresh_token_expires_at=excluded.refresh_token_expires_at, scopes=coalesce(p_scopes,c.scopes),
+    refresh_claim=NULL, claimed_until=NULL;
+  RETURN true;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[] DEFAULT '{}'::"text"[]) RETURNS "jsonb"
@@ -18713,33 +18810,26 @@ CREATE TABLE IF NOT EXISTS "public"."quickbooks_credentials" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
     "realm_id" "text" NOT NULL,
-    "access_token" "text" NOT NULL,
-    "refresh_token" "text" NOT NULL,
     "access_token_expires_at" timestamp with time zone NOT NULL,
     "refresh_token_expires_at" timestamp with time zone NOT NULL,
     "scopes" "text" DEFAULT 'com.intuit.quickbooks.accounting'::"text" NOT NULL,
     "token_type" "text" DEFAULT 'bearer'::"text" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "secret_id" "uuid" NOT NULL,
+    "refresh_claim" "uuid",
+    "claimed_until" timestamp with time zone
 );
 
 
 ALTER TABLE "public"."quickbooks_credentials" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."quickbooks_credentials" IS 'Stores QuickBooks Online OAuth credentials per organization. Each org can connect to one or more QuickBooks companies (realms).';
+COMMENT ON TABLE "public"."quickbooks_credentials" IS 'QuickBooks connection metadata. One versioned Vault secret per organization and realm.';
 
 
 
 COMMENT ON COLUMN "public"."quickbooks_credentials"."realm_id" IS 'QuickBooks company ID (realmId) - identifies the QuickBooks company connected to this organization';
-
-
-
-COMMENT ON COLUMN "public"."quickbooks_credentials"."access_token" IS 'OAuth access token - valid for 60 minutes. Used for API requests.';
-
-
-
-COMMENT ON COLUMN "public"."quickbooks_credentials"."refresh_token" IS 'OAuth refresh token - valid for 100 days. Used to obtain new access tokens.';
 
 
 
@@ -19837,6 +19927,11 @@ ALTER TABLE ONLY "public"."quickbooks_credentials"
 
 ALTER TABLE ONLY "public"."quickbooks_credentials"
     ADD CONSTRAINT "quickbooks_credentials_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_credentials"
+    ADD CONSTRAINT "quickbooks_credentials_secret_id_key" UNIQUE ("secret_id");
 
 
 
@@ -21172,6 +21267,10 @@ CREATE OR REPLACE TRIGGER "pm_status_change_trigger" AFTER UPDATE ON "public"."p
 
 
 CREATE OR REPLACE TRIGGER "prevent_invoice_details_reassignment" BEFORE UPDATE ON "public"."work_order_invoice_details" FOR EACH ROW EXECUTE FUNCTION "public"."prevent_invoice_details_reassignment"();
+
+
+
+CREATE OR REPLACE TRIGGER "retire_quickbooks_pair" AFTER DELETE OR UPDATE OF "secret_id" ON "public"."quickbooks_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."retire_quickbooks_pair"();
 
 
 
@@ -23431,32 +23530,6 @@ CREATE POLICY "quick_forms_update_admin" ON "public"."quick_forms" FOR UPDATE US
 ALTER TABLE "public"."quickbooks_credentials" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quickbooks_credentials_delete_policy" ON "public"."quickbooks_credentials" FOR DELETE USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_insert_policy" ON "public"."quickbooks_credentials" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_select_policy" ON "public"."quickbooks_credentials" FOR SELECT USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
-CREATE POLICY "quickbooks_credentials_update_policy" ON "public"."quickbooks_credentials" FOR UPDATE USING ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text"))))) WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."organization_members" "om"
-  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."organization_id" = "quickbooks_credentials"."organization_id") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("om"."status" = 'active'::"text")))));
-
-
-
 ALTER TABLE "public"."quickbooks_export_logs" ENABLE ROW LEVEL SECURITY;
 
 
@@ -24630,6 +24703,11 @@ GRANT ALL ON FUNCTION "public"."check_team_role_secure"("user_uuid" "uuid", "tea
 
 
 
+REVOKE ALL ON FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."checkout_quickbooks_pair"("p_id" "uuid", "p_org" "uuid", "p_realm" "text", "p_window" integer) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."claim_provisioned_memberships"("p_user_id" "uuid") TO "service_role";
 
@@ -25605,6 +25683,11 @@ REVOKE ALL ON FUNCTION "public"."refresh_stripe_materialized_views"() FROM PUBLI
 
 
 
+REVOKE ALL ON FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."release_quickbooks_claim"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_reconnect" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."release_reserved_slot"("org_id" "uuid", "invitation_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."release_reserved_slot"("org_id" "uuid", "invitation_id" "uuid") TO "service_role";
 
@@ -25675,6 +25758,10 @@ GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template
 
 
 
+REVOKE ALL ON FUNCTION "public"."retire_quickbooks_pair"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "authenticated";
@@ -25708,6 +25795,11 @@ GRANT ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "
 REVOKE ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_quickbooks_pair"("p_org" "uuid", "p_realm" "text", "p_claim" "uuid", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
 
 
 
@@ -26333,8 +26425,6 @@ GRANT ALL ON TABLE "public"."quick_forms" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "service_role";
-GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "anon";
-GRANT ALL ON TABLE "public"."quickbooks_credentials" TO "authenticated";
 
 
 
