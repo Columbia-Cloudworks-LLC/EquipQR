@@ -113,7 +113,25 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
 
+  locked-dependencies:
+    name: Verify release dependency graph
+    if: github.event_name == 'push' || inputs.mode == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+      - run: bash dev/ci/install-locked.sh --ignore-scripts
+      - run: npm audit --audit-level=moderate
+
   production-release-readiness:
+    needs: locked-dependencies
     name: Migrate, verify schema, promote Vercel, deploy edge
     if: github.event_name == 'push' || inputs.mode == 'apply'
     runs-on: ubuntu-latest
