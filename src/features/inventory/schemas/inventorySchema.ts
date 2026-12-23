@@ -34,7 +34,7 @@ export const compatibilityRuleSchema = z.object({
     .transform(val => (typeof val === 'string' && val.trim() === '' ? null : val))
 });
 
-export const inventoryItemFormSchema = z.object({
+const inventoryFields = z.object({
   name: z.string()
     .min(1, 'Name is required')
     .max(255, 'Name must be less than 255 characters'),
@@ -94,23 +94,20 @@ export const inventoryItemFormSchema = z.object({
     .max(200, 'Group name must be less than 200 characters')
     .optional()
     .nullable()
-}).refine(
-  (data) => {
-    // If mode is 'existing', require a group ID
-    if (data.alternateGroupMode === 'existing') {
-      return !!data.alternateGroupId;
-    }
-    // If mode is 'new', require a group name
-    if (data.alternateGroupMode === 'new') {
-      return !!data.newAlternateGroupName && data.newAlternateGroupName.trim().length > 0;
-    }
-    return true;
-  },
-  {
-    message: 'Please select an existing group or provide a name for the new group',
-    path: ['alternateGroupId']
-  }
-);
+});
+
+function validGroup(data: Partial<z.input<typeof inventoryFields>>) {
+  if (data.alternateGroupMode === 'existing') return Boolean(data.alternateGroupId);
+  if (data.alternateGroupMode === 'new') return Boolean(data.newAlternateGroupName?.trim());
+  return true;
+}
+const groupError = {
+  message: 'Please select an existing group or provide a name for the new group',
+  path: ['alternateGroupId'],
+};
+
+export const inventoryItemFormSchema = inventoryFields.refine(validGroup, groupError);
+export const inventoryItemUpdateSchema = inventoryFields.partial().refine(validGroup, groupError);
 
 export type InventoryItemFormData = z.infer<typeof inventoryItemFormSchema>;
 

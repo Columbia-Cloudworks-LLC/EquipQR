@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { equipmentFormSchema, quickEquipmentSchema } from '@/features/equipment/types/equipment';
+import { inventoryItemFormSchema, inventoryItemUpdateSchema } from '@/features/inventory/schemas/inventorySchema';
+import { workOrderFormSchema } from '@/features/work-orders/schemas/workOrderSchema';
 import type { OfflineQueueItem, OfflineQueueItemType } from './offlineQueueService';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
@@ -20,20 +23,34 @@ const note = { content: text, hoursWorked: z.number().optional(), machineHours: 
 const charge = { costId: id, workOrderId: id, description: text, quantity: z.number().positive(),
   unitPriceCents: z.int().nonnegative(), submitted: z.boolean().optional() };
 const pm = { checklistData: z.array(record).optional(), templateId: id.nullish(), notes: text.nullish() };
+// Share field bounds while preserving optional fields in older serialized items.
+const order = workOrderFormSchema.shape;
+const equipmentDelta = z.object({
+  name: equipmentFormSchema.shape.name.optional(),
+  working_hours: equipmentFormSchema.shape.working_hours,
+  team_id: id.nullish(), default_pm_template_id: id.nullish(),
+  custom_attributes: equipmentFormSchema.shape.custom_attributes.nullish(),
+});
+// An offline equipment create can precede the part. Replay replaces this
+// temporary reference with the committed equipment UUID before writing.
+const equipmentLinks = z.array(z.union([z.uuid(), z.string().regex(/^offline-equip-[a-zA-Z0-9_-]{1,128}$/)]));
 const operations = {
-  work_order_create: z.object({ title: text, equipmentId: id, description: text.optional() }),
+  work_order_create: z.object({
+    title: order.title, equipmentId: id, description: order.description, priority: order.priority.optional(),
+    estimatedHours: order.estimatedHours, equipmentWorkingHours: order.equipmentWorkingHours,
+  }),
   work_order_status: z.object({ workOrderId: id, newStatus: z.enum([
     'submitted', 'accepted', 'assigned', 'in_progress', 'on_hold', 'completed', 'cancelled',
   ]), assigneeId: id.nullish() }),
   work_order_update: z.object({ workOrderId: id, data: z.strictObject({
-    title: text.optional(), description: text.optional(), priority: z.enum(['low','medium','high']).optional(),
-    dueDate: text.nullish(), dueDateHasTime: z.boolean().optional(), estimatedHours: z.number().nullish(),
+    title: order.title.optional(), description: order.description.optional(), priority: order.priority.optional(),
+    dueDate: text.nullish(), dueDateHasTime: z.boolean().optional(), estimatedHours: order.estimatedHours,
     hasPM: z.boolean().optional(),
   }), serverSnapshot: record.optional() }),
   work_order_note: z.object({ workOrderId: id, ...note }),
-  equipment_create: z.object({ name: text, team_id: id }),
-  equipment_create_full: z.object({ name: text }),
-  equipment_update: z.object({ equipmentId: id, data: record }),
+  equipment_create: quickEquipmentSchema,
+  equipment_create_full: equipmentDelta.required({ name: true }),
+  equipment_update: z.object({ equipmentId: id, data: equipmentDelta }),
   equipment_hours: z.object({ equipmentId: id, newHours: z.number().nonnegative() }),
   equipment_note: z.object({ equipmentId: id, ...note }),
   equipment_scan: z.object({ equipmentId: id, scanId: id, scannedAt: text }),
@@ -41,8 +58,8 @@ const operations = {
   pm_update: z.object({ ...pm, pmId: id, status: z.enum(['pending','in_progress','completed','cancelled']).optional() }),
   pm_delete: z.object({ pmId: id }),
   team_create: z.object({ team: z.object({ id, name: text }), creatorId: id }),
-  inventory_create: z.object({ itemId: id, formData: z.object({ name: text }) }),
-  inventory_update: z.object({ itemId: id, formData: record }),
+  inventory_create: z.object({ itemId: id, formData: inventoryItemFormSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.default([]) }) }),
+  inventory_update: z.object({ itemId: id, formData: inventoryItemUpdateSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.optional() }) }),
   inventory_delete: z.object({ itemId: id }),
   inventory_adjust: z.object({ itemId: id, delta: z.int().refine(n => n !== 0), reason: text,
     workOrderId: id.nullish(), requestId: id.optional(), lastMovementBeforeReplay: text.optional() }),

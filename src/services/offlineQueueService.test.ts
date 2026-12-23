@@ -303,7 +303,7 @@ describe('OfflineQueueService', () => {
     const svc = createService();
     fillToBudget(svc, i =>
       makeCreateInput({
-        payload: { title: `WO ${i}`, description: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
+        payload: { title: `WO ${i}`, description: 'Test', creationPhotoNote: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
       }),
     );
     const before = svc.getAll().map(i => i.id);
@@ -311,7 +311,7 @@ describe('OfflineQueueService', () => {
     expect(() =>
       svc.enqueue(
         makeCreateInput({
-          payload: { title: 'One more', description: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
+          payload: { title: 'One more', description: 'Test', creationPhotoNote: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
         }),
       ),
     ).toThrow(OfflineQueuePayloadError);
@@ -330,7 +330,7 @@ describe('OfflineQueueService', () => {
 
     const newItem = svc.enqueue(
       makeCreateInput({
-        payload: { title: 'One more', description: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
+        payload: { title: 'One more', description: 'Test', creationPhotoNote: 'word '.repeat(9000), equipmentId: 'equip-1', priority: 'high' },
       }),
     );
 

@@ -18,7 +18,7 @@ export function buildCreateWorkOrderData(
     priority: data.priority,
     dueDate: persistedDue.dueDate ?? undefined,
     dueDateHasTime: persistedDue.dueDateHasTime,
-    estimatedHours: data.estimatedHours || undefined,
+    estimatedHours: data.estimatedHours ?? undefined,
     equipmentWorkingHours: data.equipmentWorkingHours || undefined,
     hasPM: data.hasPM || false,
     pmTemplateId: data.pmTemplateId || undefined,

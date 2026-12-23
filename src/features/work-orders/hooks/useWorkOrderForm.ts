@@ -254,7 +254,7 @@ export const useWorkOrderForm = ({
           priority: initialValues.priority || 'medium',
           dueDate: initialValues.dueDate || undefined,
           dueDateHasTime: initialValues.dueDateHasTime ?? false,
-          estimatedHours: initialValues.estimatedHours || undefined,
+          estimatedHours: initialValues.estimatedHours ?? undefined,
           equipmentWorkingHours: undefined,
           quickBooksSyncReady: false,
           hasPM: initialValues.hasPM || false,

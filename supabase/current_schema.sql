@@ -17351,6 +17351,41 @@ $$;
 ALTER FUNCTION "public"."validate_invitation_for_account_creation"("p_invitation_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."validate_maintenance_values"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'equipment' THEN
+    IF NEW.working_hours < 0 OR NEW.working_hours >= 'Infinity'::numeric THEN
+      RAISE EXCEPTION 'Invalid equipment hours' USING ERRCODE='23514';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'inventory_items' THEN
+    IF NEW.default_unit_cost NOT BETWEEN 0 AND 999999.99 THEN
+      RAISE EXCEPTION 'Invalid unit cost' USING ERRCODE='23514';
+    END IF;
+  ELSE
+    IF NEW.estimated_hours NOT BETWEEN 0 AND 10000 OR NEW.equipment_working_hours_at_creation < 0
+       OR NEW.equipment_working_hours_at_creation >= 'Infinity'::numeric THEN
+      RAISE EXCEPTION 'Invalid work order hours' USING ERRCODE='23514';
+    END IF;
+    IF NEW.is_historical AND NEW.status='completed' AND
+       (NEW.completed_date IS NULL OR NOT isfinite(NEW.completed_date) OR
+        NEW.completed_date > statement_timestamp() + interval '24 hours') THEN
+      RAISE EXCEPTION 'Invalid historical completion date' USING ERRCODE='23514';
+    END IF;
+    IF NEW.is_historical AND (TG_OP='INSERT' OR NOT OLD.is_historical) THEN
+      NEW.quickbooks_sync_excluded := true;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."validate_maintenance_values"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."validate_operator_checkin_settings_org_refs"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public'
@@ -17403,6 +17438,35 @@ $$;
 
 
 ALTER FUNCTION "public"."validate_operator_checkin_submission_org_refs"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."validate_part_group_links"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE tenant uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'part_alternate_group_members' THEN
+    SELECT organization_id INTO tenant FROM public.part_alternate_groups WHERE id=NEW.group_id;
+    IF NEW.part_identifier_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.part_identifiers WHERE id=NEW.part_identifier_id AND organization_id=tenant
+    ) THEN
+      RAISE EXCEPTION 'Identifier must belong to the group organization' USING ERRCODE='23514';
+    END IF;
+  ELSE
+    tenant := NEW.organization_id;
+  END IF;
+  IF NEW.inventory_item_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.inventory_items WHERE id=NEW.inventory_item_id AND organization_id=tenant
+  ) THEN
+    RAISE EXCEPTION 'Part must belong to the group organization' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."validate_part_group_links"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."validate_work_order_assignee"() RETURNS "trigger"
@@ -19801,7 +19865,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_orders" (
     "created_by" "uuid" NOT NULL,
     "created_date" timestamp with time zone DEFAULT "now"() NOT NULL,
     "due_date" timestamp with time zone,
-    "estimated_hours" integer,
+    "estimated_hours" numeric,
     "completed_date" timestamp with time zone,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "acceptance_date" timestamp with time zone,
@@ -21635,6 +21699,14 @@ CREATE OR REPLACE TRIGGER "inventory_item_images_storage_trigger" AFTER INSERT O
 
 
 
+CREATE OR REPLACE TRIGGER "keep_group_organization" BEFORE UPDATE OF "organization_id" ON "public"."part_alternate_groups" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_identifier_organization" BEFORE UPDATE OF "organization_id" ON "public"."part_identifiers" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
 CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
 
 
@@ -21884,6 +21956,26 @@ CREATE OR REPLACE TRIGGER "update_work_order_invoice_details_updated_at" BEFORE 
 
 
 CREATE OR REPLACE TRIGGER "update_work_orders_updated_at" BEFORE UPDATE ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."update_updated_at_column"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_group_member" BEFORE INSERT OR UPDATE OF "group_id", "part_identifier_id", "inventory_item_id" ON "public"."part_alternate_group_members" FOR EACH ROW EXECUTE FUNCTION "public"."validate_part_group_links"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_identifier_item" BEFORE INSERT OR UPDATE OF "inventory_item_id" ON "public"."part_identifiers" FOR EACH ROW EXECUTE FUNCTION "public"."validate_part_group_links"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_meter_reading" BEFORE INSERT OR UPDATE OF "working_hours" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_order_values" BEFORE INSERT OR UPDATE OF "estimated_hours", "equipment_working_hours_at_creation", "is_historical", "status", "completed_date" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
+
+
+
+CREATE OR REPLACE TRIGGER "validate_unit_cost" BEFORE INSERT OR UPDATE OF "default_unit_cost" ON "public"."inventory_items" FOR EACH ROW EXECUTE FUNCTION "public"."validate_maintenance_values"();
 
 
 
@@ -26541,6 +26633,10 @@ GRANT ALL ON FUNCTION "public"."validate_invitation_for_account_creation"("p_inv
 
 
 
+REVOKE ALL ON FUNCTION "public"."validate_maintenance_values"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."validate_operator_checkin_settings_org_refs"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_operator_checkin_settings_org_refs"() TO "service_role";
 
@@ -26548,6 +26644,10 @@ GRANT ALL ON FUNCTION "public"."validate_operator_checkin_settings_org_refs"() T
 
 REVOKE ALL ON FUNCTION "public"."validate_operator_checkin_submission_org_refs"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_operator_checkin_submission_org_refs"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."validate_part_group_links"() FROM PUBLIC;
 
 
 
