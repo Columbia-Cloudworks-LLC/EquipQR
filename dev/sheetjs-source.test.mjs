@@ -3,6 +3,17 @@ import { expect, it } from 'vitest';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
+function isSheetJsSource(resolved) {
+  if (!resolved || !URL.canParse(resolved)) return false;
+  return new URL(resolved).hostname.replace(/\.$/, '') === 'cdn.sheetjs.com';
+}
+
+it('checks the resolved package host independently of the tarball path', () => {
+  expect(isSheetJsSource('https://CDN.SHEETJS.COM:443/build.tgz')).toBe(true);
+  expect(isSheetJsSource('https://registry.npmjs.org/cdn.sheetjs.com/build.tgz')).toBe(false);
+  expect(isSheetJsSource('file:local.tgz')).toBe(false);
+});
+
 it('keeps SheetJS out of the dependency graph and pins the same reviewed writer on both runtimes', () => {
   const manifest = JSON.parse(read('package.json'));
   const lock = JSON.parse(read('package-lock.json'));
@@ -10,7 +21,7 @@ it('keeps SheetJS out of the dependency graph and pins the same reviewed writer 
   const packages = Object.entries(lock.packages);
   expect(manifest.dependencies).not.toHaveProperty('xlsx');
   expect(packages.filter(([path, pkg]) =>
-    path.endsWith('/xlsx') || pkg.name === 'xlsx' || pkg.resolved?.includes('cdn.sheetjs.com/'),
+    path.endsWith('/xlsx') || pkg.name === 'xlsx' || isSheetJsSource(pkg.resolved),
   )).toEqual([]);
   expect(manifest.dependencies['write-excel-file']).toBe(version);
   const writers = packages.filter(([path, pkg]) =>
