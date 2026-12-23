@@ -749,10 +749,10 @@ export type Database = {
           },
           {
             foreignKeyName: "equipment_notes_equipment_id_fkey"
-            columns: ["equipment_id"]
+            columns: ["equipment_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "equipment"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "equipment_notes_last_modified_by_fkey"
@@ -1331,10 +1331,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "inventory_item_images_inventory_item_id_fkey"
-            columns: ["inventory_item_id"]
+            columns: ["inventory_item_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "inventory_items"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "inventory_item_images_organization_id_fkey"
@@ -1485,10 +1485,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "inventory_transactions_inventory_item_id_fkey"
-            columns: ["inventory_item_id"]
+            columns: ["inventory_item_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "inventory_items"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "inventory_transactions_organization_id_fkey"
@@ -3340,10 +3340,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "fk_pm_equipment"
-            columns: ["equipment_id"]
+            columns: ["equipment_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "equipment"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "fk_pm_organization"
@@ -3354,10 +3354,10 @@ export type Database = {
           },
           {
             foreignKeyName: "fk_pm_work_order"
-            columns: ["work_order_id"]
+            columns: ["work_order_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id"]
           },
           {
             foreignKeyName: "preventative_maintenance_template_id_fkey"

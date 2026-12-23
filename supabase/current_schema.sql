@@ -2545,6 +2545,64 @@ COMMENT ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_or
 
 
 
+CREATE OR REPLACE FUNCTION "public"."check_linked_organization"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  template uuid;
+  parent_org uuid;
+BEGIN
+  -- Keep the column-addressable FK joins used by shipped PostgREST clients.
+  IF TG_TABLE_NAME = 'work_orders' THEN
+    IF NOT EXISTS (SELECT FROM public.equipment e WHERE e.id = NEW.equipment_id
+                   AND e.organization_id = NEW.organization_id) THEN
+      RAISE EXCEPTION 'Equipment must belong to the work order organization' USING ERRCODE = '42501';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'work_order_equipment' THEN
+    IF NOT EXISTS (
+      SELECT FROM public.equipment e JOIN public.work_orders w USING (organization_id)
+      WHERE e.id = NEW.equipment_id AND w.id = NEW.work_order_id
+    ) THEN
+      RAISE EXCEPTION 'Linked equipment must belong to the work order organization' USING ERRCODE = '23514';
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('equipment', 'preventative_maintenance') THEN
+    IF TG_TABLE_NAME = 'equipment' THEN
+      IF NEW.team_id IS NOT NULL AND NOT EXISTS (
+        SELECT FROM public.teams t WHERE t.id = NEW.team_id AND t.organization_id = NEW.organization_id
+      ) THEN
+        RAISE EXCEPTION 'Team must belong to the equipment organization' USING ERRCODE = '23514';
+      END IF;
+      template := NEW.default_pm_template_id;
+    ELSE
+      template := NEW.template_id;
+    END IF;
+    IF template IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.pm_checklist_templates t WHERE t.id = template
+        AND (t.organization_id IS NULL OR t.organization_id = NEW.organization_id)
+    ) THEN
+      RAISE EXCEPTION 'Template must be shared or belong to this organization' USING ERRCODE = '23514';
+    END IF;
+  ELSIF NEW.inventory_item_id IS NOT NULL THEN
+    IF TG_TABLE_NAME = 'equipment_part_compatibility' THEN
+      SELECT e.organization_id INTO parent_org FROM public.equipment e WHERE e.id = NEW.equipment_id;
+    ELSE
+      SELECT w.organization_id INTO parent_org FROM public.work_orders w WHERE w.id = NEW.work_order_id;
+    END IF;
+    IF NOT EXISTS (
+      SELECT FROM public.inventory_items i WHERE i.id = NEW.inventory_item_id AND i.organization_id = parent_org
+    ) THEN
+      RAISE EXCEPTION 'Part must belong to the parent organization' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."check_linked_organization"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."check_member_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -9800,6 +9858,22 @@ $$;
 
 
 ALTER FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."keep_record_organization"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+BEGIN
+  IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+    RAISE EXCEPTION 'Organization cannot be changed on an existing record' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."keep_record_organization"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."latest_scans_for_equipment_ids"("p_organization_id" "uuid", "p_equipment_ids" "uuid"[]) RETURNS TABLE("equipment_id" "uuid", "location" "text", "scanned_at" timestamp with time zone)
@@ -20849,6 +20923,10 @@ CREATE INDEX "idx_workspace_merge_requested_for" ON "public"."workspace_personal
 
 
 
+CREATE UNIQUE INDEX "inventory_items_id_org_uidx" ON "public"."inventory_items" USING "btree" ("id", "organization_id");
+
+
+
 CREATE UNIQUE INDEX "organization_member_claims_unique_active" ON "public"."organization_member_claims" USING "btree" ("organization_id", "public"."normalize_email"("email")) WHERE ("status" = ANY (ARRAY['selected'::"text", 'claimed'::"text"]));
 
 
@@ -20941,6 +21019,30 @@ COMMENT ON TRIGGER "broadcast_notification_trigger" ON "public"."notifications" 
 
 
 
+CREATE OR REPLACE TRIGGER "check_equipment_organization" BEFORE INSERT OR UPDATE OF "work_order_id", "equipment_id" ON "public"."work_order_equipment" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_equipment_organization" BEFORE INSERT OR UPDATE OF "equipment_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_part_organization" BEFORE INSERT OR UPDATE OF "equipment_id", "inventory_item_id" ON "public"."equipment_part_compatibility" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_part_organization" BEFORE INSERT OR UPDATE OF "work_order_id", "inventory_item_id" ON "public"."work_order_costs" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_template_organization" BEFORE INSERT OR UPDATE OF "team_id", "default_pm_template_id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "check_template_organization" BEFORE INSERT OR UPDATE OF "template_id" ON "public"."preventative_maintenance" FOR EACH ROW EXECUTE FUNCTION "public"."check_linked_organization"();
+
+
+
 CREATE OR REPLACE TRIGGER "clear_provisioned_member_team_role" BEFORE UPDATE OF "team_id" ON "public"."organization_provisioned_members" FOR EACH ROW WHEN ((("new"."team_id" IS NULL) AND ("new"."team_role" IS NOT NULL))) EXECUTE FUNCTION "public"."clear_provisioned_member_team_role"();
 
 
@@ -21018,6 +21120,42 @@ CREATE OR REPLACE TRIGGER "handle_updated_at_work_order_notes" BEFORE UPDATE ON 
 
 
 CREATE OR REPLACE TRIGGER "inventory_item_images_storage_trigger" AFTER INSERT OR DELETE OR UPDATE ON "public"."inventory_item_images" FOR EACH ROW EXECUTE FUNCTION "public"."update_organization_storage"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."equipment_notes" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_item_images" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_items" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."inventory_transactions" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."pm_checklist_templates" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."preventative_maintenance" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
+
+
+
+CREATE OR REPLACE TRIGGER "keep_record_organization" BEFORE UPDATE OF "organization_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
 
 
 
@@ -21347,7 +21485,7 @@ ALTER TABLE ONLY "public"."equipment_notes"
 
 
 ALTER TABLE ONLY "public"."equipment_notes"
-    ADD CONSTRAINT "equipment_notes_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "equipment_notes_equipment_id_fkey" FOREIGN KEY ("equipment_id", "organization_id") REFERENCES "public"."equipment"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -21427,7 +21565,7 @@ ALTER TABLE ONLY "public"."external_customer_contacts"
 
 
 ALTER TABLE ONLY "public"."preventative_maintenance"
-    ADD CONSTRAINT "fk_pm_equipment" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "fk_pm_equipment" FOREIGN KEY ("equipment_id", "organization_id") REFERENCES "public"."equipment"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -21437,7 +21575,7 @@ ALTER TABLE ONLY "public"."preventative_maintenance"
 
 
 ALTER TABLE ONLY "public"."preventative_maintenance"
-    ADD CONSTRAINT "fk_pm_work_order" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "fk_pm_work_order" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -21472,7 +21610,7 @@ ALTER TABLE ONLY "public"."google_workspace_oauth_sessions"
 
 
 ALTER TABLE ONLY "public"."inventory_item_images"
-    ADD CONSTRAINT "inventory_item_images_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_items"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "inventory_item_images_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id", "organization_id") REFERENCES "public"."inventory_items"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -21497,7 +21635,7 @@ ALTER TABLE ONLY "public"."inventory_items"
 
 
 ALTER TABLE ONLY "public"."inventory_transactions"
-    ADD CONSTRAINT "inventory_transactions_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id") REFERENCES "public"."inventory_items"("id") ON DELETE CASCADE;
+    ADD CONSTRAINT "inventory_transactions_inventory_item_id_fkey" FOREIGN KEY ("inventory_item_id", "organization_id") REFERENCES "public"."inventory_items"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -23804,10 +23942,6 @@ ALTER TABLE "public"."workspace_personal_org_merge_requests" ENABLE ROW LEVEL SE
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
 
 
-
-
-
-
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."organization_members";
 
 
@@ -24452,6 +24586,10 @@ GRANT ALL ON FUNCTION "public"."check_email_exists_in_auth"("p_email" "text") TO
 REVOKE ALL ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_organization_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."check_export_rate_limit"("p_user_id" "uuid", "p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."check_linked_organization"() FROM PUBLIC;
 
 
 
@@ -25200,6 +25338,10 @@ GRANT ALL ON FUNCTION "public"."is_valid_work_order_assignee"("p_equipment_id" "
 
 REVOKE ALL ON FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_work_order_team_manager"("p_user_id" "uuid", "p_work_order_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."keep_record_organization"() FROM PUBLIC;
 
 
 
