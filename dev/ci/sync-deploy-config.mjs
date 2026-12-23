@@ -514,6 +514,20 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sitekey ?? '')) {
     throw new Error(`Set HCAPTCHA_SITEKEY to a live public hCaptcha site key in the ${target} GitHub environment.`);
   }
+  // A remote digest can match even when the secret is a copy of the public key.
+  // Keep this check local. Never include either credential in diagnostics.
+  if (shouldSyncEdge(target, vars)) {
+    const secret = edge.HCAPTCHA_SECRET_KEY;
+    if (
+      !secret ||
+      secret === vars.HCAPTCHA_SECRET_KEY ||
+      secret !== secret.trim() ||
+      secret.toLowerCase() === sitekey.toLowerCase() ||
+      /^0x0{40}$/i.test(secret) // hCaptcha's published test secret
+    ) {
+      throw new Error(`Set HCAPTCHA_SECRET_KEY to the live siteverify secret in ${target} GitHub environment secrets.`);
+    }
+  }
   const errors = missingEdge.map((name) => `Required ${target} secret ${name} is not set in GitHub.`);
 
   // Plan everything before writing anything.

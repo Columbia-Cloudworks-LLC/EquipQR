@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.7] - 2026-12-23
+
+### Fixed
+
+- Deployment checks now catch a public hCaptcha site key entered in the server secret field before it can interrupt form submissions.
+
 ## [3.42.6] - 2026-12-23
 
 ### Fixed
