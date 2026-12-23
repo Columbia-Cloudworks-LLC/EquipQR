@@ -21,10 +21,18 @@ async function check(engine) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     const errors = [];
     let googleHandoff = false;
+    const isCaptchaSdk = request => {
+      const url = new URL(request.url());
+      return request.resourceType() === 'script' && url.origin === 'https://js.hcaptcha.com'
+        && url.pathname === '/1/api.js';
+    };
     await context.routeWebSocket('**/*', socket => socket.close());
     await context.route('**/*', route => {
       const request = route.request();
       const url = new URL(request.url());
+      if (isCaptchaSdk(request)) {
+        return route.fulfill({ contentType: 'text/javascript', body: '/* hCaptcha fixture */' });
+      }
       if (request.isNavigationRequest() && url.pathname === '/auth/v1/authorize') {
         googleHandoff = url.searchParams.get('provider') === 'google'
           && url.searchParams.get('redirect_to') === origin + '/auth';
@@ -64,14 +72,29 @@ async function check(engine) {
 
     const button = name => page.getByRole('button', { name, exact: true });
     await page.goto(origin + '/');
-    await page.getByRole('button', { name: /^(Essential Only|Reject)$/ }).click();
+    const decline = page.getByRole('button', { name: /^(Essential Only|Reject)$/ });
+    await decline.click();
+    await decline.waitFor({ state: 'hidden' });
     await page.goto(origin + '/auth?tab=signin');
     await button('Login with Email & Password').click();
     await page.locator('#signin-email').waitFor();
     await button('Back to Google login').click();
     await button('Create an account').click();
-    await button('Sign up with email').click();
+    // CI supplies the vendor's test key. Require each form to request the SDK
+    // from a fresh document, with no real challenge or form submission.
+    const requireCaptcha = process.argv.includes('--require-hcaptcha');
+    await Promise.all([
+      requireCaptcha && page.waitForRequest(isCaptchaSdk),
+      button('Sign up with email').click(),
+    ]);
     await page.locator('#signup-email').waitFor();
+    if (requireCaptcha) {
+      await Promise.all([
+        page.waitForRequest(isCaptchaSdk),
+        page.goto(origin + '/privacy-request'),
+      ]);
+      console.log(engine.name(), 'requested hCaptcha for signup and privacy requests');
+    }
     await page.goto(origin + '/auth?tab=signin');
     await button('Login with Google').click();
     await page.getByText('OAuth handoff', { exact: true }).waitFor();
