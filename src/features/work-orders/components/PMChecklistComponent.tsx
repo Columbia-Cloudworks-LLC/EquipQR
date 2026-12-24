@@ -167,16 +167,11 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
 
   // Use ref to always have access to latest checklist state in callbacks
   const checklistRef = useRef(checklist);
-  const notesRef = useRef(notes);
 
   // Keep refs in sync with state
   useEffect(() => {
     checklistRef.current = checklist;
   }, [checklist]);
-
-  useEffect(() => {
-    notesRef.current = notes;
-  }, [notes]);
 
   // Browser storage for backup
   const storageKey = `pm-checklist-${pm.id}`;
@@ -187,27 +182,24 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
   });
 
   // Auto-save functionality
-  const handleAutoSave = useCallback(async () => {
-    if (readOnly) return;
-    
-    // Use refs to get the latest values
-    const currentChecklist = checklistRef.current;
-    const currentNotes = notesRef.current;
+  const handleAutoSave = useCallback(async (isCurrent: () => boolean) => {
+    if (readOnly || pm.status === 'completed' || pm.status === 'cancelled') return;
     
     try {
       setSaveStatus('saving');
       const result = await updatePMMutation.mutateAsync({
         pmId: pm.id,
         data: {
-          checklistData: currentChecklist,
-          notes: currentNotes,
-          status: pm.status === 'pending' ? 'in_progress' as const : pm.status as 'pending' | 'in_progress' | 'completed' | 'cancelled'
+          checklistData: checklist,
+          notes,
+          status: 'in_progress'
         },
         // Capture the server timestamp at edit time so the offline-sync
         // processor can detect a server-side change while we were offline.
         serverUpdatedAt: pm.updated_at,
       });
 
+      if (!isCurrent()) return;
       if (result) {
         setSaveStatus('saved');
         setLastSaved(new Date());
@@ -226,15 +218,17 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
         setSaveStatus('error');
       }
     } catch (error) {
-      setSaveStatus('error');
+      if (isCurrent()) setSaveStatus('error');
       logger.error('Auto-save failed', error);
+      throw error;
     }
-  }, [pm.id, pm.status, pm.updated_at, readOnly, clearStorage, updatePMMutation, onUpdate]);
+  }, [pm.id, pm.status, pm.updated_at, checklist, notes, readOnly, clearStorage, updatePMMutation, onUpdate]);
 
   const { triggerAutoSave, cancelAutoSave } = useAutoSave({
     onSave: handleAutoSave,
+    scopeKey: JSON.stringify([pm.id, pm.template_id]),
     selectionDelay: 3000,
-    enabled: !readOnly
+    enabled: !readOnly && pm.status !== 'completed' && pm.status !== 'cancelled'
   });
 
   // Reset initialization when PM record changes (different PM ID or template changed)
@@ -360,19 +354,15 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
 
   const saveChanges = useCallback(async () => {
     setIsUpdating(true);
-    cancelAutoSave(); // Cancel any pending auto-save
-    
-    // Use refs to get the latest values
-    const currentChecklist = checklistRef.current;
-    const currentNotes = notesRef.current;
+    await cancelAutoSave();
     
     try {
       setSaveStatus('saving');
       const updatedPM = await updatePMMutation.mutateAsync({
         pmId: pm.id,
         data: {
-          checklistData: currentChecklist,
-          notes: currentNotes,
+          checklistData: checklist,
+          notes,
           status: pm.status === 'pending' ? 'in_progress' as const : pm.status as 'pending' | 'in_progress' | 'completed' | 'cancelled'
         },
         serverUpdatedAt: pm.updated_at,
@@ -402,7 +392,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
     } finally {
       setIsUpdating(false);
     }
-  }, [pm.id, pm.status, pm.updated_at, cancelAutoSave, clearStorage, updatePMMutation, onUpdate]);
+  }, [pm.id, pm.status, pm.updated_at, checklist, notes, cancelAutoSave, clearStorage, updatePMMutation, onUpdate]);
 
   const completePM = async () => {
     const requiredItems = checklist.filter(item => item.required);
@@ -421,6 +411,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
 
     setIsUpdating(true);
     try {
+      await cancelAutoSave();
       const updatedPM = await updatePMMutation.mutateAsync({
         pmId: pm.id,
         data: {
@@ -432,6 +423,12 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
         },
         serverUpdatedAt: pm.updated_at,
       });
+
+      if (updatedPM !== undefined) {
+        setHasUnsavedChanges(false);
+        setSaveStatus('saved');
+        if (updatedPM) clearStorage();
+      }
 
       if (updatedPM === null) {
         // usePMData's onSuccess already fires the offline toast; no second toast here.
@@ -464,6 +461,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
         toast.error('Failed to complete PM');
       }
     } catch (error) {
+      setSaveStatus('error');
       logger.error('Error completing PM', error);
       toast.error('Failed to complete PM');
     } finally {
@@ -517,6 +515,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
   const handleSetAllToOK = useCallback(async () => {
     setIsSettingAllOK(true);
     try {
+      await cancelAutoSave();
       const updatedChecklist = checklist.map(item => ({
         ...item,
         condition: 1 as const // Set to "OK" while preserving notes and other properties
@@ -595,7 +594,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
     } finally {
       setIsSettingAllOK(false);
     }
-  }, [checklist, notes, pm, updatePMMutation, storageKey, queryClient, workOrder, equipment, organization?.id]);
+  }, [checklist, notes, pm, updatePMMutation, storageKey, queryClient, workOrder, equipment, organization?.id, cancelAutoSave]);
 
   const getStatusIcon = () => {
     switch (pm.status) {
@@ -862,7 +861,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
           sections={sections}
           checklist={checklist}
           openSections={openSections}
-          readOnly={!!readOnly}
+          readOnly={readOnly || isUpdating || isSettingAllOK}
           pmStatus={pm.status}
           toggleSection={toggleSection}
           getSectionProgress={getSectionProgress}
