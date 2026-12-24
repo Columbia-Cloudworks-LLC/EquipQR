@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
@@ -9,7 +9,7 @@ import type { useWorkTimer } from '@/features/work-orders/hooks/useWorkTimer';
 type WorkTimer = ReturnType<typeof useWorkTimer>;
 
 type UseWorkOrderDetailsMobileWorkflowParams = {
-  workOrder: WorkOrder | null | undefined;
+  workOrder: Pick<WorkOrder, 'id' | 'status' | 'updated_at'> | null | undefined;
   organizationId?: string;
   workTimer: WorkTimer;
 };
@@ -36,16 +36,20 @@ export function useWorkOrderDetailsMobileWorkflow({
   const mobileStatusMutation = useWorkOrderStatusUpdate();
   const fieldAcceptanceMutation = useWorkOrderAcceptance();
 
+  const action = useRef(0);
+  useLayoutEffect(() => () => { action.current++; }, [organizationId, workOrder?.id]);
+
   const updateMobileStatus = useCallback(
     (newStatus: WorkOrderStatus, onSuccess?: () => void) => {
       if (!workOrder) return;
+      const request = ++action.current;
       mobileStatusMutation.mutate(
         {
           workOrderId: workOrder.id,
           newStatus,
           serverUpdatedAt: workOrder.updated_at ?? undefined,
         },
-        { onSuccess },
+        { onSuccess: () => { if (request === action.current) onSuccess?.(); } },
       );
     },
     [mobileStatusMutation, workOrder],
@@ -61,17 +65,31 @@ export function useWorkOrderDetailsMobileWorkflow({
     updateMobileStatus('on_hold');
   }, [updateMobileStatus]);
 
+  // A toast can outlive the render that paused the clock. Undo needs both
+  // the paused timer and the latest server version of this same order.
+  const latest = useRef({ workTimer, updateMobileStatus, workOrder });
+  useLayoutEffect(() => {
+    latest.current = { workTimer, updateMobileStatus, workOrder };
+  }, [workTimer, updateMobileStatus, workOrder]);
+
   const pauseResumeMobileWorkOrder = useCallback(() => {
     if (!workOrder) return;
     const newStatus: WorkOrderStatus = workOrder.status === 'on_hold' ? 'in_progress' : 'on_hold';
     updateMobileStatus(newStatus, () => {
       if (newStatus === 'on_hold') {
-        workTimer.pause();
+        const pauseAction = action.current;
+        latest.current.workTimer.pause();
         toast('Work order paused', {
           action: {
             label: 'Undo',
             onClick: () => {
-              updateMobileStatus('in_progress', () => workTimer.start());
+              const current = latest.current;
+              if (action.current !== pauseAction || !current.workOrder) return;
+              // The mutation can finish before the status refetch, or queue offline.
+              const awaitingRefresh = current.workOrder.status === 'in_progress' &&
+                current.workOrder.updated_at === workOrder.updated_at;
+              if (current.workOrder.status !== 'on_hold' && !awaitingRefresh) return;
+              current.updateMobileStatus('in_progress', () => latest.current.workTimer.start());
             },
           },
           duration: 5000,
@@ -97,6 +115,7 @@ export function useWorkOrderDetailsMobileWorkflow({
 
   const completeMobileWorkOrder = useCallback(() => {
     if (!workOrder) return;
+    action.current++;
     const hoursWorked = Math.round((workTimer.elapsedSeconds / 3600) * 100) / 100;
     mobileStatusMutation.mutate(
       {

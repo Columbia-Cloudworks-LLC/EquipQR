@@ -51,6 +51,9 @@ export type CSVImportState = {
   selectedTeamId: string | null;
   importProgress: {
     processed: number;
+    created: number;
+    merged: number;
+    failed: number;
     total: number;
     isImporting: boolean;
     completed: boolean;

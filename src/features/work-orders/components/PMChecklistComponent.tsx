@@ -525,14 +525,6 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
       setChecklist(updatedChecklist);
       setIsManuallyUpdated(true);
       
-      // Update cache optimistically
-      const updatedPM = {
-        ...pm,
-        checklist_data: updatedChecklist as unknown as typeof pm.checklist_data,
-        notes: notes
-      };
-      
-      // Update query cache immediately with optimistic data
       // Require organization ID to be present; throw error if missing
       if (!organization?.id) {
         toast.error('Organization ID is required for updating PM checklist, but is missing.');
@@ -547,10 +539,6 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
         equipment?.id || pm.equipment_id,
         orgId
       );
-      queryClient.setQueryData(queryKey, updatedPM);
-      
-      // Save to database using mutation hook
-      
       const result = await updatePMMutation.mutateAsync({
         pmId: pm.id,
         data: {
@@ -561,8 +549,9 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
       });
 
       if (result === null) {
-        // Queued offline — keep optimistic state.
-        // usePMData's onSuccess fires the offline toast; no second toast here.
+        // Online saves publish the server response in usePMData. Only publish
+        // the local copy once the offline queue has accepted the change.
+        queryClient.setQueryData(queryKey, { ...pm, checklist_data: updatedChecklist, notes });
         setHasUnsavedChanges(false);
         localStorage.removeItem(storageKey);
         setShowSetAllOKDialog(false);

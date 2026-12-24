@@ -643,9 +643,19 @@ function queueSizeBytes(queue: OfflineQueueItem[]): number {
 }
 
 function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
-  const state = createCompactionState();
-  queue.forEach(item => compactQueueItem(item, state));
-  return buildCompactedQueue(state);
+  let state = createCompactionState();
+  const result: OfflineQueueItem[] = [];
+  for (const item of queue) {
+    if (item.status === 'pending') {
+      compactQueueItem(item, state);
+    } else {
+      // An in-flight or failed write owns its payload and retry history.
+      // Never fold later edits into it or move them ahead of it.
+      result.push(...buildCompactedQueue(state), item);
+      state = createCompactionState();
+    }
+  }
+  return result.concat(buildCompactedQueue(state));
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────

@@ -11,6 +11,15 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.9] - 2026-12-24
+
+### Fixed
+
+- Rejected checklist ratings stay out of saved records. New offline edits keep their own retry history, and saved data refreshes after sync.
+- Retrying a template save finishes scheduling the existing template. Interrupted CSV imports resume at the first unconfirmed batch while the wizard stays open.
+- Undoing a pause on mobile resumes the work timer. Late location results no longer replace a newer map pin or a cleared address.
+- Report exports stay pending during temporary failures. An older attempt can no longer undo a finished export or send a second notification.
+
 ## [3.42.8] - 2026-12-24
 
 ### Fixed
