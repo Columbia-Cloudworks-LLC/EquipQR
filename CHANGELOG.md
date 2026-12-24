@@ -11,6 +11,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.10] - 2026-12-24
+
+### Fixed
+
+- A successful update now clears the previous error. Late responses no longer replace a newer result or undo a reset.
+
 ## [3.42.9] - 2026-12-24
 
 ### Fixed
