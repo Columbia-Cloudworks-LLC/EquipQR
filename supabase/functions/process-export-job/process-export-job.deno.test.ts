@@ -50,26 +50,32 @@ function buildAdminStub(state: TableState): ExportJobAdminClient {
     }),
     from(table: string) {
       if (table === "export_request_log") {
+        // Apply PostgREST predicates at write time, including during races.
+        const matches: Array<[string, unknown]> = [];
+        let update: Record<string, unknown> | undefined;
+        const apply = () => {
+          const row = state.log;
+          if (!row || matches.some(([key, value]) => row[key] !== value)) {
+            return { data: null, error: null };
+          }
+          if (update) {
+            state.updates.push(update);
+            Object.assign(row, update);
+          }
+          return { data: { ...row }, error: null };
+        };
         return {
-          select() {
-            return {
-              eq() {
-                return {
-                  maybeSingle: () =>
-                    Promise.resolve({
-                      data: state.log ?? null,
-                      error: state.log ? null : { message: "not found" },
-                    }),
-                };
-              },
-            };
+          select() { return this; },
+          eq(key: string, value: unknown) {
+            matches.push([key, value]);
+            return this;
           },
           update(values: Record<string, unknown>) {
-            state.updates.push(values);
-            return {
-              eq: () => Promise.resolve({ error: null }),
-            };
+            update = values;
+            return this;
           },
+          maybeSingle: () => Promise.resolve(apply()),
+          then: (resolve: (result: ReturnType<typeof apply>) => unknown) => Promise.resolve(apply()).then(resolve),
         } as never;
       }
       if (table === "organization_members") {
@@ -179,6 +185,104 @@ Deno.test("processExportJobPayload happy path: processing → upload → complet
   assertEquals(state.notifications.length, 1);
   assertEquals(JSON.stringify(state.notifications).includes("result_storage_path"), false);
   assertEquals(state.updates.find(u => u.status === "completed")?.result_url, null);
+});
+
+const job = { export_log_id: "job-1", organization_id: "org-1", user_id: "user-1", report_type: "equipment" };
+
+function pendingJob() {
+  const state: TableState = {
+    updates: [],
+    notifications: [],
+    log: { ...job, id: job.export_log_id, status: "pending", request_payload: {} },
+  };
+  return { state, client: buildAdminStub(state) };
+}
+
+for (const late of ["success", "failure"]) {
+  Deno.test(`redelivery owns completion even after a late upload ${late}`, async () => {
+    const { state, client } = pendingJob();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<{ error: { message: string } | null }>();
+    let uploads = 0;
+    client.storage.from = () => ({
+      upload: () => {
+        if (++uploads > 1) return Promise.resolve({ error: null });
+        started.resolve();
+        return finish.promise;
+      },
+    });
+    const first = processExportJobPayload(client, job);
+    await started.promise;
+    // Expire the first delivery's lease without sleeping through the queue timeout.
+    const now = Date.now();
+    const clock = Date.now;
+    Date.now = () => now + 61_000;
+    try {
+      const retry = await processExportJobPayload(client, job);
+      assertEquals(retry.ok, true);
+    } finally {
+      Date.now = clock;
+    }
+    finish.resolve({ error: late === "failure" ? { message: "late upload failure" } : null });
+    await first;
+    assertEquals(state.log?.status, "completed");
+    assertEquals(state.log?.error_message, null);
+    assertEquals(state.updates.filter(u => u.status === "completed").length, 1);
+    assertEquals(state.notifications.length, 1);
+  });
+}
+
+Deno.test("a retry only reuses identical stored bytes and never overwrites a completed file", async () => {
+  for (const same of [true, false]) {
+    const { state, client } = pendingJob();
+    let existing: Blob | null = null;
+    client.storage.from = () => ({
+      upload: (_path, bytes, options) => {
+        assertEquals(options?.upsert, false);
+        existing = new Blob([same ? bytes.slice() : "different contents"]);
+        return Promise.resolve({ error: { message: "The resource already exists" } });
+      },
+      download: () => Promise.resolve({ data: existing, error: null }),
+    });
+    const result = await processExportJobPayload(client, job);
+    assertEquals(result.ok, same);
+    assertEquals(state.log?.status, same ? "completed" : "failed");
+    assertEquals(state.notifications.length, same ? 1 : 0);
+  }
+});
+
+Deno.test("only one concurrent delivery can claim a pending job", async () => {
+  const { state, client } = pendingJob();
+  await Promise.all([processExportJobPayload(client, job), processExportJobPayload(client, job)]);
+  assertEquals(state.updates.filter(u => u.status === "processing").length, 1);
+  assertEquals(state.notifications.length, 1);
+});
+
+Deno.test("a retryable timeout stays nonterminal until redelivery succeeds", async () => {
+  const { state, client } = pendingJob();
+  const storage = client.storage.from;
+  client.storage.from = () => ({ upload: () => Promise.resolve({ error: { message: "network timeout" } }) });
+  const first = await processExportJobPayload(client, job);
+  assertEquals(first.ok, false);
+  assertEquals(state.log?.status, "pending");
+  assertEquals(state.log?.completed_at, null);
+  assertEquals(state.log?.error_message, null);
+  client.storage.from = storage;
+  assertEquals((await processExportJobPayload(client, job)).ok, true);
+  assertEquals(state.log?.status, "completed");
+  assertEquals(state.notifications.length, 1);
+});
+
+Deno.test("an exhausted export stays failed on duplicate delivery", async () => {
+  const { state, client } = pendingJob();
+  const storage = client.storage.from;
+  client.storage.from = () => ({ upload: () => Promise.resolve({ error: { message: "network timeout" } }) });
+  await processExportJobPayload(client, { ...job, delivery_attempt: 5 });
+  assertEquals(state.log?.status, "failed");
+  client.storage.from = storage;
+  await processExportJobPayload(client, job);
+  assertEquals(state.log?.status, "failed");
+  assertEquals(state.notifications.length, 0);
 });
 
 Deno.test("processExportJobPayload rejects invalid payload", async () => {
@@ -334,18 +438,19 @@ for (const rpcAvailable of [true, false]) {
       user_id: "user-1",
       report_type: "work-orders",
     };
-    const state: TableState = {
+    const pending = (message: typeof job): TableState => ({
       updates: [],
       notifications: [],
       orgMemberRole: null,
       log: {
-        ...job,
-        id: job.export_log_id,
+        ...message,
+        id: message.export_log_id,
         status: "pending",
         request_payload: { columns: ["title"], accessibleTeamIds: ["team-1"] },
       },
       workOrderRows: [{ id: "private", title: "Archived" }],
-    };
+    });
+    const state = pending(job);
     const client = buildAdminStub(state);
     const calls: unknown[] = [];
     client.rpc = undefined;
@@ -361,11 +466,19 @@ for (const rpcAvailable of [true, false]) {
     if (rpcAvailable) {
       assertEquals(calls, [["export_work_orders_csv_rows", "queued-job", ["team-1"]]]);
       assertEquals(result.rowCount, 0);
-      client.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
-      state.uploaded = undefined;
-      assertEquals((await processExportJobPayload(client, job)).ok, false);
+      // A completed job is idempotent. Exercise denial on an independent
+      // pending request so the worker actually runs its permission checks.
+      const deniedJob = { ...job, export_log_id: "denied-job" };
+      const deniedState = pending(deniedJob);
+      const denied = buildAdminStub(deniedState);
+      denied.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
+      assertEquals((await processExportJobPayload(denied, deniedJob)).ok, false);
+      assertEquals(deniedState.uploaded, undefined);
+      assertEquals(deniedState.notifications, []);
+    } else {
+      assertEquals(state.uploaded, undefined);
+      assertEquals(state.notifications, []);
     }
-    assertEquals(state.uploaded, undefined);
   });
 }
 

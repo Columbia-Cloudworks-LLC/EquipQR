@@ -24,6 +24,17 @@ interface ImportCsvWizardProps {
   onSuccess?: () => void;
 }
 
+const emptyProgress: CSVImportState['importProgress'] = {
+  processed: 0,
+  created: 0,
+  merged: 0,
+  failed: 0,
+  total: 0,
+  isImporting: false,
+  completed: false,
+  errors: [],
+};
+
 const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   open,
   onClose,
@@ -48,13 +59,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
     mappings: [],
     selectedTeamId: null,
     approval: null,
-    importProgress: {
-      processed: 0,
-      total: 0,
-      isImporting: false,
-      completed: false,
-      errors: []
-    },
+    importProgress: emptyProgress,
     importId: generateImportId()
   });
 
@@ -70,13 +75,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       mappings: [],
       selectedTeamId: null,
       approval: null,
-      importProgress: {
-        processed: 0,
-        total: 0,
-        isImporting: false,
-        completed: false,
-        errors: []
-      },
+      importProgress: emptyProgress,
       importId: generateImportId()
     });
   }, []);
@@ -97,15 +96,15 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       return;
     }
     
-    // If import was completed successfully, invalidate equipment queries to refresh the list
-    if (state.importProgress.completed) {
+    // Closing after a partial import must also refresh rows already written.
+    if (state.importProgress.processed > 0) {
       queryClient.invalidateQueries({ queryKey: ['equipment', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['equipment-optimized', organizationId] });
     }
     
     resetState();
     onClose();
-  }, [state.importProgress.isImporting, state.importProgress.completed, resetState, onClose, toast, queryClient, organizationId]);
+  }, [state.importProgress.isImporting, state.importProgress.processed, resetState, onClose, toast, queryClient, organizationId]);
 
   const editMapping = (changes: Partial<Pick<CSVImportState, 'mappings' | 'selectedTeamId'>>, step: 1 | 2 = 2) => {
     revision.current++;
@@ -252,76 +251,46 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
     const { snapshot, result } = state.approval;
     if (snapshot.organizationId !== organizationId || result.validCount === 0) return;
 
-    setState(prev => ({
-      ...prev,
-      importProgress: {
-        ...prev.importProgress,
-        isImporting: true,
-        processed: 0,
-        total: snapshot.rows.length
-      }
-    }));
-
+    // The server reserves consecutive indices for this approved import ID.
+    // Only advance after a response confirms the entire batch.
     const chunkSize = 500;
-    const chunks: Array<typeof snapshot.rows> = [];
-
-    for (let i = 0; i < snapshot.rows.length; i += chunkSize) {
-      chunks.push(snapshot.rows.slice(i, i + chunkSize));
-    }
-
-    let totalCreated = 0;
-    let totalMerged = 0;
-    let totalFailed = 0;
-    const allErrors: Array<{ row: number; reason: string }> = [];
+    let progress = { ...state.importProgress, isImporting: true, total: snapshot.rows.length };
+    setState(prev => ({ ...prev, importProgress: progress }));
 
     try {
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        
-        const { data: chunkResult, error } = await supabase.functions.invoke('import-equipment-csv', {
-          body: {
-            ...snapshot,
-            dryRun: false,
-            rows: chunk,
-            chunkIndex: i
-          }
+      while (progress.processed < snapshot.rows.length) {
+        const offset = progress.processed;
+        const chunk = snapshot.rows.slice(offset, offset + chunkSize);
+        const { data, error } = await supabase.functions.invoke<{
+          created: number;
+          merged: number;
+          failed: number;
+          failures: Array<{ row: number; reason: string }>;
+        }>('import-equipment-csv', {
+          body: { ...snapshot, dryRun: false, rows: chunk, chunkIndex: offset / chunkSize },
         });
+        if (error || !data) throw error ?? new Error('Missing import response');
 
-        if (error) {
-          throw new Error(`Chunk ${i + 1} failed: ${error.message}`);
-        }
-        
-        totalCreated += chunkResult.created;
-        totalMerged += chunkResult.merged;
-        totalFailed += chunkResult.failed;
-        allErrors.push(...chunkResult.failures.map(f => ({ 
-          row: f.row + (i * chunkSize), 
-          reason: f.reason 
-        })));
-
-        setState(prev => ({
-          ...prev,
-          importProgress: {
-            ...prev.importProgress,
-            processed: (i + 1) * chunkSize
-          }
-        }));
+        const confirmed = {
+          ...progress,
+          processed: offset + chunk.length,
+          created: progress.created + data.created,
+          merged: progress.merged + data.merged,
+          failed: progress.failed + data.failed,
+          errors: progress.errors.concat(data.failures.map(f => ({ row: f.row + offset, reason: f.reason }))),
+        };
+        progress = confirmed;
+        setState(prev => ({ ...prev, importProgress: confirmed }));
       }
 
       setState(prev => ({
         ...prev,
-        importProgress: {
-          processed: snapshot.rows.length,
-          total: snapshot.rows.length,
-          isImporting: false,
-          completed: true,
-          errors: allErrors
-        }
+        importProgress: { ...progress, isImporting: false, completed: true },
       }));
 
       toast({
         title: "Import completed",
-        description: `Created: ${totalCreated}, Merged: ${totalMerged}, Failed: ${totalFailed}`,
+        description: `Created: ${progress.created}, Merged: ${progress.merged}, Failed: ${progress.failed}`,
       });
 
     } catch (error) {
@@ -336,7 +305,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       
       toast({
         title: "Import failed",
-        description: "The import process encountered an error. Please try again.",
+        description: `Could not confirm the batch starting at row ${progress.processed + 1}. Retry here. If the problem persists, check the equipment list before starting a new import.`,
         variant: "destructive"
       });
     }

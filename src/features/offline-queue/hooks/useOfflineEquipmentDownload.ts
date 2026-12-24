@@ -168,7 +168,9 @@ export function requestOfflineDataRefresh(userId: string, organizationId: string
   } catch {
     // Without storage there is no marker to clear; the download runs anyway.
   }
-  window.dispatchEvent(new Event(OFFLINE_DATA_REFRESH_EVENT));
+  window.dispatchEvent(new window.CustomEvent(OFFLINE_DATA_REFRESH_EVENT, {
+    detail: { userId, organizationId },
+  }));
 }
 
 function downloadedRecently(key: string): boolean {
@@ -270,12 +272,11 @@ export function useOfflineEquipmentDownload(
   const teamIdsKey = options.userTeamIds ? options.userTeamIds.join(',') : null;
   const [retry, setRetry] = useState(0);
   const [refreshCheck, setRefreshCheck] = useState(0);
-  // Whose data is on screen now, and whose download is in flight. A download
-  // is only abandoned when the user or organization changes: a dropped
-  // signal or a session refresh part-way through must not throw away what a
-  // slow connection has already fetched.
+  // Signal drops and session refreshes preserve progress. An explicit
+  // post-sync invalidation supersedes even a download for the same scope.
+  const revision = useRef(0);
   const wantedRef = useRef<string | null>(null);
-  const runningRef = useRef<string | null>(null);
+  const runningRef = useRef<{ key: string } | null>(null);
   const ownerRef = useRef<string | null>(null);
 
   useEffect(
@@ -288,18 +289,26 @@ export function useOfflineEquipmentDownload(
   // Nothing else re-runs the download while the app simply stays open, so
   // look again on a timer and whenever the app comes back to the foreground.
   useEffect(() => {
-    if (!enabled || !userId || !organizationId) return;
+    if (!userId || !organizationId) return;
     const check = () => setRefreshCheck((count) => count + 1);
+    const invalidate = (event: Event) => {
+      if (!(event instanceof window.CustomEvent) ||
+          event.detail?.userId !== userId || event.detail?.organizationId !== organizationId) return;
+      revision.current += 1;
+      check();
+    };
     const onVisible = () => {
       if (document.visibilityState === 'visible') check();
     };
+    // A download may still be settling while the connection is down.
+    window.addEventListener(OFFLINE_DATA_REFRESH_EVENT, invalidate);
+    if (!enabled) return () => window.removeEventListener(OFFLINE_DATA_REFRESH_EVENT, invalidate);
     const interval = setInterval(check, REFRESH_CHECK_INTERVAL_MS);
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener(OFFLINE_DATA_REFRESH_EVENT, check);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener(OFFLINE_DATA_REFRESH_EVENT, check);
+      window.removeEventListener(OFFLINE_DATA_REFRESH_EVENT, invalidate);
     };
   }, [enabled, userId, organizationId]);
 
@@ -325,12 +334,15 @@ export function useOfflineEquipmentDownload(
       teamAccessQueryScope(isOrgAdmin, userTeamIds),
     );
     wantedRef.current = storageKey;
-    if (!isOnline || downloadedRecently(storageKey) || runningRef.current === storageKey) return;
+    if (!isOnline || downloadedRecently(storageKey) || runningRef.current?.key === storageKey) return;
 
-    const isStillWanted = () => wantedRef.current === storageKey;
+    const startedAtRevision = revision.current;
+    const attempt = { key: storageKey };
+    const isStillWanted = () => runningRef.current === attempt &&
+      wantedRef.current === storageKey && revision.current === startedAtRevision;
     const scope = { userTeamIds, isOrgAdmin };
     const timer = setTimeout(() => {
-      runningRef.current = storageKey;
+      runningRef.current = attempt;
       Promise.all([
         downloadEquipmentForOffline(queryClient, organizationId, scope, isStillWanted),
         downloadWorkOrdersForOffline(queryClient, organizationId, userId, scope, isStillWanted),
@@ -352,7 +364,11 @@ export function useOfflineEquipmentDownload(
         })
         .catch((error) => logger.error('Failed to save data for offline use', error))
         .finally(() => {
-          if (runningRef.current === storageKey) runningRef.current = null;
+          if (runningRef.current !== attempt) return;
+          runningRef.current = null;
+          if (wantedRef.current === storageKey && revision.current !== startedAtRevision) {
+            setRefreshCheck(count => count + 1);
+          }
         });
     }, DOWNLOAD_START_DELAY_MS);
 

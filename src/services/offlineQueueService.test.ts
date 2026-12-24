@@ -589,6 +589,26 @@ describe('OfflineQueueService', () => {
 
     // ── pm_update compaction ─────────────────────────────────────────────
 
+    it.each(['failed', 'processing'] as const)('keeps a new edit separate from a %s PM write', (status) => {
+      const svc = createService();
+      const enqueue = (notes: string) => svc.enqueue({
+        type: 'pm_update',
+        payload: { pmId: 'pm-1', notes, checklistData: [makeChecklistItem()], status: 'in_progress' },
+        organizationId: ORG_ID,
+        userId: USER_ID,
+      });
+      const old = enqueue('Old');
+      svc.updateRetry(old.id, 4, 'Timeout');
+      svc.updateStatus(old.id, 'processing');
+      if (status === 'failed') svc.updateStatus(old.id, 'failed', 'Rejected');
+      const next = enqueue('Correction');
+      svc.compact();
+      expect(svc.getAll()).toMatchObject([
+        { id: old.id, status, payload: { notes: 'Old' } },
+        { id: next.id, status: 'pending', retryCount: 0, payload: { notes: 'Correction' } },
+      ]);
+    });
+
     it('merges multiple pm_update items for the same pmId', () => {
       const svc = createService();
       svc.enqueue({

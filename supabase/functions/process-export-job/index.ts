@@ -32,6 +32,16 @@ import {
 } from "../_shared/reports/types.ts";
 
 const FUNCTION_NAME = "process-export-job";
+const EXPORT_LEASE_MS = 60_000; // pgmq visibility timeout in queue-worker
+const MAX_EXPORT_ATTEMPTS = 5;
+
+type ExportResult =
+  | { ok: true; rowCount: number; error?: never }
+  | { ok: false; error: string; retry?: boolean; rowCount?: never };
+
+function retryLater(error: string): ExportResult {
+  return { ok: false, retry: true, error };
+}
 
 type ExportQueryError = { message: string } | null;
 
@@ -72,6 +82,7 @@ export type ExportJobAdminClient = {
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
   storage: {
     from: (bucket: string) => {
+      download?: (path: string) => Promise<{ data: Blob | null; error: ExportQueryError }>;
       upload: (
         path: string,
         bytes: Uint8Array,
@@ -141,7 +152,7 @@ function asStringArray(value: unknown, fallback: string[]): string[] {
 export async function processExportJobPayload(
   adminClient: ExportJobAdminClient,
   payload: Record<string, unknown>,
-): Promise<{ ok: boolean; error?: string; rowCount?: number }> {
+): Promise<ExportResult> {
   const message = parseExportJobMessage(payload);
   if (!message) {
     return { ok: false, error: "Invalid export job payload" };
@@ -153,13 +164,12 @@ export async function processExportJobPayload(
 
   const { data: logRow, error: logError } = await adminClient
     .from("export_request_log")
-    .select("id, status, request_payload, organization_id, user_id, report_type")
+    .select("id, status, started_at, request_payload, organization_id, user_id, report_type")
     .eq("id", message.export_log_id)
     .maybeSingle();
 
-  if (logError || !logRow) {
-    return { ok: false, error: logError?.message ?? "Export log not found" };
-  }
+  if (logError) return retryLater(logError.message);
+  if (!logRow) return { ok: false, error: "Export log not found" };
 
   // Defense-in-depth: queue message must match the authoritative log row.
   if (
@@ -178,33 +188,84 @@ export async function processExportJobPayload(
     return { ok: true, rowCount: 0 };
   }
 
-  await adminClient
-    .from("export_request_log")
+  if (logRow.status !== "processing" && logRow.status !== "pending") {
+    return { ok: false, error: "Export is no longer pending" };
+  }
+
+  // Claim the exact state we read. A redelivery can take over an expired
+  // lease, but only that lease may publish a result or record a failure.
+  const now = Date.now();
+  if (logRow.status === "processing" && typeof logRow.started_at === "string" &&
+      now - Date.parse(logRow.started_at) < EXPORT_LEASE_MS) {
+    return retryLater("Export is still processing");
+  }
+  let claim = adminClient.from("export_request_log")
     .update({
       status: "processing",
-      started_at: new Date().toISOString(),
+      started_at: new Date(now).toISOString(),
+      completed_at: null,
       error_message: null,
     })
-    .eq("id", message.export_log_id);
+    .eq("id", message.export_log_id)
+    .eq("organization_id", message.organization_id)
+    .eq("status", logRow.status);
+  if (logRow.status === "processing") claim = claim.eq("started_at", logRow.started_at);
+  const { data: lease, error: claimError } = await claim.select("started_at").maybeSingle();
+  if (claimError || typeof lease?.started_at !== "string") {
+    return retryLater(claimError?.message ?? "Export claimed by another worker");
+  }
+  const startedAt = lease.started_at;
 
   const requestPayload = (logRow.request_payload ?? {}) as Record<string, unknown>;
   const filters = (requestPayload.filters ?? {}) as Record<string, unknown>;
   const dateRange = (filters.dateRange ?? {}) as { from?: string; to?: string };
 
   try {
-    const result = await runExportAndStore(adminClient, message, requestPayload, filters, dateRange);
-    return result;
+    return await runExportAndStore(adminClient, message, requestPayload, filters, dateRange, startedAt);
   } catch (err) {
     const messageText = err instanceof Error ? err.message : String(err);
-    await adminClient
-      .from("export_request_log")
-      .update({
-        status: "failed",
-        completed_at: new Date().toISOString(),
-        error_message: messageText,
-      })
-      .eq("id", message.export_log_id);
-    return { ok: false, error: messageText };
+    const attempt = typeof payload.delivery_attempt === "number" ? payload.delivery_attempt : 1;
+    const retry = attempt < MAX_EXPORT_ATTEMPTS &&
+      /timeout|timed out|network|fetch failed|ECONNRESET|temporarily unavailable/i.test(messageText);
+    const { data, error } = await finishAttempt(adminClient, message, startedAt, retry
+      ? { status: "pending", started_at: null, completed_at: null, error_message: null }
+      : { status: "failed", completed_at: new Date().toISOString(), error_message: messageText });
+    if (error || !data) return retryLater(error?.message ?? "Export lease changed");
+    return { ok: false, retry, error: messageText };
+  }
+}
+
+function finishAttempt(
+  client: ExportJobAdminClient,
+  message: ExportJobMessage,
+  startedAt: string,
+  values: Record<string, unknown>,
+) {
+  return client.from("export_request_log").update(values)
+    .eq("id", message.export_log_id)
+    .eq("organization_id", message.organization_id)
+    .eq("status", "processing")
+    .eq("started_at", startedAt)
+    .select("id")
+    .maybeSingle();
+}
+
+async function storeCsv(client: ExportJobAdminClient, path: string, bytes: Uint8Array) {
+  // Downloads are authorized for one fixed path per job. Never overwrite
+  // that path from a stale upload. A retry after an uncertain upload may
+  // reuse the object only if it matches the newly authorized CSV exactly.
+  const bucket = client.storage.from(EXPORT_RESULTS_BUCKET);
+  const { error } = await bucket.upload(path, bytes, {
+    contentType: "text/csv; charset=utf-8",
+    upsert: false,
+  });
+  if (!error) return;
+  if (!bucket.download || !/already exists|duplicate/i.test(error.message)) throw new Error(error.message);
+  const existing = await bucket.download(path);
+  if (existing.error || !existing.data) throw new Error(existing.error?.message ?? "Could not read export");
+  const saved = new Uint8Array(await existing.data.arrayBuffer());
+  if (saved.length !== bytes.length || !bytes.every((byte, index) => byte === saved[index])) {
+    throw new Error("Stored export differs from current report");
   }
 }
 
@@ -214,7 +275,8 @@ async function runExportAndStore(
   requestPayload: Record<string, unknown>,
   filters: Record<string, unknown>,
   dateRange: { from?: string; to?: string },
-): Promise<{ ok: boolean; error?: string; rowCount?: number }> {
+  startedAt: string,
+): Promise<ExportResult> {
   const defaultColumns = message.report_type === "equipment"
     ? ["name", "manufacturer", "model", "serial_number", "status", "location", "team_name"]
     : ["title", "status", "priority", "assignee_name", "team_name", "equipment_name", "created_date"];
@@ -238,7 +300,8 @@ async function runExportAndStore(
     const permission = await adminClient.rpc?.("authorized_export_path", {
       p_job_id: message.export_log_id, p_user_id: message.user_id, p_download: false,
     });
-    if (!permission?.data || permission.error) throw new Error("Export permission no longer active");
+    if (permission?.error) throw new Error("Export permission check temporarily unavailable");
+    if (!permission?.data) throw new Error("Export permission no longer active");
   }
   await checkScope();
   const rows = await fetchReportRows(asReportDataClient(adminClient), {
@@ -264,33 +327,18 @@ async function runExportAndStore(
     message.export_log_id,
   );
 
-  const csvBytes = new TextEncoder().encode(built.csvContent);
-  const { error: uploadError } = await adminClient.storage
-    .from(EXPORT_RESULTS_BUCKET)
-    .upload(storagePath, csvBytes, {
-      contentType: "text/csv; charset=utf-8",
-      upsert: true,
-    });
-
-  if (uploadError) {
-    throw new Error(uploadError.message);
-  }
-
+  await storeCsv(adminClient, storagePath, new TextEncoder().encode(built.csvContent));
   await checkScope();
 
-  const { error: completedError } = await adminClient
-    .from("export_request_log")
-    .update({
-      status: "completed",
-      row_count: built.rowCount,
-      completed_at: new Date().toISOString(),
-      result_storage_path: storagePath,
-      result_url: null,
-      error_message: null,
-    })
-    .eq("id", message.export_log_id);
-
-  if (completedError) throw new Error("Could not confirm export completion");
+  const { data: completed, error: completedError } = await finishAttempt(adminClient, message, startedAt, {
+    status: "completed",
+    row_count: built.rowCount,
+    completed_at: new Date().toISOString(),
+    result_storage_path: storagePath,
+    result_url: null,
+    error_message: null,
+  });
+  if (completedError || !completed) return retryLater(completedError?.message ?? "Export lease changed");
 
   try {
     await adminClient.from("notifications").insert({
@@ -342,9 +390,7 @@ if (import.meta.main) {
 
     const result = await processExportJobPayload(adminClient, body);
     if (!result.ok) {
-      // Permanent logical failures are ACKed by queue-worker (permanent: true).
-      // Transient infrastructure errors should return non-2xx so the message retries.
-      const permanent = !/timeout|network|fetch failed|ECONNRESET/i.test(result.error ?? "");
+      const permanent = !result.retry;
       return createJsonResponse(
         { success: false, permanent, error: result.error },
         permanent ? 200 : 500,

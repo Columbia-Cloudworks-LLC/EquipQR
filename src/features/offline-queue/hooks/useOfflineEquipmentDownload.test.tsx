@@ -1,3 +1,4 @@
+import { deferred } from '@vitest-harness/utils/deferred';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
@@ -232,6 +233,30 @@ describe('offline equipment download', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(mockGetAllFullRecords).toHaveBeenCalledTimes(2);
     expect(mockDownloadTeams).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])('coalesces invalidations during a pre-sync download (enabled %s)', async enabled => {
+    const { wrapper } = setup();
+    const old = deferred<{ success: boolean; data: typeof records }>();
+    mockGetAllFullRecords.mockReturnValueOnce(old.promise);
+    const scope = { isOrgAdmin: true };
+    const { rerender } = renderHook(
+      (active: boolean) => useOfflineEquipmentDownload('user-1', ORG_ID, { ...scope, enabled: active }),
+      { wrapper, initialProps: true },
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    rerender(enabled);
+    expect(mockGetAllFullRecords).toHaveBeenCalledTimes(1);
+    act(() => {
+      requestOfflineDataRefresh('user-1', ORG_ID);
+      requestOfflineDataRefresh('user-1', ORG_ID);
+    });
+    await act(async () => { old.resolve({ success: true, data: records }); });
+    expect(readLastOfflineDownload('user-1', ORG_ID, scope)).toBeNull();
+    rerender(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(mockGetAllFullRecords).toHaveBeenCalledTimes(2);
+    expect(readLastOfflineDownload('user-1', ORG_ID, scope)).not.toBeNull();
   });
 
   it('downloads work orders and inventory too, with the same access scope', async () => {
