@@ -228,7 +228,12 @@ export async function runDrainLoopForQueue(
           });
           continue;
         }
-        const invokeResult = await client.invoke(queueName, payload);
+        // The export worker must make the same retry decision for the log
+        // row and the queue response. Only trust the queue's read count.
+        const invokeResult = await client.invoke(
+          queueName,
+          queueName === EXPORTS_QUEUE_NAME ? { ...payload, delivery_attempt: msg.read_ct } : payload,
+        );
 
         if (invokeResult.error && !invokeResult.permanentFailure) {
           failed += 1;

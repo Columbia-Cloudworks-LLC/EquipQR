@@ -228,12 +228,18 @@ export const CSVPreviewStep: React.FC<CSVPreviewStepProps> = ({
         </Card>
       )}
 
+      {!importProgress.isImporting && importProgress.processed > 0 && (
+        <p role="status">
+          {importProgress.processed} rows processed. Start Import will resume with the next batch.
+        </p>
+      )}
+
       {/* Navigation */}
       <div className="flex justify-between">
         <Button 
           variant="outline" 
           onClick={onBack}
-          disabled={importProgress.isImporting}
+          disabled={importProgress.isImporting || importProgress.processed > 0}
         >
           Back
         </Button>

@@ -26,9 +26,10 @@ const preview = {
   error: null,
 };
 
-async function upload() {
+async function upload(count = 1) {
   render(<ImportCsvWizard open onClose={vi.fn()} organizationId="org-1" organizationName="Demo" />);
-  const file = new File(['name,serial,manufacturer\nForklift,S0,Demo'], 'sample.csv', { type: 'text/csv' });
+  const rows = Array.from({ length: count }, (_, i) => 'Forklift,S' + i + ',Demo');
+  const file = new File([['name,serial,manufacturer', ...rows].join('\n')], 'sample.csv', { type: 'text/csv' });
   const input = document.querySelector('#csv-upload');
   if (!input) throw new Error('Missing upload input');
   fireEvent.change(input, { target: { files: [file] } });
@@ -48,6 +49,27 @@ describe('CSV preview approval', () => {
     await act(async () => { pending.resolve(preview); });
     expect(screen.queryByText('Start Import')).not.toBeInTheDocument();
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries the unconfirmed chunk under the same import ID and keeps earlier results', async () => {
+    invoke.mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({
+        data: { created: 499, merged: 0, failed: 1, failures: [{ row: 2, reason: 'Invalid serial' }] },
+        error: null,
+      })
+      .mockResolvedValueOnce({ error: { message: 'Offline before delivery' } })
+      .mockResolvedValueOnce({ data: { created: 1, merged: 0, failed: 0, failures: [] }, error: null });
+    await upload(501);
+    fireEvent.click(screen.getByText('Preview Import'));
+    fireEvent.click(await screen.findByText('Start Import'));
+    fireEvent.click(await screen.findByText('Start Import'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(4));
+    const writes = invoke.mock.calls.slice(1).map(([, request]) => request.body);
+    expect(writes.map(body => body.chunkIndex)).toEqual([0, 1, 1]);
+    expect(writes[2]).toEqual(writes[1]);
+    expect(writes[2].importId).toBe(writes[0].importId);
+    expect(writes[2].rows).toHaveLength(1);
+    expect(await screen.findByText('500')).toBeInTheDocument();
   });
 
   it('uses only the latest approved mapping when previews resolve in reverse order', async () => {

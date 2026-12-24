@@ -102,6 +102,13 @@ Deno.test("fifth notification attempt can still deliver and acknowledge", async 
   assertEquals(calls.archives, []);
 });
 
+Deno.test("export attempts come from queue reads, overriding message data", async () => {
+  const msg = { ...SAMPLE_MESSAGE(11, { delivery_attempt: 1 }), read_ct: 3 };
+  const { client, calls } = buildStubClient({ exports: [[msg]] });
+  await runDrainLoopForQueue(client, "exports", { log: silentLog });
+  assertEquals(calls.invokes[0].payload.delivery_attempt, 3);
+});
+
 Deno.test("notification retry limit does not change export retries", async () => {
   const { client, calls } = buildStubClient({ exports: [[{ ...SAMPLE_MESSAGE(57), read_ct: 8 }]] });
   const result = await runDrainLoopForQueue(client, "exports", { log: silentLog });
