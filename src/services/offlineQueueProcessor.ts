@@ -65,6 +65,7 @@ import {
 } from '@/features/work-orders/services/workOrderNotesService';
 import {
   createPM,
+  isPMTemplateReset,
   updatePM,
   deletePM,
   defaultForkliftChecklist,
@@ -637,7 +638,6 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
 
     const {
       pmId,
-      serverUpdatedAt,
       checklistData,
       notes,
       status,
@@ -653,43 +653,34 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       );
     }
 
-    // Conflict detection: if the server's updated_at differs from the
-    // baseline the user saw when they began editing offline, prefer the
-    // server's `status` (status transitions are non-mergeable) and apply
-    // the user's checklist + notes only if the server hasn't completed the
-    // PM in the meantime. This matches the work_order_status server-wins
-    // strategy used elsewhere in the processor.
-    if (serverUpdatedAt) {
-      const { data: current, error: fetchErr } = await supabase
+    const readCurrent = async () => {
+      const { data, error } = await supabase
         .from('preventative_maintenance')
-        .select('updated_at, status')
+        .select('updated_at, status, work_order_id')
         .eq('id', resolvedPmId)
         .eq('organization_id', item.organizationId)
         .single();
+      if (error) throw error;
+      return data;
+    };
+    const terminalConflict = (current: Awaited<ReturnType<typeof readCurrent>>) => {
+      if (current.status !== 'completed' && current.status !== 'cancelled') return;
+      return {
+        success: true,
+        conflict: {
+          workOrderId: current.work_order_id,
+          type: 'status_conflict' as const,
+          details: `PM was ${current.status} on the server. Your offline checklist edits were discarded.`,
+        },
+      };
+    };
 
-      if (fetchErr) throw fetchErr;
-
-      const SERVER_TERMINAL_STATUSES = ['completed', 'cancelled'] as const;
-      if (
-        current &&
-        current.updated_at !== serverUpdatedAt &&
-        SERVER_TERMINAL_STATUSES.includes(current.status as typeof SERVER_TERMINAL_STATUSES[number]) &&
-        !SERVER_TERMINAL_STATUSES.includes(status as typeof SERVER_TERMINAL_STATUSES[number])
-      ) {
-        // Server moved this PM to a terminal state while the client was
-        // offline — discard our edits to avoid overwriting a completed or
-        // cancelled record behind the user's back.
-        logger.warn(`PM ${resolvedPmId} reached terminal status '${current.status}' on server; offline edits discarded`);
-        return {
-          success: true,
-          conflict: {
-            workOrderId: resolvedPmId,
-            type: 'status_conflict',
-            details: `PM was ${current.status} on the server while offline. Your offline checklist edits were discarded.`,
-          },
-        };
-      }
-    }
+    // A queued sign-off is not proof of ownership of the server's sign-off.
+    // Check legacy queue entries too, even if they lack a baseline timestamp.
+    const current = await readCurrent();
+    const conflict = terminalConflict(current);
+    const confirmedReset = isPMTemplateReset(item.payload) && item.payload.serverUpdatedAt === current.updated_at;
+    if (conflict && !confirmedReset) return conflict;
 
     const updated = await updatePM(resolvedPmId, {
       checklistData,
@@ -698,9 +689,13 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       templateId,
       completedAt,
       completedBy,
-    }, item.organizationId);
+    }, item.organizationId, current.updated_at);
 
     if (!updated) {
+      // Another client may have completed the PM between the read and the
+      // conditional update. Report that conflict immediately. Retry other failures.
+      const concurrentConflict = terminalConflict(await readCurrent());
+      if (concurrentConflict) return concurrentConflict;
       throw new Error(`Sync failed: PM update returned null for ${resolvedPmId}`);
     }
 

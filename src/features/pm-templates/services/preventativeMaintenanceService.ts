@@ -38,6 +38,12 @@ export interface UpdatePMData {
   completedBy?: string | null;
 }
 
+/** A deliberate template replacement clears both sign-off fields together. */
+export function isPMTemplateReset(data: UpdatePMData): boolean {
+  return !!data.templateId && data.status === 'pending'
+    && data.completedAt === null && data.completedBy === null;
+}
+
 // Comprehensive forklift PM checklist with undefined conditions (unrated)
 export const defaultForkliftChecklist: PMChecklistItem[] = [
   // 1. Visual Inspection
@@ -1119,6 +1125,7 @@ export const updatePM = async (
   pmId: string,
   data: UpdatePMData,
   organizationId?: string,
+  expectedUpdatedAt?: string,
 ): Promise<PreventativeMaintenance | null> => {
   try {
     const claims = await getAuthClaims();
@@ -1170,6 +1177,14 @@ export const updatePM = async (
       .eq('id', pmId);
     if (organizationId) {
       query = query.eq('organization_id', organizationId);
+    }
+    // Test the row at write time, including when a draft was already in flight
+    // during completion. Only the explicit template replacement resets a signed PM.
+    if (!isPMTemplateReset(data)) {
+      query = query.in('status', ['pending', 'in_progress']);
+    }
+    if (expectedUpdatedAt !== undefined) {
+      query = query.eq('updated_at', expectedUpdatedAt);
     }
     const { data: pm, error } = await query
       .select()

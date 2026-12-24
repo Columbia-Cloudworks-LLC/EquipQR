@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { useChecklistTemplateEditorState } from '../hooks/useChecklistTemplateEditorState';
+import { act, renderHook, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { ChecklistTemplateEditor } from './ChecklistTemplateEditor';
 import { TestProviders } from '@vitest-harness/utils/TestProviders';
@@ -91,6 +92,28 @@ describe('ChecklistTemplateEditor', () => {
     vi.clearAllMocks();
     mockCreatePMTemplate.mockReturnValue(createMockCreateHook());
     mockUpdatePMTemplate.mockReturnValue(createMockUpdateHook());
+  });
+
+  it('autosaves the committed interval instead of the previous render', async () => {
+    vi.useFakeTimers();
+    try {
+      const update = createMockUpdateHook();
+      mockUpdatePMTemplate.mockReturnValue(update);
+      const { result } = renderHook(() => useChecklistTemplateEditorState({
+        ...defaultProps,
+        template: { ...mockTemplate, interval_type: 'days', interval_value: 30 },
+      }), { wrapper: TestProviders });
+      act(() => result.current.onIntervalValueChange(90));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(update.mutateAsync).toHaveBeenCalledTimes(1);
+      expect(update.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+        templateId: mockTemplate.id,
+        updates: expect.objectContaining({ interval_type: 'days', interval_value: 90 }),
+      }));
+      expect(result.current.hasUnsavedChanges).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('Component Rendering', () => {

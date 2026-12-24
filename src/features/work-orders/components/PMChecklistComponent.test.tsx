@@ -1,5 +1,7 @@
+import { deferred } from '@vitest-harness/utils/deferred';
+import { act } from '@testing-library/react';
 import { screen, fireEvent, waitFor, within } from '@vitest-harness/utils/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PreventativeMaintenance } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { WorkOrderDetailsData } from '@/features/work-orders/types/workOrderDetails';
 import { workOrderRevertService } from '@/features/work-orders/services/workOrderRevertService';
@@ -10,10 +12,12 @@ import {
   renderPMChecklist,
 } from './pm-checklist-test-helpers';
 
+const mutate = vi.hoisted(() => vi.fn().mockResolvedValue({ id: 'pm-1' }));
+
 // Mock hooks
 vi.mock('@/features/pm-templates/hooks/usePMData', () => ({
   useUpdatePM: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'pm-1' }),
+    mutateAsync: mutate,
     isPending: false
   }))
 }));
@@ -27,13 +31,6 @@ vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: vi.fn(() => false)
-}));
-
-vi.mock('@/hooks/useAutoSave', () => ({
-  useAutoSave: vi.fn(() => ({
-    triggerAutoSave: vi.fn(),
-    cancelAutoSave: vi.fn()
-  }))
 }));
 
 vi.mock('@/hooks/useBrowserStorage', () => ({
@@ -87,6 +84,81 @@ const mockOnUpdate = vi.fn();
 describe('PMChecklistComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('autosave ordering', () => {
+    const rated = () => createMockPM({
+      checklist_data: [{ id: 'oil', title: 'Oil', section: 'Engine', required: true, condition: 1 }],
+    });
+    const edit = (value: string) => fireEvent.change(screen.getByLabelText('General Notes'), { target: { value } });
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mutate.mockReset().mockResolvedValue(rated());
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('does not reopen a completed checklist when an earlier debounce expires', async () => {
+      renderPMChecklist(rated());
+      edit('Ready');
+      fireEvent.click(screen.getByRole('button', { name: 'Complete PM' }));
+      await advance(8000);
+      expect(mutate.mock.calls.map(([request]) => request.data.status)).toEqual(['completed']);
+      expect(mutate.mock.calls[0][0].data.notes).toBe('Ready');
+    });
+
+    it('waits for the active write before completing the latest draft', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      fireEvent.click(screen.getByRole('button', { name: 'Complete PM' }));
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledTimes(1);
+      first.resolve(rated());
+      await advance(8000);
+      expect(mutate.mock.calls.map(([request]) => [request.data.status, request.data.notes]))
+        .toEqual([['in_progress', 'A'], ['completed', 'B']]);
+    });
+
+    it('still saves a newer edit when the older write rejects', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      await advance(8000);
+      first.reject(new Error('rejected'));
+      await advance(0);
+      expect(mutate.mock.calls.map(([request]) => request.data.notes)).toEqual(['A', 'B']);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+    });
+
+    it('saves the last edit made during a slow save and keeps it dirty until acknowledged', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      const last = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      await advance(8000);
+      edit('C');
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledTimes(1);
+      first.resolve(rated());
+      await advance(0);
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+      expect(mutate.mock.calls.map(([request]) => request.data.notes)).toEqual(['A', 'C']);
+      last.resolve(rated());
+      await advance(16000);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('section headers', () => {

@@ -887,6 +887,82 @@ describe('OfflineQueueProcessor', () => {
     expect(queueService.getCount()).toBe(0);
   });
 
+  it.each(['completed', 'cancelled'])('preserves a newer %s PM against an offline sign-off', async (status) => {
+    queueService.enqueue({
+      type: 'pm_update',
+      organizationId: ORG_ID,
+      userId: USER_ID,
+      payload: {
+        pmId: 'pm-1', serverUpdatedAt: '2026-01-01T09:00:00Z', notes: 'Offline',
+        status: 'completed', completedAt: '2026-01-01T10:00:00Z', completedBy: USER_ID,
+      },
+    });
+    const row = { status, updated_at: '2026-01-01T12:00:00Z', completed_by: 'another-tech' };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: row, error: null }),
+      update: vi.fn().mockReturnThis(),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const result = await processor.processAll();
+    expect(query.update).not.toHaveBeenCalled();
+    expect(result.conflicts).toMatchObject([{ type: 'status_conflict' }]);
+    expect(result.remaining).toBe(0);
+  });
+
+  it('allows an explicit template reset only against the confirmed server revision', async () => {
+    const serverUpdatedAt = '2026-01-01T10:00:00Z';
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { status: 'completed', updated_at: serverUpdatedAt, work_order_id: 'wo-1' }, error: null,
+      }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const payload = {
+      pmId: 'pm-1', templateId: 't-1', status: 'pending' as const, completedAt: null, completedBy: null,
+    };
+    for (const baseline of ['2026-01-01T09:00:00Z', serverUpdatedAt]) {
+      queueService.enqueue({
+        type: 'pm_update', organizationId: ORG_ID, userId: USER_ID,
+        payload: { ...payload, serverUpdatedAt: baseline },
+      });
+      const result = await processor.processAll();
+      expect(result.conflicts).toHaveLength(baseline === serverUpdatedAt ? 0 : 1);
+      expect(result.remaining).toBe(0);
+    }
+    expect(query.update).toHaveBeenCalledTimes(1);
+    expect(query.eq).toHaveBeenCalledWith('updated_at', serverUpdatedAt);
+  });
+
+  it('guards the replay write against a sign-off between read and update', async () => {
+    queueService.enqueue({
+      type: 'pm_update', organizationId: ORG_ID, userId: USER_ID,
+      payload: { pmId: 'pm-1', status: 'completed', completedBy: USER_ID },
+    });
+    const row = { status: 'in_progress', updated_at: '2026-01-01T10:00:00Z', work_order_id: 'wo-1' };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: row, error: null })
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } })
+        .mockResolvedValueOnce({ data: { ...row, status: 'completed' }, error: null }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const result = await processor.processAll();
+    expect(query.in).toHaveBeenCalledWith('status', ['pending', 'in_progress']);
+    expect(query.eq).toHaveBeenCalledWith('updated_at', row.updated_at);
+    expect(query.eq).toHaveBeenCalledWith('organization_id', ORG_ID);
+    expect(result.conflicts).toMatchObject([{ type: 'status_conflict', workOrderId: 'wo-1' }]);
+    expect(result.remaining).toBe(0);
+  });
+
   it('resolves queued PM edits after the PM init is retried separately', async () => {
     const parent = queueService.enqueue({
       type: 'work_order_create',
@@ -921,7 +997,10 @@ describe('OfflineQueueProcessor', () => {
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: { id: 'server-pm-3' }, error: null }),
+      in: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { id: 'server-pm-3', status: 'pending', updated_at: '2026-01-01T12:00:00Z' }, error: null,
+      }),
     };
     mockSupabaseFrom.mockReturnValue(updateChain);
 
