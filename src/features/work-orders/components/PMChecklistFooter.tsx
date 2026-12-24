@@ -45,7 +45,8 @@ export function PMChecklistFooter({
   onShowSetAllOKDialog,
   onShowRevertPMDialog,
 }: PMChecklistFooterProps) {
-  const notesDisabled = readOnly || pmStatus === 'completed';
+  const busy = isUpdating || isSettingAllOK;
+  const notesDisabled = readOnly || busy || pmStatus === 'completed';
 
   return (
     <>
@@ -60,7 +61,7 @@ export function PMChecklistFooter({
                 <button
                   onClick={onShowSetAllOKDialog}
                   className="text-destructive underline hover:no-underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
-                  disabled={isSettingAllOK}
+                  disabled={busy}
                 >
                   Set All to OK
                 </button>
@@ -114,13 +115,13 @@ export function PMChecklistFooter({
 
       {!readOnly && pmStatus !== 'completed' && (
         <div className="flex gap-2 pt-4">
-          <Button onClick={onSaveChanges} disabled={isUpdating} variant="outline">
+          <Button onClick={onSaveChanges} disabled={busy} variant="outline">
             {isUpdating ? 'Saving...' : 'Save Changes'}
           </Button>
           <Button
             onClick={onCompletePM}
             disabled={
-              isUpdating || unratedRequiredItems.length > 0 || unsafeItems.length > 0
+              busy || unratedRequiredItems.length > 0 || unsafeItems.length > 0
             }
           >
             {isUpdating ? 'Completing...' : 'Complete PM'}
