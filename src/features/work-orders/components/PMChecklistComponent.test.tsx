@@ -1,4 +1,5 @@
 import { deferred } from '@vitest-harness/utils/deferred';
+import { QueryClient } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import { screen, fireEvent, waitFor, within } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -84,6 +85,35 @@ const mockOnUpdate = vi.fn();
 describe('PMChecklistComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('Set All to OK', () => {
+    const key = ['preventativeMaintenance', 'wo-1', 'eq-1', 'org-1'];
+    function saveAll() {
+      renderPMChecklist(createMockPM());
+      fireEvent.click(screen.getByRole('button', { name: 'Set All to OK' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Set All to OK & Save' }));
+    }
+
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('keeps rejected ratings out of the shared checklist cache', async () => {
+      const publish = vi.spyOn(QueryClient.prototype, 'setQueryData');
+      mutate.mockRejectedValueOnce(new Error('Not saved'));
+      saveAll();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to set all items to OK and save PM'));
+      expect(screen.getByText(/required item.*need to be rated/i)).toBeInTheDocument();
+      expect(publish).not.toHaveBeenCalledWith(key, expect.anything());
+    });
+
+    it('publishes the ratings once the offline queue accepts them', async () => {
+      const publish = vi.spyOn(QueryClient.prototype, 'setQueryData');
+      mutate.mockResolvedValueOnce(null);
+      saveAll();
+      await waitFor(() => expect(publish).toHaveBeenCalledWith(key, expect.objectContaining({
+        checklist_data: [expect.objectContaining({ condition: 1 })],
+      })));
+    });
   });
 
   describe('autosave ordering', () => {

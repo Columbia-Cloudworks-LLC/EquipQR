@@ -11,70 +11,14 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Security
-
-- **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
-
-### Added
-
-- **Help Center walkthroughs** — Switch between desktop and phone instructions for invitations, parts, checklists, exports, and other shop tasks.
-- **Preview help** — The preview app now opens the matching preview guides.
-- **Help Center** — Watch desktop and mobile walkthroughs or follow annotated screenshots for common shop and field tasks.
-- **QR access** — Owners and admins can approve or decline verified requests from a machine or the Members page. Approval grants the requested Viewer or Requestor role on the assigned team.
-- **Released equipment** — Find released machines in a separate archive. Shops can include inspection counts in new service passports and PDFs without sharing checklist text.
-
-- **Search shop** — Find a unit, serial, part, work order, customer or team from the top bar. Use an asterisk between fragments.
-- **Equipment documents** — Owners and admins can attach private PDFs. Assigned technicians and managers can download them from the machine or its QR code.
-- **First job** — New shops can follow the dashboard checklist from the first machine and QR scan through the first completed work order.
-
-- **Shop data** — Owners can download shop records as JSON or a ZIP of CSV files. Owners and admins can import customers and parts in Organization Settings.
-- **Service PDFs** — Owners and admins can download completed work orders, PM checklists and machine histories. The files omit customer contact fields, prices and notes.
-- **Offline storage** — Damaged or expired copies no longer load. The next sign-in can retry a failed unlock without clearing pending work.
-
-- **Repair estimates** — Share a link by text or email. Customers can review the items and sign on their phone. Each signed revision stays on the ticket.
-- **Core returns** — See overdue cores and outstanding credits in Work Orders. Track each part until the vendor credits you.
-- **Parts pricing** — Set markups by unit cost and preview the price before adding a part from inventory.
-
-- **Automatic PM drafts** — Owners and admins can review a work order when a machine reaches a calendar or engine-hour limit. Pause or change the schedule from Equipment.
-- **Labor timer** — Start, pause and resume on the work order. Review hours and rate before saving a labor charge, including offline.
-- **Open repairs** — Scans and work orders show other tickets, flagged PM items and failed operator checks on the same machine.
-
-- **Service passports** — Schedule a QR tag release or stop tracking now. The next shop can verify the serial, download completed history and claim the tag without seeing private records.
-
-- **Work order costs** — Parts Consumers see compatible stock first. Choose **Add custom item** to start typing in the new description field.
-
-- **Offline labor** — Record billable hours and rates on a work order without a connection. Check the charge on the ticket after sync.
+## [3.42.9] - 2026-12-24
 
 ### Fixed
 
-- **Inventory scans** — When a part matches another organization, the scanner shows its name for both single and multiple matches.
-
-- **Equipment demo** — Returning visitors see the updated EX-014 record. Scan or tap the sample tag to try the repair ticket.
-
-- **Data entry** — Clear and retype hours, prices and stock quantities without the previous digit snapping back. Labor and cost fields accept a decimal point or comma.
-
-- **Parts and stock** — New part charges and their stock deductions save together. Retrying a stock change after a lost connection reuses its original request ID.
-- **Pending photos** — Sign out without losing photos attached to pending changes. Return to the same account and browser to resume sync.
-
-- **Dashboard work orders** — Cancelled jobs no longer appear as active or high priority. Work order totals include records beyond the first page of results.
-
-### Changed
-
-- **Settings** — Search personal preferences and shop controls in one place. Review scan privacy, connected apps, and temporary support access before making changes.
-
-- **Work orders** — Review jobs side by side with the queue or switch to cards. On a phone, open **Actions** to add a note, attach a photo or find exports.
-
-- **Sidebar colors** — Choose a personal sidebar color in Settings or follow your organization’s default. The dashboard now uses the same yellow and charcoal palette as the website.
-
-- **Try a repair before signing up** — Walk through a sample equipment repair, compare the $0 plan with paper records, and see how to take your shop data with you.
-
-- **Work order search** — Search after a short typing pause or press Enter for immediate results. If you lose signal before the offline download finishes, search checks available work orders and tells you when results may be incomplete.
-
-- **Help Center reorganized** — The guides at equipqr.info are now grouped into tutorials, how-to guides, concepts, and reference pages, and rewritten in a consistent style. Old links redirect to the new pages.
-
-### Security
-
-- **Unused database access removed (#1782)** — The GraphQL endpoint, which the app never used, is switched off, and the database logins and helper function left behind by a monitoring tool we no longer use are deleted.
+- Rejected checklist ratings stay out of saved records. New offline edits keep their own retry history, and saved data refreshes after sync.
+- Retrying a template save finishes scheduling the existing template. Interrupted CSV imports resume at the first unconfirmed batch while the wizard stays open.
+- Undoing a pause on mobile resumes the work timer. Late location results no longer replace a newer map pin or a cleared address.
+- Report exports stay pending during temporary failures. An older attempt can no longer undo a finished export or send a second notification.
 
 ## [3.42.8] - 2026-12-24
 

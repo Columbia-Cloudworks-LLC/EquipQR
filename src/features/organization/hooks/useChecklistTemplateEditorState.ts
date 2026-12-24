@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { useBrowserStorage } from '@/hooks/useBrowserStorage';
 import { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
@@ -47,6 +48,12 @@ export function useChecklistTemplateEditorState({
 
   const { currentOrganization } = useOrganization();
   const createMutation = useCreatePMTemplate();
+  const saving = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const pendingPolicy = useRef<{ organizationId: string; id: string; savedDraft: string } | null>(null);
+  useEffect(() => {
+    pendingPolicy.current = null;
+  }, [currentOrganization?.id, template?.id]);
   const updateMutation = useUpdatePMTemplate();
 
   const syncTemplateIntervalPolicy = useCallback(
@@ -182,36 +189,44 @@ export function useChecklistTemplateEditorState({
 
     const intervalPayload = buildIntervalPayload(intervalEnabled, intervalValue, intervalType);
 
+    const organizationId = currentOrganization?.id;
+    if (!organizationId || saving.current) return undefined;
+    saving.current = true;
+    setIsSaving(true);
+    const draft = {
+      name: templateName,
+      description: templateDescription,
+      template_data: checklistItems,
+      ...intervalPayload,
+    };
     try {
-      if (template) {
-        await updateMutation.mutateAsync({
-          templateId: template.id,
-          updates: {
-            name: templateName,
-            description: templateDescription,
-            template_data: checklistItems,
-            ...intervalPayload,
-          },
-        });
-        await syncTemplateIntervalPolicy(template.id, intervalPayload);
-        setHasUnsavedChanges(false);
-        onSave(template.id);
-        return template.id;
+      const pending = pendingPolicy.current?.organizationId === organizationId ? pendingPolicy.current : null;
+      let id = template?.id ?? pending?.id;
+      const savedDraft = JSON.stringify(draft);
+      if (!id) {
+        const created = await createMutation.mutateAsync(draft);
+        id = created.id;
+      } else if (template || pending?.savedDraft !== savedDraft) {
+        await updateMutation.mutateAsync({ templateId: id, updates: draft });
       }
 
-      const created = await createMutation.mutateAsync({
-        name: templateName,
-        description: templateDescription,
-        template_data: checklistItems,
-        ...intervalPayload,
-      });
-      await syncTemplateIntervalPolicy(created.id, intervalPayload);
+      // A successful insert owns the name even if the policy request fails.
+      // Resume it by ID, updating the row only if the draft has changed.
+      if (!template) pendingPolicy.current = { organizationId, id, savedDraft };
+      await syncTemplateIntervalPolicy(id, intervalPayload);
+      pendingPolicy.current = null;
       setHasUnsavedChanges(false);
-      onSave(created.id);
-      return created.id;
+      onSave(id);
+      return id;
     } catch (error) {
+      if (pendingPolicy.current) {
+        toast.error('Your template was created. Save again to finish syncing your changes.');
+      }
       console.error('Failed to save template:', error);
       return undefined;
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   }, [
     templateName,
@@ -224,6 +239,7 @@ export function useChecklistTemplateEditorState({
     template,
     updateMutation,
     createMutation,
+    currentOrganization?.id,
     onSave,
     syncTemplateIntervalPolicy,
   ]);
@@ -337,7 +353,7 @@ export function useChecklistTemplateEditorState({
     onCancel();
   }, [hasUnsavedChanges, template?.id, clearStorage, onCancel, cancelAutoSave]);
 
-  const isLoading = createMutation.isPending || updateMutation.isPending;
+  const isLoading = isSaving || createMutation.isPending || updateMutation.isPending;
 
   const onNameChange = useCallback(
     (value: string) => {
