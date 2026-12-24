@@ -133,6 +133,9 @@ export function useChecklistTemplateEditorState({
     setTemplateName(template.name);
     setTemplateDescription(template.description || '');
     setChecklistItems(template.template_data);
+    setIntervalValue(template.interval_value ?? null);
+    setIntervalType(template.interval_type ?? 'days');
+    setIntervalEnabled(template.interval_value != null);
     applyTemplateSectionState(template.template_data);
     setSettingsOpen(template.template_data.length === 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync keyed on template id only
@@ -155,7 +158,7 @@ export function useChecklistTemplateEditorState({
     newItemIdRef,
   });
 
-  const handleSave = useCallback(async (): Promise<string | undefined> => {
+  const saveTemplate = useCallback(async (): Promise<string | undefined> => {
     if (!templateName.trim()) {
       alert('Template name is required');
       return undefined;
@@ -264,7 +267,7 @@ export function useChecklistTemplateEditorState({
   }, [template?.id, loadFromStorage]);
 
   const isExisting = !!template?.id;
-  const handleAutoSave = useCallback(async () => {
+  const handleAutoSave = useCallback(async (isCurrent: () => boolean) => {
     if (!isExisting) return;
     const intervalPayload = buildIntervalPayload(intervalEnabled, intervalValue, intervalType);
     await updateMutation.mutateAsync({
@@ -277,6 +280,7 @@ export function useChecklistTemplateEditorState({
       },
     });
     await syncTemplateIntervalPolicy(template!.id, intervalPayload);
+    if (!isCurrent()) return;
     setHasUnsavedChanges(false);
     clearStorage();
   }, [
@@ -293,12 +297,19 @@ export function useChecklistTemplateEditorState({
     syncTemplateIntervalPolicy,
   ]);
 
-  const { triggerAutoSave, status: autoSaveInternalStatus, lastSaved } = useAutoSave({
+  const { triggerAutoSave, cancelAutoSave, status: autoSaveInternalStatus, lastSaved } = useAutoSave({
     onSave: handleAutoSave,
+    scopeKey: storageKey,
     textDelay: 1500,
     selectionDelay: 500,
     enabled: isExisting,
   });
+
+  const handleSave = useCallback(async () => {
+    const pending = cancelAutoSave();
+    if (pending) await pending;
+    return saveTemplate();
+  }, [cancelAutoSave, saveTemplate]);
 
   const autoSaveStatus: 'saving' | 'saved' | 'error' | 'offline' =
     autoSaveInternalStatus === 'saving' ? 'saving' : autoSaveInternalStatus === 'error' ? 'error' : 'saved';
@@ -322,8 +333,9 @@ export function useChecklistTemplateEditorState({
     if (!template?.id) {
       clearStorage();
     }
+    void cancelAutoSave();
     onCancel();
-  }, [hasUnsavedChanges, template?.id, clearStorage, onCancel]);
+  }, [hasUnsavedChanges, template?.id, clearStorage, onCancel, cancelAutoSave]);
 
   const isLoading = createMutation.isPending || updateMutation.isPending;
 
@@ -331,18 +343,18 @@ export function useChecklistTemplateEditorState({
     (value: string) => {
       setTemplateName(value);
       setHasUnsavedChanges(true);
-      triggerAutoSave('text', JSON.stringify({ templateName: value, templateDescription, checklistItems }));
+      triggerAutoSave('text');
     },
-    [templateDescription, checklistItems, triggerAutoSave]
+    [triggerAutoSave]
   );
 
   const onDescriptionChange = useCallback(
     (value: string) => {
       setTemplateDescription(value);
       setHasUnsavedChanges(true);
-      triggerAutoSave('text', JSON.stringify({ templateName, templateDescription: value, checklistItems }));
+      triggerAutoSave('text');
     },
-    [templateName, checklistItems, triggerAutoSave]
+    [triggerAutoSave]
   );
 
   const onIntervalEnabledChange = useCallback(

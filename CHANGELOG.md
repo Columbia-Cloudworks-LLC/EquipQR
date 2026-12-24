@@ -11,6 +11,14 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.8] - 2026-12-24
+
+### Fixed
+
+- Delayed saves and offline edits now respect completed maintenance checklists and their sign-offs.
+- Checklist notes and template intervals keep the latest edit when saves overlap.
+- CSV imports use the column mapping and team from the approved preview. Changing either requires a fresh preview.
+
 ## [3.42.7] - 2026-12-23
 
 ### Changed
