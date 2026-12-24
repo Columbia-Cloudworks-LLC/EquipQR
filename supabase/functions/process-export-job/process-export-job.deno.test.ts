@@ -438,18 +438,19 @@ for (const rpcAvailable of [true, false]) {
       user_id: "user-1",
       report_type: "work-orders",
     };
-    const state: TableState = {
+    const pending = (message: typeof job): TableState => ({
       updates: [],
       notifications: [],
       orgMemberRole: null,
       log: {
-        ...job,
-        id: job.export_log_id,
+        ...message,
+        id: message.export_log_id,
         status: "pending",
         request_payload: { columns: ["title"], accessibleTeamIds: ["team-1"] },
       },
       workOrderRows: [{ id: "private", title: "Archived" }],
-    };
+    });
+    const state = pending(job);
     const client = buildAdminStub(state);
     const calls: unknown[] = [];
     client.rpc = undefined;
@@ -465,11 +466,19 @@ for (const rpcAvailable of [true, false]) {
     if (rpcAvailable) {
       assertEquals(calls, [["export_work_orders_csv_rows", "queued-job", ["team-1"]]]);
       assertEquals(result.rowCount, 0);
-      client.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
-      state.uploaded = undefined;
-      assertEquals((await processExportJobPayload(client, job)).ok, false);
+      // A completed job is idempotent. Exercise denial on an independent
+      // pending request so the worker actually runs its permission checks.
+      const deniedJob = { ...job, export_log_id: "denied-job" };
+      const deniedState = pending(deniedJob);
+      const denied = buildAdminStub(deniedState);
+      denied.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
+      assertEquals((await processExportJobPayload(denied, deniedJob)).ok, false);
+      assertEquals(deniedState.uploaded, undefined);
+      assertEquals(deniedState.notifications, []);
+    } else {
+      assertEquals(state.uploaded, undefined);
+      assertEquals(state.notifications, []);
     }
-    assertEquals(state.uploaded, undefined);
   });
 }
 
