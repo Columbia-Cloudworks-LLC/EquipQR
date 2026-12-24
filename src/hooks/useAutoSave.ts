@@ -71,10 +71,10 @@ export const useAutoSave = ({
         }
       };
 
-      const request = save();
-      inFlight.current = request;
-      await request;
-      if (inFlight.current === request) inFlight.current = undefined;
+      // Release the slot before waking any timers or completion handlers waiting on it.
+      inFlight.current = save().finally(() => {
+        inFlight.current = undefined;
+      });
     }, trigger === 'text' ? textDelay : selectionDelay);
   }, [enabled, textDelay, selectionDelay]);
 
