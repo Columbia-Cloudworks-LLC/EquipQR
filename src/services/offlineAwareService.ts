@@ -837,9 +837,7 @@ export class OfflineAwareWorkOrderService {
    * collapse via `OfflineQueueService.compact()` so a 50-item checklist
    * session syncs as a single network call.
    *
-   * `serverUpdatedAt` is the snapshot of `pm.updated_at` the user saw when
-   * they began editing — the processor uses it for server-wins conflict
-   * detection on `status` (a server-side completion always wins).
+   * Online and offline updates share the revision seen by the editor.
    */
   async updatePM(
     pmId: string,
@@ -850,7 +848,7 @@ export class OfflineAwareWorkOrderService {
       return this.queuePMUpdate(pmId, data, serverUpdatedAt);
     }
     try {
-      const pm = await updatePM(pmId, data, this.orgId);
+      const pm = await updatePM(pmId, data, this.orgId, serverUpdatedAt);
       if (!pm) throw new Error('Failed to update PM');
       return { data: pm, queuedOffline: false };
     } catch (error) {

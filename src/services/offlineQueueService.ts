@@ -257,9 +257,9 @@ export interface OfflineQueuePMInitItem extends OfflineQueueItemBase {
 
 /**
  * Update a PM record offline. Carries the full latest checklist + notes the
- * user has so the processor can replay the change once online. Conflict
- * resolution: server-wins on `status` transitions; field-level last-write-
- * wins on the checklist payload via `serverUpdatedAt`.
+ * user has so the processor can replay the change once online. A replacement
+ * and its dependent edits must be replayed in order against the reviewed
+ * revision, then the revision returned by each acknowledged write.
  *
  * `pmId` may be `offline-<queue-item-id>` if the PM was queued for
  * initialisation in the same offline session — the processor resolves the
@@ -646,7 +646,10 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
   let state = createCompactionState();
   const result: OfflineQueueItem[] = [];
   for (const item of queue) {
-    if (item.status === 'pending') {
+    // A replacement must clear both sign-off fields before any later edit or
+    // completion. Folding them together changes the meaning of the reset.
+    const replacement = item.type === 'pm_update' && item.payload.templateId && item.payload.status === 'pending';
+    if (item.status === 'pending' && !replacement) {
       compactQueueItem(item, state);
     } else {
       // An in-flight or failed write owns its payload and retry history.
@@ -807,6 +810,22 @@ export class OfflineQueueService {
   /** Remove a single item by id. */
   remove(id: string): void {
     const queue = this.getAll().filter(i => i.id !== id);
+    this.persist(queue);
+  }
+
+  /** Persist the acknowledgement and the new baseline together, even across a restart. */
+  acknowledgePM(item: OfflineQueuePMUpdateItem, revision: string): void {
+    const queue = this.getAll();
+    const index = queue.findIndex(entry => entry.id === item.id);
+    if (index < 0) return;
+    queue.splice(index, 1);
+    for (const entry of queue.slice(index)) {
+      if (entry.type !== 'pm_update' || entry.status !== 'pending' ||
+          entry.payload.pmId !== item.payload.pmId ||
+          entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
+      entry.payload.serverUpdatedAt = revision;
+      entry.payloadSizeBytes = payloadSizeBytes(entry);
+    }
     this.persist(queue);
   }
 
@@ -998,10 +1017,20 @@ export class OfflineQueueService {
    * Rewrite placeholder ids in all pending/processing/failed queue items after
    * a parent create syncs. Persists immediately so remaps survive tab close.
    */
-  applyPlaceholderRemap(remap: PlaceholderRemap): void {
+  applyPlaceholderRemap(remap: PlaceholderRemap, createdPmRevision?: string): void {
     const queue = this.getAll();
     if (queue.length === 0) return;
     const rewritten = rewriteQueueItemsPlaceholders(queue, remap);
+    if (createdPmRevision && remap.pm) {
+      for (const [index, entry] of rewritten.entries()) {
+        const original = queue[index];
+        if (entry.type === 'pm_update' && original.type === 'pm_update' && original.payload.pmId !== entry.payload.pmId) {
+          // The offline placeholder has a device timestamp, never a server revision.
+          entry.payload.serverUpdatedAt = createdPmRevision;
+          entry.payloadSizeBytes = payloadSizeBytes(entry);
+        }
+      }
+    }
     this.persist(rewritten);
   }
 

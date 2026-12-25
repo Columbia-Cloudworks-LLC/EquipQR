@@ -1128,6 +1128,7 @@ export const updatePM = async (
   expectedUpdatedAt?: string,
 ): Promise<PreventativeMaintenance | null> => {
   try {
+    if (isPMTemplateReset(data) && !expectedUpdatedAt) return null;
     const claims = await getAuthClaims();
     if (!claims) {
       logger.error('User not authenticated');

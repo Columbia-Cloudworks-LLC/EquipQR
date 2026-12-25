@@ -7,6 +7,7 @@ import type { PreventativeMaintenance } from '@/features/pm-templates/services/p
 import type { WorkOrderDetailsData } from '@/features/work-orders/types/workOrderDetails';
 import { workOrderRevertService } from '@/features/work-orders/services/workOrderRevertService';
 import { toast } from 'sonner';
+import PMChecklistComponent from './PMChecklistComponent';
 import {
   openPmSection,
   openPmSectionAndWaitForItem,
@@ -129,6 +130,39 @@ describe('PMChecklistComponent', () => {
     });
     afterEach(() => { vi.useRealTimers(); });
 
+    it('does not rebase a dirty draft onto a different server edit during a refetch', async () => {
+      const original = rated();
+      const view = renderPMChecklist(original);
+      edit('Local draft');
+      view.rerender(<PMChecklistComponent
+        pm={{ ...original, updated_at: 'other-edit', notes: 'Other technician' }}
+        onUpdate={mockOnUpdate}
+      />);
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+        serverUpdatedAt: original.updated_at, data: expect.objectContaining({ notes: 'Local draft' }),
+      }));
+    });
+
+    it('cancels a pending draft when the same PM is replaced and saves the new checklist against its own revision', async () => {
+      const original = rated();
+      const view = renderPMChecklist(original);
+      edit('Old draft');
+      view.rerender(<PMChecklistComponent
+        pm={{ ...original, template_id: 'new', updated_at: 'new-revision', notes: '',
+          checklist_data: [{ id: 'belt', title: 'Belt', section: 'Engine', required: true, condition: null }] }}
+        onUpdate={mockOnUpdate}
+      />);
+      await advance(8000);
+      expect(mutate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('General Notes')).toHaveValue('');
+      edit('New draft');
+      await advance(8000);
+      expect(mutate.mock.calls[0][0]).toMatchObject({
+        serverUpdatedAt: 'new-revision', data: { notes: 'New draft', checklistData: [{ id: 'belt' }] },
+      });
+    });
+
     it('does not reopen a completed checklist when an earlier debounce expires', async () => {
       renderPMChecklist(rated());
       edit('Ready');
@@ -148,10 +182,11 @@ describe('PMChecklistComponent', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Complete PM' }));
       await advance(8000);
       expect(mutate).toHaveBeenCalledTimes(1);
-      first.resolve(rated());
+      first.resolve({ ...rated(), updated_at: 'acknowledged' });
       await advance(8000);
       expect(mutate.mock.calls.map(([request]) => [request.data.status, request.data.notes]))
         .toEqual([['in_progress', 'A'], ['completed', 'B']]);
+      expect(mutate.mock.calls[1][0].serverUpdatedAt).toBe('acknowledged');
     });
 
     it('still saves a newer edit when the older write rejects', async () => {
@@ -180,10 +215,11 @@ describe('PMChecklistComponent', () => {
       edit('C');
       await advance(8000);
       expect(mutate).toHaveBeenCalledTimes(1);
-      first.resolve(rated());
+      first.resolve({ ...rated(), updated_at: 'acknowledged' });
       await advance(0);
       expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
       expect(mutate.mock.calls.map(([request]) => request.data.notes)).toEqual(['A', 'C']);
+      expect(mutate.mock.calls[1][0].serverUpdatedAt).toBe('acknowledged');
       last.resolve(rated());
       await advance(16000);
       expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();

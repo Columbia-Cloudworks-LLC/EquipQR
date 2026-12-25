@@ -247,7 +247,12 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   item: T,
   replay: OfflineReplayContext,
   queueService: OfflineQueueService,
-) => Promise<{ success: boolean; conflict?: ConflictInfo; followUpItems?: OfflineQueueEnqueueInput[] }>;
+) => Promise<{
+  success: boolean;
+  conflict?: ConflictInfo;
+  followUpItems?: OfflineQueueEnqueueInput[];
+  pmRevision?: string;
+}>;
 
 function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<never>> {
   return {
@@ -357,7 +362,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         });
 
         if (pmRecord?.id) {
-          replay.registerPm(item.id, pmRecord.id, queueService);
+          replay.registerPm(item.id, pmRecord.id, queueService, pmRecord.updated_at);
         }
 
         if (!pmRecord) {
@@ -627,7 +632,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     if (pmRecord.id) {
       // Queued checklist edits address the PM as `offline-pm-<work order create id>`,
       // so a retried init must resolve that same placeholder.
-      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService);
+      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService, pmRecord.updated_at);
     }
 
     return { success: true };
@@ -663,24 +668,25 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       if (error) throw error;
       return data;
     };
-    const terminalConflict = (current: Awaited<ReturnType<typeof readCurrent>>) => {
-      if (current.status !== 'completed' && current.status !== 'cancelled') return;
-      return {
-        success: true,
-        conflict: {
-          workOrderId: current.work_order_id,
-          type: 'status_conflict' as const,
-          details: `PM was ${current.status} on the server. Your offline checklist edits were discarded.`,
-        },
-      };
+    const reset = isPMTemplateReset(item.payload);
+    const baseline = item.payload.serverUpdatedAt;
+    const checkRevision = (current: Awaited<ReturnType<typeof readCurrent>>) => {
+      // Even legacy edits without a baseline cannot reopen a signed PM.
+      const signed = current.status === 'completed' || current.status === 'cancelled';
+      if ((!reset && signed) || (reset && !baseline) || (baseline && baseline !== current.updated_at)) {
+        return {
+          success: false,
+          conflict: {
+            workOrderId: current.work_order_id,
+            type: 'status_conflict' as const,
+            details: 'The PM changed on the server. Your offline changes were retained for review.',
+          },
+        };
+      }
     };
-
-    // A queued sign-off is not proof of ownership of the server's sign-off.
-    // Check legacy queue entries too, even if they lack a baseline timestamp.
     const current = await readCurrent();
-    const conflict = terminalConflict(current);
-    const confirmedReset = isPMTemplateReset(item.payload) && item.payload.serverUpdatedAt === current.updated_at;
-    if (conflict && !confirmedReset) return conflict;
+    const conflict = checkRevision(current);
+    if (conflict) return conflict;
 
     const updated = await updatePM(resolvedPmId, {
       checklistData,
@@ -692,14 +698,14 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     }, item.organizationId, current.updated_at);
 
     if (!updated) {
-      // Another client may have completed the PM between the read and the
-      // conditional update. Report that conflict immediately. Retry other failures.
-      const concurrentConflict = terminalConflict(await readCurrent());
+      // Distinguish a concurrent change from a transient failure against the
+      // same reviewed sign-off. Only the latter can be retried automatically.
+      const concurrentConflict = checkRevision(await readCurrent());
       if (concurrentConflict) return concurrentConflict;
       throw new Error(`Sync failed: PM update returned null for ${resolvedPmId}`);
     }
 
-    return { success: true };
+    return { success: true, pmRevision: updated.updated_at };
   }) as QueueItemHandler<never>,
 
   pm_delete: (async (item: OfflineQueuePMDeleteItem, replay) => {
@@ -910,17 +916,15 @@ export class OfflineQueueProcessor {
         interrupted = true;
         break;
       }
+      if (outcome.conflict) conflicts.push(outcome.conflict);
       if (outcome.outcome === 'succeeded') {
         succeeded++;
-        if (outcome.conflict) {
-          conflicts.push(outcome.conflict);
-        }
       } else if (outcome.outcome === 'failed') {
         failed++;
       }
     }
 
-    if (succeeded > 0) {
+    if (succeeded > 0 || conflicts.length > 0) {
       invalidateOfflineSyncQueries(this.queryClient, items);
     }
 
@@ -937,6 +941,15 @@ export class OfflineQueueProcessor {
     item: OfflineQueueItem,
     replay: OfflineReplayContext,
   ): OfflineQueueItem | undefined {
+    if (item.type === 'pm_update') {
+      // A retrying or rejected reset still owns the checklist its edits expect.
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (earlier.type === 'pm_update' && earlier.payload.pmId === item.payload.pmId &&
+            earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt &&
+            isPMTemplateReset(earlier.payload)) return earlier;
+      }
+    }
     // A close locks charges. Don't let it jump a rejected part or labor line.
     if (item.type === 'work_order_status' &&
         (item.payload.newStatus === 'completed' || item.payload.newStatus === 'cancelled')) {
@@ -998,9 +1011,13 @@ export class OfflineQueueProcessor {
 
     try {
       const result = await handler(item as never, replay, this.queueService);
-      this._processedInSession.add(item.id);
-
-      if (result.followUpItems?.length) {
+      if (!result.success && result.conflict) {
+        this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
+        return { outcome: 'failed', conflict: result.conflict };
+      }
+      if (item.type === 'pm_update' && result.pmRevision) {
+        this.queueService.acknowledgePM(item, result.pmRevision);
+      } else if (result.followUpItems?.length) {
         try {
           this.queueService.replaceWithFollowUps(item.id, result.followUpItems);
         } catch (replaceErr) {
@@ -1022,6 +1039,7 @@ export class OfflineQueueProcessor {
         this.queueService.remove(item.id);
       }
 
+      this._processedInSession.add(item.id);
       await cleanupQueueItemBlobs(
         item.userId,
         item.organizationId,
