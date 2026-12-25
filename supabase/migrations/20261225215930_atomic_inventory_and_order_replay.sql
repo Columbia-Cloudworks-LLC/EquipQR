@@ -64,7 +64,9 @@ begin
 end;
 $$;
 revoke all on function public.save_inventory_grid_row(uuid,uuid,timestamptz,jsonb,uuid) from public,anon;
-grant execute on function public.save_inventory_grid_row(uuid,uuid,timestamptz,jsonb,uuid) to authenticated;
+-- rpc-authenticated-grant-allowed: save_inventory_grid_row
+-- rpc-allowlist: invokerClientRpc
+GRANT EXECUTE ON FUNCTION public.save_inventory_grid_row(uuid,uuid,timestamptz,jsonb,uuid) TO authenticated;
 
 -- Keep a receipt even for zero-stock items. Never repeat the initial movement
 -- or replace newer compatibility rules after a lost create response.
@@ -133,7 +135,9 @@ begin
 end;
 $$;
 revoke all on function public.create_inventory_item_once(uuid,uuid,jsonb,uuid[],jsonb) from public,anon;
-grant execute on function public.create_inventory_item_once(uuid,uuid,jsonb,uuid[],jsonb) to authenticated;
+-- rpc-authenticated-grant-allowed: create_inventory_item_once
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION public.create_inventory_item_once(uuid,uuid,jsonb,uuid[],jsonb) TO authenticated;
 
 -- Remember successful work order creation independently of subsequent edits
 -- or deletion. Run as invoker so the original insert and read policies apply.
@@ -164,7 +168,9 @@ begin
 end;
 $$;
 revoke all on function public.create_work_order_once(jsonb) from public,anon;
-grant execute on function public.create_work_order_once(jsonb) to authenticated;
+-- rpc-authenticated-grant-allowed: create_work_order_once
+-- rpc-allowlist: invokerClientRpc
+GRANT EXECUTE ON FUNCTION public.create_work_order_once(jsonb) TO authenticated;
 
 create function public.remember_work_order_id() returns trigger
 language plpgsql security definer set search_path = '' as $$

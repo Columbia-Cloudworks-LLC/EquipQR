@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "ignoreUnresolvedImports": ["../../.audit/client.cjs"],
   "ignoreDependencies": [
     "@size-limit/file",
     "tailwindcss-animate",
