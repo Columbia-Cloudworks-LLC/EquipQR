@@ -222,6 +222,7 @@ export async function storeGoogleWorkspaceCredentials(
         access_token_expires_at: params.accessTokenExpiresAt.toISOString(),
         scopes: resolvedScopes,
         connected_email: params.userEmail,
+        connected_at: params.now.toISOString(),
         updated_at: params.now.toISOString(),
       })
       .eq("id", existingRecord.id);

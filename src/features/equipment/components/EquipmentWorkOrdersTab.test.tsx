@@ -71,6 +71,8 @@ const createWorkOrder = (overrides: Partial<EquipmentWorkOrder>): EquipmentWorkO
   quickbooks_invoice_id: null,
   quickbooks_invoice_number: null,
   quickbooks_realm_id: null,
+  quickbooks_modified_at: null,
+  quickbooks_sync_token: null,
   quickbooks_sync_excluded: false,
   updated_at: '2024-01-15T00:00:00Z',
   ...overrides,

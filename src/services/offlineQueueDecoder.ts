@@ -36,6 +36,7 @@ const equipmentDelta = z.object({
 const equipmentLinks = z.array(z.union([z.uuid(), z.string().regex(/^offline-equip-[a-zA-Z0-9_-]{1,128}$/)]));
 const operations = {
   work_order_create: z.object({
+    requestId: id.optional(),
     title: order.title, equipmentId: id, description: order.description, priority: order.priority.optional(),
     estimatedHours: order.estimatedHours, equipmentWorkingHours: order.equipmentWorkingHours,
   }),

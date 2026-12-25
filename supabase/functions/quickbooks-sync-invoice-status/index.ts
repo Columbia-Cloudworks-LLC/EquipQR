@@ -50,6 +50,7 @@ interface WorkOrderInvoiceRow {
   organization_id: string;
   quickbooks_realm_id: string;
   quickbooks_invoice_id: string;
+  invoice_last_synced_at: string | null;
 }
 
 function validateServiceRoleAuth(req: Request, expected: string): boolean {
@@ -139,53 +140,15 @@ async function handleDeletedQuickBooksInvoice(
     realmId: string;
     invoiceId: string;
     workOrderId?: string;
+    eventId?: string;
   },
 ): Promise<void> {
-  let logQuery = supabaseClient
-    .from("quickbooks_export_logs")
-    .update({
-      status: "error",
-      error_message: "Invoice was deleted in QuickBooks",
-    })
-    .eq("organization_id", params.organizationId)
-    .eq("realm_id", params.realmId)
-    .eq("quickbooks_invoice_id", params.invoiceId)
-    .eq("status", "success");
-  if (params.workOrderId) {
-    logQuery = logQuery.eq("work_order_id", params.workOrderId);
-  }
-  const { error: logError } = await logQuery;
-  if (logError) {
-    logStep("Warning: Failed to update export logs for deleted invoice", { error: logError.message });
-    throw new Error(`Failed to update export logs for deleted invoice: ${logError.message}`);
-  }
-
-  const now = new Date().toISOString();
-  let woQuery = supabaseClient
-    .from("work_orders")
-    .update({
-      quickbooks_invoice_id: null,
-      quickbooks_invoice_number: null,
-      quickbooks_invoice_environment: null,
-      invoice_status: null,
-      invoice_balance_cents: null,
-      invoice_due_date: null,
-      invoice_sent_at: null,
-      invoice_paid_at: null,
-      invoice_sync_error: null,
-      invoice_last_synced_at: now,
-    })
-    .eq("organization_id", params.organizationId)
-    .eq("quickbooks_realm_id", params.realmId)
-    .eq("quickbooks_invoice_id", params.invoiceId);
-  if (params.workOrderId) {
-    woQuery = woQuery.eq("id", params.workOrderId);
-  }
-  const { error: woError } = await woQuery;
-  if (woError) {
-    logStep("Warning: Failed to clear work order mirror for deleted invoice", { error: woError.message });
-    throw new Error(`Failed to clear work order mirror for deleted invoice: ${woError.message}`);
-  }
+  const { error } = await supabaseClient.rpc("reflect_invoice", {
+    p_org: params.organizationId, p_realm: params.realmId,
+    p_invoice: params.invoiceId, p_order: params.workOrderId ?? null,
+    p_data: { deleted: true, event: params.eventId },
+  });
+  if (error) throw new Error(`Failed to clear work order mirror for deleted invoice: ${error.message}`);
 }
 
 /** Stable key for a credential entry so the same realm under two orgs never collides. */
@@ -218,7 +181,7 @@ async function loadCredentialsByOrgRealm(
 
 async function markEvent(
   supabaseClient: SupabaseClient,
-  event: Pick<InvoiceEvent, "id" | "organization_id">,
+  event: Pick<InvoiceEvent, "id" | "organization_id" | "attempts">,
   status: "processed" | "error",
   lastError?: string,
 ): Promise<void> {
@@ -230,7 +193,9 @@ async function markEvent(
       last_error: lastError ? lastError.substring(0, 1000) : null,
     })
     .eq("id", event.id)
-    .eq("organization_id", event.organization_id);
+    .eq("organization_id", event.organization_id)
+    .eq("status", "processing")
+    .eq("attempts", event.attempts);
 
   if (error) {
     logStep("Failed to mark invoice status event", {
@@ -280,6 +245,7 @@ async function processInvoiceEvents(
           organizationId: event.organization_id,
           realmId: event.realm_id,
           invoiceId: event.entity_id,
+          eventId: event.id,
         });
       } else {
         const credential = credentialsByKey.get(credentialKey(event.organization_id, event.realm_id));
@@ -395,7 +361,7 @@ async function reconcileOpenInvoices(
 ): Promise<{ reconciled: number; failed: number }> {
   const { data: rows, error } = await supabaseClient
     .from("work_orders")
-    .select("id, organization_id, quickbooks_realm_id, quickbooks_invoice_id")
+    .select("id, organization_id, quickbooks_realm_id, quickbooks_invoice_id, invoice_last_synced_at")
     .not("quickbooks_invoice_id", "is", null)
     .not("quickbooks_realm_id", "is", null)
     .or("invoice_status.is.null,invoice_status.in.(draft,sent,viewed,partially_paid,overdue)")
@@ -452,14 +418,19 @@ async function reconcileOpenInvoices(
       }
     } catch (syncError) {
       failed += 1;
-      await supabaseClient
+      const update = supabaseClient
         .from("work_orders")
         .update({
           invoice_sync_error: (syncError instanceof Error ? syncError.message : String(syncError)).substring(0, 1000),
           invoice_last_synced_at: new Date().toISOString(),
         })
         .eq("id", row.id)
-        .eq("organization_id", row.organization_id);
+        .eq("organization_id", row.organization_id)
+        .eq("quickbooks_invoice_id", row.quickbooks_invoice_id)
+        .eq("quickbooks_realm_id", row.quickbooks_realm_id);
+      await (row.invoice_last_synced_at
+        ? update.eq("invoice_last_synced_at", row.invoice_last_synced_at)
+        : update.is("invoice_last_synced_at", null));
     }
   }
 

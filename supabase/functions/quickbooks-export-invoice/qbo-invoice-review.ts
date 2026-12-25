@@ -153,59 +153,12 @@ export async function loadInvoiceReviewContext(
       workOrderId,
       deletedInvoiceId,
     });
-    if (activePrevious || deletedInvoiceId) {
-      let logQuery = client
-        .from("quickbooks_export_logs")
-        .update({
-          status: "error",
-          error_message: "Invoice was deleted in QuickBooks",
-        })
-        .eq("work_order_id", workOrderId)
-        .eq("organization_id", organizationId)
-        .eq("realm_id", realmId)
-        .eq("status", "success");
-      if (deletedInvoiceId) {
-        logQuery = logQuery.eq("quickbooks_invoice_id", deletedInvoiceId);
-      }
-      const { error: logUpdateError } = await logQuery;
-      if (logUpdateError) {
-        log("Error: Failed to update export log for deleted invoice", {
-          error: logUpdateError.message,
-        });
-        throw new InvoiceReviewError(
-          "Could not update export history for deleted invoice. Please reload.",
-        );
-      }
-    }
-
-    let woQuery = client
-      .from("work_orders")
-      .update({
-        quickbooks_invoice_id: null,
-        quickbooks_invoice_number: null,
-        quickbooks_invoice_environment: null,
-        invoice_status: null,
-        invoice_balance_cents: null,
-        invoice_due_date: null,
-        invoice_sent_at: null,
-        invoice_paid_at: null,
-        invoice_sync_error: null,
-        invoice_last_synced_at: new Date().toISOString(),
-      })
-      .eq("id", workOrderId)
-      .eq("organization_id", organizationId)
-      .eq("quickbooks_realm_id", realmId);
     if (deletedInvoiceId) {
-      woQuery = woQuery.eq("quickbooks_invoice_id", deletedInvoiceId);
-    }
-    const { error: woUpdateError } = await woQuery;
-    if (woUpdateError) {
-      log("Error: Failed to clear work order mirror for deleted invoice", {
-        error: woUpdateError.message,
+      const { error } = await client.rpc("reflect_invoice", {
+        p_org: organizationId, p_realm: realmId, p_invoice: deletedInvoiceId, p_order: workOrderId,
+        p_data: { deleted: true },
       });
-      throw new InvoiceReviewError(
-        "Could not clear work order mirror for deleted invoice. Please reload.",
-      );
+      if (error) throw new InvoiceReviewError("Could not update deleted invoice. Please reload.");
     }
 
     const lineIdsMatchDeleted = (!saved.qb_line_ids.__invoice_id ||

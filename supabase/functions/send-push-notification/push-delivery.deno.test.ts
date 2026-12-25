@@ -31,9 +31,20 @@ async function withDelivery(
   const subscriptions = outcomes.map((_, index) => ({
     id: `device-${index}`, endpoint: `https://push.example.com/${index}`, p256dh: "test", auth: "test",
   }));
+  const receipts = new Map<string,Record<string,unknown>>();
   const fetchStub = stub(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (url.pathname.endsWith("/mutation_receipts")) {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const device = body.actor_id ?? url.searchParams.get("actor_id")?.slice(3);
+      const prior = receipts.get(device);
+      if (method === "GET") return Promise.resolve(Response.json(prior));
+      if (method === "POST" && prior) return Promise.resolve(Response.json({code:"23505"},{status:409}));
+      if (method === "DELETE") receipts.delete(device);
+      else receipts.set(device,{...prior,...body});
+      return Promise.resolve(new Response(null,{status:204}));
+    }
     if (url.pathname.endsWith("/notification_preferences")) {
       return Promise.resolve(Response.json(
         options.preferenceError ? { message: "unavailable" } : { push_notifications: !options.disabled },
@@ -84,7 +95,7 @@ for (const failure of [429, 503, "network", "misleading-message"] as const) {
 
 Deno.test("mixed success and failure retains the queue message until recovery", async () => {
   const outcomes = [201, 503];
-  await withDelivery(outcomes, async (call) => {
+  await withDelivery(outcomes, async (call, _removed, sent) => {
     const message: QueueMessage = {
       msg_id: 42, read_ct: 1, enqueued_at: "2026-09-20T00:00:00Z", vt: "2026-09-20T00:01:00Z",
       message: payload, headers: null,
@@ -109,6 +120,8 @@ Deno.test("mixed success and failure retains the queue message until recovery", 
     const retry = await runDrainLoopForQueue(client, "notifications", { maxBatches: 1, log: () => {} });
     assertEquals(retry.processed, 1);
     assertEquals(deleted, [42]);
+    assertEquals(sent.filter(endpoint=>endpoint.endsWith("/0")).length,1);
+    assertEquals(sent.filter(endpoint=>endpoint.endsWith("/1")).length,2);
   });
 });
 

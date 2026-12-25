@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables } from '@/integrations/supabase/types';
@@ -106,16 +107,18 @@ export const createWorkOrderCost = async (costData: CreateWorkOrderCostData): Pr
   try {
     const userId = await requireAuthUserIdFromClaims();
 
-    const { data, error } = await supabase
-      .from('work_order_costs')
-      .insert({
-        ...costData,
-        created_by: userId
-      })
-      .select()
-      .single();
-
+    const submission = beginSubmission(['cost', userId, costData]);
+    const id = costData.id ?? submission.requestId;
+    const { error } = await supabase.from('work_order_costs').upsert(
+      { ...costData, id, created_by: userId }, { onConflict: 'id', ignoreDuplicates: true },
+    );
     if (error) throw error;
+    const { data, error: readError } = await supabase.from('work_order_costs').select()
+      .eq('id', id).eq('work_order_id', costData.work_order_id).eq('created_by', userId).single();
+    if (readError) throw readError;
+    if (data.description !== costData.description || data.quantity !== costData.quantity ||
+        data.unit_price_cents !== costData.unit_price_cents) throw new Error('Charge changed');
+    submission.acknowledge();
 
     return {
       ...data,
@@ -163,37 +166,15 @@ export const getWorkOrderCostById = async (costId: string): Promise<WorkOrderCos
  * @returns Object with inventory_item_id and quantity if cost was from inventory, null otherwise
  */
 export const deleteWorkOrderCostWithInventoryInfo = async (
-  costId: string
+  costId: string, expectedUpdatedAt?: string
 ): Promise<{ inventory_item_id: string; quantity: number; work_order_id: string } | null> => {
   try {
-    // First, fetch the cost to check for inventory link
-    const cost = await getWorkOrderCostById(costId);
-
-    if (!cost) {
-      throw new Error('Cost item not found');
-    }
-
-    // Store inventory info before deletion. work_order_id is forwarded so the
-    // restore adjustment stays work-order-scoped (required for Parts
-    // Consumers, who may only adjust inventory through work orders).
-    const inventoryInfo = cost.inventory_item_id
-      ? {
-          inventory_item_id: cost.inventory_item_id,
-          quantity: cost.quantity,
-          work_order_id: cost.work_order_id,
-        }
-      : null;
-
-    // Delete the cost
-    const { error } = await supabase
-      .from('work_order_costs')
-      .delete()
-      .eq('id', costId);
-
+    let query = supabase.from('work_order_costs').delete().eq('id', costId);
+    if (expectedUpdatedAt) query = query.eq('updated_at', expectedUpdatedAt);
+    const { data, error } = await query.select('inventory_item_id,quantity,work_order_id').maybeSingle();
     if (error) throw error;
-
-    // Return inventory info so caller can handle restoration
-    return inventoryInfo;
+    if (!data) throw new Error('Cost item not found or changed');
+    return data?.inventory_item_id ? { ...data, inventory_item_id: data.inventory_item_id } : null;
   } catch (error) {
     logger.error('Error deleting work order cost with inventory info:', error);
     throw error;
@@ -210,7 +191,7 @@ export const deleteWorkOrderCostWithInventoryInfo = async (
  */
 export const updateWorkOrderCostWithQuantityTracking = async (
   costId: string,
-  updateData: UpdateWorkOrderCostData
+  updateData: UpdateWorkOrderCostData, expectedUpdatedAt?: string
 ): Promise<{ 
   cost: WorkOrderCost; 
   inventoryAdjustment: { inventory_item_id: string; delta: number } | null 
@@ -246,6 +227,7 @@ export const updateWorkOrderCostWithQuantityTracking = async (
       .from('work_order_costs')
       .update(updateData)
       .eq('id', costId)
+      .eq('updated_at', expectedUpdatedAt ?? currentCost.updated_at)
       .select()
       .single();
 

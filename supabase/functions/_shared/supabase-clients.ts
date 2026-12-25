@@ -156,7 +156,11 @@ export function createUserSupabaseClient(req: Request): SupabaseClient {
  *
  * @returns SupabaseClient with service role privileges
  */
-export function createAdminSupabaseClient(): SupabaseClient {
+export function createAdminSupabaseClient(headers?: {
+  "x-expected-version": string;
+  "x-organization-id"?: string;
+  "idempotency-key"?: string;
+}): SupabaseClient {
   // Route through requireSecret so a missing SUPABASE_URL or
   // SUPABASE_SERVICE_ROLE_KEY produces the standardized
   // MISSING_REQUIRED_SECRET structured log line. Critical for ops
@@ -170,6 +174,7 @@ export function createAdminSupabaseClient(): SupabaseClient {
   });
 
   return createClient(supabaseUrl, supabaseServiceKey, {
+    global: { headers: { ...headers } },
     auth: {
       persistSession: false,
       autoRefreshToken: false,

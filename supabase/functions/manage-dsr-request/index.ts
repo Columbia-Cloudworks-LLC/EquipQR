@@ -109,7 +109,9 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
     }
 
     const earlyResponse = await handleMutatingAction(typedAction, {
-      admin,
+        admin: typedAction === "fulfill_deletion" ? createAdminSupabaseClient({
+          "x-expected-version": expected_updated_at, "x-organization-id": organizationId,
+        }) : admin,
       dsr,
       dsrRequestId,
       organizationId,

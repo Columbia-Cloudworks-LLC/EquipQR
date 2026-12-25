@@ -97,7 +97,9 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
         );
       }
 
+      if (!parsedBody.data.requestId) return createErrorResponse("Request ID required", 400, { req });
       const payload = {
+        requestId: parsedBody.data.requestId,
         filters: filters ?? {},
         columns,
         accessibleTeamIds: exportAccess.mode === "scoped" ? exportAccess.teamIds : null,

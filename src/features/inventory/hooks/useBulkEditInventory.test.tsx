@@ -21,18 +21,13 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('@/features/inventory/services/inventoryService', () => ({
-  batchUpdateInventoryItems: vi.fn(),
-  adjustInventoryQuantity: vi.fn(),
-}));
+const saveRow = vi.hoisted(() => vi.fn());
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: saveRow } }));
 
 import { toast } from 'sonner';
-import * as inventoryService from '@/features/inventory/services/inventoryService';
 import { useBulkEditInventory } from './useBulkEditInventory';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
-const mockBatchUpdate = vi.mocked(inventoryService.batchUpdateInventoryItems);
-const mockAdjust = vi.mocked(inventoryService.adjustInventoryQuantity);
 
 const createWrapper = () => {
   const queryClient = new QueryClient({
@@ -182,8 +177,8 @@ describe('useBulkEditInventory', () => {
   });
 
   describe('commit — metadata update', () => {
-    it('calls batchUpdateInventoryItems for metadata changes and clears dirty on success', async () => {
-      mockBatchUpdate.mockResolvedValue({ succeeded: ['item-1'], failed: [] });
+    it('sends a versioned metadata change and clears dirty on success', async () => {
+      saveRow.mockResolvedValue({ data: 50, error: null });
 
       const rows = [mockRow('item-1', { location: 'A' })];
       const { result } = renderHook(() => useBulkEditInventory(rows), {
@@ -194,19 +189,18 @@ describe('useBulkEditInventory', () => {
       await act(async () => { await result.current.commit(); });
 
       await waitFor(() => {
-        expect(mockBatchUpdate).toHaveBeenCalledWith('test-org', [
-          { id: 'item-1', data: { location: 'B' } },
-        ]);
+        expect(saveRow).toHaveBeenCalledWith('save_inventory_grid_row', expect.objectContaining({
+          p_organization_id: 'test-org', p_item_id: 'item-1', p_changes: { location: 'B' },
+          p_request_id: expect.any(String),
+        }));
         expect(result.current.dirtyCount).toBe(0);
         expect(toast.success).toHaveBeenCalled();
       });
     });
 
     it('shows a partial-success toast when some rows fail', async () => {
-      mockBatchUpdate.mockResolvedValue({
-        succeeded: ['item-1'],
-        failed: [{ id: 'item-2', error: 'RLS denied' }],
-      });
+      saveRow.mockResolvedValueOnce({ data: 50, error: null })
+        .mockResolvedValueOnce({ data: null, error: { message: 'RLS denied' } });
 
       const rows = [mockRow('item-1'), mockRow('item-2')];
       const { result } = renderHook(() => useBulkEditInventory(rows), {
@@ -226,21 +220,20 @@ describe('useBulkEditInventory', () => {
       });
     });
 
-    it('does not call batchUpdateInventoryItems when no rows are dirty', async () => {
+    it('does not write when no rows are dirty', async () => {
       const rows = [mockRow('item-1')];
       const { result } = renderHook(() => useBulkEditInventory(rows), {
         wrapper: createWrapper(),
       });
 
       await act(async () => { await result.current.commit(); });
-      expect(mockBatchUpdate).not.toHaveBeenCalled();
+      expect(saveRow).not.toHaveBeenCalled();
     });
   });
 
   describe('commit — quantity changes via adjustment RPC', () => {
-    it('calls adjustInventoryQuantity with correct delta for a quantity change', async () => {
-      mockBatchUpdate.mockResolvedValue({ succeeded: ['item-1'], failed: [] });
-      mockAdjust.mockResolvedValue(60);
+    it('sets an absolute target using the reviewed revision', async () => {
+      saveRow.mockResolvedValue({ data: 60, error: null });
 
       const rows = [mockRow('item-1', { quantity_on_hand: 50 })];
       const { result } = renderHook(() => useBulkEditInventory(rows), {
@@ -251,16 +244,15 @@ describe('useBulkEditInventory', () => {
       await act(async () => { await result.current.commit(); });
 
       await waitFor(() => {
-        expect(mockAdjust).toHaveBeenCalledWith('test-org', {
-          itemId: 'item-1',
-          delta: 10,
-          reason: 'Bulk inventory grid adjustment',
-        });
+        expect(saveRow).toHaveBeenCalledWith('save_inventory_grid_row', expect.objectContaining({
+          p_organization_id: 'test-org', p_item_id: 'item-1', p_changes: { quantity_on_hand: 60 },
+          p_version: rows[0].updated_at, p_request_id: expect.any(String),
+        }));
       });
     });
 
-    it('does not call adjustInventoryQuantity when quantity is unchanged', async () => {
-      mockBatchUpdate.mockResolvedValue({ succeeded: ['item-1'], failed: [] });
+    it('omits quantity when only metadata changes', async () => {
+      saveRow.mockResolvedValue({ data: 50, error: null });
 
       const rows = [mockRow('item-1', { quantity_on_hand: 50, location: 'A' })];
       const { result } = renderHook(() => useBulkEditInventory(rows), {
@@ -272,13 +264,12 @@ describe('useBulkEditInventory', () => {
       await act(async () => { await result.current.commit(); });
 
       await waitFor(() => {
-        expect(mockAdjust).not.toHaveBeenCalled();
+        expect(saveRow).toHaveBeenCalledWith('save_inventory_grid_row', expect.objectContaining({ p_changes: {location: 'B'} }));
       });
     });
 
-    it('marks quantity as failed in summary when adjustInventoryQuantity throws', async () => {
-      mockBatchUpdate.mockResolvedValue({ succeeded: [], failed: [] });
-      mockAdjust.mockRejectedValue(new Error('RPC error'));
+    it('marks the row as failed when the RPC throws', async () => {
+      saveRow.mockRejectedValue(new Error('RPC error'));
 
       const rows = [mockRow('item-1', { quantity_on_hand: 50 })];
       const { result } = renderHook(() => useBulkEditInventory(rows), {

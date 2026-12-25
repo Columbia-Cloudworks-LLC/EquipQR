@@ -36,7 +36,7 @@ export function SupportAccessBanner() {
           variant="outline"
           disabled={revoke.isPending}
           onClick={() =>
-            revoke.mutate(undefined, {
+            revoke.mutate(grant.granted_at, {
               onSuccess: () => toast.success('Support access revoked'),
               onError: () => toast.error('Could not revoke support access'),
             })

@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
@@ -438,9 +439,11 @@ export const useCreateInventoryItem = () => {
       if (!user) throw new Error('User not authenticated');
       // The id is chosen here so an item created offline can be opened,
       // edited and counted before it syncs.
-      const itemId = crypto.randomUUID();
+      const submission = beginSubmission(['create-inventory', organizationId, user.id, formData]);
+      const itemId = submission.requestId;
       const service = new OfflineAwareWorkOrderService(organizationId, user.id);
       const result = await service.createInventoryItem(itemId, formData);
+      submission.acknowledge();
       if (result.queuedOffline || !result.data) {
         offlineCtx?.refresh();
         return buildPendingInventoryItem({

@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "ignoreUnresolvedImports": ["../../.audit/client.cjs"],
   "ignoreDependencies": [
     "@size-limit/file",
     "tailwindcss-animate",
@@ -21,6 +22,7 @@
       "vitest/**",
       "dev/**/*.test.ts",
       "dev/**/*.test.mjs",
+      "dev/replay/*.mjs",
       "e2e/**/*.test.ts",
       "supabase/functions/**/*.test.ts",
       "supabase/functions/**/*.deno.test.ts",
@@ -29,6 +31,10 @@
     ]
   },
   "entry": [
+    "dev/replay/client.mjs",
+    "dev/replay/database.mjs",
+    "dev/replay/run-edge.mjs",
+    "dev/replay/edge.ts",
     "dev/invoice-export-smoke.deno.ts",
     "playwright.user.config.ts",
     "src/sw.ts",

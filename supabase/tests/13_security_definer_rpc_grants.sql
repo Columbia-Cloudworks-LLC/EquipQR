@@ -249,6 +249,7 @@ SELECT is(
           'count_equipment_matching_rules',
           'create_google_workspace_oauth_session',
           'create_historical_work_order_with_pm',
+          'create_inventory_item_once',
           'create_invitation_atomic',
           'create_manual_external_customer_contact',
           'create_operator_checkin_assignment',

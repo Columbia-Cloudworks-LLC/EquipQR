@@ -224,11 +224,7 @@ describe('workOrderCostsService', () => {
         error: null
       });
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCreatedCost, error: null })
-      };
+      const mockInsertQuery = { upsert: vi.fn().mockResolvedValue({ error: null }) };
 
       const mockProfileQuery = {
         select: vi.fn().mockReturnThis(),
@@ -238,6 +234,7 @@ describe('workOrderCostsService', () => {
 
       (supabase.from as ReturnType<typeof vi.fn>)
         .mockReturnValueOnce(mockInsertQuery)
+        .mockReturnValueOnce(createCostSelectQuery(mockCreatedCost))
         .mockReturnValueOnce(mockProfileQuery);
 
       const result = await createWorkOrderCost(costData);
@@ -268,11 +265,7 @@ describe('workOrderCostsService', () => {
         error: null
       });
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Insert failed' } })
-      };
+      const mockInsertQuery = { upsert: vi.fn().mockResolvedValue({ error: { message: 'Insert failed' } }) };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockInsertQuery);
 
@@ -348,21 +341,13 @@ describe('workOrderCostsService', () => {
         inventory_item_id: 'inv-1'
       };
 
-      // Mock getWorkOrderCostById
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCost, error: null })
-      };
-
       const mockDeleteQuery = {
         delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: null, error: null })
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockSelectQuery)
-        .mockReturnValueOnce(mockDeleteQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       const result = await deleteWorkOrderCostWithInventoryInfo('cost-1');
 
@@ -380,20 +365,13 @@ describe('workOrderCostsService', () => {
         inventory_item_id: null
       };
 
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCost, error: null })
-      };
-
       const mockDeleteQuery = {
         delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: null, error: null })
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockSelectQuery)
-        .mockReturnValueOnce(mockDeleteQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       const result = await deleteWorkOrderCostWithInventoryInfo('cost-1');
 
@@ -401,13 +379,14 @@ describe('workOrderCostsService', () => {
     });
 
     it('should throw error when cost not found', async () => {
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
+      const mockCost = null;
+      const mockDeleteQuery = {
+        delete: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST116' } })
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockSelectQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       await expect(deleteWorkOrderCostWithInventoryInfo('non-existent')).rejects.toThrow('Cost item not found');
     });

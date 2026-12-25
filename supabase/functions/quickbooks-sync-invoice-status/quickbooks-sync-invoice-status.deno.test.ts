@@ -1,3 +1,4 @@
+import { mirrorClient } from "../_shared/invoice-mirror-test-client.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import {
@@ -44,57 +45,6 @@ function createQuickBooksCredentialUpdateMock(opts?: { persistError?: { message:
   };
 }
 
-type UpdateCapture = {
-  payload: Record<string, unknown>;
-  hasSentNullGuard: boolean;
-  hasPaidNullGuard: boolean;
-};
-
-function createWorkOrderUpdateMock() {
-  const updates: UpdateCapture[] = [];
-  function from(_table: string) {
-    let payload: Record<string, unknown> = {};
-    let sentGuard = false;
-    let paidGuard = false;
-    let recorded = false;
-    const capture = () => {
-      if (recorded) return;
-      recorded = true;
-      updates.push({
-        payload: { ...payload },
-        hasSentNullGuard: sentGuard,
-        hasPaidNullGuard: paidGuard,
-      });
-    };
-    const builder: any = {
-      update(p: Record<string, unknown>) {
-        payload = { ...p };
-        recorded = false;
-        sentGuard = false;
-        paidGuard = false;
-        return builder;
-      },
-      eq(_c: string, _v: unknown) {
-        return builder;
-      },
-      is(col: string, val: unknown) {
-        if (col === "invoice_sent_at" && val === null) sentGuard = true;
-        if (col === "invoice_paid_at" && val === null) paidGuard = true;
-        return builder;
-      },
-      select(_s?: string) {
-        capture();
-        return Promise.resolve({ data: [{ id: "wo-1" }], error: null });
-      },
-    };
-    builder.then = (resolve: (v: unknown) => unknown) => {
-      capture();
-      return Promise.resolve({ error: null }).then(resolve);
-    };
-    return builder;
-  }
-  return { from, updates };
-}
 
 Deno.test("deriveQuickBooksInvoiceStatus treats void webhook operations as voided", () => {
   assertEquals(
@@ -110,80 +60,28 @@ Deno.test("deriveQuickBooksInvoiceStatus treats zero balance invoices as paid", 
   );
 });
 
-Deno.test("updateMirroredWorkOrders omits invoice timestamps from main payload and null-guards paid_at", async () => {
-  const { from, updates } = createWorkOrderUpdateMock();
-  await updateMirroredWorkOrders({ from } as unknown as SupabaseClient, {
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-1",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
+for (const [label, balance, email, operation, paid, sent] of [
+  ["paid", 0, "NotSet", "Update", true, false],
+  ["sent", 50, "EmailSent", "Update", false, true],
+  ["emailed and paid", 0, "EmailSent", "Update", true, true],
+  ["voided", 50, "EmailSent", "Void", false, false],
+] as const) {
+  Deno.test(`updateMirroredWorkOrders submits one versioned snapshot for ${label}`, async () => {
+    const {client,calls} = mirrorClient();
+    await updateMirroredWorkOrders(client, {
+      organizationId:"org-1", realmId:"realm-1", operation,
+      invoice:{Id:"inv-1",SyncToken:"5",Balance:balance,TotalAmt:100,EmailStatus:email} as QuickBooksInvoice,
+    });
+    assertEquals(calls.length,1);
+    assertEquals(calls[0].p_org,"org-1");
+    assertEquals(calls[0].p_realm,"realm-1");
+    assertEquals(calls[0].p_invoice,"inv-1");
+    assertEquals(calls[0].p_order,null);
+    assertEquals(calls[0].p_data.revision,"5");
+    assertEquals(Boolean(calls[0].p_data.paid),paid);
+    assertEquals(Boolean(calls[0].p_data.sent),sent);
   });
-
-  assertEquals(updates.length >= 2, true);
-  assertEquals("invoice_paid_at" in updates[0]!.payload, false);
-  assertEquals("invoice_sent_at" in updates[0]!.payload, false);
-  const paidFollowUp = updates.find((u) => "invoice_paid_at" in u.payload);
-  assertEquals(paidFollowUp !== undefined, true);
-  assertEquals(paidFollowUp!.hasPaidNullGuard, true);
-});
-
-Deno.test("updateMirroredWorkOrders null-guards invoice_sent_at when status is sent", async () => {
-  const { from, updates } = createWorkOrderUpdateMock();
-  await updateMirroredWorkOrders({ from } as unknown as SupabaseClient, {
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-2",
-      Balance: 50,
-      TotalAmt: 50,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true);
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateMirroredWorkOrders first-writes invoice_sent_at for emailed paid invoices", async () => {
-  const { from, updates } = createWorkOrderUpdateMock();
-  await updateMirroredWorkOrders({ from } as unknown as SupabaseClient, {
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-3",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true, "invoice_sent_at should be first-written for emailed paid invoices");
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateMirroredWorkOrders does not write invoice_sent_at for voided emailed invoices", async () => {
-  const { from, updates } = createWorkOrderUpdateMock();
-  await updateMirroredWorkOrders({ from } as unknown as SupabaseClient, {
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-4",
-      Balance: 50,
-      TotalAmt: 50,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-    operation: "Void",
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp, undefined, "voided invoices should not write invoice_sent_at");
-});
+}
 
 Deno.test("fetchPayment returns both payment and intuitTid from response header", async () => {
   const originalFetch = globalThis.fetch;
@@ -442,17 +340,11 @@ function createInvoiceStatusEventMarkMock(opts?: { persistError?: { message: str
   return {
     from: (_table: string) => ({
       update: (_payload: Record<string, unknown>) => ({
-        eq: (col: string, val: unknown) => {
-          eqFilters.push([col, val]);
-          return {
-            eq: (col2: string, val2: unknown) => {
-              eqFilters.push([col2, val2]);
-              return Promise.resolve({
-                error: opts?.persistError ?? null,
-              });
-            },
-          };
+        eq(col: string, val: unknown) {
+          eqFilters.push([col,val]);
+          return this;
         },
+        error:opts?.persistError ?? null,
       }),
     }),
     get eqFilters() {
@@ -464,9 +356,9 @@ function createInvoiceStatusEventMarkMock(opts?: { persistError?: { message: str
 Deno.test("markEvent scopes update by id and organization_id", async () => {
   const mock = createInvoiceStatusEventMarkMock();
 
-  await markEvent(mock as unknown as SupabaseClient, { id: "evt-mark-1", organization_id: "org-mark-1" }, "processed");
+  await markEvent(mock as SupabaseClient, {id:"evt-mark-1", organization_id:"org-mark-1",attempts:2},"processed");
 
-  assertEquals(mock.eqFilters, [["id", "evt-mark-1"], ["organization_id", "org-mark-1"]]);
+  assertEquals(mock.eqFilters,[["id","evt-mark-1"],["organization_id","org-mark-1"],["status","processing"],["attempts",2]]);
 });
 
 Deno.test("markEvent throws when quickbooks_invoice_status_events update fails", async () => {
@@ -476,11 +368,11 @@ Deno.test("markEvent throws when quickbooks_invoice_status_events update fails",
 
   await assertRejects(
     async () =>
-      await markEvent(mock as unknown as SupabaseClient, { id: "evt-mark-1", organization_id: "org-1" }, "processed"),
+      await markEvent(mock as SupabaseClient,{id:"evt-mark-1", organization_id:"org-1",attempts:1},"processed"),
     Error,
     "Failed to mark invoice status event evt-mark-1:",
   );
-  assertEquals(mock.eqFilters, [["id", "evt-mark-1"], ["organization_id", "org-1"]]);
+  assertEquals(mock.eqFilters, [["id", "evt-mark-1"], ["organization_id", "org-1"], ["status","processing"], ["attempts",1]]);
 });
 
 // ---------------------------------------------------------------------------
@@ -522,7 +414,7 @@ function createProcessEventsClient(opts: {
       ];
 
   const client = {
-    rpc: (_name: string, _args: unknown) =>
+    rpc: (name: string) => name==="reflect_invoice" ? Promise.resolve({data:1,error:null}) :
       Promise.resolve({
         data: [
           {
@@ -555,14 +447,7 @@ function createProcessEventsClient(opts: {
             const shouldFail =
               (payload.status === "processed" && opts.markProcessedError) ||
               (payload.status === "error" && opts.markErrorError);
-            return {
-              eq: () => ({
-                eq: () =>
-                  Promise.resolve({
-                    error: shouldFail ? { message: shouldFail } : null,
-                  }),
-              }),
-            };
+            return {eq(){return this;},error:shouldFail?{message:shouldFail}:null};
           },
         };
       }
@@ -674,100 +559,25 @@ Deno.test("fetchInvoice returns null when invoice is deleted or not found (404 o
   }
 });
 
-Deno.test("handleDeletedQuickBooksInvoice clears work_orders mirror, clears sent/paid dates, and updates export logs first", async () => {
-  const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
-  const fakeClient: any = {
-    from: (table: string) => {
-      const builder: any = {
-        update: (payload: Record<string, unknown>) => {
-          updates.push({ table, payload });
-          return builder;
-        },
-        eq: () => builder,
-      };
-      return builder;
-    },
-  };
-
-  await handleDeletedQuickBooksInvoice(fakeClient as SupabaseClient, {
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoiceId: "inv-1",
-    workOrderId: "wo-1",
+Deno.test("handleDeletedQuickBooksInvoice commits log and mirror removal in one RPC", async () => {
+  const {client,calls} = mirrorClient();
+  await handleDeletedQuickBooksInvoice(client, {
+    organizationId:"org-1", realmId:"realm-1", invoiceId:"inv-1", workOrderId:"wo-1",
   });
-
-  // Verify export logs are updated before work order mirror is cleared
-  assertEquals(updates[0]?.table, "quickbooks_export_logs");
-  assertEquals(updates[1]?.table, "work_orders");
-
-  const wo = updates.find((u) => u.table === "work_orders");
-  assertEquals(wo?.payload.quickbooks_invoice_id, null);
-  assertEquals(wo?.payload.quickbooks_invoice_number, null);
-  assertEquals(wo?.payload.invoice_status, null);
-  assertEquals(wo?.payload.invoice_sent_at, null);
-  assertEquals(wo?.payload.invoice_paid_at, null);
-
-  const log = updates.find((u) => u.table === "quickbooks_export_logs");
-  assertEquals(log?.payload.status, "error");
-  assertEquals(log?.payload.error_message, "Invoice was deleted in QuickBooks");
+  assertEquals(calls,[{p_org:"org-1",p_realm:"realm-1",p_invoice:"inv-1",p_order:"wo-1",p_data:{deleted:true}}]);
 });
 
-Deno.test("handleDeletedQuickBooksInvoice propagates export log update errors without clearing work_orders", async () => {
-  const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
-  const fakeClient: any = {
-    from: (table: string) => {
-      const builder: any = {
-        update: (payload: Record<string, unknown>) => {
-          updates.push({ table, payload });
-          return builder;
-        },
-        eq: () => builder,
-        then: (onfulfilled: any) => {
-          if (table === "quickbooks_export_logs") {
-            return Promise.resolve(onfulfilled({ error: { message: "db write error" } }));
-          }
-          return Promise.resolve(onfulfilled({ error: null }));
-        },
-      };
-      return builder;
-    },
-  };
-
-  await assertRejects(
-    () =>
-      handleDeletedQuickBooksInvoice(fakeClient as SupabaseClient, {
-        organizationId: "org-1",
-        realmId: "realm-1",
-        invoiceId: "inv-1",
-        workOrderId: "wo-1",
-      }),
-    Error,
-    "Failed to update export logs for deleted invoice",
-  );
-
-  assertEquals(updates.some((u) => u.table === "work_orders"), false);
+Deno.test("handleDeletedQuickBooksInvoice propagates transactional failures", async () => {
+  const {client,calls} = mirrorClient(true);
+  await assertRejects(()=>handleDeletedQuickBooksInvoice(client, {
+    organizationId:"org-1",realmId:"realm-1",invoiceId:"inv-1",workOrderId:"wo-1",
+  }),Error,"db write error");
+  assertEquals(calls.length,1);
 });
 
 Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by calling handleDeletedQuickBooksInvoice", async () => {
-  const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
+  const deletions: Array<Record<string, unknown>> = [];
   const statusUpdates: string[] = [];
-
-  const workOrderBuilder = {
-    update: (payload: Record<string, unknown>) => {
-      updates.push({ table: "work_orders", payload });
-      return workOrderBuilder;
-    },
-    eq: () => workOrderBuilder,
-    select: () => Promise.resolve({ data: [{ id: "wo-1" }], error: null }),
-  };
-
-  const exportLogBuilder = {
-    update: (payload: Record<string, unknown>) => {
-      updates.push({ table: "quickbooks_export_logs", payload });
-      return exportLogBuilder;
-    },
-    eq: () => exportLogBuilder,
-  };
 
   const credentialsData = [
     {
@@ -781,7 +591,8 @@ Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by ca
   ];
 
   const client: any = {
-    rpc: (_name: string, _args: unknown) =>
+    rpc: (name: string, args: Record<string,unknown>) =>
+      name==="reflect_invoice" ? Promise.resolve({data:deletions.push(args),error:null}) :
       Promise.resolve({
         data: [
           {
@@ -797,8 +608,6 @@ Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by ca
         error: null,
       }),
     from: (table: string) => {
-      if (table === "work_orders") return workOrderBuilder;
-      if (table === "quickbooks_export_logs") return exportLogBuilder;
       if (table === "quickbooks_credentials") {
         return {
           select: () => ({
@@ -812,11 +621,7 @@ Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by ca
         return {
           update: (payload: { status: string }) => {
             statusUpdates.push(payload.status);
-            return {
-              eq: () => ({
-                eq: () => Promise.resolve({ error: null }),
-              }),
-            };
+            return {eq(){return this;},error:null};
           },
         };
       }
@@ -855,40 +660,19 @@ Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by ca
     assertEquals(result.processed, 1);
     assertEquals(result.failed, 0);
 
-    const logUpdate = updates.find((u) => u.table === "quickbooks_export_logs");
-    assertEquals(logUpdate?.payload.status, "error");
-    assertEquals(logUpdate?.payload.error_message, "Invoice was deleted in QuickBooks");
-
-    const woUpdate = updates.find((u) => u.table === "work_orders");
-    assertEquals(woUpdate?.payload.quickbooks_invoice_id, null);
-    assertEquals(woUpdate?.payload.quickbooks_invoice_number, null);
+    assertEquals(deletions,[{p_org:"org-1",p_realm:"realm-1",p_order:null,p_invoice:"inv-deleted",p_data:{deleted:true,event:undefined}}]);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
 Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBooks credentials", async () => {
-  const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
+  const deletions: Array<Record<string, unknown>> = [];
   const statusUpdates: string[] = [];
 
-  const workOrderBuilder: any = {
-    update: (payload: Record<string, unknown>) => {
-      updates.push({ table: "work_orders", payload });
-      return workOrderBuilder;
-    },
-    eq: () => workOrderBuilder,
-  };
-
-  const exportLogBuilder: any = {
-    update: (payload: Record<string, unknown>) => {
-      updates.push({ table: "quickbooks_export_logs", payload });
-      return exportLogBuilder;
-    },
-    eq: () => exportLogBuilder,
-  };
-
   const client: any = {
-    rpc: (_name: string, _args: unknown) =>
+    rpc: (name: string, args: Record<string,unknown>) =>
+      name==="reflect_invoice" ? Promise.resolve({data:deletions.push(args),error:null}) :
       Promise.resolve({
         data: [
           {
@@ -904,8 +688,6 @@ Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBo
         error: null,
       }),
     from: (table: string) => {
-      if (table === "work_orders") return workOrderBuilder;
-      if (table === "quickbooks_export_logs") return exportLogBuilder;
       if (table === "quickbooks_credentials") {
         return {
           select: () => ({
@@ -919,11 +701,7 @@ Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBo
         return {
           update: (payload: { status: string }) => {
             statusUpdates.push(payload.status);
-            return {
-              eq: () => ({
-                eq: () => Promise.resolve({ error: null }),
-              }),
-            };
+            return {eq(){return this;},error:null};
           },
         };
       }
@@ -936,12 +714,5 @@ Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBo
   assertEquals(result.failed, 0);
   assertEquals(statusUpdates, ["processed"]);
 
-  const logUpdate = updates.find((u) => u.table === "quickbooks_export_logs");
-  assertEquals(logUpdate?.payload.status, "error");
-  assertEquals(logUpdate?.payload.error_message, "Invoice was deleted in QuickBooks");
-
-  const woUpdate = updates.find((u) => u.table === "work_orders");
-  assertEquals(woUpdate?.payload.quickbooks_invoice_id, null);
-  assertEquals(woUpdate?.payload.quickbooks_invoice_number, null);
+  assertEquals(deletions,[{p_org:"org-1",p_realm:"realm-1",p_order:null,p_invoice:"inv-del-1",p_data:{deleted:true,event:"evt-del-1"}}]);
 });
-

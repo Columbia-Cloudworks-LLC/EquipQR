@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { tickets } from '@/lib/queryKeys';
@@ -24,8 +25,9 @@ export function useSubmitTicket() {
 
   return useMutation({
     mutationFn: async (payload: SubmitTicketPayload): Promise<SubmitTicketResponse> => {
+      const submission = beginSubmission(['ticket', payload.title, payload.description]);
       const { data, error } = await supabase.functions.invoke('create-ticket', {
-        body: payload,
+        body: { ...payload, requestId: submission.requestId },
       });
 
       if (error) {
@@ -39,6 +41,7 @@ export function useSubmitTicket() {
         throw new Error('Failed to submit ticket');
       }
 
+      submission.acknowledge();
       return result;
     },
     onSuccess: () => {

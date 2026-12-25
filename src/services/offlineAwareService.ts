@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 /**
  * Offline-Aware Service
  *
@@ -162,9 +163,16 @@ export class OfflineAwareWorkOrderService {
     data: CreateWorkOrderData,
     resolvedAssigneeId?: string,
   ): Promise<OfflineAwareResult<WorkOrder>> {
+    const submission = beginSubmission(['offline-work-order', this.orgId, this.userId, data, resolvedAssigneeId]);
+    data = { ...data, requestId: data.requestId ?? submission.requestId };
+    const enqueue = async () => {
+      const queued = await this.queueCreate(data, resolvedAssigneeId);
+      submission.acknowledge();
+      return queued;
+    };
     // ── TIER 1: Fast pre-check — skip network entirely when offline ──
     if (this.shouldQueue(data.equipmentId)) {
-      return this.queueCreate(data, resolvedAssigneeId);
+      return enqueue();
     }
 
     // ── TIER 2: Attempt real call, catch network errors as fallback ──
@@ -174,6 +182,7 @@ export class OfflineAwareWorkOrderService {
       if (assigneeId) status = 'assigned';
 
       const response = await this.service.create({
+        id: data.requestId,
         title: data.title,
         description: data.description,
         equipment_id: data.equipmentId,
@@ -191,11 +200,12 @@ export class OfflineAwareWorkOrderService {
         throw new Error(response.error || 'Failed to create work order');
       }
 
+      submission.acknowledge();
       return { data: response.data, queuedOffline: false };
     } catch (error) {
       // Fallback: if it's a network error, queue locally
       if (isNetworkError(error)) {
-        return this.queueCreate(data, resolvedAssigneeId);
+        return enqueue();
       }
       throw error;
     }

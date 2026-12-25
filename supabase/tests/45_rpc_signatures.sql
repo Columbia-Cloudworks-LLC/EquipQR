@@ -14,6 +14,7 @@ SELECT set_eq(
     'anon:public.resolve_operator_checkin_by_token(text)',
     'anon:public.resolve_quick_form_by_token(text)',
     'authenticated:public.adjust_inventory_quantity_once(uuid, uuid, uuid, integer, text, uuid)',
+    'authenticated:public.create_inventory_item_once(uuid, uuid, jsonb, uuid[], jsonb)',
     'authenticated:public.accept_invitation_atomic(uuid, uuid)',
     'authenticated:public.adjust_inventory_quantity(uuid, integer, text, uuid)',
     'authenticated:public.apply_pending_admin_grants_for_user(uuid)',
