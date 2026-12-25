@@ -31,11 +31,11 @@ export class OfflineReplayContext {
     });
   }
 
-  registerPm(parentQueueItemId: string, serverPmId: string, queue: OfflineQueueService): void {
+  registerPm(parentQueueItemId: string, serverPmId: string, queue: OfflineQueueService, revision?: string): void {
     this.pmByParentQueueItem.set(parentQueueItemId, serverPmId);
     queue.applyPlaceholderRemap({
       pm: { [offlinePmPlaceholder(parentQueueItemId)]: serverPmId },
-    });
+    }, revision);
   }
 
   resolveEquipmentId(equipmentId: string): string {
