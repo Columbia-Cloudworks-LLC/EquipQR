@@ -635,6 +635,7 @@ describe('OfflineAwareWorkOrderService', () => {
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
       const result = await svc.updatePM(pmId, updateData, serverUpdatedAt);
+      expect(mockUpdatePM).toHaveBeenCalledWith(pmId, updateData, ORG_ID, serverUpdatedAt);
 
       expect(result.queuedOffline).toBe(false);
       expect(result.data).toEqual(fakePM);

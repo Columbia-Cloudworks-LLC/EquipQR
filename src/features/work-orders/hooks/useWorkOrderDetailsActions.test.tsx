@@ -1,13 +1,16 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@vitest-harness/utils/test-utils';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/queryKeys';
+import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { useWorkOrderDetailsActions } from './useWorkOrderDetailsActions';
 import type { WorkOrderFormData } from '@/features/work-orders/schemas/workOrderSchema';
 import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { PMTemplate } from '@/features/pm-templates/services/pmChecklistTemplatesService';
 
 // Mock dependencies
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
 vi.mock('@/integrations/supabase/client', async () => {
   const { createMockSupabaseClient } = await import('@vitest-harness/utils/mock-supabase');
   return { supabase: createMockSupabaseClient() };
@@ -67,17 +70,18 @@ interface TestComponentProps {
   workOrderId: string;
   organizationId: string;
   pmData?: HookPMData | null;
-  onReady?: (actions: ReturnType<typeof useWorkOrderDetailsActions>) => void;
+  onReady?: (actions: ReturnType<typeof useWorkOrderDetailsActions>, client: QueryClient) => void;
 }
 
 const TestComponent = ({ workOrderId, organizationId, pmData, onReady }: TestComponentProps) => {
+  const client = useQueryClient();
   const actions = useWorkOrderDetailsActions(workOrderId, organizationId, pmData);
   
   React.useEffect(() => {
     if (onReady) {
-      onReady(actions);
+      onReady(actions, client);
     }
-  }, [actions, onReady]);
+  }, [actions, client, onReady]);
 
   return (
     <div>
@@ -321,7 +325,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       mutateAsync: mockMutateAsync,
       isPending: false,
     } as unknown as ReturnType<typeof useUpdateWorkOrder>);
-    vi.mocked(pmChecklistTemplatesService.getTemplate).mockResolvedValue(mockPMTemplate);
+    vi.mocked(pmChecklistTemplatesService.getTemplate).mockResolvedValue({ ...mockPMTemplate, id: 'template-2' });
     vi.mocked(createPM).mockResolvedValue({ id: 'pm-new' } as Awaited<ReturnType<typeof createPM>>);
     vi.mocked(updatePM).mockResolvedValue({ id: 'pm-1' } as Awaited<ReturnType<typeof updatePM>>);
     vi.mocked(deletePM).mockResolvedValue(true);
@@ -394,6 +398,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       id: 'pm-1',
       equipment_id: 'eq-1',
       template_id: 'template-1',
+      updated_at: 'reviewed',
     });
 
     const formData = buildPmFormData({
@@ -413,6 +418,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
           completedBy: null,
         }),
         'org-1',
+        'reviewed',
       );
       expect(deletePM).not.toHaveBeenCalled();
     });
@@ -473,6 +479,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       equipment_id: 'eq-1',
       template_id: 'template-1',
       checklist_data: [{ id: 'item-1', condition: 'good' }],
+      updated_at: 'reviewed',
     });
 
     const formData = buildPmFormData({
@@ -484,9 +491,88 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
     await capturedActions.handleConfirmPMChange();
 
     await waitFor(() => {
-      expect(updatePM).toHaveBeenCalled();
+      expect(updatePM).toHaveBeenCalledWith('pm-1', expect.anything(), 'org-1', 'reviewed');
       expect(mockMutateAsync).toHaveBeenCalled();
     });
+  });
+
+  it('requires an available offline template before queueing either change, then retries from the org cache', async () => {
+    const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const enqueue = vi.spyOn(OfflineAwareWorkOrderService.prototype, 'updatePM')
+      .mockResolvedValue({ queuedOffline: true, data: null });
+    try {
+      let actions!: ReturnType<typeof useWorkOrderDetailsActions>;
+      let cache!: QueryClient;
+      render(<TestComponent
+        workOrderId="wo-1"
+        organizationId="org-1"
+        pmData={{ id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed' }}
+        onReady={(next, client) => { actions = next; cache = client; }}
+      />);
+      const template = { ...mockPMTemplate, id: 'template-2' };
+      cache.setQueryData(queryKeys.pmTemplates.list('other-org'), [template]);
+      vi.mocked(pmChecklistTemplatesService.getTemplate).mockRejectedValue(new Error('Offline'));
+      const confirm = async () => {
+        await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+        return actions.handleConfirmPMChange();
+      };
+      expect(await confirm()).toBe(false);
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+      cache.setQueryData(queryKeys.pmTemplates.list('org-1'), [template]);
+      expect(await confirm()).toBe(true);
+      expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+      expect(enqueue).toHaveBeenCalledWith('pm-1', expect.objectContaining({
+        templateId: 'template-2', checklistData: [expect.objectContaining({ id: 'item-1' })],
+      }), 'v1');
+    } finally {
+      connection.mockRestore();
+      enqueue.mockRestore();
+    }
+  });
+
+  it('refuses a replacement without a reviewed revision', async () => {
+    const actions = await renderActionsHarness({ id: 'pm-1', template_id: 'template-1', notes: 'Reviewed' });
+    await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not transfer confirmation to a newer signature during a refetch', async () => {
+    const pm = { id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed' };
+    let actions!: ReturnType<typeof useWorkOrderDetailsActions>;
+    const props = {
+      workOrderId: 'wo-1', organizationId: 'org-1',
+      onReady: (value: typeof actions) => { actions = value; },
+    };
+    const view = render(<TestComponent {...props} pmData={pm} />);
+    await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    view.rerender(<TestComponent {...props} pmData={{ ...pm, status: 'completed', updated_at: 'v2' }} />);
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['rejection', 'missing', 'empty', 'invalid'])('keeps the inspection on template %s and permits a fresh retry', async failure => {
+    const actions = await renderActionsHarness({
+      id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed',
+    });
+    const lookup = vi.mocked(pmChecklistTemplatesService.getTemplate);
+    if (failure === 'rejection') lookup.mockRejectedValueOnce(new Error('unavailable'));
+    else lookup.mockResolvedValueOnce(failure === 'missing' ? null : {
+      ...mockPMTemplate, id: 'template-2',
+      template_data: failure === 'empty' ? [] : [{ ...mockChecklistData[0], id: '' }],
+    });
+    const submit = () => actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    await submit();
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+    expect(await submit()).toBe('confirmation_required');
+    await actions.handleConfirmPMChange();
+    expect(updatePM).toHaveBeenCalledTimes(1);
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
   });
 });
 

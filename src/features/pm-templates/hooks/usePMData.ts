@@ -137,12 +137,7 @@ export const useUpdatePM = () => {
     }: {
       pmId: string;
       data: UpdatePMData;
-      /**
-       * Pass the snapshot of `pm.updated_at` from the time the user opened
-       * the PM checklist so the offline-sync conflict detector can compare
-       * against the live server value during replay. Optional for online
-       * paths that don't care about offline conflicts.
-       */
+      /** Revision of the checklist being edited, before this write. */
       serverUpdatedAt?: string;
     }) => {
       // When the user is signed in inside an organization, route through
@@ -160,7 +155,9 @@ export const useUpdatePM = () => {
         return result.data;
       }
       const { updatePM } = await import('@/features/pm-templates/services/preventativeMaintenanceService');
-      return await updatePM(pmId, data);
+      const saved = await updatePM(pmId, data, currentOrganization?.id, serverUpdatedAt);
+      if (!saved) throw new Error('Failed to update PM');
+      return saved;
     },
     onSuccess: (updatedPM) => {
       if (updatedPM && currentOrganization?.id) {
@@ -191,7 +188,8 @@ export const useUpdatePM = () => {
     },
     onError: (error) => {
       console.error('Error updating PM:', error);
-      toast.error('Failed to update PM');
+      void queryClient.invalidateQueries({ queryKey: ['preventativeMaintenance'] });
+      toast.error('Could not save the PM. Review the latest checklist before retrying.');
     },
   });
 };
