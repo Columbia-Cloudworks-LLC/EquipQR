@@ -11,6 +11,13 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.42.11] - 2026-12-25
+
+### Fixed
+
+- Changing a maintenance template now preserves newer inspections and signatures. A missing or empty template leaves the existing checklist intact.
+- Offline sync applies a template change before later checklist edits and keeps conflicting changes for review.
+
 ## [3.42.10] - 2026-12-24
 
 ### Fixed

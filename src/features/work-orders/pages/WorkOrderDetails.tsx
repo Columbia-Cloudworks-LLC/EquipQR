@@ -212,22 +212,25 @@ const WorkOrderDetails = () => {
         return;
       }
       const equipmentIdForPm = selectedEquipmentId || workOrder?.equipment_id || '';
-      const outcome = await handleUpdateWorkOrder(data, workOrder?.has_pm, equipmentIdForPm);
-      if (outcome === 'completed') {
-        setShowPMManagementDialog(false);
-      } else {
-        pmManagementPendingConfirmRef.current = true;
+      try {
+        const outcome = await handleUpdateWorkOrder(data, workOrder?.has_pm, equipmentIdForPm);
+        if (outcome === 'completed') {
+          setShowPMManagementDialog(false);
+        } else {
+          pmManagementPendingConfirmRef.current = true;
+        }
+      } catch {
+        // The action reports the error. Keep the selected template available to retry.
+        pmManagementPendingConfirmRef.current = false;
       }
     },
     [canManagePM, handleUpdateWorkOrder, selectedEquipmentId, workOrder?.equipment_id, workOrder?.has_pm],
   );
 
   const handleConfirmPMChangeFromDetails = React.useCallback(async () => {
-    await handleConfirmPMChange();
-    if (pmManagementPendingConfirmRef.current) {
-      pmManagementPendingConfirmRef.current = false;
-      setShowPMManagementDialog(false);
-    }
+    const saved = await handleConfirmPMChange();
+    if (saved && pmManagementPendingConfirmRef.current) setShowPMManagementDialog(false);
+    pmManagementPendingConfirmRef.current = false;
   }, [handleConfirmPMChange]);
 
   const handleCancelPMChangeFromDetails = React.useCallback(() => {
