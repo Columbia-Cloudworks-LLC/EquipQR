@@ -1197,6 +1197,7 @@ export type Database = {
       google_workspace_credentials: {
         Row: {
           access_token_expires_at: string
+          connected_at: string
           connected_email: string | null
           created_at: string
           customer_id: string | null
@@ -1209,6 +1210,7 @@ export type Database = {
         }
         Insert: {
           access_token_expires_at: string
+          connected_at?: string
           connected_email?: string | null
           created_at?: string
           customer_id?: string | null
@@ -1221,6 +1223,7 @@ export type Database = {
         }
         Update: {
           access_token_expires_at?: string
+          connected_at?: string
           connected_email?: string | null
           created_at?: string
           customer_id?: string | null
@@ -1670,6 +1673,36 @@ export type Database = {
           removed_user_name?: string
           removed_user_role?: string
           teams_transferred?: number | null
+        }
+        Relationships: []
+      }
+      mutation_receipts: {
+        Row: {
+          actor_id: string
+          created_at: string
+          fingerprint: string
+          kind: string
+          request_key: string
+          result: Json
+          scope_id: string
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          fingerprint: string
+          kind: string
+          request_key: string
+          result?: Json
+          scope_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          fingerprint?: string
+          kind?: string
+          request_key?: string
+          result?: Json
+          scope_id?: string
         }
         Relationships: []
       }
@@ -4077,6 +4110,18 @@ export type Database = {
           },
         ]
       }
+      retired_costs: {
+        Row: {
+          id: string
+        }
+        Insert: {
+          id: string
+        }
+        Update: {
+          id?: string
+        }
+        Relationships: []
+      }
       scan_follow_up_events: {
         Row: {
           entity_id: string | null
@@ -4967,8 +5012,10 @@ export type Database = {
           quickbooks_invoice_environment: string | null
           quickbooks_invoice_id: string | null
           quickbooks_invoice_number: string | null
+          quickbooks_modified_at: string | null
           quickbooks_realm_id: string | null
           quickbooks_sync_excluded: boolean
+          quickbooks_sync_token: number | null
           status: Database["public"]["Enums"]["work_order_status"]
           title: string
           updated_at: string
@@ -5007,8 +5054,10 @@ export type Database = {
           quickbooks_invoice_environment?: string | null
           quickbooks_invoice_id?: string | null
           quickbooks_invoice_number?: string | null
+          quickbooks_modified_at?: string | null
           quickbooks_realm_id?: string | null
           quickbooks_sync_excluded?: boolean
+          quickbooks_sync_token?: number | null
           status?: Database["public"]["Enums"]["work_order_status"]
           title: string
           updated_at?: string
@@ -5047,8 +5096,10 @@ export type Database = {
           quickbooks_invoice_environment?: string | null
           quickbooks_invoice_id?: string | null
           quickbooks_invoice_number?: string | null
+          quickbooks_modified_at?: string | null
           quickbooks_realm_id?: string | null
           quickbooks_sync_excluded?: boolean
+          quickbooks_sync_token?: number | null
           status?: Database["public"]["Enums"]["work_order_status"]
           title?: string
           updated_at?: string
@@ -5355,6 +5406,24 @@ export type Database = {
       }
       apply_account_deletion_storage_metadata: {
         Args: { p_user_id: string }
+        Returns: Json
+      }
+      apply_google_revocation: {
+        Args: { p_event: string; p_issued: number; p_org: string }
+        Returns: boolean
+      }
+      apply_import_chunk: {
+        Args: {
+          p_actor: string
+          p_bytes: number
+          p_cells: number
+          p_digest: string
+          p_import: string
+          p_index: number
+          p_org: string
+          p_rows: Json
+          p_team: string
+        }
         Returns: Json
       }
       apply_pending_admin_grants_for_user: {
@@ -5667,6 +5736,44 @@ export type Database = {
             }
             Returns: Json
           }
+      create_inventory_item_once: {
+        Args: {
+          p_equipment_ids: string[]
+          p_item: Json
+          p_item_id: string
+          p_organization_id: string
+          p_rules: Json
+        }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          default_unit_cost: number | null
+          description: string | null
+          external_id: string | null
+          id: string
+          image_url: string | null
+          location: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          low_stock_threshold: number
+          name: string
+          organization_id: string
+          quantity_on_hand: number
+          sku: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "inventory_items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       create_invitation_atomic: {
         Args: {
           p_email: string
@@ -5784,6 +5891,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_work_order_once: { Args: { p_order: Json }; Returns: string }
       create_workspace_organization_for_domain: {
         Args: { p_domain: string; p_organization_name: string }
         Returns: {
@@ -6828,6 +6936,16 @@ export type Database = {
         }
         Returns: string
       }
+      reflect_invoice: {
+        Args: {
+          p_data: Json
+          p_invoice: string
+          p_order: string
+          p_org: string
+          p_realm: string
+        }
+        Returns: number
+      }
       refresh_quickbooks_tokens_manual: {
         Args: never
         Returns: {
@@ -6989,6 +7107,16 @@ export type Database = {
           raw_token: string
           token_hash: string
         }[]
+      }
+      save_inventory_grid_row: {
+        Args: {
+          p_changes: Json
+          p_item_id: string
+          p_organization_id: string
+          p_request_id: string
+          p_version: string
+        }
+        Returns: number
       }
       save_quickbooks_pair: {
         Args: {

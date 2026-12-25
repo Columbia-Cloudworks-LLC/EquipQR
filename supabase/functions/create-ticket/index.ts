@@ -17,6 +17,7 @@
  * Privacy: The GitHub issue body contains only the user's UUID -- no PII/email.
  */
 
+import { claimDelivery } from "../_shared/delivery-claim.ts";
 import {
   createUserSupabaseClient,
   createAdminSupabaseClient,
@@ -52,6 +53,7 @@ const RATE_LIMIT_WINDOW_MINUTES = 60;
 type SanitizedMetadata = ReturnType<typeof sanitizeMetadata>;
 
 interface TicketRequestBody {
+  requestId?: string;
   title?: string;
   description?: string;
   metadata?: Record<string, unknown>;
@@ -512,6 +514,7 @@ async function insertTicketWithRetry(
         .from("tickets")
         .select("id")
         .eq("github_issue_number", params.githubIssue.number)
+        .eq("user_id", params.userId)
         .maybeSingle();
 
       if (existing) {
@@ -568,8 +571,20 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
     const sanitizedMetadata = sanitizeMetadata(metadataObj);
 
     const adminClient = createAdminSupabaseClient();
+    if (!body.requestId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+      return createErrorResponse("Request ID required", 400);
+    }
+    const githubPat = requireSecret("GITHUB_PAT", { functionName: FUNCTION_NAME });
+    const claim = await claimDelivery(adminClient, "ticket", user.id, user.id, body.requestId,
+      [trimmedTitle, trimmedDescription]);
+    if (!claim.acquired) {
+      return claim.prior.ticketId
+        ? createJsonResponse({ success: true, ticketId: claim.prior.ticketId })
+        : createErrorResponse("Ticket submission pending confirmation", 409);
+    }
     const withinRateLimit = await checkRateLimit(adminClient, user.id);
     if (!withinRateLimit) {
+      await claim.release();
       logStep("Rate limit exceeded", { userId: user.id });
       return createErrorResponse(
         `Rate limit exceeded. You can submit up to ${RATE_LIMIT_MAX_TICKETS} reports per hour`,
@@ -577,7 +592,6 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       );
     }
 
-    const githubPat = requireSecret("GITHUB_PAT", { functionName: FUNCTION_NAME });
     logStep("Creating GitHub issue");
 
     const sanitizedTitle = sanitizeForMarkdown(redactPII(trimmedTitle));
@@ -591,7 +605,7 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       );
       githubIssue = await createGitHubIssue(
         sanitizedTitle,
-        issueBody,
+        issueBody + `\n<!-- equipqr-ticket:${body.requestId} -->`,
         githubPat
       );
       logStep("GitHub issue created", {
@@ -622,6 +636,7 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       return createErrorResponse("Failed to create ticket record", 500);
     }
 
+    await claim.finish({ ticketId: ticket.id, issue: githubIssue.number });
     logStep("Ticket created successfully", {
       ticketId: ticket.id,
       githubIssueNumber: githubIssue.number,

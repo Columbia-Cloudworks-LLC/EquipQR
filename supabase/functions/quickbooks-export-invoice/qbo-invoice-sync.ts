@@ -1,3 +1,4 @@
+import { claimDelivery, requestDigest } from "../_shared/delivery-claim.ts";
 import {
   type InvoiceConfirmation,
   type InvoiceDetails,
@@ -45,12 +46,13 @@ export async function syncInvoiceToQuickBooks(
     realmId: string;
     accessToken: string;
     customerMapping: TeamCustomerMapping;
-    taxState: VerifiedTaxState;
-    artifacts: PreparedInvoiceArtifacts;
     confirmation: InvoiceConfirmation;
     savedDetails: InvoiceDetails;
     services: InvoiceService[];
-  },
+  } & (
+    | { prepare: () => Promise<{ artifacts: PreparedInvoiceArtifacts; taxState: VerifiedTaxState }> }
+    | { artifacts: PreparedInvoiceArtifacts; taxState: VerifiedTaxState }
+  ),
 ): Promise<InvoiceSyncResult> {
   const { data: existingExport, error: exportHistoryError } =
     await supabaseClient
@@ -81,13 +83,27 @@ export async function syncInvoiceToQuickBooks(
   let isUpdate = false;
   let intuitTid: string | null = null;
 
+  // Scope the claim to the reviewed invoice. Two operators reviewing the same
+  // source revision must not each submit it. Replacements get their own key.
+  const history = await supabaseClient.from("quickbooks_export_logs").select("id,quickbooks_invoice_id")
+    .eq("organization_id", params.organizationId).eq("work_order_id", params.workOrderId)
+    .eq("realm_id", params.realmId).eq("status","error").eq("error_message", "Invoice was deleted in QuickBooks")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (history.error) throw history.error;
+  const key = await requestDigest([QBO_ENVIRONMENT, params.realmId, params.confirmation.source_fingerprint,
+    params.confirmation.existing_invoice_id, params.confirmation.existing_sync_token, history.data?.id]);
+  const claim = await claimDelivery(supabaseClient, "qbo", params.organizationId, params.workOrderId, key, params.confirmation);
+  if (!claim.acquired) {
+    throw new InvoiceReviewError("Export already submitted. Refresh to check its status.");
+  }
   const logEntryId = await createPendingExportLog(supabaseClient, {
     organizationId: params.organizationId,
     workOrderId: params.workOrderId,
     realmId: params.realmId,
   });
-
+  if (!logEntryId) throw new Error("Failed to record pending invoice export");
   try {
+    const { artifacts, taxState } = "prepare" in params ? await params.prepare() : params;
     if (existingExport?.quickbooks_invoice_id) {
       logStep("Updating existing invoice", {
         invoiceId: existingExport.quickbooks_invoice_id,
@@ -118,8 +134,8 @@ export async function syncInvoiceToQuickBooks(
         params.realmId,
         existingInvoice,
         params.customerMapping,
-        params.artifacts,
-        params.taxState,
+        artifacts,
+        taxState,
         params.confirmation,
         logStep,
       );
@@ -147,27 +163,7 @@ export async function syncInvoiceToQuickBooks(
         actorId: params.userId,
       });
     } else {
-      const { data: latestDeletion, error: deletionError } = await supabaseClient
-        .from("quickbooks_export_logs")
-        .select("id, quickbooks_invoice_id")
-        .eq("work_order_id", params.workOrderId)
-        .eq("organization_id", params.organizationId)
-        .eq("realm_id", params.realmId)
-        .eq("status", "error")
-        .eq("error_message", "Invoice was deleted in QuickBooks")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (deletionError) {
-        logStep("Failed to query QuickBooks export deletion history", {
-          error: deletionError.message,
-        });
-        throw new Error(
-          `Failed to query QuickBooks export deletion history: ${deletionError.message}`,
-        );
-      }
-
+      const latestDeletion = history.data;
       const replacementAttemptKey = latestDeletion
         ? (latestDeletion.quickbooks_invoice_id ?? latestDeletion.id)
         : null;
@@ -177,8 +173,8 @@ export async function syncInvoiceToQuickBooks(
         params.realmId,
         params.workOrderId,
         params.customerMapping,
-        params.artifacts,
-        params.taxState,
+        artifacts,
+        taxState,
         params.confirmation,
         logStep,
         replacementAttemptKey,
@@ -236,23 +232,15 @@ export async function syncInvoiceToQuickBooks(
         )?.SalesItemLineDetail?.ServiceDate;
         if (actual) serviceDates[service.key] = actual;
       }
-      const { error: detailsError } = await supabaseClient.from(
-        "work_order_invoice_details",
-      ).upsert({
-        work_order_id: params.workOrderId,
-        organization_id: params.organizationId,
+      const details = {
         invoice_date: syncedInvoice.TxnDate ?? params.confirmation.invoice_date,
         due_date: syncedInvoice.DueDate ?? params.confirmation.due_date,
         payment_term_id: syncedInvoice.SalesTermRef?.value ?? null,
         service_dates: serviceDates,
         qb_line_ids: lineIds,
-      }, { onConflict: "work_order_id" });
-      if (detailsError) {
-        logStep("Invoice exported but billing details could not be saved", {
-          workOrderId: params.workOrderId,
-        });
-      }
+      };
       await updateWorkOrderInvoiceMirror(supabaseClient, {
+        details,
         workOrderId: params.workOrderId,
         organizationId: params.organizationId,
         realmId: params.realmId,
@@ -269,6 +257,10 @@ export async function syncInvoiceToQuickBooks(
       environment: QBO_ENVIRONMENT,
     });
 
+    // The claim already prevents redelivery if this bookkeeping write fails.
+    await claim.finish({ invoiceId, invoiceNumber, isUpdate }).catch(() =>
+      logStep("Failed to record invoice receipt", { workOrderId: params.workOrderId })
+    );
     return { invoiceId, invoiceNumber, syncedInvoice, isUpdate, intuitTid };
   } catch (exportError) {
     const errorMessage = exportError instanceof Error

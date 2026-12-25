@@ -9,7 +9,7 @@ export async function createPendingExportLog(
     realmId: string;
   },
 ): Promise<string | undefined> {
-  const { data: logEntry } = await supabaseClient
+  const { data: logEntry, error } = await supabaseClient
     .from("quickbooks_export_logs")
     .insert({
       organization_id: params.organizationId,
@@ -20,6 +20,7 @@ export async function createPendingExportLog(
     .select("id")
     .single();
 
+  if (error) throw error;
   return logEntry?.id;
 }
 
@@ -34,7 +35,7 @@ export async function markExportSuccess(
 ): Promise<void> {
   if (!logEntryId) return;
 
-  await supabaseClient
+  const { error } = await supabaseClient
     .from("quickbooks_export_logs")
     .update({
       quickbooks_invoice_id: params.invoiceId,
@@ -44,7 +45,9 @@ export async function markExportSuccess(
       exported_at: new Date().toISOString(),
       intuit_tid: params.intuitTid,
     })
-    .eq("id", logEntryId);
+    .eq("id", logEntryId)
+    .eq("status", "pending");
+  if (error) throw error;
 }
 
 export async function markExportError(
@@ -65,5 +68,6 @@ export async function markExportError(
       intuit_tid: params.intuitTid,
       quickbooks_environment: QBO_ENVIRONMENT,
     })
-    .eq("id", logEntryId);
+    .eq("id", logEntryId)
+    .eq("status", "pending");
 }

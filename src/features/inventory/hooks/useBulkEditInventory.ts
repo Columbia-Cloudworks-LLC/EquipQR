@@ -11,11 +11,8 @@ import {
   type BulkEditCommitHookResult,
 } from '@/hooks/useBulkEditCommitResult';
 import { useBulkEditRowState } from '@/hooks/useBulkEditRowState';
-import {
-  batchUpdateInventoryItems,
-  adjustInventoryQuantity,
-  type InventoryBulkUpdateData,
-} from '@/features/inventory/services/inventoryService';
+import { beginSubmission } from '@/utils/replayKey';
+import { supabase } from '@/integrations/supabase/client';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
 // ============================================
@@ -81,146 +78,39 @@ export const useBulkEditInventory = (
         throw new Error('You do not have permission to bulk edit inventory');
       }
 
-      type RowSummary = {
-        metadataSuccess: boolean;
-        quantitySuccess: boolean;
-        metadataError?: string;
-        quantityError?: string;
-      };
-      const rowSummaries = new Map<string, RowSummary>();
-
-      // Validate every dirty row and split into metadata vs. quantity updates.
-      const metadataUpdates: Array<{ id: string; data: InventoryBulkUpdateData }> = [];
-      const quantityUpdates: Array<{
-        id: string;
-        delta: number;
-        initialQty: number;
-        nextQty: number;
-      }> = [];
-      const validationFailures: Array<{ id: string; error: string }> = [];
-
-      const initialById = new Map(initialRows.map((row) => [row.id, row]));
-
-      for (const [id, delta] of dirtyRows) {
-        const parsed = bulkEditSchema.safeParse(delta as BulkEditSchemaInput);
-        if (!parsed.success) {
-          const msg = parsed.error.issues
-            .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
-            .join('; ');
-          validationFailures.push({ id, error: msg || 'Invalid value' });
-          continue;
-        }
-
-        const validData = parsed.data;
-        const initial = initialById.get(id);
-        if (!initial) {
-          validationFailures.push({ id, error: 'Row not found in initial data' });
-          continue;
-        }
-
-        // Separate quantity from metadata.
-        const { quantity_on_hand, ...metaFields } = validData;
-
-        if (Object.keys(metaFields).length > 0) {
-          metadataUpdates.push({ id, data: metaFields as InventoryBulkUpdateData });
-        }
-
-        if (quantity_on_hand !== undefined && quantity_on_hand !== null) {
-          const initialQty = initial.quantity_on_hand;
-          const qtyDelta = quantity_on_hand - initialQty;
-          if (qtyDelta !== 0) {
-            quantityUpdates.push({ id, delta: qtyDelta, initialQty, nextQty: quantity_on_hand });
-          }
-        }
-      }
-
-      // Mark validation failures immediately.
-      for (const { id, error } of validationFailures) {
-        rowSummaries.set(id, {
-          metadataSuccess: false,
-          quantitySuccess: false,
-          metadataError: error,
-          quantityError: error,
-        });
-      }
-
-      // Run metadata batch update.
-      if (metadataUpdates.length > 0) {
-        const { succeeded, failed } = await batchUpdateInventoryItems(orgId, metadataUpdates);
-        for (const id of succeeded) {
-          const existing = rowSummaries.get(id) ?? { metadataSuccess: true, quantitySuccess: true };
-          rowSummaries.set(id, { ...existing, metadataSuccess: true });
-        }
-        for (const { id, error } of failed) {
-          const existing = rowSummaries.get(id) ?? { metadataSuccess: false, quantitySuccess: true };
-          rowSummaries.set(id, { ...existing, metadataSuccess: false, metadataError: error });
-        }
-      }
-
-      // Run quantity adjustments individually (each preserves inventory_transactions).
-      for (const { id, delta: qtyDelta } of quantityUpdates) {
-        try {
-          await adjustInventoryQuantity(orgId, {
-            itemId: id,
-            delta: qtyDelta,
-            reason: 'Bulk inventory grid adjustment',
-          });
-          const existing = rowSummaries.get(id) ?? { metadataSuccess: true, quantitySuccess: true };
-          rowSummaries.set(id, { ...existing, quantitySuccess: true });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Quantity adjustment failed';
-          const existing = rowSummaries.get(id) ?? { metadataSuccess: true, quantitySuccess: false };
-          rowSummaries.set(id, { ...existing, quantitySuccess: false, quantityError: msg });
-        }
-      }
-
-      // Build result lists for the mutation's onSuccess handler.
       const succeeded: string[] = [];
       const failed: Array<{ id: string; error: string }> = [];
-
-      // A row is fully succeeded if EVERY update it needed worked.
+      const submittedMetaById = new Map<string, Record<string, unknown>>();
+      const submittedQtyById = new Map<string, number>();
+      const initialById = new Map(initialRows.map((row) => [row.id, row]));
       for (const [id, delta] of dirtyRows) {
-        const { quantity_on_hand, ...metaFields } = delta as Record<string, unknown>;
-        const needsMeta = Object.keys(metaFields).length > 0;
-        const needsQty =
-          quantity_on_hand !== undefined &&
-          quantity_on_hand !== null &&
-          (() => {
-            const initial = initialById.get(id);
-            return initial ? (quantity_on_hand as number) - initial.quantity_on_hand !== 0 : false;
-          })();
-
-        const summary = rowSummaries.get(id);
-        if (!summary) {
-          // Validation failure — keep as dirty
-          failed.push({ id, error: 'Validation failed' });
+        const parsed = bulkEditSchema.safeParse(delta as BulkEditSchemaInput);
+        const initial = initialById.get(id);
+        if (!parsed.success || !initial) {
+          failed.push({ id, error: parsed.success ? 'Row not found' : parsed.error.message });
           continue;
         }
-
-        const metaOk = !needsMeta || summary.metadataSuccess;
-        const qtyOk = !needsQty || summary.quantitySuccess;
-
-        if (metaOk && qtyOk) {
+        if (Object.entries(parsed.data).every(([field, value]) => initial[field as BulkEditableField] === value)) {
+          submittedMetaById.set(id, parsed.data);
           succeeded.push(id);
-        } else {
-          const errors = [
-            !metaOk && summary.metadataError,
-            !qtyOk && summary.quantityError,
-          ]
-            .filter(Boolean)
-            .join('; ');
-          failed.push({ id, error: errors || 'Update failed' });
+          continue;
+        }
+        const submission = beginSubmission(['grid', orgId, id, initial.updated_at, parsed.data]);
+        try {
+          const { data, error } = await supabase.rpc('save_inventory_grid_row', {
+            p_organization_id: orgId, p_item_id: id, p_version: initial.updated_at,
+            p_changes: parsed.data, p_request_id: submission.requestId,
+          });
+          if (error || data == null) throw new Error(error?.message || 'Could not save inventory row');
+          submission.acknowledge();
+          const { quantity_on_hand, ...meta } = parsed.data;
+          submittedMetaById.set(id, meta);
+          if (quantity_on_hand !== undefined) submittedQtyById.set(id, quantity_on_hand);
+          succeeded.push(id);
+        } catch (error) {
+          failed.push({ id, error: error instanceof Error ? error.message : 'Update failed' });
         }
       }
-
-      // Build a map of submitted metadata (for partial-dirty-clear on success).
-      const submittedMetaById = new Map(
-        metadataUpdates.map((u) => [u.id, u.data as Record<string, unknown>])
-      );
-      const submittedQtyById = new Map(
-        quantityUpdates.map((u) => [u.id, u.nextQty])
-      );
-
       return {
         succeeded,
         failed,

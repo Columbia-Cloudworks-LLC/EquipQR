@@ -39,7 +39,7 @@ export function SupportAccessCard({ organizationId }: SupportAccessCardProps) {
   const { formatDateTime } = useFormatTimestamp();
 
   const handleGrant = () =>
-    grantAccess.mutate({ durationHours: hours, reason: reason.trim(), expectedOperators: review ?? [] }, {
+    grantAccess.mutate({ durationHours: hours, expectedVersion: grant?.granted_at, reason: reason.trim(), expectedOperators: review ?? [] }, {
       onSuccess: (result) =>
         toast.success(
           `${result.extended ? 'Support access extended' : 'Support access granted'} until ${formatDateTime(result.expiresAt)}`,
@@ -92,7 +92,7 @@ export function SupportAccessCard({ organizationId }: SupportAccessCardProps) {
             variant="outline"
             disabled={revoke.isPending}
             onClick={() =>
-              revoke.mutate(undefined, {
+              revoke.mutate(grant.granted_at, {
                 onSuccess: () => toast.success('Support access revoked'),
                 onError: () => toast.error('Could not revoke support access'),
               })

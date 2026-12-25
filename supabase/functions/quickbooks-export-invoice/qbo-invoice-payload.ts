@@ -36,6 +36,7 @@ export interface QuickBooksInvoice {
   AllowOnlineACHPayment?: boolean;
   Id?: string;
   SyncToken?: string;
+  MetaData?: { LastUpdatedTime?: string };
   CustomerRef: { value: string };
   Line: InvoiceSalesLines;
   CustomField?: Array<{

@@ -26,7 +26,9 @@ vi.mock('@/hooks/useAuth', () => ({
 // Mock Supabase client
 const mockRpc = vi.fn();
 const mockUpdate = vi.fn(() => ({
-  eq: vi.fn(() => Promise.resolve({ error: null }))
+  eq: vi.fn().mockReturnThis(),
+  select: vi.fn().mockReturnThis(),
+  single: vi.fn().mockResolvedValue({ data: {id:'inv-1'}, error: null }),
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({
@@ -306,4 +308,3 @@ describe('InvitationAccept Page', () => {
     });
   });
 });
-

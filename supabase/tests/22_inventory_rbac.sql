@@ -134,6 +134,7 @@ SELECT throws_like(
 
 SET LOCAL request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000004","role":"authenticated"}';
 
+SET LOCAL request.headers = '{"idempotency-key":"22000000-0000-0000-0000-000000000010"}';
 SELECT lives_ok(
   $$ SELECT public.adjust_inventory_quantity(
     '22000000-bbbb-0000-0000-000000000001'::uuid,

@@ -273,6 +273,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       }
 
       const response = await service.create({
+        id: payload.requestId ?? item.id,
         title: payload.title,
         description: payload.description,
         equipment_id: resolvedEquipmentId,
@@ -783,31 +784,8 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       queueService.updatePayload(item.id, { createAttempted: true }, { syncBookkeeping: true });
     }
 
-    // Same idempotency rule as team_create: the id comes from the device.
-    const { data: existing, error: lookupError } = await supabase
-      .from('inventory_items')
-      .select('id')
-      .eq('id', itemId)
-      .eq('organization_id', item.organizationId)
-      .maybeSingle();
-    if (lookupError) throw lookupError;
-
-    if (!existing) {
-      await createInventoryItem(item.organizationId, formData, item.userId, itemId);
-      return { success: true };
-    }
-
-    // An earlier attempt created the item but may have been cut off before
-    // linking its equipment or saving its compatibility rules. Both are
-    // "replace with this list", so setting them again is safe.
-    const { compatibleEquipmentIds, compatibilityRules } = formData;
-    if (compatibleEquipmentIds?.length || compatibilityRules?.length) {
-      await updateInventoryItem(item.organizationId, itemId, {
-        name: formData.name,
-        compatibleEquipmentIds,
-        compatibilityRules,
-      });
-    }
+    // The server receipt includes opening stock, equipment links and rules.
+    await createInventoryItem(item.organizationId, formData, item.userId, itemId);
     return { success: true };
   }) as QueueItemHandler<never>,
 

@@ -205,6 +205,7 @@ $$, 'team technician can insert work order cost rows');
 
 -- ── adjust_inventory_quantity: work-order-scoped Parts Consumer access ──────
 
+SET LOCAL request.headers = '{"idempotency-key":"25000000-ffff-0000-0000-000000000011"}';
 -- consumer + technician: work-order-scoped consumption allowed
 SELECT is(
   public.adjust_inventory_quantity(
@@ -256,6 +257,7 @@ $$, 'User does not have permission to adjust inventory');
 SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000005', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', '25000000-0000-0000-0000-000000000005')::text, true);
 
+SET LOCAL request.headers = '{"idempotency-key":"25000000-ffff-0000-0000-000000000012"}';
 SELECT is(
   public.adjust_inventory_quantity(
     '25000000-ffff-0000-0000-000000000001'::uuid,

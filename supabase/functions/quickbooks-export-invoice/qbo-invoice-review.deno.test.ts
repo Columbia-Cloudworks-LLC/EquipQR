@@ -450,7 +450,14 @@ Deno.test("loadInvoiceReviewContext cleans up deleted invoices and marks wasDele
 
   const updates: Array<{ table: string; payload: Record<string, unknown> }> = [];
 
+  const deletions: Array<Record<string, unknown>> = [];
   const mockSupabase: any = {
+    rpc: (name: string, args: Record<string,unknown>) => {
+      assertEquals(name, "reflect_invoice");
+      deletions.push(args);
+      assertEquals(args.p_invoice, "old-inv");
+      return Promise.resolve({data:1,error:null});
+    },
     from: (table: string) => {
       const builder: any = {
         select: () => builder,
@@ -525,24 +532,7 @@ Deno.test("loadInvoiceReviewContext cleans up deleted invoices and marks wasDele
     assertEquals(context.existing, null);
     assertEquals(context.saved.qb_line_ids, {});
 
-    const logUpdate = updates.find((u) => u.table === "quickbooks_export_logs") as any;
-    assertEquals(logUpdate?.payload.status, "error");
-    assertEquals(logUpdate?.payload.error_message, "Invoice was deleted in QuickBooks");
-    assertEquals(logUpdate?.filters.work_order_id, "wo-123");
-    assertEquals(logUpdate?.filters.organization_id, "org-1");
-    assertEquals(logUpdate?.filters.realm_id, "realm-1");
-    assertEquals(logUpdate?.filters.status, "success");
-    assertEquals(logUpdate?.filters.quickbooks_invoice_id, "old-inv");
-
-    const woUpdate = updates.find((u) => u.table === "work_orders") as any;
-    assertEquals(woUpdate?.payload.quickbooks_invoice_id, null);
-    assertEquals(woUpdate?.payload.quickbooks_invoice_number, null);
-    assertEquals(woUpdate?.payload.invoice_sent_at, null);
-    assertEquals(woUpdate?.payload.invoice_paid_at, null);
-    assertEquals(woUpdate?.filters.id, "wo-123");
-    assertEquals(woUpdate?.filters.organization_id, "org-1");
-    assertEquals(woUpdate?.filters.quickbooks_realm_id, "realm-1");
-    assertEquals(woUpdate?.filters.quickbooks_invoice_id, "old-inv");
+    assertEquals(deletions,[{p_org:"org-1",p_realm:"realm-1",p_order:"wo-123",p_invoice:"old-inv",p_data:{deleted:true}}]);
 
     const detailsUpdate = updates.find((u) => u.table === "work_order_invoice_details") as any;
     assertEquals(detailsUpdate?.payload.qb_line_ids, {});
@@ -563,6 +553,11 @@ Deno.test("loadInvoiceReviewContext does not clear qb_line_ids if they belong to
   const updates: Array<{ table: string; payload: Record<string, unknown>; filters: Record<string, unknown> }> = [];
 
   const mockSupabase: any = {
+    rpc: (name: string, args: Record<string,unknown>) => {
+      assertEquals(name, "reflect_invoice");
+      assertEquals(args.p_invoice, "old-inv");
+      return Promise.resolve({data:1,error:null});
+    },
     from: (table: string) => {
       const builder: any = {
         select: () => builder,
@@ -647,6 +642,11 @@ Deno.test("loadInvoiceReviewContext retains wasDeleted on subsequent reviews aft
   const originalFetch = globalThis.fetch;
 
   const mockSupabase: any = {
+    rpc: (name: string, args: Record<string,unknown>) => {
+      assertEquals(name, "reflect_invoice");
+      assertEquals(args.p_invoice, "old-inv");
+      return Promise.resolve({data:1,error:null});
+    },
     from: (table: string) => {
       const builder: any = {
         select: () => builder,
@@ -721,4 +721,3 @@ Deno.test("loadInvoiceReviewContext retains wasDeleted on subsequent reviews aft
     globalThis.fetch = originalFetch;
   }
 });
-

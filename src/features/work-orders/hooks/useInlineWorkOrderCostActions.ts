@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { useLaborEntry } from './useLaborEntry';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { downloadInventoryForOffline } from '@/features/offline-queue/services/offlineWorkDataDownload';
@@ -105,6 +106,7 @@ export function useInlineWorkOrderCostActions({
       const newCosts = getNewCosts();
       for (const cost of newCosts) {
         await createCostMutation.mutateAsync({
+          id: cost.id,
           work_order_id: workOrderId,
           description: cost.description,
           quantity: cost.quantity,
@@ -123,6 +125,7 @@ export function useInlineWorkOrderCostActions({
         ) {
           await updateCostWithInventoryMutation.mutateAsync({
             costId: cost.id,
+            expectedUpdatedAt: originalCost.updated_at,
             updateData: {
               description: cost.description,
               quantity: cost.quantity,
@@ -137,6 +140,7 @@ export function useInlineWorkOrderCostActions({
       for (const cost of deletedCosts) {
         await deleteCostWithInventoryMutation.mutateAsync({
           costId: cost.id,
+          expectedUpdatedAt: costs.find((entry) => entry.id === cost.id)?.updated_at,
           organizationId: currentOrganization.id,
         });
       }
@@ -173,6 +177,7 @@ export function useInlineWorkOrderCostActions({
     async (itemId: string, quantity: number, unitCost: number) => {
       if (!currentOrganization || !user) return;
 
+      const submission = beginSubmission(['part', currentOrganization.id, user.id, workOrderId, itemId, quantity, unitCost]);
       const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
       try {
         const queued = service.shouldQueue(workOrderId);
@@ -187,10 +192,11 @@ export function useInlineWorkOrderCostActions({
         if (queued && part.quantity_on_hand < quantity) {
           throw new Error(`Insufficient stock: requested ${quantity} units, but only ${part.quantity_on_hand} available`);
         }
-        const costId = crypto.randomUUID();
+        const costId = submission.requestId;
         const unitPriceCents = Math.round(unitCost * 100);
         const description = part.name;
         const result = await service.saveCharge({ costId, workOrderId, itemId, description, quantity, unitPriceCents });
+        submission.acknowledge();
         if (result.queuedOffline) {
           offlineCtx?.refresh();
         } else {

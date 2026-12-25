@@ -17,6 +17,7 @@
  * - VAPID_SUBJECT: Contact email (e.g., mailto:support@equipqr.app)
  */
 
+import { claimDelivery } from "../_shared/delivery-claim.ts";
 import {
   createAdminSupabaseClient,
   createErrorResponse,
@@ -94,7 +95,7 @@ function initializeVapid(): boolean {
 async function sendToSubscription(
   subscription: PushSubscription,
   payload: string
-): Promise<{ success: boolean; subscriptionId: string; error?: string }> {
+): Promise<{ success: boolean; subscriptionId: string; error?: string; rejected?: boolean }> {
   try {
     await webpush.sendNotification(
       {
@@ -127,7 +128,8 @@ async function sendToSubscription(
     return { 
       success: false, 
       subscriptionId: subscription.id, 
-      error: errorMessage 
+      error: errorMessage,
+      rejected: typeof statusCode === "number" && statusCode >= 400,
     };
   }
 }
@@ -256,14 +258,27 @@ export async function handlePushNotification(req: Request): Promise<Response> {
       },
     });
 
-    // Send to all subscriptions
-    const results = await Promise.all(
-      subscriptions.map((sub) => sendToSubscription(sub as PushSubscription, pushPayload))
-    );
+    const notification = data?.notification_id;
+    if (typeof notification !== "string" || !notification) {
+      return createErrorResponse("Notification ID required", 400, { req });
+    }
+    const results = await Promise.all(subscriptions.map(async (sub: PushSubscription) => {
+      const claim = await claimDelivery(supabase, "push", user_id, sub.id, notification, pushPayload);
+      if (!claim.acquired) {
+        if (claim.prior.sent) return { success: true, subscriptionId: sub.id, skipped: true };
+        return { success: false, subscriptionId: sub.id,
+          error: claim.prior.expired ? "subscription_expired" : "pending_confirmation" };
+      }
+      const delivery = await sendToSubscription(sub, pushPayload);
+      if (delivery.success) await claim.finish({ sent: true });
+      else if (delivery.error === "subscription_expired") await claim.finish({ expired: true });
+      else if (delivery.rejected) await claim.release();
+      return delivery;
+    }));
 
     // Clean up expired subscriptions
     const expiredSubscriptions = results
-      .filter((r) => !r.success && r.error === "subscription_expired")
+      .filter((r) => !r.success && "error" in r && r.error === "subscription_expired")
       .map((r) => r.subscriptionId);
 
     if (expiredSubscriptions.length > 0) {
@@ -277,7 +292,7 @@ export async function handlePushNotification(req: Request): Promise<Response> {
       }
     }
 
-    const successCount = results.filter((r) => r.success).length;
+    const successCount = results.filter((r) => r.success && !("skipped" in r)).length;
     const failedCount = results.filter((r) => !r.success).length;
 
     logStep("Push notifications sent", { 

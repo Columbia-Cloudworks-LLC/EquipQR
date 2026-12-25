@@ -1,3 +1,4 @@
+import { mirrorClient } from "../_shared/invoice-mirror-test-client.ts";
 /**
  * Deno unit tests for QuickBooks invoice line builders (summarized Labor/Parts, PM copy).
  */
@@ -1171,147 +1172,36 @@ Deno.test("buildInvoiceLines final line Description stays within QBO field limit
 // Invoice mirror timestamps (PR #968)
 // ────────────────────────────────────────────────────────────────
 
-type MirrorUpdateCapture = {
-  payload: Record<string, unknown>;
-  hasSentNullGuard: boolean;
-  hasPaidNullGuard: boolean;
-};
-
-function createExportMirrorMock() {
-  const updates: MirrorUpdateCapture[] = [];
-  function from(_table: string) {
-    let payload: Record<string, unknown> = {};
-    let sentGuard = false;
-    let paidGuard = false;
-    let recorded = false;
-    const capture = () => {
-      if (recorded) return;
-      recorded = true;
-      updates.push({
-        payload: { ...payload },
-        hasSentNullGuard: sentGuard,
-        hasPaidNullGuard: paidGuard,
-      });
-    };
-    const builder: any = {
-      update(p: Record<string, unknown>) {
-        payload = { ...p };
-        recorded = false;
-        sentGuard = false;
-        paidGuard = false;
-        return builder;
-      },
-      eq(_c: string, _v: unknown) {
-        return builder;
-      },
-      is(col: string, val: unknown) {
-        if (col === "invoice_sent_at" && val === null) sentGuard = true;
-        if (col === "invoice_paid_at" && val === null) paidGuard = true;
-        return builder;
-      },
-    };
-    builder.then = (resolve: (v: unknown) => unknown) => {
-      capture();
-      return Promise.resolve({ error: null }).then(resolve);
-    };
-    return builder;
-  }
-  return { from, updates };
+for (const [label, balance, email, operation, paid, sent] of [
+  ["paid", 0, "NotSet", "Update", true, false],
+  ["sent", 50, "EmailSent", "Update", false, true],
+  ["emailed and paid", 0, "EmailSent", "Update", true, true],
+  ["voided", 50, "EmailSent", "Void", false, false],
+] as const) {
+  Deno.test(`updateWorkOrderInvoiceMirror submits one versioned snapshot for ${label}`, async () => {
+    const {client,calls} = mirrorClient();
+    await updateWorkOrderInvoiceMirror(client, {
+      organizationId:"org-1", realmId:"realm-1", operation, workOrderId:"wo-1",
+      invoice:{Id:"inv-1",SyncToken:"5",Balance:balance,TotalAmt:100,EmailStatus:email} as QuickBooksInvoice,
+    });
+    assertEquals(calls.length,1);
+    assertEquals(calls[0].p_org,"org-1");
+    assertEquals(calls[0].p_realm,"realm-1");
+    assertEquals(calls[0].p_invoice,"inv-1");
+    assertEquals(calls[0].p_order,"wo-1");
+    assertEquals(calls[0].p_data.revision,"5");
+    assertEquals(Boolean(calls[0].p_data.paid),paid);
+    assertEquals(Boolean(calls[0].p_data.sent),sent);
+  });
 }
 
-Deno.test("updateWorkOrderInvoiceMirror omits timestamps from main payload and null-guards paid_at", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-1",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-1",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
+Deno.test("invoice mirror failure does not invalidate a successful provider export",async()=>{
+  const {client,calls} = mirrorClient(true);
+  await updateWorkOrderInvoiceMirror(client,{
+    organizationId:"org-1",realmId:"realm-1",workOrderId:"wo-1",
+    invoice:{Id:"inv-1",Balance:50,TotalAmt:100,EmailStatus:"NotSent"} as QuickBooksInvoice,
   });
-
-  assertEquals(updates.length >= 2, true);
-  assertEquals("invoice_paid_at" in updates[0]!.payload, false);
-  assertEquals("invoice_sent_at" in updates[0]!.payload, false);
-  const paidFollowUp = updates.find((u) => "invoice_paid_at" in u.payload);
-  assertEquals(paidFollowUp !== undefined, true);
-  assertEquals(paidFollowUp!.hasPaidNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror null-guards invoice_sent_at for sent invoices", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-2",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-2",
-      Balance: 50,
-      TotalAmt: 50,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true);
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror first-writes invoice_sent_at for emailed paid invoices", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-3",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-3",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true, "invoice_sent_at should be first-written for emailed paid invoices");
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror resolves without throwing when the main work_orders update fails", async () => {
-  function from(_table: string) {
-    const builder: any = {
-      update(_p: Record<string, unknown>) { return builder; },
-      eq(_c: string, _v: unknown) { return builder; },
-      is(_c: string, _v: unknown) { return builder; },
-    };
-    builder.then = (resolve: (v: unknown) => unknown) =>
-      Promise.resolve({ error: { message: "simulated DB error" } }).then(resolve);
-    return builder;
-  }
-
-  let threw = false;
-  try {
-    await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-      workOrderId: "wo-fail",
-      organizationId: "org-1",
-      realmId: "realm-1",
-      invoice: {
-        Id: "inv-fail",
-        Balance: 50,
-        TotalAmt: 100,
-        EmailStatus: "NotSent",
-      } as QuickBooksInvoice,
-    });
-  } catch {
-    threw = true;
-  }
-  assertEquals(
-    threw,
-    false,
-    "mirror failures are secondary side effects — export outcome must not propagate them as failures",
-  );
+  assertEquals(calls.length,1);
 });
 
 // ────────────────────────────────────────────────────────────────

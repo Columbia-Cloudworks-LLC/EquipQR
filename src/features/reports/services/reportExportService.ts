@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 import { getInvokeErrorPayload } from '@/services/google-workspace/invokeError';
@@ -17,19 +18,20 @@ export async function exportReport(
   organizationId: string,
   filters: ExportFilters,
   columns: string[],
-  options?: { asyncMode?: boolean },
+  options?: { asyncMode?: boolean; requestId?: string },
 ): Promise<Blob | { async: true; jobId: string; status: string }> {
   const asyncMode =
     options?.asyncMode === true ||
     (options?.asyncMode !== false && (reportType === 'equipment' || reportType === 'work-orders'));
 
-  const request: ExportRequest & { async?: boolean } = {
+  const submission = asyncMode ? beginSubmission(['export', organizationId, reportType, columns, filters]) : null;
+  const request: ExportRequest & { async?: boolean; requestId?: string } = {
     reportType,
     organizationId,
     filters,
     columns,
     format: 'csv',
-    ...(asyncMode ? { async: true } : {}),
+    ...(asyncMode ? { async: true, requestId: options?.requestId ?? submission?.requestId } : {}),
   };
 
   logger.info('Initiating report export', {
@@ -73,6 +75,7 @@ export async function exportReport(
     'jobId' in data
   ) {
     const job = data as { async: true; jobId: string; status: string };
+    submission?.acknowledge();
     return { async: true, jobId: job.jobId, status: job.status };
   }
 

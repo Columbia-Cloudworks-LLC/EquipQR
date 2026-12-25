@@ -8,6 +8,7 @@
  * - Cancelling pending transfers
  */
 
+import { beginSubmission } from '@/utils/replayKey';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -109,15 +110,17 @@ export const useInitiateTransfer = () => {
       toUserId: string;
       transferReason?: string;
     }): Promise<TransferResult> => {
+      const submission = beginSubmission(['ownership', organizationId, toUserId, transferReason]);
       const { data, error } = await supabase
         .rpc('initiate_ownership_transfer', {
           p_organization_id: organizationId,
           p_to_user_id: toUserId,
           p_transfer_reason: transferReason || undefined,
-        });
+        }).setHeader('idempotency-key', submission.requestId);
 
       if (error) throw error;
 
+      submission.acknowledge();
       return parseTransferResult(data, 'Failed to initiate transfer');
     },
     onSuccess: (result) => {

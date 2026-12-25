@@ -356,30 +356,33 @@ export async function handleQuickBooksExportInvoice(
       reviewContext.terms,
     );
 
-    const taxState = await confirmCustomerTaxStatus(supabaseClient, logStep, {
-      accessToken,
-      realmId: credentials.realm_id,
-      organizationId,
-      customerMapping,
-    });
+    const prepare = async () => {
+      const taxState = await confirmCustomerTaxStatus(supabaseClient, logStep, {
+        accessToken,
+        realmId: credentials.realm_id,
+        organizationId,
+        customerMapping,
+      });
 
-    const artifacts = await buildPreparedInvoiceArtifacts(
-      accessToken,
-      credentials.realm_id,
-      workOrder,
-      exportContext,
-      taxState,
-      confirmation.service_dates,
-    );
+      const artifacts = await buildPreparedInvoiceArtifacts(
+        accessToken,
+        credentials.realm_id,
+        workOrder,
+        exportContext,
+        taxState,
+        confirmation.service_dates,
+      );
 
-    artifacts.invoiceLines = mergeInvoiceLines(
-      artifacts.invoiceLines,
-      services,
-      reviewContext.existing,
-      reviewContext.saved,
-      confirmation,
-      credentials.realm_id,
-    );
+      artifacts.invoiceLines = mergeInvoiceLines(
+        artifacts.invoiceLines,
+        services,
+        reviewContext.existing,
+        reviewContext.saved,
+        confirmation,
+        credentials.realm_id,
+      );
+      return { artifacts, taxState };
+    };
     const { invoiceId, invoiceNumber, isUpdate } =
       await syncInvoiceToQuickBooks(
         supabaseClient,
@@ -392,8 +395,7 @@ export async function handleQuickBooksExportInvoice(
           realmId: credentials.realm_id,
           accessToken,
           customerMapping,
-          taxState,
-          artifacts,
+          prepare,
           confirmation,
           savedDetails: reviewContext.saved,
           services,

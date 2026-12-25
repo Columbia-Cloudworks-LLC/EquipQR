@@ -47,6 +47,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Repeated submissions** — Retrying a work order, part charge, invoice, or report request no longer creates duplicates. Delayed updates preserve newer changes.
+
 - **Inventory scans** — When a part matches another organization, the scanner shows its name for both single and multiple matches.
 
 - **Equipment demo** — Returning visitors see the updated EX-014 record. Scan or tap the sample tag to try the repair ticket.

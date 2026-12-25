@@ -112,7 +112,7 @@ export interface WorkOrderEmbeddedEquipment {
  * `quickbooks_sync_excluded` is optional here: rows built client-side (offline
  * queue, optimistic updates) predate the flag and are treated as not excluded.
  */
-export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded'> {
+export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded' | 'quickbooks_sync_token' | 'quickbooks_modified_at'> {
   quickbooks_sync_excluded?: boolean;
   quickbooksInvoiceId?: string | null;
   quickbooksInvoiceNumber?: string | null;
@@ -257,6 +257,7 @@ export interface WorkOrderData {
 // ============================================
 
 export interface WorkOrderCreateData {
+  id?: string;
   title: string;
   description: string;
   equipment_id: string;

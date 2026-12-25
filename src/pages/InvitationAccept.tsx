@@ -147,7 +147,9 @@ const InvitationAccept = () => {
           status: 'declined',
           declined_at: new Date().toISOString()
         })
-        .eq('invitation_token', token);
+        .eq('invitation_token', token)
+        .eq('status', 'pending')
+        .select('id').single();
 
       if (error) throw error;
 

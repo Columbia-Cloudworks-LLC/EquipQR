@@ -4,7 +4,7 @@ import { parseImport } from "./input.ts";
  *
  * Imports equipment from CSV data into the database.
  * Requires authenticated user with admin/owner role in the organization.
- * Uses user-scoped client so RLS policies apply.
+ * Authorizes with the caller, then commits one admin-verified chunk in SQL.
  */
 
 import { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
@@ -16,8 +16,7 @@ import {
 } from "../_shared/supabase-clients.ts";
 import { handleAuthenticatedExportPost } from "../_shared/export-request-gate.ts";
 
-/** Chunk size for bulk inserts - provides better error isolation while maintaining performance */
-const BULK_INSERT_CHUNK_SIZE = 50;
+import { requestDigest } from "../_shared/delivery-claim.ts";
 
 interface MappedRow {
   name?: string;
@@ -50,6 +49,7 @@ type EquipmentWritePayload = Record<
 
 interface ExistingEquipmentRow {
   id: string;
+  updated_at?: string;
   last_maintenance?: string | null;
   custom_attributes?: Record<string, string | number | boolean | null> | null;
 }
@@ -58,12 +58,6 @@ interface PreparedRow {
   rowIndex: number;
   mappedRow: MappedRow;
   existing: ExistingEquipmentRow | null;
-}
-
-interface UpdateOp {
-  rowIndex: number;
-  existingId: string;
-  updateData: EquipmentWritePayload;
 }
 
 interface ImportFailure {
@@ -90,19 +84,19 @@ Deno.serve((req) => handleAuthenticatedExportPost(
       return await handleDryRun(supabase, organizationId, rows, mappings);
     }
 
-    const quota = await createAdminSupabaseClient().rpc("reserve_import_chunk", {
+    const { preparedRows, failures } = await prepareImportRows(supabase, organizationId, rows, mappings);
+    if (failures.length) return createJsonResponse({ created: 0, merged: 0, failed: rows.length, failures }, 400);
+    // Only the revision read under the user's RLS context is sent back for CAS.
+    const input = preparedRows.map(({ mappedRow, existing }) => ({
+      mappedRow, existing: existing ? { id: existing.id, updated_at: existing.updated_at } : null,
+    }));
+    const { data, error } = await createAdminSupabaseClient().rpc("apply_import_chunk", {
       p_org: organizationId, p_actor: user.id, p_team: teamId, p_import: importId,
-      p_index: body.chunkIndex, p_rows: rows.length, p_bytes: body.bytes, p_cells: body.cells,
+      p_index: body.chunkIndex, p_rows: input, p_bytes: body.bytes, p_cells: body.cells,
+      p_digest: await requestDigest([teamId, mappings, rows]),
     });
-    if (quota.error || !quota.data) return createErrorResponse("Invalid import chunk or import limit exceeded", 400);
-    return await handleImport(
-      supabase,
-      organizationId,
-      rows,
-      mappings,
-      importId,
-      teamId
-    );
+    if (error) return createErrorResponse("Could not commit import chunk", error.code === "PT409" ? 409 : 503);
+    return createJsonResponse(data);
   },
   (error) => {
     console.error("[IMPORT-EQUIPMENT-CSV] Import error:", error);
@@ -197,50 +191,6 @@ async function handleDryRun(
     sample,
     warnings,
     errors,
-  });
-}
-
-async function handleImport(
-  supabase: SupabaseClient,
-  organizationId: string,
-  rows: Record<string, string>[],
-  mappings: ColumnMapping[],
-  importId: string,
-  teamId: string | null
-) {
-  const { preparedRows, failures: prepFailures } = await prepareImportRows(
-    supabase,
-    organizationId,
-    rows,
-    mappings
-  );
-
-  if (prepFailures.length) {
-    return createJsonResponse({ created: 0, merged: 0, failed: rows.length, failures: prepFailures }, 400);
-  }
-  const { toInsert, toInsertRowIndices, updateOps } = partitionPreparedRows(
-    preparedRows,
-    organizationId,
-    importId,
-    teamId
-  );
-
-  const insertResult = await insertEquipmentChunks(
-    supabase,
-    toInsert,
-    toInsertRowIndices
-  );
-  const updateResult = await updateExistingEquipmentBatch(
-    supabase,
-    organizationId,
-    updateOps
-  );
-
-  return createJsonResponse({
-    created: insertResult.created,
-    merged: updateResult.merged,
-    failed: prepFailures.length + insertResult.failed + updateResult.failed,
-    failures: [...prepFailures, ...insertResult.failures, ...updateResult.failures],
   });
 }
 
@@ -353,37 +303,6 @@ function buildInsertData(
   return insertData;
 }
 
-function partitionPreparedRows(
-  preparedRows: PreparedRow[],
-  organizationId: string,
-  importId: string,
-  teamId: string | null
-): {
-  toInsert: EquipmentWritePayload[];
-  toInsertRowIndices: number[];
-  updateOps: UpdateOp[];
-} {
-  const toInsert: EquipmentWritePayload[] = [];
-  const toInsertRowIndices: number[] = [];
-  const updateOps: UpdateOp[] = [];
-
-  for (const { rowIndex, mappedRow, existing } of preparedRows) {
-    if (existing) {
-      updateOps.push({
-        rowIndex,
-        existingId: existing.id,
-        updateData: buildUpdateData(mappedRow, existing),
-      });
-      continue;
-    }
-
-    toInsert.push(buildInsertData(mappedRow, organizationId, importId, teamId));
-    toInsertRowIndices.push(rowIndex);
-  }
-
-  return { toInsert, toInsertRowIndices, updateOps };
-}
-
 function formatChunkInsertFailureReason(
   chunkLength: number,
   chunkRowIndices: number[],
@@ -392,101 +311,6 @@ function formatChunkInsertFailureReason(
   const firstRow = chunkRowIndices[0] + 1;
   const lastRow = chunkRowIndices[chunkRowIndices.length - 1] + 1;
   return `Bulk insert failed for chunk of ${chunkLength} row${chunkLength === 1 ? "" : "s"} (rows ${firstRow}-${lastRow}). Error: ${errorDetails}`;
-}
-
-async function insertEquipmentChunks(
-  supabase: SupabaseClient,
-  toInsert: EquipmentWritePayload[],
-  toInsertRowIndices: number[]
-): Promise<{ created: number; failed: number; failures: ImportFailure[] }> {
-  let created = 0;
-  let failed = 0;
-  const failures: ImportFailure[] = [];
-
-  for (
-    let chunkStart = 0;
-    chunkStart < toInsert.length;
-    chunkStart += BULK_INSERT_CHUNK_SIZE
-  ) {
-    const chunkEnd = Math.min(
-      chunkStart + BULK_INSERT_CHUNK_SIZE,
-      toInsert.length
-    );
-    const chunk = toInsert.slice(chunkStart, chunkEnd);
-    const chunkRowIndices = toInsertRowIndices.slice(chunkStart, chunkEnd);
-
-    const { error: insertError } = await supabase.from("equipment").insert(chunk);
-
-    if (insertError) {
-      const detailParts = [
-        insertError.message,
-        insertError.details,
-        insertError.hint,
-      ].filter(Boolean);
-      const chunkReason = formatChunkInsertFailureReason(
-        chunk.length,
-        chunkRowIndices,
-        detailParts.join(" | ")
-      );
-
-      for (const rowIndex of chunkRowIndices) {
-        failed++;
-        failures.push({ row: rowIndex + 1, reason: chunkReason });
-      }
-      continue;
-    }
-
-    created += chunk.length;
-  }
-
-  return { created, failed, failures };
-}
-
-async function updateExistingEquipmentBatch(
-  supabase: SupabaseClient,
-  organizationId: string,
-  updateOps: UpdateOp[]
-): Promise<{ merged: number; failed: number; failures: ImportFailure[] }> {
-  let merged = 0;
-  let failed = 0;
-  const failures: ImportFailure[] = [];
-
-  for (
-    let batchStart = 0;
-    batchStart < updateOps.length;
-    batchStart += BULK_INSERT_CHUNK_SIZE
-  ) {
-    const batch = updateOps.slice(
-      batchStart,
-      batchStart + BULK_INSERT_CHUNK_SIZE
-    );
-    const updateResults = await Promise.allSettled(
-      batch.map(async ({ rowIndex, existingId, updateData }) => {
-        const { error: updateError } = await supabase
-          .from("equipment")
-          .update(updateData)
-          .eq("id", existingId)
-          .eq("organization_id", organizationId);
-
-        if (updateError) {
-          throw { rowIndex, message: updateError.message };
-        }
-        return { rowIndex };
-      })
-    );
-
-    for (const result of updateResults) {
-      if (result.status === "fulfilled") {
-        merged++;
-      } else {
-        failed++;
-        const reason = result.reason as { rowIndex: number; message: string };
-        failures.push({ row: reason.rowIndex + 1, reason: reason.message });
-      }
-    }
-  }
-
-  return { merged, failed, failures };
 }
 
 function mapRow(

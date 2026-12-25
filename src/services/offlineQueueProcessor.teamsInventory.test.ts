@@ -136,7 +136,8 @@ describe('offline replay of teams and inventory', () => {
     });
     const result = await second.processor.processAll();
     expect(result.succeeded).toBe(1);
-    expect(mockCreateItem).not.toHaveBeenCalled();
+    expect(mockCreateItem).toHaveBeenCalledWith(ORG, itemForm, USER, ITEM_ID);
+    expect(mockUpdateItem).not.toHaveBeenCalled();
   });
 
   it('marks a create as attempted before sending it, so a lost answer is not mistaken for "never sent"', async () => {
@@ -171,7 +172,7 @@ describe('offline replay of teams and inventory', () => {
     expect(queue.getAll()).toHaveLength(0);
   });
 
-  it('finishes linking equipment when an earlier attempt created the item and was then cut off', async () => {
+  it('replays equipment links in the atomic create without replacing later edits', async () => {
     const { queue, processor } = setup();
     lookupRows.inventory_items = [{ id: ITEM_ID }];
     const formData = { ...itemForm, compatibleEquipmentIds: ['f800aece-e7d1-4865-b56e-e07901855cb8'] };
@@ -184,12 +185,8 @@ describe('offline replay of teams and inventory', () => {
 
     await processor.processAll();
 
-    expect(mockCreateItem).not.toHaveBeenCalled();
-    expect(mockUpdateItem).toHaveBeenCalledWith(ORG, ITEM_ID, {
-      name: 'Oil filter',
-      compatibleEquipmentIds: ['f800aece-e7d1-4865-b56e-e07901855cb8'],
-      compatibilityRules: [],
-    });
+    expect(mockCreateItem).toHaveBeenCalledWith(ORG, formData, USER, ITEM_ID);
+    expect(mockUpdateItem).not.toHaveBeenCalled();
   });
 
   it('preserves an ambiguous pre-upgrade adjustment for review instead of guessing', async () => {

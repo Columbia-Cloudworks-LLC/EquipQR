@@ -18,6 +18,7 @@ import { workOrders as workOrderQueryKeys, workOrderMetrics } from '@/lib/queryK
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 
 export interface CreateWorkOrderData {
+  requestId?: string;
   title: string;
   description: string;
   equipmentId: string;

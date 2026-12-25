@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { BaseService, ApiResponse, PaginationParams, FilterParams } from '@/services/base/BaseService';
 import { applySupabasePaginationRange } from '@/services/supabaseQueryPagination';
 import { supabase } from '@/integrations/supabase/client';
@@ -161,9 +162,10 @@ export class WorkOrderService extends BaseService {
         return this.handleError(new Error('Missing required fields: title, description, equipment_id'));
       }
 
-      const { data: newWorkOrder, error } = await supabase
-        .from('work_orders')
-        .insert({
+      const submission = beginSubmission(['work-order', this.organizationId, data]);
+      const { data: newWorkOrderId, error } = await supabase.rpc('create_work_order_once', {
+        p_order: {
+          id: data.id ?? submission.requestId,
           organization_id: this.organizationId,
           title: data.title,
           description: data.description,
@@ -179,9 +181,8 @@ export class WorkOrderService extends BaseService {
           historical_start_date: data.historical_start_date || null,
           historical_notes: data.historical_notes || null,
           has_pm: data.has_pm || false,
-        })
-        .select()
-        .single();
+        },
+      });
 
       if (error) {
         logger.error('Error creating work order:', error);
@@ -189,7 +190,9 @@ export class WorkOrderService extends BaseService {
       }
 
       // Fetch the complete work order with joins
-      return this.getById(newWorkOrder.id);
+      const result = await this.getById(newWorkOrderId);
+      if (result.success) submission.acknowledge();
+      return result;
     } catch (error) {
       return this.handleError(error);
     }

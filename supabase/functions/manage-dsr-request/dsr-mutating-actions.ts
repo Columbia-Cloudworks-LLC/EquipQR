@@ -204,27 +204,11 @@ export async function handleMutatingAction(
         { p_dsr_request_id: dsrRequestId, p_admin_user_id: userId },
       );
 
+      if (fulfillErr?.code === "PT409") return createErrorResponse("Conflict", 409);
       if (fulfillErr) {
         console.error("[MANAGE-DSR] Fulfillment failed:", fulfillErr.message);
         return createErrorResponse("Failed to execute deletion fulfillment", 500);
       }
-
-      const progress = getChecklistProgress(dsr);
-      progress.fulfill_request = {
-        completed_at: new Date().toISOString(),
-        actor_id: userId,
-        actor_email: userEmail,
-        summary: "Deletion fulfillment executed",
-      };
-
-      const complete = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {
-        status: "completed",
-        completed_at: new Date().toISOString(),
-        completed_by: userId,
-        checklist_progress: progress,
-      });
-      if (complete.conflict) return createErrorResponse("Conflict", 409);
-      if (!complete.ok) return createErrorResponse("Fulfillment succeeded but completion update failed", 500);
 
       const finalState = await fetchRequest(admin, dsrRequestId, organizationId);
       return createJsonResponse({

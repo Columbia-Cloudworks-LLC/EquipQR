@@ -113,13 +113,15 @@ Deno.test("insertTicketWithRetry treats unique-violation as success", async () =
           };
         },
         select() {
+          const filters: Record<string, unknown> = {};
           return {
-            eq() {
-              return {
-                async maybeSingle() {
-                  return { data: { id: "ticket-existing" } };
-                },
-              };
+            eq(key: string, value: unknown) {
+              filters[key] = value;
+              return this;
+            },
+            async maybeSingle() {
+              assertEquals(filters, { user_id: "user-1", github_issue_number: 42 });
+              return { data: { id: "ticket-existing" } };
             },
           };
         },

@@ -227,6 +227,9 @@ export const useResendInvitation = (organizationId: string) => {
 
   return useMutation({
     mutationFn: async (invitationId: string) => {
+      const original = queryClient.getQueryData<OrganizationInvitation[]>(['organization-invitations', organizationId])
+        ?.find((row) => row.id === invitationId);
+      if (!original || original.status !== 'pending') throw new Error('Invitation changed. Refresh and retry.');
       await assertCanManageInvitation(organizationId, invitationId, 'resend');
 
       const { data, error } = await supabase
@@ -237,6 +240,8 @@ export const useResendInvitation = (organizationId: string) => {
         })
         .eq('id', invitationId)
         .eq('organization_id', organizationId)
+        .eq('status', 'pending')
+        .eq('expires_at', original.expiresAt)
         .select('id, organization_id, email, role, status, expires_at, accepted_at, updated_at, message');
 
       const updatedInvitation = Array.isArray(data) ? data[0] : data;
@@ -281,6 +286,7 @@ export const useCancelInvitation = (organizationId: string) => {
         .update({ status: 'expired', expired_at: new Date().toISOString() })
         .eq('id', invitationId)
         .eq('organization_id', organizationId)
+        .eq('status', 'pending')
         .select('id, organization_id, email, role, status, expired_at, updated_at');
 
       const cancelledInvitation = Array.isArray(data) ? data[0] : data;
