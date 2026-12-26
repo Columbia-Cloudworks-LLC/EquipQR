@@ -36,3 +36,15 @@ Deno.test("issue is filterable and carries a durable marker with no active menti
   assert(!issue.title.includes("#123"));
   assert(!issue.body.includes("Server activity"));
 });
+
+Deno.test("malformed comments are literal and cannot introduce issue markers", () => {
+  const issue = formatIssue({
+    id: crypto.randomUUID(),
+    created_at: new Date().toISOString(),
+    description: "A <!-- nested <!-- mark --!> --> and <details> tag",
+    metadata: { diagnostics: false },
+  }, []);
+  assert(!/[<>]/.test(issue.title));
+  assert(!/[<>]/.test(issue.body.slice(0, -issue.marker.length)));
+  assert(issue.body.includes("‹!-- nested ‹!-- mark --!› --› and ‹details›"));
+});

@@ -115,7 +115,7 @@ function formatIssue(
     "`",
     "ʼ",
   )
-    .replace(/<!--|-->/g, "").replaceAll("<", "‹").replaceAll(">", "›");
+    .replaceAll("<", "‹").replaceAll(">", "›");
   const logs = (v: unknown) =>
     Array.isArray(v) && v.length ? v.join("\n") : "None";
   const marker = "<!-- equipqr-ticket:" + ticket.id + " -->";
