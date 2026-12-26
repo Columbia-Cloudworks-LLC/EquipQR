@@ -34,3 +34,29 @@ export function sameVisits(desk: Desk, paper: Paper) {
       (j.serviceDate === paper.serviceDate || (!!paper.reference && key(j.reference) === key(paper.reference))),
   );
 }
+
+export function verifiedPayer(desk: Desk, paper: Paper) {
+  const team = desk.teams.find((t) => t.id === paper.teamId);
+  if (!team?.payer?.trim() || !paper.customer.trim()) return;
+  const approved = approvedTeams(desk.teams, paper.customer, desk.settings.aliases);
+  if (
+    (approved.length === 1 && approved[0].id === team.id) ||
+    desk.settings.confirmations?.some((c) => c.reference === paper.reference && c.note.trim())
+  )
+    return team;
+}
+
+// A nonblank change to matchEvidence asks save_paper to bind the current
+// QuickBooks destination. A payer confirmation is never proof of a machine.
+const payerMarker = 'QuickBooks payer reconfirmed · ';
+export function machineEvidence(paper: Paper) {
+  return paper.matchEvidence
+    ?.split('\n')
+    .filter((line) => !line.startsWith(payerMarker))
+    .join('\n');
+}
+export function confirmPayerEvidence(paper: Paper, payer: string, revision: number) {
+  return [paper.matchEvidence, payerMarker + payer.replace(/[\r\n]/g, ' ') + ' · revision ' + revision]
+    .filter(Boolean)
+    .join('\n');
+}

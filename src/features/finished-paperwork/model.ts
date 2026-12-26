@@ -1,7 +1,7 @@
 import { formatWorkOrderCostCurrency } from '@/features/work-orders/utils/workOrderCostFormatters';
 import { lineCents, type Desk, type Paper, type PaperLine, type ChargeKind, type Slip } from './contract';
 
-import { approvedTeams, sameVisits, machineConflicts, unitNumber } from './matching';
+import { verifiedPayer, machineEvidence, sameVisits, machineConflicts, unitNumber } from './matching';
 
 export const money = formatWorkOrderCostCurrency;
 export const kinds: Record<ChargeKind, string> = {
@@ -221,7 +221,7 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   ) {
     errors.push('This visit is already billed or reserved. Check the original visit.');
   }
-  if (!slip.workOrderId && equipment && machineConflicts(p, equipment) && !p.matchEvidence?.trim()) {
+  if (!slip.workOrderId && equipment && machineConflicts(p, equipment) && !machineEvidence(p)?.trim()) {
     errors.push('Record how you verified the machine against the different identifier or model.');
   }
   if (p.lines.some((l) => l.needsReview && (!stockOnly || l.usage === 'stock' || l.usage === 'prior'))) {
@@ -339,13 +339,8 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   if (p.disposition !== 'invoice') return errors;
   if (!desk.admin && !desk.grant?.invoice) errors.push('Invoice permission is required.');
   if (team && !team.payer) errors.push('This team needs a verified QuickBooks customer.');
-  if (team?.payer && p.customer.trim()) {
-    const allowed = approvedTeams(desk.teams, p.customer, desk.settings.aliases);
-    if (
-      (allowed.length !== 1 || allowed[0].id !== p.teamId) &&
-      !desk.settings.confirmations?.some((c) => c.reference === p.reference && c.note.trim())
-    )
-      errors.push('The billing customer needs an approved name or alias. Set this aside for the shop owner.');
+  if (team?.payer && p.customer.trim() && !verifiedPayer(desk, p)) {
+    errors.push('The billing customer needs an approved name or alias. Set this aside for the shop owner.');
   }
   if (
     p.lines.some(

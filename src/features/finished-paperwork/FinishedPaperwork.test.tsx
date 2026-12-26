@@ -933,3 +933,101 @@ describe('Dispatch review', () => {
     expect(issueStock).not.toHaveBeenCalled();
   });
 });
+
+describe('Reconfirming a linked QuickBooks payer', () => {
+  it('recovers a stale payer binding without clearing the team, machine, visit or existing evidence', async () => {
+    const s = fixture();
+    s.paper.workOrderId = 'job';
+    s.paper.matchEvidence = 'Dispatch verified serial';
+    const data = desk(s);
+    data.jobs = [
+      {
+        id: 'job',
+        equipmentId: 'lift',
+        title: 'Completed order',
+        serviceDate: s.paper.serviceDate,
+        reserved: true,
+        reference: s.paper.reference,
+      },
+    ];
+    const warning = 'The connected payer or company changed. Check the new match and confirm it again.';
+    vi.mocked(reviewInvoice).mockRejectedValueOnce(new Error(warning));
+    renderDesk(data);
+    await click('Review invoice');
+    expect(await screen.findByRole('button', { name: 'Check payer in step 2' })).toBeInTheDocument();
+    await click('Reconfirm payer');
+    expect(await screen.findByText(/Payer saved/)).toBeInTheDocument();
+    expect(saveSlip).toHaveBeenCalledWith('org', s.id, s.revision, {
+      ...s.paper,
+      matchEvidence: expect.stringMatching(
+        /^Dispatch verified serial\nQuickBooks payer reconfirmed · Customer account/,
+      ),
+    });
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    expect(reviewInvoice).toHaveBeenCalledTimes(1);
+    await click('Review invoice');
+    expect(reviewInvoice).toHaveBeenLastCalledWith('org', expect.objectContaining({ id: s.id, revision: 2 }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(exportInvoice).not.toHaveBeenCalled();
+    expect(issueStock).not.toHaveBeenCalled();
+  });
+  it('allows reconfirmation on an older held paper after stock was recorded and leaves holds in place', async () => {
+    const s = fixture();
+    s.state = 'held';
+    s.workOrderId = 'job';
+    s.moves = [movement];
+    s.paper.holds = ['Customer or payer', 'Missing PO'];
+    vi.mocked(saveSlip).mockImplementation(async (_org, _id, revision, paper) => ({
+      ...s,
+      revision: revision + 1,
+      paper,
+    }));
+    open(s);
+    await click('Reconfirm payer');
+    expect(await screen.findByText(/Payer saved/)).toBeInTheDocument();
+    expect(saveSlip).toHaveBeenCalledWith('org', s.id, 1, {
+      ...s.paper,
+      matchEvidence: expect.stringContaining('Customer account'),
+    });
+    expect(screen.getByRole('button', { name: 'Review billing only' })).toBeDisabled();
+    expect(issueStock).not.toHaveBeenCalled();
+    expect(reviewInvoice).not.toHaveBeenCalled();
+    expect(matchPapers).not.toHaveBeenCalled();
+  });
+  it('never accepts payer evidence as verification of a different machine', async () => {
+    const s = fixture();
+    s.paper.serial = 'different';
+    open(s);
+    await click('Reconfirm payer');
+    await screen.findByText(/Payer saved/);
+    expect(screen.getByLabelText('Machine match evidence')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    expect(screen.getByText(/Record how you verified the machine/)).toBeInTheDocument();
+  });
+  it('refuses to confirm a different destination than the one the clerk saw', async () => {
+    const s = fixture();
+    open(s);
+    await screen.findByRole('button', { name: 'Reconfirm payer' });
+    const updated = desk(s);
+    updated.teams[0].payer = 'Another customer';
+    vi.mocked(getDesk).mockResolvedValue(updated);
+    await click('Reconfirm payer');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The customer link changed');
+    expect(saveSlip).not.toHaveBeenCalled();
+  });
+  it.each(['missing payer', 'different customer', 'internal', 'no invoice access', 'recorded'] as const)(
+    'respects restrictions for %s',
+    async (restriction) => {
+      const s = fixture();
+      const d = desk(s);
+      if (restriction === 'missing payer') d.teams[0].payer = undefined;
+      if (restriction === 'different customer') s.paper.customer = 'Unverified';
+      if (restriction === 'internal') s.paper.disposition = 'internal';
+      if (restriction === 'no invoice access' && d.grant) d.grant.invoice = false;
+      if (restriction === 'recorded') s.state = 'ready';
+      renderDesk(d);
+      await screen.findByLabelText('Customer team');
+      expect(screen.queryByRole('button', { name: 'Reconfirm payer' })).not.toBeInTheDocument();
+    },
+  );
+});

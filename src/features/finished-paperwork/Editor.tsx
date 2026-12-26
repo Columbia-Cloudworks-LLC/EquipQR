@@ -6,6 +6,7 @@ import { SaveStatus } from '@/components/ui/SaveStatus';
 import { Textarea } from '@/components/ui/textarea';
 import { checkInvoice, commitSlip, exportInvoice, issueStock, reverseStock, reviewInvoice } from './api';
 import type { Desk, InvoiceReview, Paper, Slip } from './contract';
+import { confirmPayerEvidence, verifiedPayer } from './matching';
 import { useSlipDraft } from './useSlipDraft';
 import {
   findDuplicate,
@@ -218,6 +219,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
     discardChanges,
   } = useSlipDraft(org, initial, onSaved);
   const [message, setMessage] = useState('');
+  const [confirmedEvidence, setConfirmedEvidence] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [review, setReview] = useState<ReviewState>();
@@ -233,6 +235,15 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
   const stockErrors = readiness(slip, desk, true);
   const pendingStock = movements(slip, desk).some((m) => !m.recorded);
   const owner = reviewerName(desk, slip);
+  const allowReconfirm =
+    editable &&
+    slip.revision > 0 &&
+    slip.state !== 'ready' &&
+    paper.disposition === 'invoice' &&
+    (desk.admin || !!desk.grant?.invoice);
+  const payerConfirmed = !!confirmedEvidence && confirmedEvidence === paper.matchEvidence;
+  const payerWarning = /connected payer or company changed/i;
+  const showPayerHelp = allowReconfirm && (payerWarning.test(message) || payerWarning.test(slip.failure ?? ''));
 
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
@@ -260,6 +271,29 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
       navigate(target);
     });
   }
+  function reconfirm() {
+    const selected = verifiedPayer(desk, paper);
+    if (!allowReconfirm || !selected || invalidAmount()) return;
+    void run(async () => {
+      setConfirmedEvidence(undefined);
+      const saved = await flush();
+      const fresh = await refresh();
+      const payer = verifiedPayer(fresh, saved.paper);
+      if (
+        !payer?.payer ||
+        payer.id !== selected.id ||
+        payer.payer !== selected.payer ||
+        payer.name !== selected.name ||
+        (!fresh.admin && !fresh.grant?.invoice)
+      ) {
+        throw new Error('The customer link changed. Check the current team and payer before confirming again.');
+      }
+      const matchEvidence = confirmPayerEvidence(saved.paper, payer.payer, saved.revision);
+      patch({ matchEvidence });
+      await flush();
+      setConfirmedEvidence(matchEvidence);
+    });
+  }
   function prepare(stockOnly: boolean) {
     if (invalidAmount()) return;
     void run(async () => {
@@ -271,6 +305,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
           !stockOnly && saved.paper.disposition === 'invoice' ? await reviewInvoice(org, saved) : undefined;
         setReview({ slip: saved, stockOnly, invoice });
       } catch (cause) {
+        setConfirmedEvidence(undefined);
         // The server records a specific setup failure on the slip for the next shift.
         await reloadOriginal(saved).catch(() => undefined);
         throw cause;
@@ -389,7 +424,23 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
           </Button>
         )}
       </div>
-      {slip.failure && (
+      {showPayerHelp && !payerConfirmed && (
+        <div className="space-y-2 rounded-lg border border-warning bg-warning/10 p-3 text-sm">
+          <p>
+            Check the current billing customer in step 2, then select Reconfirm payer. If no linked payer is
+            available, ask the shop owner to verify the customer.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => document.getElementById('paperwork-match')?.scrollIntoView({ block: 'start' })}
+          >
+            Check payer in step 2
+          </Button>
+        </div>
+      )}
+      {slip.failure && !(payerConfirmed && payerWarning.test(slip.failure)) && (
         <div className="space-y-1 rounded-lg border border-warning bg-warning/10 p-3 text-sm">
           <p className="font-semibold">Saved · {owner} can check this issue</p>
           <p>{slip.failure}</p>
@@ -467,7 +518,10 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
             <ShopEvidence desk={desk} paper={paper} />
             <DispatchDetails {...{ desk, paper, frozen, patch }} />
             <Source {...{ desk, paper, patch, frozen, duplicate }} />
-            <Match {...{ desk, paper, patch, frozen }} />
+            <Match
+              {...{ desk, paper, patch, frozen, payerConfirmed }}
+              reconfirm={allowReconfirm ? reconfirm : undefined}
+            />
             <Charges {...{ desk, slip, patch }} />
           </div>
           <aside

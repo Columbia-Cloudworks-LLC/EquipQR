@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { Desk, Paper, Slip } from './contract';
 import { Choice, Field, Heading } from './Fields';
 import { findMatches } from './model';
-import { approvedTeams, machineConflicts } from './matching';
+import { approvedTeams, machineConflicts, machineEvidence, verifiedPayer } from './matching';
 import { Visits } from './Visits';
 import { sourceFromNotes } from './importPaper';
 
@@ -185,7 +185,7 @@ function NewMachine({ paper, patch }: IntakeProps) {
   );
 }
 
-export function Match(props: IntakeProps) {
+export function Match(props: IntakeProps & { reconfirm?: () => void; payerConfirmed?: boolean }) {
   const { desk, paper, patch, frozen } = props;
   const [query, setQuery] = useState<string>();
   const selected = desk.equipment.find((e) => e.id === paper.equipmentId && e.teamId === paper.teamId);
@@ -205,7 +205,7 @@ export function Match(props: IntakeProps) {
     newVisitReason: undefined,
   };
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <section id="paperwork-match" className="scroll-mt-20 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <Heading step="2">Match the customer and machine</Heading>
       <Choice
         title="Customer team"
@@ -250,12 +250,29 @@ export function Match(props: IntakeProps) {
           Use verified match · {approved[0].payer || approved[0].name}
         </Button>
       )}
-      {!!paper.customer.trim() && paper.disposition === 'invoice' && approved.length !== 1 && (
-        <p className="text-sm">
-          No unique approved name for “{paper.customer}”. Keep the original name and set aside for the shop owner
-          to verify the payer.
-        </p>
+      {props.reconfirm && team?.payer && verifiedPayer(desk, paper) && (
+        <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+          <p className="break-words">
+            Check that “{paper.customer}” should be billed to <strong>{team.payer}</strong> in QuickBooks.
+            Reconfirming keeps this visit, machine, stock and any holds unchanged.
+          </p>
+          {props.payerConfirmed && (
+            <p role="status">Payer saved. Review the invoice to check the company and total.</p>
+          )}
+          <Button variant="outline" size="sm" onClick={props.reconfirm}>
+            Reconfirm payer
+          </Button>
+        </div>
       )}
+      {!!paper.customer.trim() &&
+        paper.disposition === 'invoice' &&
+        approved.length !== 1 &&
+        !verifiedPayer(desk, paper) && (
+          <p className="text-sm">
+            No unique approved name for “{paper.customer}”. Keep the original name and set aside for the shop owner
+            to verify the payer.
+          </p>
+        )}
       {team && selected && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/40 bg-success/5 p-3 text-sm">
@@ -285,7 +302,7 @@ export function Match(props: IntakeProps) {
           {!frozen && evidenceRequired && (
             <Field
               title="Machine match evidence"
-              value={paper.matchEvidence ?? ''}
+              value={machineEvidence(paper) ?? ''}
               hint="The identifiers or model differ. Record the dispatch record or verified serial that confirms this machine."
               onChange={(e) => patch({ matchEvidence: e.target.value })}
             />
