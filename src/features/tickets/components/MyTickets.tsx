@@ -56,6 +56,7 @@ const TicketRow: React.FC<{ ticket: Ticket }> = ({ ticket }) => {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-sm font-medium truncate">{ticket.title}</p>
+              <p className="text-xs text-muted-foreground">Report {ticket.id.slice(0,8)}{ticket.metadata?.branch === "preview" ? " · Preview" : ""}</p>
               <Badge variant="outline" className={statusBadge.className}>
                 {statusBadge.label}
               </Badge>

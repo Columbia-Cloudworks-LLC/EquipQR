@@ -77,7 +77,7 @@ const TicketDetail: React.FC<TicketDetailProps> = ({ ticket }) => {
 
       {ticket.ticket_comments.length === 0 && (
         <p className="text-xs text-muted-foreground italic">
-          No responses yet. Our team has been notified and will follow up.
+          No responses yet. Replies from Support will appear here.
         </p>
       )}
     </div>

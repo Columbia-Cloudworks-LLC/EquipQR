@@ -1,52 +1,47 @@
-import { beginSubmission } from '@/utils/replayKey';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { tickets } from '@/lib/queryKeys';
 import type { SessionDiagnostics } from '../utils/sessionDiagnostics';
+import type { Replay } from '../../../../supabase/functions/_shared/ticket-data';
 
 interface SubmitTicketPayload {
-  title: string;
+  requestId: string;
   description: string;
   metadata: SessionDiagnostics;
+  includeDiagnostics: boolean;
+  includeScreenshot: boolean;
+  includeReplay: boolean;
+  evidence: { screenshot?: string; replay?: Replay };
 }
 
-interface SubmitTicketResponse {
-  success: boolean;
-  ticketId: string;
-}
-
-/**
- * Mutation hook for submitting in-app bug reports.
- * Invokes the create-ticket edge function which creates a GitHub issue
- * and inserts a record in the tickets table.
- */
 export function useSubmitTicket() {
-  const queryClient = useQueryClient();
-
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: SubmitTicketPayload): Promise<SubmitTicketResponse> => {
-      const submission = beginSubmission(['ticket', payload.title, payload.description]);
-      const { data, error } = await supabase.functions.invoke('create-ticket', {
-        body: { ...payload, requestId: submission.requestId },
-      });
-
-      if (error) {
-        throw new Error(error.message || 'Failed to submit ticket');
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+    mutationFn: async (payload: SubmitTicketPayload): Promise<{ ticketId: string }> => {
+      const { data, error } = await supabase.functions.invoke('create-ticket', { body: payload });
+      if (error?.context instanceof Response) {
+        if (error.context.status === 429) {
+          const result = await error.context.json().catch(() => ({}));
+          const retryAt = new Date(result?.retryAt);
+          const time = Number.isNaN(retryAt.getTime())
+            ? 'in an hour'
+            : 'at ' + retryAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          throw new Error('You can send one report per hour. Try again ' + time + '.');
+        }
+        if (error.context.status === 413 || error.context.status === 400) {
+          throw new Error('Check your description or remove an attachment and try again.');
+        }
       }
-
-      // supabase.functions.invoke returns data as parsed JSON
-      const result = data as SubmitTicketResponse;
-
-      if (!result?.success) {
-        throw new Error('Failed to submit ticket');
+      if (error || !data?.success || typeof data.ticketId !== 'string') {
+        throw new Error(
+          'Couldn\u2019t confirm receipt. Your draft is here. Check your connection and try again.',
+        );
       }
-
-      submission.acknowledge();
-      return result;
+      return { ticketId: data.ticketId };
     },
-    onSuccess: () => {
-      // Invalidate the My Tickets query so the new ticket appears immediately
-      queryClient.invalidateQueries({ queryKey: tickets.mine() });
-    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: tickets.mine() }),
   });
 }

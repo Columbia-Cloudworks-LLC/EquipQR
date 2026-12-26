@@ -6158,6 +6158,42 @@ COMMENT ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p
 
 
 
+CREATE OR REPLACE FUNCTION "public"."enqueue_support_ticket"("p_user_id" "uuid", "p_request_id" "uuid", "p_description" "text", "p_metadata" "jsonb", "p_evidence" "jsonb", "p_exempt" boolean) RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  receipt uuid;
+  retry_at timestamptz;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('ticket:' || p_user_id::text, 0));
+  select ticket_id into receipt from public.ticket_deliveries
+    where user_id = p_user_id and request_id = p_request_id;
+  if found then
+    return jsonb_build_object('ticketId',receipt);
+  end if;
+
+  if p_exempt is not true then
+    select max(created_at) + interval '1 hour' into retry_at
+      from public.tickets where user_id = p_user_id;
+    if retry_at > now() then
+      return jsonb_build_object('retryAt',retry_at);
+    end if;
+  end if;
+
+  insert into public.tickets(user_id, title, description, metadata)
+    values (p_user_id, left(regexp_replace(p_description,'[[:space:]]+',' ','g'), 100),
+            p_description, p_metadata) returning id into receipt;
+  insert into public.ticket_deliveries(ticket_id, user_id, request_id, evidence)
+    values (receipt, p_user_id, p_request_id, p_evidence);
+  return jsonb_build_object('ticketId',receipt);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."enqueue_support_ticket"("p_user_id" "uuid", "p_request_id" "uuid", "p_description" "text", "p_metadata" "jsonb", "p_evidence" "jsonb", "p_exempt" boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."ensure_operator_template_active_for_enabled_assignment"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public'
@@ -22122,6 +22158,20 @@ CREATE TABLE IF NOT EXISTS "public"."ticket_comments" (
 ALTER TABLE "public"."ticket_comments" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."ticket_deliveries" (
+    "ticket_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "delivered_at" timestamp with time zone,
+    "evidence" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    CONSTRAINT "ticket_deliveries_evidence_check" CHECK (("octet_length"(("evidence")::"text") <= 1100000))
+);
+
+
+ALTER TABLE "public"."ticket_deliveries" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."tickets" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "user_id" "uuid" NOT NULL,
@@ -23000,6 +23050,16 @@ ALTER TABLE ONLY "public"."ticket_comments"
 
 ALTER TABLE ONLY "public"."ticket_comments"
     ADD CONSTRAINT "ticket_comments_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."ticket_deliveries"
+    ADD CONSTRAINT "ticket_deliveries_pkey" PRIMARY KEY ("ticket_id");
+
+
+
+ALTER TABLE ONLY "public"."ticket_deliveries"
+    ADD CONSTRAINT "ticket_deliveries_user_id_request_id_key" UNIQUE ("user_id", "request_id");
 
 
 
@@ -24136,7 +24196,11 @@ CREATE INDEX "terms_acceptances_versions_idx" ON "public"."terms_acceptances" US
 
 
 
-CREATE UNIQUE INDEX "uq_tickets_github_issue_number" ON "public"."tickets" USING "btree" ("github_issue_number") WHERE ("github_issue_number" IS NOT NULL);
+CREATE INDEX "ticket_deliveries_pending" ON "public"."ticket_deliveries" USING "btree" ("created_at") WHERE ("delivered_at" IS NULL);
+
+
+
+CREATE UNIQUE INDEX "uq_tickets_github_url" ON "public"."tickets" USING "btree" ("github_issue_url") WHERE ("github_issue_url" IS NOT NULL);
 
 
 
@@ -25507,6 +25571,16 @@ ALTER TABLE ONLY "public"."terms_acceptances"
 
 ALTER TABLE ONLY "public"."ticket_comments"
     ADD CONSTRAINT "ticket_comments_ticket_id_fkey" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."ticket_deliveries"
+    ADD CONSTRAINT "ticket_deliveries_ticket_id_fkey" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."ticket_deliveries"
+    ADD CONSTRAINT "ticket_deliveries_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
 
 
 
@@ -27100,6 +27174,9 @@ CREATE POLICY "terms_acceptances_select_own" ON "public"."terms_acceptances" FOR
 ALTER TABLE "public"."ticket_comments" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."ticket_deliveries" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."tickets" ENABLE ROW LEVEL SECURITY;
 
 
@@ -28364,6 +28441,11 @@ GRANT ALL ON FUNCTION "public"."enforce_work_order_primary_image_match"() TO "se
 REVOKE ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."enqueue_support_ticket"("p_user_id" "uuid", "p_request_id" "uuid", "p_description" "text", "p_metadata" "jsonb", "p_evidence" "jsonb", "p_exempt" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."enqueue_support_ticket"("p_user_id" "uuid", "p_request_id" "uuid", "p_description" "text", "p_metadata" "jsonb", "p_evidence" "jsonb", "p_exempt" boolean) TO "service_role";
 
 
 
@@ -30176,6 +30258,10 @@ GRANT ALL ON TABLE "public"."terms_acceptances" TO "service_role";
 GRANT ALL ON TABLE "public"."ticket_comments" TO "anon";
 GRANT ALL ON TABLE "public"."ticket_comments" TO "authenticated";
 GRANT ALL ON TABLE "public"."ticket_comments" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."ticket_deliveries" TO "service_role";
 
 
 

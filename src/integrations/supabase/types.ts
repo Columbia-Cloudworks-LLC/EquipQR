@@ -4495,6 +4495,41 @@ export type Database = {
           },
         ]
       }
+      ticket_deliveries: {
+        Row: {
+          created_at: string
+          delivered_at: string | null
+          evidence: Json
+          request_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          delivered_at?: string | null
+          evidence?: Json
+          request_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          delivered_at?: string | null
+          evidence?: Json
+          request_id?: string
+          ticket_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_deliveries_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: true
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tickets: {
         Row: {
           closed_at: string | null
@@ -5971,6 +6006,17 @@ export type Database = {
           p_organization_id: string
           p_payload?: Json
           p_report_type: string
+        }
+        Returns: Json
+      }
+      enqueue_support_ticket: {
+        Args: {
+          p_description: string
+          p_evidence: Json
+          p_exempt: boolean
+          p_metadata: Json
+          p_request_id: string
+          p_user_id: string
         }
         Returns: Json
       }

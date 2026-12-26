@@ -17,7 +17,7 @@ const modes = {
   ],
   worker: ['process-export-job', 'queue-worker', 'quickbooks-refresh-tokens',
     'quickbooks-sync-invoice-status', 'send-push-notification'],
-  signed: ['github-issue-webhook', 'google-risc-receiver', 'quickbooks-webhook-receiver'],
+  signed: ['ticket-delivery', 'github-issue-webhook', 'google-risc-receiver', 'quickbooks-webhook-receiver'],
   state: ['google-workspace-oauth-callback', 'quickbooks-oauth-callback'],
   token: ['operator-check-in', 'quick-form'],
   public: ['healthcheck', 'submit-privacy-request', 'verify-hcaptcha'],

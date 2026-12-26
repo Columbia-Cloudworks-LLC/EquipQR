@@ -1,3 +1,5 @@
+import { Bug } from 'lucide-react';
+import { useBugReport } from '@/features/tickets/context/BugReportContext';
 
 import React from 'react';
 import Logo from '@/components/ui/Logo';
@@ -11,6 +13,7 @@ import { ShopSearch } from '@/features/shop-search/ShopSearch';
 
 const TopBar: React.FC = () => {
   const { toggleSidebar } = useSidebar();
+  const { openBugReport } = useBugReport();
 
   return (
     <header
@@ -37,6 +40,9 @@ const TopBar: React.FC = () => {
 
         <div className="flex items-center gap-1 sm:gap-2">
           <ShopSearch />
+          <Button type="button" variant="ghost" onClick={openBugReport} aria-label="Report an issue" title="Report an issue" className="h-10 w-10 shrink-0 gap-2 px-2 lg:w-auto">
+            <Bug className="h-5 w-5" /><span className="hidden lg:inline">Report issue</span>
+          </Button>
           <UserProfileMenu />
         </div>
       </div>
