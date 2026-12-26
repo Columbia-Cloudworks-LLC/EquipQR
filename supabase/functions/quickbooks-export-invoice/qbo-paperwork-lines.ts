@@ -154,12 +154,30 @@ export interface SalesItem {
   taxable: boolean;
 }
 
+export type VerifiedSalesTax =
+  | { mode: "manual"; id: string; name: string; revision?: string }
+  | {
+    mode: "automatic";
+    address: {
+      Line1: string;
+      Line2?: string;
+      Line3?: string;
+      Line4?: string;
+      Line5?: string;
+      City: string;
+      CountrySubDivisionCode: string;
+      PostalCode: string;
+      Country?: string;
+    };
+  };
+
 export function expectedInvoice(
   paper: ReturnType<typeof readPaper>,
   id: string,
   customerId: string,
   taxable: boolean,
   items: Map<string, SalesItem>,
+  salesTax?: VerifiedSalesTax,
 ) {
   const lines = paper.lines.map((line) => {
     const item = items.get(line.item);
@@ -181,10 +199,15 @@ export function expectedInvoice(
     !hasTaxableLines || !paper.ceilingIncludesTax || paper.ceilingCents === null,
     "The bookkeeper must verify the total including tax against the limit. QuickBooks calculates tax only after posting, so this paper is saved without an invoice.",
   );
+  ensure(
+    !hasTaxableLines || salesTax,
+    "The bookkeeper needs to confirm sales tax in QuickBooks before invoicing.",
+  );
   return {
     ...paper,
     lines,
     hasTaxableLines,
+    salesTax: hasTaxableLines ? salesTax : undefined,
     totalCents: hasTaxableLines ? null : paper.subtotalCents,
     customerId,
     number: "EQ-" + id.replaceAll("-", "").slice(0, 18).toUpperCase(),
@@ -196,6 +219,12 @@ export type ExpectedInvoice = ReturnType<typeof expectedInvoice>;
 export function invoicePayload(expected: ExpectedInvoice, fingerprint: string) {
   return {
     CustomerRef: { value: expected.customerId },
+    // Manual US tax requires both taxable lines and the customer's transaction group.
+    // Automated tax uses the actual shipping destination. Never submit a calculated rate or amount.
+    ...(expected.salesTax?.mode === "manual"
+      ? { TxnTaxDetail: { TxnTaxCodeRef: { value: expected.salesTax.id } } }
+      : {}),
+    ...(expected.salesTax?.mode === "automatic" ? { ShipAddr: expected.salesTax.address } : {}),
     TxnDate: expected.invoiceDate,
     DueDate: expected.dueDate,
     DocNumber: expected.number,
@@ -249,6 +278,35 @@ export function verifyInvoice(expected: ExpectedInvoice, fingerprint: string, in
     : expected.hasTaxableLines
     ? null
     : 0;
+  // Claims recorded before tax snapshots existed still reconcile against the
+  // original lines. Never reinterpret an old request using today's customer setup.
+  if (expected.hasTaxableLines) {
+    const taxableCents = expected.lines.reduce(
+      (sum, line) => sum + (line.chargeTax ? line.amountCents : 0),
+      0,
+    );
+    ensure(
+      taxableCents <= 0 || (taxCents !== null && taxCents > 0),
+      "QuickBooks returned no sales tax on a taxable amount. The bookkeeper needs to check the original invoice. Do not create another.",
+    );
+    const tax = expected.salesTax;
+    if (tax?.mode === "manual") {
+      ensure(
+        object(invoice.TxnTaxDetail) && object(invoice.TxnTaxDetail.TxnTaxCodeRef) &&
+          invoice.TxnTaxDetail.TxnTaxCodeRef.value === tax.id,
+        "The bookkeeper needs to check the sales tax group on the original QuickBooks invoice. Do not create another.",
+      );
+    } else if (tax?.mode === "automatic") {
+      const actual = invoice.ShipAddr;
+      ensure(
+        object(actual) && Object.entries(tax.address).every(([key, value]) => {
+          const returned = actual[key];
+          return text(returned) && returned.trim().toUpperCase() === value.trim().toUpperCase();
+        }),
+        "The bookkeeper needs to check the shipping address on the original QuickBooks invoice. Do not create another.",
+      );
+    }
+  }
   ensure(
     totalCents !== null && taxCents !== null && (expected.hasTaxableLines || taxCents === 0) &&
       totalCents === expected.subtotalCents + taxCents &&

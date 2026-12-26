@@ -14,6 +14,22 @@ const org = "10000000-0000-4000-8000-000000000001";
 const actor = "20000000-0000-4000-8000-000000000002";
 const id = "30000000-0000-4000-8000-000000000003";
 const payer = "EquipQR Preview Sandbox QA";
+const group = {
+  Id: "55",
+  Name: "Verified district",
+  Taxable: true,
+  Active: true,
+  TaxGroup: true,
+  SyncToken: "2",
+};
+const destination = {
+  Line1: "10 Test Road",
+  Line2: "Unit B",
+  City: "Austin",
+  CountrySubDivisionCode: "TX",
+  PostalCode: "78701",
+  Country: "US",
+};
 const labor = {
   id: "L",
   kind: "labor",
@@ -63,7 +79,14 @@ function fixtureInvoice(
   const items = new Map(
     source.lines.map((l, i) => [l.item, { id: String(i + 1), taxable: l.id === "O" }]),
   );
-  return expectedInvoice(source, id, "101", taxable, items);
+  return expectedInvoice(
+    source,
+    id,
+    "101",
+    taxable,
+    items,
+    taxable ? { mode: "manual", id: group.Id, name: group.Name } : undefined,
+  );
 }
 
 function responseInvoice(payload: ReturnType<typeof invoicePayload>, tax = 0) {
@@ -74,7 +97,7 @@ function responseInvoice(payload: ReturnType<typeof invoicePayload>, tax = 0) {
     SyncToken: "0",
     TotalAmt: total,
     Balance: total,
-    TxnTaxDetail: { TotalTax: tax / 100 },
+    TxnTaxDetail: { ...payload.TxnTaxDetail, TotalTax: tax / 100 },
     Line: payload.Line.map((line, i) => ({ ...line, Id: String(i + 1) })),
   };
 }
@@ -218,6 +241,17 @@ function setup() {
     itemType: "Service",
     missingItem: "",
     tax: 0,
+    taxableCategory: "Parts",
+    preferences: { UsingSalesTax: true } as Record<string, unknown> | null,
+    defaultTaxCode: { value: group.Id, name: group.Name } as Record<string, unknown> | null,
+    group: { ...group } as Record<string, unknown> | null,
+    shipping: { ...destination, Id: "99", Lat: "0" } as Record<string, unknown> | null,
+    returnedCode: "match" as "match" | "wrong" | "missing",
+    wrongAddress: false,
+    legacyClaim: false,
+    simulatedTaxRateBps: 0,
+    taxDiscrepancyCents: 0,
+    correctedTaxCents: null as number | null,
     realm: "991",
     loseClaim: false,
     loseFinish: false,
@@ -274,6 +308,7 @@ function setup() {
     if (p_action === "claim") {
       if (!claim && !controls.loseClaim) {
         acquired = true;
+        if (controls.legacyClaim) delete p_data.expected.salesTax;
         claim = p_data;
       }
       current.state = "pending";
@@ -287,6 +322,7 @@ function setup() {
       }
     } else if (p_action === "uncertain" && current.state === "pending") {
       current.state = "check";
+      current.failure = p_data.reason;
       current.revision++;
     } else if (p_action === "rejected") {
       current.state = "ready";
@@ -318,7 +354,7 @@ function setup() {
               Id: String(name?.length),
               Name: name,
               Active: true,
-              Taxable: name === "Parts",
+              Taxable: name === controls.taxableCategory,
               Type: controls.itemType,
             },
           ],
@@ -326,6 +362,10 @@ function setup() {
       });
     }
     if (query?.includes("FROM Invoice")) {
+      if (document && controls.correctedTaxCents !== null) {
+        document = responseInvoice(posts[0], controls.correctedTaxCents);
+        document.SyncToken = "1";
+      }
       const matches = document && !controls.hidden && query.includes(document.DocNumber)
         ? [document]
         : [];
@@ -334,6 +374,12 @@ function setup() {
     if (url.pathname.includes("/companyinfo/")) {
       return Response.json({ CompanyInfo: { CompanyName: "Training" } });
     }
+    if (req.method === "GET" && url.pathname.endsWith("/preferences")) {
+      return Response.json({ Preferences: { TaxPrefs: controls.preferences } });
+    }
+    if (req.method === "GET" && url.pathname.endsWith("/taxcode/55")) {
+      return Response.json({ TaxCode: controls.group });
+    }
     if (url.pathname.endsWith("/customer/101")) {
       return Response.json({
         Customer: {
@@ -341,13 +387,16 @@ function setup() {
           DisplayName: controls.customerName,
           Active: true,
           Taxable: controls.customerTaxable,
+          DefaultTaxCodeRef: controls.defaultTaxCode,
+          ShipAddr: controls.shipping,
+          BillAddr: { ...destination, Line1: "Unrelated billing address" },
         },
       });
     }
     if (req.method !== "POST" || url.searchParams.get("requestid") !== "eq-paper-" + id) {
       throw Error("Unexpected write");
     }
-    const payload = await req.json();
+    const payload: ReturnType<typeof invoicePayload> = await req.json();
     posts.push(payload);
     if (controls.mode === "reject" || controls.mode === "duplicate") {
       return Response.json({
@@ -359,7 +408,22 @@ function setup() {
         },
       }, { status: 400 });
     }
-    document = responseInvoice(payload, controls.tax);
+    // Simulate US tax on taxable lines only when the payload carries the
+    // verified manual group or an automatic tax destination.
+    const taxableCents = payload.Line
+      .filter((line) => line.SalesItemLineDetail.TaxCodeRef.value === "TAX")
+      .reduce((sum, line) => sum + Math.round(line.Amount * 100), 0);
+    const taxTriggered = controls.preferences?.PartnerTaxEnabled === true
+      ? !!payload.ShipAddr
+      : payload.TxnTaxDetail?.TxnTaxCodeRef.value === group.Id;
+    const tax = controls.simulatedTaxRateBps
+      ? taxTriggered ? Math.round(taxableCents * controls.simulatedTaxRateBps / 10000) : 0
+      : controls.tax;
+    document = responseInvoice(structuredClone(payload), tax);
+    document.TxnTaxDetail.TotalTax = (tax + controls.taxDiscrepancyCents) / 100;
+    if (controls.returnedCode === "missing") delete document.TxnTaxDetail.TxnTaxCodeRef;
+    if (controls.returnedCode === "wrong") document.TxnTaxDetail.TxnTaxCodeRef = { value: "56" };
+    if (controls.wrongAddress && document.ShipAddr) document.ShipAddr.City = "Dallas";
     if (controls.mode === "drop") throw Error("Lost reply");
     if (controls.mode === "mismatch") document.Line[0].SalesItemLineDetail.Qty++;
     return Response.json({ Invoice: document });
@@ -654,4 +718,296 @@ Deno.test("production company refuses training setup before any provider lookup"
   }
   assertEquals(app.accounting, []);
   assertEquals(app.posts, []);
+});
+
+// Only the fee is taxable in this isolated scenario. The rate is synthetic.
+function taxableFeeFixture() {
+  const app = setup();
+  const fee = {
+    ...labor,
+    id: "fee",
+    kind: "fee",
+    quantity: 1,
+    unit: "each",
+    description: "Test fee",
+    priceCents: 10000,
+  };
+  app.current.paper.lines = [labor, fee];
+  app.current.totalCents = 17200;
+  app.controls.customerTaxable = true;
+  app.controls.taxableCategory = "Fees";
+  app.controls.simulatedTaxRateBps = 825;
+  return app;
+}
+
+Deno.test("taxable fee and exempt labor recover the positive simulated provider tax by GET after a lost reply", async () => {
+  const app = taxableFeeFixture();
+  app.controls.mode = "drop";
+  const review = (await app.send("paperwork_review")).body.review;
+  assertEquals(review.subtotalCents, 17200);
+  assertEquals(review.taxCents, null);
+  assertEquals(review.totalCents, null);
+
+  const confirmation = { fingerprint: review.fingerprint };
+  const lost = await app.send("paperwork_export", confirmation);
+  assertEquals(lost.body.slip.state, "check");
+  const payload = app.posts[0];
+  assertEquals(
+    payload.Line.map((line) => [line.Amount, line.SalesItemLineDetail.TaxCodeRef.value]),
+    [[72, "NON"], [100, "TAX"]],
+  );
+  assertEquals(review.taxStatus, "QuickBooks manual tax · Verified district");
+  assertEquals(payload.TxnTaxDetail, { TxnTaxCodeRef: { value: group.Id } });
+  assert(!("ShipAddr" in payload));
+  assert(!("TotalAmt" in payload));
+  assertEquals(payload.EmailStatus, "NotSet");
+
+  // Recovery verifies the original claim, even if today's settings changed.
+  app.controls.customerTaxable = false;
+  app.controls.preferences = null;
+  app.controls.group = null;
+  app.controls.simulatedTaxRateBps = 0;
+  const before = app.accounting.length;
+  const recovered = (await app.send("paperwork_check")).body.slip;
+  assertEquals(recovered.state, "posted");
+  assertEquals(recovered.invoice.taxCents, 825);
+  assertEquals(recovered.invoice.totalCents, 18025);
+  assertEquals(recovered.invoice.number, payload.DocNumber);
+  assertEquals(
+    (await app.send("paperwork_export", confirmation)).body.slip.invoice,
+    recovered.invoice,
+  );
+  assertEquals(app.accounting.slice(before), ["GET /v3/company/991/query"]);
+  assertEquals(app.posts.length, 1);
+  assertEquals(app.actions.filter((a) => a === "claim" || a === "finish"), ["claim", "finish"]);
+});
+
+Deno.test("one cent of disagreement between returned tax and invoice total stays unresolved on recovery", async () => {
+  const app = taxableFeeFixture();
+  app.controls.taxDiscrepancyCents = 1;
+  const review = (await app.send("paperwork_review")).body.review;
+  const result = await app.send("paperwork_export", { fingerprint: review.fingerprint });
+  assertEquals(result.body.slip.state, "check");
+  assertEquals((await app.send("paperwork_check")).body.slip.state, "check");
+  assert(!app.actions.includes("finish"));
+  assertEquals(app.posts.length, 1);
+});
+
+Deno.test("customer exemption overrides the fee item and excludes tax from the receipt", async () => {
+  const app = taxableFeeFixture();
+  app.controls.customerTaxable = false;
+  const review = (await app.send("paperwork_review")).body.review;
+  assertEquals(review.taxCents, 0);
+  const result = await app.send("paperwork_export", { fingerprint: review.fingerprint });
+  assertEquals(app.posts[0].Line.map((l) => l.SalesItemLineDetail.TaxCodeRef.value), [
+    "NON",
+    "NON",
+  ]);
+  assertEquals(result.body.slip.invoice.taxCents, 0);
+  assertEquals(result.body.slip.invoice.totalCents, 17200);
+  assert(!app.accounting.some((req) => req.endsWith("/preferences")));
+  assert(!("TxnTaxDetail" in app.posts[0]) && !("ShipAddr" in app.posts[0]));
+});
+
+Deno.test("taxable sales require active company preferences and the linked customer's exact manual tax group", async () => {
+  for (
+    const changes of [
+      { preferences: null },
+      { preferences: {} },
+      { preferences: { UsingSalesTax: false, PartnerTaxEnabled: true } },
+      { preferences: { UsingSalesTax: true, PartnerTaxEnabled: "false" } },
+      { defaultTaxCode: null },
+      { defaultTaxCode: { value: "TAX" } },
+      { defaultTaxCode: { value: "55", name: "Other district" } },
+      { defaultTaxCode: { value: "56" } },
+      { group: null },
+      { group: { ...group, Id: "56" } },
+      { group: { ...group, Active: false } },
+      { group: { ...group, Taxable: false } },
+      { group: { ...group, TaxGroup: false } },
+      { group: { ...group, Name: "" } },
+    ]
+  ) {
+    const app = taxableFeeFixture();
+    Object.assign(app.controls, changes);
+    const result = await app.send("paperwork_review", {
+      DefaultTaxCodeRef: { value: group.Id },
+      salesTax: group,
+      taxCents: 825,
+    });
+    assertEquals(result.status, 409);
+    assertMatch(result.body.error, /^The bookkeeper needs to .*sales tax/);
+    assertEquals(app.current.failure, result.body.error);
+    assert(!app.actions.includes("claim"));
+    assertEquals(app.posts, []);
+  }
+});
+
+Deno.test("sales tax readiness checks the linked payer and verified items without saving a paper", async () => {
+  const app = taxableFeeFixture();
+  const readiness = async () =>
+    (await app.send("paperwork_readiness", { teamId: id })).body.readiness;
+  const manual = await readiness();
+  assertEquals(manual.ready, true);
+  assertEquals(manual.salesTax, "QuickBooks manual tax · Verified district");
+  assertEquals(manual.taxIssue, null);
+  app.controls.defaultTaxCode = null;
+  const invalid = await readiness();
+  assertEquals(invalid.ready, false);
+  assertEquals(invalid.salesTax, null);
+  assertMatch(invalid.taxIssue, /default sales tax group/);
+  assertEquals(invalid.issues, [invalid.taxIssue]);
+  app.controls.preferences = { UsingSalesTax: true, PartnerTaxEnabled: true };
+  const automatic = await readiness();
+  assertEquals(automatic.salesTax, "QuickBooks automatic tax · Austin, TX");
+  assertEquals(automatic.ready, true);
+  assertEquals(automatic.taxIssue, null);
+  assert(app.accounting.every((request) => request.startsWith("GET ")));
+  assert(app.actions.every((action) => action === "readiness"));
+});
+
+Deno.test("the tax mode, group revision and shipping destination are bound to confirmation", async () => {
+  const app = setup();
+  app.controls.customerTaxable = true;
+  app.controls.preferences = { UsingSalesTax: true, PartnerTaxEnabled: false };
+  const manual = await app.review();
+  app.controls.group = { ...group, SyncToken: "3" };
+  assertEquals((await app.send("paperwork_export", manual)).status, 409);
+  app.controls.preferences = { UsingSalesTax: true, PartnerTaxEnabled: true };
+  assertEquals((await app.send("paperwork_export", manual)).status, 409);
+  const automatic = await app.review();
+  app.controls.shipping = { ...destination, Line2: "Unit C" };
+  assertEquals((await app.send("paperwork_export", automatic)).status, 409);
+  assert(!app.actions.includes("claim"));
+  assertEquals(app.posts, []);
+});
+
+Deno.test("automatic sales tax requires a complete US shipping address even with a billing address and manual code", async () => {
+  for (
+    const shipping of [
+      null,
+      { ...destination, Line1: "" },
+      { ...destination, City: "" },
+      { ...destination, CountrySubDivisionCode: "" },
+      { ...destination, PostalCode: "???" },
+      { ...destination, Country: "CA" },
+    ]
+  ) {
+    const app = taxableFeeFixture();
+    app.controls.preferences = { UsingSalesTax: true, PartnerTaxEnabled: true };
+    app.controls.shipping = shipping;
+    const result = await app.send("paperwork_review", { ShipAddr: destination });
+    assertEquals(result.status, 409);
+    assertMatch(result.body.error, /^The bookkeeper needs to .*shipping address/);
+    assert(!app.accounting.some((request) => request.includes("/taxcode/")));
+    assert(!app.actions.includes("claim"));
+    assertEquals(app.posts, []);
+  }
+});
+
+Deno.test("automatic tax sends only the verified shipping address and holds a changed destination", async () => {
+  for (const wrongAddress of [false, true]) {
+    const app = taxableFeeFixture();
+    app.controls.preferences = { UsingSalesTax: true, PartnerTaxEnabled: true };
+    app.controls.wrongAddress = wrongAddress;
+    app.controls.defaultTaxCode = null;
+    const review = (await app.send("paperwork_review")).body.review;
+    assertEquals(review.taxStatus, "QuickBooks automatic tax · Austin, TX");
+    const result = await app.send("paperwork_export", {
+      fingerprint: review.fingerprint,
+      ShipAddr: { ...destination, City: "Dallas" },
+      TxnTaxDetail: { TotalTax: 99 },
+    });
+    assertEquals(app.posts[0].ShipAddr, destination);
+    assert(!("TxnTaxDetail" in app.posts[0]));
+    assert(!app.accounting.some((request) => request.includes("/taxcode/")));
+    const saved = result.body.slip;
+    if (wrongAddress) {
+      assertEquals(saved.state, "check");
+      assertMatch(saved.failure, /shipping address/);
+      assert(!app.actions.includes("finish"));
+    } else {
+      assertEquals(saved.state, "posted");
+      assertEquals(saved.invoice.taxCents, 825);
+      assertEquals(saved.invoice.totalCents, 18025);
+    }
+  }
+});
+
+Deno.test("wrong or missing group and zero tax stay open for checking with no duplicate charge", async () => {
+  for (const returnedCode of ["wrong", "missing", "match"] as const) {
+    const app = taxableFeeFixture();
+    app.controls.returnedCode = returnedCode;
+    if (returnedCode === "match") app.controls.simulatedTaxRateBps = 0;
+    const review = (await app.send("paperwork_review")).body.review;
+    const confirmation = { fingerprint: review.fingerprint };
+    const result = await app.send("paperwork_export", confirmation);
+    assertEquals(result.body.slip.state, "check");
+    assertMatch(
+      result.body.slip.failure,
+      returnedCode === "match" ? /no sales tax/ : /sales tax group/,
+    );
+    const before = app.accounting.length;
+    assertEquals((await app.send("paperwork_check")).body.slip.state, "check");
+    assertEquals((await app.send("paperwork_export", confirmation)).body.slip.state, "check");
+    assertEquals(app.accounting.slice(before), ["GET /v3/company/991/query"]);
+    assert(!app.actions.includes("finish"));
+    assertEquals(app.posts.length, 1);
+  }
+});
+
+Deno.test("existing claims without a tax snapshot recover by GET only and hold unexplained zero tax", async () => {
+  for (const positive of [true, false]) {
+    const app = taxableFeeFixture();
+    app.controls.legacyClaim = true;
+    app.controls.returnedCode = "missing";
+    app.controls.mode = "drop";
+    if (!positive) app.controls.simulatedTaxRateBps = 0;
+    const review = (await app.send("paperwork_review")).body.review;
+    const lost = await app.send("paperwork_export", { fingerprint: review.fingerprint });
+    assertEquals(lost.body.slip.state, "check");
+    app.controls.preferences = null;
+    const before = app.accounting.length;
+    const saved = (await app.send("paperwork_check")).body.slip;
+    assertEquals(saved.state, positive ? "posted" : "check");
+    if (positive) assertEquals(saved.invoice.taxCents, 825);
+    assertEquals(app.accounting.slice(before), ["GET /v3/company/991/query"]);
+    assertEquals(app.posts.length, 1);
+  }
+});
+
+Deno.test("non-taxable items need no company sales tax lookup even for taxable customers", async () => {
+  const app = setup();
+  app.controls.preferences = null;
+  app.controls.customerTaxable = true;
+  app.controls.taxableCategory = "None";
+  const result = await app.send("paperwork_export", await app.review());
+  assertEquals(result.body.slip.invoice.taxCents, 0);
+  assertEquals(result.body.slip.invoice.totalCents, 9515);
+  assert(!app.accounting.some((request) => request.endsWith("/preferences")));
+  assert(!("TxnTaxDetail" in app.posts[0]) && !("ShipAddr" in app.posts[0]));
+});
+
+Deno.test("a zero-tax $15 fee is held until the original unsent invoice confirms $1.20 tax", async () => {
+  const app = taxableFeeFixture();
+  app.current.paper.lines[1].priceCents = 1500;
+  app.current.totalCents = 8700;
+  app.controls.simulatedTaxRateBps = 0;
+  const review = (await app.send("paperwork_review")).body.review;
+  assertEquals(review.subtotalCents, 8700);
+  const held = (await app.send("paperwork_export", { fingerprint: review.fingerprint })).body.slip;
+  assertEquals(held.state, "check");
+  assertMatch(held.failure, /no sales tax/);
+  assert(!app.actions.includes("finish"));
+  const before = app.accounting.length;
+  // Simulate a bookkeeper correcting the original in QuickBooks, outside this app.
+  app.controls.correctedTaxCents = 120;
+  const confirmed = (await app.send("paperwork_check")).body.slip;
+  assertEquals(confirmed.state, "posted");
+  assertEquals(confirmed.invoice.number, app.posts[0].DocNumber);
+  assertEquals(confirmed.invoice.taxCents, 120);
+  assertEquals(confirmed.invoice.totalCents, 8820);
+  assertEquals(app.accounting.slice(before), ["GET /v3/company/991/query"]);
+  assertEquals(app.posts.length, 1);
+  assertEquals(app.actions.filter((a) => a === "claim" || a === "finish"), ["claim", "finish"]);
 });

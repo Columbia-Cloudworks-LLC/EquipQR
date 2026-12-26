@@ -1031,3 +1031,150 @@ describe('Reconfirming a linked QuickBooks payer', () => {
     },
   );
 });
+
+describe('Sales tax evidence', () => {
+  const invoice = {
+    id: 'q7',
+    number: '478',
+    totalCents: 9515,
+    taxCents: 0,
+    environment: 'sandbox',
+    realmId: 'test',
+  };
+  const verified = {
+    currentTotalCents: 10200,
+    currentTaxCents: 685,
+    amountsCheckedAt: '2026-12-26T12:00:00Z',
+    amountsChanged: true,
+  };
+  it.each([
+    'Taxable · QuickBooks calculates tax',
+    'Taxable · QuickBooks manual tax · County district',
+    'Taxable · QuickBooks automatic tax · Austin, TX',
+  ])('shows the verified tax details once for %s', async (taxStatus) => {
+    vi.mocked(reviewInvoice).mockResolvedValueOnce({ ...review, taxStatus, taxCents: null, totalCents: null });
+    open(fixture());
+    await click('Review invoice');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Tax status · ' + taxStatus)).toBeVisible();
+    expect(dialog.getByText(/Check the final tax/)).toBeVisible();
+    expect(dialog.queryByText(/Tax · \$0.00/)).not.toBeInTheDocument();
+  });
+  it('saves the tax issue with a deliberate hold and no duplicate stock movement', async () => {
+    const failure = 'The bookkeeper needs to set the sales tax group on the QuickBooks customer.';
+    vi.mocked(reviewInvoice).mockRejectedValueOnce(new Error(failure));
+    const s = { ...fixture(), moves: [movement], workOrderId: 'job' };
+    open(s);
+    await click('Review billing only');
+    expect(await screen.findByRole('button', { name: 'Hold for Ali' })).toBeEnabled();
+    expect(saveSlip).not.toHaveBeenCalled();
+    await click('Hold for Ali');
+    expect(screen.getByLabelText('Details for Accounting setup')).toHaveValue(failure);
+    await click(/My stack/);
+    expect(saveSlip).toHaveBeenCalledWith('org', s.id, 1, {
+      ...s.paper,
+      holds: ['Accounting setup'],
+      holdDetails: { 'Accounting setup': failure },
+    });
+    expect(issueStock).not.toHaveBeenCalled();
+    expect(exportInvoice).not.toHaveBeenCalled();
+  });
+  it('respects an existing tax-inclusive cap and keeps that amount on hold', async () => {
+    const s = fixture();
+    s.paper.ceilingCents = 120000;
+    s.failure = 'The bookkeeper must verify the total including tax against the limit.';
+    open(s);
+    await click('Hold for Ali');
+    expect(screen.getByLabelText('Details for Price or approval')).toHaveValue(s.failure);
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    expect(s.paper.ceilingCents).toBe(120000);
+  });
+  it('flags zero tax on confirmed taxable lines on both the receipt and stack', async () => {
+    open({ ...fixture(), state: 'posted', invoice: { ...invoice, hasTaxableLines: true } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/taxable lines and shows \$0.00/);
+    expect(screen.getByRole('alert')).toHaveTextContent('Do not create another invoice');
+    await click(/My stack/);
+    expect(screen.getByRole('button', { name: /WO-106/ })).toHaveTextContent(/Check tax/);
+    expect(screen.getByText(/Includes previous shifts/)).toBeVisible();
+  });
+  it.each([false, undefined])(
+    'never infers taxable lines from the customer, balance, or zero tax alone (%s)',
+    async (hasTaxableLines) => {
+      const s = fixture();
+      s.paper.taxTreatment = 'taxable';
+      open({ ...s, state: 'posted', invoice: { ...invoice, hasTaxableLines, balanceCents: 0 } });
+      expect(await screen.findByText(/At creation/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+  it('keeps the original zero tax receipt and reports a later verified correction separately', async () => {
+    open({ ...fixture(), state: 'posted', invoice: { ...invoice, hasTaxableLines: true, ...verified } });
+    expect(await screen.findByText(/At creation/)).toHaveTextContent('$95.15 including $0.00 tax');
+    expect(screen.getByText(/Last verified/)).toHaveTextContent('$102.00 including $6.85 tax');
+    expect(screen.getByRole('alert')).toHaveTextContent(/amounts changed/);
+    expect(screen.queryByText(/Check sales tax/)).toBeNull();
+    await click(/My stack/);
+    expect(screen.getByRole('button', { name: /WO-106/ })).toHaveTextContent('$102.00 last verified');
+    expect(screen.getByText('$95.15')).toBeVisible();
+  });
+  function posted(reference: string, record: Partial<NonNullable<Slip['invoice']>>): Slip {
+    const s = fixture();
+    return {
+      ...s,
+      id: reference,
+      state: 'posted',
+      paper: { ...s.paper, reference },
+      invoice: { ...invoice, id: reference, number: reference, ...record },
+    };
+  }
+  it('reconciles all checked invoices including a confirmed void and filters changed records', async () => {
+    open(
+      posted('CHANGED-1', verified),
+      posted('SAME-2', { ...verified, currentTotalCents: 9515, currentTaxCents: 0, amountsChanged: false }),
+      posted('VOID-3', {
+        ...verified,
+        status: 'voided',
+        currentTotalCents: 0,
+        currentTaxCents: 0,
+        hasTaxableLines: true,
+      }),
+    );
+    await click(/My stack/);
+    expect(screen.getByText('$285.45')).toBeVisible();
+    expect(screen.getByText(/Last verified total/)).toHaveTextContent(
+      'Last verified total · $197.15 including $6.85 tax · 2 changed',
+    );
+    await click('Changed invoices · 2');
+    expect(screen.getByRole('button', { name: /VOID-3/ })).toHaveTextContent('Voided');
+    expect(screen.getByRole('button', { name: /VOID-3/ })).not.toHaveTextContent('Check tax');
+    expect(screen.getByRole('button', { name: /CHANGED-1/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /SAME-2/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Last verified total/)).toHaveTextContent('$197.15');
+  });
+  it('keeps partial checked amounts separate from original, stale and failed receipts', async () => {
+    open(
+      posted('CURRENT-1', verified),
+      posted('NOT-CHECKED-2', {}),
+      posted('FAILED-3', { ...verified, syncIssue: true }),
+      posted('STALE-4', { ...verified, lastCheck: '2026-12-26T13:00:00Z' }),
+      posted('VOID-5', { ...verified, status: 'voided' }),
+    );
+    await click(/My stack/);
+    expect(screen.getByText('$475.75')).toBeVisible();
+    expect(screen.getByText(/Checked subtotal/)).toHaveTextContent(
+      '1 of 5 checked · Checked subtotal · $102.00 including $6.85 tax · 1 changed',
+    );
+    expect(screen.queryByText(/Last verified total/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Changed invoices · 1' })).toBeVisible();
+  });
+  it('does not display a current amount after a failed check', async () => {
+    open({
+      ...fixture(),
+      state: 'posted',
+      invoice: { ...invoice, hasTaxableLines: true, ...verified, syncIssue: true },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not verify the current amounts');
+    expect(screen.queryByText(/Last verified/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$102.00/)).not.toBeInTheDocument();
+  });
+});

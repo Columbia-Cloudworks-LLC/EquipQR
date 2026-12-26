@@ -5,13 +5,7 @@ import { CircleAlert, CircleCheck, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Desk, Settings } from './contract';
-import {
-  inspectTeam,
-  sandboxStep,
-  type SetupTarget,
-  type SetupReview,
-  type Readiness,
-} from './accountingSetup';
+import { inspectTeam, sandboxStep, type SetupTarget, type SetupReview, type Readiness } from './accountingSetup';
 
 const selectStyle = 'block mt-1 w-full rounded-md border bg-background p-2 text-sm';
 const empty = { line1: '', city: '', state: '', postalCode: '' };
@@ -231,7 +225,9 @@ function TeamReport({ org, id }: { org: string; id: string }) {
         <>
           <div role="status" className="space-y-1">
             <h4 className="font-semibold">
-              {report.ready ? 'Payer and six sales items verified' : 'QuickBooks needs attention'}
+              {report.ready && !report.taxIssue
+                ? 'Payer and six sales items verified'
+                : 'QuickBooks needs attention'}
             </h4>
             <p>
               {report.company || 'Company unverified'} · {report.environment} {report.realmId}
@@ -241,10 +237,20 @@ function TeamReport({ org, id }: { org: string; id: string }) {
                 {report.payer} · ID {report.customerId} · {report.taxStatus}
               </p>
             )}
-            {report.issues.map((issue) => (
-              <p key={issue}>{issue}</p>
-            ))}
+            {report.salesTax && <p className="break-words font-medium">Sales tax · {report.salesTax}</p>}
+            {report.issues
+              .filter((issue) => issue !== report.taxIssue)
+              .map((issue) => (
+                <p key={issue}>{issue}</p>
+              ))}
           </div>
+          {report.taxIssue && (
+            <div role="alert" className="space-y-1 rounded-md border border-warning bg-warning/10 p-3">
+              <h4 className="font-semibold">Check sales tax for {report.payer || 'this team'}</h4>
+              <p>{report.taxIssue}</p>
+              <p>After correcting the customer in QuickBooks, choose Check QuickBooks again before billing.</p>
+            </div>
+          )}
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {report.items.map((x) => (
               <li key={x.kind} className="flex gap-2 rounded border bg-background p-2">

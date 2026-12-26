@@ -24,6 +24,16 @@ Record the returned ID. Link a new customer to the intended team and run **Check
 
 For a saved job with recorded stock, reopen the same paper and retry billing. Check the before and after counts and the unsent invoice receipt. A tax-inclusive limit stays on hold when the final tax cannot be established in advance.
 
+## Verify the tax source and original receipt
+
+Use a separate synthetic positive-tax case with a known test rate and a mix of taxable and non-taxable items. Verify the taxable base, tax and gross independently. Follow the [Intuit US sales tax workflow](https://static.developer.intuit.com/output_html/qbo/docs/workflows/calculate-sales-tax/automated-sales-tax-for-us-locales.html) for the connected company.
+
+Check sales tax in the team's QuickBooks readiness panel. For manual US sales tax, the billing customer needs an active taxable default group in QuickBooks. For automatic calculation, check the customer's US shipping address. Verify the displayed group or destination against the shop record. Set aside a slip if the destination differs. An invoice with a tax-inclusive approval limit stays on hold when QuickBooks must calculate the final tax after submission.
+
+If QuickBooks returns zero tax on a positive taxable charge, keep the original claim. Ask the bookkeeper to inspect the existing document in the connected company. Match the document number, customer, dates and lines. Use **Check original request** after the correction. Never retry by creating another invoice.
+
+For an invoice created before this check, inspect the warning on its receipt. A successful provider read reports the current verified total and tax alongside the original amounts. The balance can change after a payment. It cannot establish what tax was charged. Verify a corrected invoice in QuickBooks, then compare it with the next completed scheduled check in EquipQR. Confirm the same invoice number and stock history.
+
 ## Verify scheduled checks
 
 Keep gateway JWT verification enabled on `quickbooks-export-invoice` and `quickbooks-sync-invoice-status`. In the same project's Vault, set `supabase_url` to the project origin and `paperwork_anon_key` to its legacy anonymous JWT. Keep credentials out of screenshots and logs.

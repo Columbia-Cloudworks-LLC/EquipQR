@@ -82,6 +82,34 @@ describe('Shop readiness', () => {
     });
     expect(await screen.findByText('QuickBooks needs attention')).toBeInTheDocument();
   });
+  it('shows the confirmed tax group and reports a tax configuration problem only once', async () => {
+    const taxIssue = 'The bookkeeper needs to verify the customer’s sales tax group.';
+    const items = report.items.map((i) => ({ ...i, ready: true, taxable: i.kind === 'fee' }));
+    invoke
+      .mockResolvedValueOnce(
+        data({ readiness: { ...report, items, taxIssue, salesTax: null, issues: [taxIssue] } }),
+      )
+      .mockResolvedValueOnce(
+        data({
+          readiness: {
+            ...report,
+            items,
+            ready: true,
+            taxIssue: null,
+            salesTax: 'QuickBooks manual tax · County group',
+          },
+        }),
+      );
+    render(<ShopReadiness desk={desk} draft={desk.settings} org="org" />);
+    click('Check QuickBooks');
+    expect(await screen.findByRole('alert')).toHaveTextContent(taxIssue);
+    expect(screen.getAllByText(taxIssue)).toHaveLength(1);
+    expect(screen.queryByText(/sales items verified/)).not.toBeInTheDocument();
+    click('Check QuickBooks');
+    expect(await screen.findByText(/QuickBooks manual tax · County group/)).toBeVisible();
+    expect(screen.getByText(/sales items verified/)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
   it('requires every category and verified customer before reporting readiness', async () => {
     invoke.mockResolvedValueOnce(data({ readiness: { ...report, ready: true } }));
     await expect(inspectTeam('org', 't')).rejects.toThrow(/complete setup/);

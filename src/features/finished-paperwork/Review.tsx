@@ -156,10 +156,12 @@ export function Review({ slip, desk, stockOnly, invoice: review, busy, close, co
               QuickBooks · {review.company} · <strong>{review.environment}</strong>
             </p>
             <p>Company ID {review.realmId}</p>
-            <p>
-              Tax status · {review.taxStatus} ·{' '}
-              {review.taxCents != null ? 'Tax ' + money(review.taxCents) : 'QuickBooks calculates tax.'}
-            </p>
+            <p className="break-words">Tax status · {review.taxStatus}</p>
+            {review.taxCents != null ? (
+              <p>Tax · {money(review.taxCents)}</p>
+            ) : (
+              <p>Check the final tax and total on the QuickBooks receipt before sending.</p>
+            )}
             {review.totalCents != null && <p>Expected total · {money(review.totalCents)}</p>}
             {!!slip.moves?.length && <strong>Billing only. Recorded stock stays unchanged.</strong>}
           </div>

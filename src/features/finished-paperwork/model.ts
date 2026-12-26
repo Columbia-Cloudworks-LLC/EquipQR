@@ -410,11 +410,35 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   return errors;
 }
 
+export function invoiceAmounts(inv: NonNullable<Slip['invoice']>) {
+  // Neither a customer label nor its balance proves that any line was taxed.
+  const voided = inv.status?.trim().toLowerCase() === 'voided';
+  const checked =
+    !inv.syncIssue &&
+    inv.amountsCheckedAt &&
+    Number.isFinite(Date.parse(inv.amountsCheckedAt)) &&
+    (!inv.lastCheck || Date.parse(inv.lastCheck) === Date.parse(inv.amountsCheckedAt)) &&
+    inv.currentTotalCents != null &&
+    inv.currentTaxCents != null &&
+    (!voided || (inv.currentTotalCents === 0 && inv.currentTaxCents === 0))
+      ? { at: inv.amountsCheckedAt, total: inv.currentTotalCents, tax: inv.currentTaxCents }
+      : undefined;
+  const changed =
+    !!checked && (inv.amountsChanged === true || checked.total !== inv.totalCents || checked.tax !== inv.taxCents);
+  const zeroTax =
+    inv.hasTaxableLines === true &&
+    (checked?.tax ?? inv.taxCents) === 0 &&
+    (checked?.total ?? inv.totalCents) > 0 &&
+    !voided;
+  return { checked, changed, zeroTax };
+}
+
 export function invoiceStatus(inv: NonNullable<Slip['invoice']>) {
   const state = inv.status?.replaceAll('_', ' ').trim();
   if (state?.toLowerCase() === 'voided') return 'Voided';
   if (inv.paidAt || state?.toLowerCase() === 'paid') return 'Paid';
   if (inv.sentAt && (!state || /unsent|draft/i.test(state))) return 'Sent';
   if (state) return state.charAt(0).toUpperCase() + state.slice(1);
-  return inv.balanceCents != null && inv.balanceCents < inv.totalCents ? 'Payment recorded' : 'Created unsent';
+  const total = invoiceAmounts(inv).checked?.total ?? inv.totalCents;
+  return inv.balanceCents != null && inv.balanceCents < total ? 'Payment recorded' : 'Created unsent';
 }

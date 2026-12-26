@@ -83,6 +83,13 @@ export interface Slip {
   updatedAt?: string;
 }
 export interface InvoiceReceipt {
+  // Creation amounts never change. QuickBooks check results are independent of the outstanding balance.
+  hasTaxableLines?: boolean;
+  currentTotalCents?: number;
+  currentTaxCents?: number;
+  amountsCheckedAt?: string;
+  amountsChanged?: boolean;
+  syncIssue?: boolean;
   payer?: string;
   status?: string;
   balanceCents?: number;

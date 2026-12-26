@@ -11,6 +11,7 @@ import { useSlipDraft } from './useSlipDraft';
 import {
   findDuplicate,
   invoiceStatus,
+  invoiceAmounts,
   money,
   movements,
   readiness,
@@ -54,6 +55,12 @@ const help: Record<string, string> = {
   'Confirm internal work': 'Verify the previous ticket and record service with no customer charge.',
   Other: 'Write the exact missing fact so the reviewer can resolve it.',
 };
+
+function billingHold(message: string) {
+  if (/including tax against the limit/i.test(message)) return 'Price or approval';
+  if (/tax status|tax exemption|verify the exemption/i.test(message)) return 'Tax exemption';
+  if (/sales tax|shipping address/i.test(message)) return 'Accounting setup';
+}
 
 function HoldPanel({
   paper,
@@ -155,7 +162,9 @@ function Receipt({
   const { formatDateTime } = useFormatTimestamp();
   const waiting = uncertain || slip.state === 'pending' || slip.state === 'check';
   const inv = slip.invoice;
-  const Status = waiting ? Clock3 : CheckCircle2;
+  const amounts = inv && invoiceAmounts(inv);
+  const attention = amounts?.zeroTax || amounts?.changed || inv?.syncIssue;
+  const Status = waiting ? Clock3 : attention ? AlertCircle : CheckCircle2;
   return (
     <article className="mx-auto max-w-2xl space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <header className="flex items-start gap-3">
@@ -173,10 +182,38 @@ function Receipt({
         </div>
       </header>
       {inv && (
-        <div className="rounded-lg border border-success/50 bg-success/5 p-3">
-          <p className="text-lg font-semibold">
-            {money(inv.totalCents)} including {money(inv.taxCents)} tax
+        <div
+          className={
+            'space-y-1 rounded-lg border p-3 ' +
+            (attention ? 'border-warning bg-warning/10' : 'border-success/50 bg-success/5')
+          }
+        >
+          {attention && (
+            <div role="alert" className="space-y-1 border-b border-warning pb-2 mb-2">
+              {amounts?.zeroTax && (
+                <p className="font-semibold">
+                  Check sales tax · This invoice has taxable lines and shows $0.00 tax.
+                </p>
+              )}
+              {amounts?.changed && <p className="font-semibold">The QuickBooks amounts changed after creation.</p>}
+              {inv.syncIssue && <p>The latest check could not verify the current amounts.</p>}
+              <p>
+                Have the bookkeeper check the original QuickBooks invoice before delivery or collection. Do not
+                create another invoice.
+              </p>
+            </div>
+          )}
+          <p className="text-base font-semibold">
+            At creation · {money(inv.totalCents)} including {money(inv.taxCents)} tax
           </p>
+          {amounts?.checked && (
+            <div>
+              <p className="text-base font-semibold">
+                Last verified · {money(amounts.checked.total)} including {money(amounts.checked.tax)} tax
+              </p>
+              <p className="text-xs">Amounts checked {formatDateTime(amounts.checked.at)}</p>
+            </div>
+          )}
           <p className="text-sm">
             {invoiceStatus(inv)}
             {inv.payer && ' · ' + inv.payer}
@@ -235,7 +272,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
   const stockErrors = readiness(slip, desk, true);
   const pendingStock = movements(slip, desk).some((m) => !m.recorded);
   const owner = reviewerName(desk, slip);
-  const allowReconfirm =
+  const canEditBilling =
     editable &&
     slip.revision > 0 &&
     slip.state !== 'ready' &&
@@ -243,7 +280,9 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
     (desk.admin || !!desk.grant?.invoice);
   const payerConfirmed = !!confirmedEvidence && confirmedEvidence === paper.matchEvidence;
   const payerWarning = /connected payer or company changed/i;
-  const showPayerHelp = allowReconfirm && (payerWarning.test(message) || payerWarning.test(slip.failure ?? ''));
+  const showPayerHelp = canEditBilling && (payerWarning.test(message) || payerWarning.test(slip.failure ?? ''));
+  const billingProblem = message || slip.failure || '';
+  const taxHold = canEditBilling && !error ? billingHold(billingProblem) : undefined;
 
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
@@ -273,7 +312,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
   }
   function reconfirm() {
     const selected = verifiedPayer(desk, paper);
-    if (!allowReconfirm || !selected || invalidAmount()) return;
+    if (!canEditBilling || !selected || invalidAmount()) return;
     void run(async () => {
       setConfirmedEvidence(undefined);
       const saved = await flush();
@@ -520,7 +559,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
             <Source {...{ desk, paper, patch, frozen, duplicate }} />
             <Match
               {...{ desk, paper, patch, frozen, payerConfirmed }}
-              reconfirm={allowReconfirm ? reconfirm : undefined}
+              reconfirm={canEditBilling ? reconfirm : undefined}
             />
             <Charges {...{ desk, slip, patch }} />
           </div>
@@ -558,7 +597,46 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                   {error}
                 </p>
               )}
-              {message && !error && <p className="break-words text-sm text-destructive">{message}</p>}
+              {taxHold ? (
+                <div className="space-y-2 rounded-md border border-warning bg-warning/10 p-3 text-sm">
+                  <strong>
+                    {taxHold} · {owner}
+                  </strong>
+                  <p className="break-words">{billingProblem}</p>
+                  {paper.holds.includes(taxHold) ? (
+                    <p>
+                      Keep this hold until the bookkeeper confirms the correction. Record the evidence before
+                      clearing it.
+                    </p>
+                  ) : (
+                    <>
+                      <p>Save this reason with the paper for review. The hold leaves stock unchanged.</p>
+                      <Button
+                        className="h-auto w-full whitespace-normal"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const existing = paper.holdDetails?.[taxHold];
+                          patch({
+                            holds: [...paper.holds, taxHold],
+                            holdDetails: {
+                              ...paper.holdDetails,
+                              [taxHold]:
+                                existing && !existing.includes(billingProblem)
+                                  ? existing + '\n' + billingProblem
+                                  : existing || billingProblem,
+                            },
+                          });
+                        }}
+                      >
+                        Hold for {owner}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                message && !error && <p className="break-words text-sm text-destructive">{message}</p>
+              )}
               {paper.disposition === 'invoice' && !!slip.moves?.length && (
                 <p className="text-sm">Billing only · Usage is already recorded. No more stock will be taken.</p>
               )}

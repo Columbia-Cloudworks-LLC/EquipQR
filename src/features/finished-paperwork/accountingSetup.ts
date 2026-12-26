@@ -12,6 +12,8 @@ const checklist = z
     payer: text.nullable(),
     customerId: text.nullable(),
     taxStatus: text.nullable(),
+    salesTax: text.nullish(),
+    taxIssue: text.nullish(),
     issues: z.array(z.string()),
     items: z
       .array(
@@ -95,12 +97,9 @@ export async function sandboxStep(
   prior?: SetupReview,
 ): Promise<SetupReview> {
   const { realmId, company } = check;
-  if (check.environment !== 'sandbox' || !realmId || !company)
-    throw new Error('Check the sandbox company first.');
+  if (check.environment !== 'sandbox' || !realmId || !company) throw new Error('Check the sandbox company first.');
   const name =
-    target.type === 'customer'
-      ? target.name
-      : check.items.find((i) => i.kind === target.kind && !i.ready)?.name;
+    target.type === 'customer' ? target.name : check.items.find((i) => i.kind === target.kind && !i.ready)?.name;
   if (
     !name ||
     (prior &&
@@ -137,8 +136,6 @@ export async function sandboxStep(
         value.address.postalCode !== target.address.postalCode) ||
     (prior ? !value.id || value.incomeId !== prior.incomeId : !!value.id)
   )
-    throw new Error(
-      'The returned sandbox record did not match the review. Check the company before continuing.',
-    );
+    throw new Error('The returned sandbox record did not match the review. Check the company before continuing.');
   return value;
 }

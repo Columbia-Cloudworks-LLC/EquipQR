@@ -92,6 +92,12 @@ const paper = z.object({
   lines: z.array(line),
 });
 const receipt = z.object({
+  hasTaxableLines: z.boolean().optional(),
+  currentTotalCents: amount.optional(),
+  currentTaxCents: amount.optional(),
+  amountsCheckedAt: text.optional(),
+  amountsChanged: z.boolean().optional(),
+  syncIssue: z.boolean().optional(),
   payer: text.optional(),
   status: text.optional(),
   balanceCents: amount.optional(),

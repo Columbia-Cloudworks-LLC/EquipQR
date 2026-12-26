@@ -20,6 +20,7 @@ import {
   type SalesItem,
   text,
 } from "./qbo-paperwork-lines.ts";
+import { salesTaxLabel, verifySalesTax } from "./qbo-paperwork-tax.ts";
 
 export class DefinitiveRejection extends PaperworkError {}
 
@@ -34,6 +35,8 @@ export function unavailableReadiness(reason: string) {
     payer: null,
     customerId: null,
     taxStatus: null,
+    salesTax: null,
+    taxIssue: null,
     issues: [reason],
     items: itemSetup.map(({ kind, name }) => ({
       kind,
@@ -159,7 +162,13 @@ export function accountingProvider(realmId: string, token: string) {
         (object(customer.CurrencyRef) && customer.CurrencyRef.value === "USD"),
       "This customer uses another currency. Check the billing account before posting.",
     );
-    return { customerId, payer, taxable: customer.Taxable };
+    return {
+      customerId,
+      payer,
+      taxable: customer.Taxable,
+      defaultTaxCode: customer.DefaultTaxCodeRef,
+      shipAddr: customer.ShipAddr,
+    };
   }
 
   return {
@@ -187,6 +196,16 @@ export function accountingProvider(realmId: string, token: string) {
         check.status === "rejected" ? [setupFailure(check.reason)] : []
       );
       const verified = customer.status === "fulfilled" ? customer.value : null;
+      let salesTax: string | null = null;
+      let taxIssue: string | null = null;
+      if (verified?.taxable && items.some((item) => item.taxable)) {
+        try {
+          salesTax = salesTaxLabel(await verifySalesTax(get, verified));
+        } catch (error) {
+          taxIssue = setupFailure(error);
+          issues.push(taxIssue);
+        }
+      }
       return {
         ready: issues.length === 0 && items.every((item) => item.ready),
         environment: QBO_ENVIRONMENT,
@@ -195,6 +214,8 @@ export function accountingProvider(realmId: string, token: string) {
         payer: verified?.payer ?? null,
         customerId: verified?.customerId ?? null,
         taxStatus: verified ? (verified.taxable ? "Taxable" : "Exempt") : null,
+        salesTax,
+        taxIssue,
         issues,
         items,
       };
@@ -213,7 +234,17 @@ export function accountingProvider(realmId: string, token: string) {
         verifyPayer(customerId, payer),
         Promise.all(names.map(resolveItem)),
       ]);
-      const expected = expectedInvoice(paper, id, customerId, customer.taxable, new Map(refs));
+      const salesTax = customer.taxable && refs.some(([, item]) => item.taxable)
+        ? await verifySalesTax(get, customer)
+        : undefined;
+      const expected = expectedInvoice(
+        paper,
+        id,
+        customerId,
+        customer.taxable,
+        new Map(refs),
+        salesTax,
+      );
       const environment = QBO_ENVIRONMENT;
       const fingerprint = await invoiceSourceFingerprint({
         organizationId: org,
@@ -229,7 +260,7 @@ export function accountingProvider(realmId: string, token: string) {
         expected,
       });
       const taxStatus = customer.taxable
-        ? expected.hasTaxableLines ? "Taxable · QuickBooks calculates tax" : "No taxable items"
+        ? salesTax ? salesTaxLabel(salesTax) : "No taxable items"
         : "Exempt · verified in QuickBooks";
       return {
         review: {

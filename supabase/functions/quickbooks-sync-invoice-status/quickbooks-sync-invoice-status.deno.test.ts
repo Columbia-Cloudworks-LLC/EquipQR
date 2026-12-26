@@ -83,6 +83,46 @@ for (const [label, balance, email, operation, paid, sent] of [
   });
 }
 
+Deno.test("mirror keeps full QuickBooks amounts separate from the outstanding balance", async () => {
+  const { client, calls } = mirrorClient();
+  for (const totalTax of [1.20, 0]) {
+    await updateMirroredWorkOrders(client, {
+      organizationId: "org-1",
+      realmId: "realm-1",
+      invoice: {
+        Id: "inv-1", SyncToken: "7", DocNumber: "EQ-222", Balance: 12.34,
+        TotalAmt: 909.58, TxnTaxDetail: { TotalTax: totalTax },
+      } as QuickBooksInvoice,
+    });
+  }
+  assertEquals(calls.map(({ p_data: d }) => [d.number, d.totalCents, d.taxCents, d.balance]), [
+    ["EQ-222", 90958, 120, 1234],
+    ["EQ-222", 90958, 0, 1234],
+  ]);
+});
+
+Deno.test("mirror never infers tax from a sparse, incomplete or invalid provider response", async () => {
+  const { client, calls } = mirrorClient();
+  for (const [gross, tax, sparse] of [
+    [100, undefined], [undefined, 6], [1, 2], [-1, 0], [2, -1], [99, 0.006],
+    [100, Number.NaN], [21_474_836.48, 0], [100, 0, true],
+  ] as const) {
+    await updateMirroredWorkOrders(client, {
+      organizationId: "org-1",
+      realmId: "realm-1",
+      invoice: {
+        Id: "inv-1", SyncToken: "7", Balance: 0, sparse,
+        TotalAmt: gross, TxnTaxDetail: { TotalTax: tax },
+      } as QuickBooksInvoice,
+    });
+  }
+  for (const { p_data: data } of calls) {
+    assertEquals(data.taxCents, undefined);
+    assertEquals(data.totalCents, undefined);
+    assertEquals(data.balance, 0);
+  }
+});
+
 Deno.test("fetchPayment returns both payment and intuitTid from response header", async () => {
   const originalFetch = globalThis.fetch;
   try {

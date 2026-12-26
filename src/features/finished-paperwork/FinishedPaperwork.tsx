@@ -14,7 +14,17 @@ import { Editor } from './Editor';
 import { Setup } from './Setup';
 import { PaperImport } from './PaperImport';
 import { StackActions } from './StackActions';
-import { newSlip, normalize, money, invoiceStatus, reviewerName, states, readiness, summarize } from './model';
+import {
+  newSlip,
+  normalize,
+  money,
+  invoiceStatus,
+  invoiceAmounts,
+  reviewerName,
+  states,
+  readiness,
+  summarize,
+} from './model';
 
 type Destination = 'new' | 'stack' | Slip;
 // Keep the current queue while opening paperwork. Search text stays out of URLs and storage.
@@ -37,6 +47,20 @@ function Stack({
   const ready = desk.slips.filter(
     (s) => (s.state === 'draft' || s.state === 'ready') && !readiness(s, desk).length,
   );
+  const posted = desk.slips.filter((s) => s.state === 'posted' && s.invoice);
+  const changed: Slip[] = [];
+  let verifiedCount = 0;
+  let verifiedTotal = 0;
+  let verifiedTax = 0;
+  for (const slip of posted) {
+    if (!slip.invoice) continue;
+    const amounts = invoiceAmounts(slip.invoice);
+    if (!amounts.checked) continue;
+    verifiedCount++;
+    verifiedTotal += amounts.checked.total;
+    verifiedTax += amounts.checked.tax;
+    if (amounts.changed) changed.push(slip);
+  }
   const groups = {
     All: desk.slips,
     Drafts: desk.slips.filter((s) => s.state === 'draft' || s.state === 'ready'),
@@ -47,6 +71,7 @@ function Stack({
     Held: desk.slips.filter((s) => s.state === 'held'),
     Checking: desk.slips.filter((s) => s.state === 'check' || s.state === 'pending'),
     Finished: desk.slips.filter((s) => ['billed', 'internal', 'posted'].includes(s.state)),
+    'Changed invoices': changed,
   };
   const visible = groups[group as keyof typeof groups].filter((s) =>
     normalize(
@@ -66,10 +91,13 @@ function Stack({
       ].join(' '),
     ).includes(normalize(search)),
   );
-  const posted = desk.slips.filter((s) => s.state === 'posted' && s.invoice);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm lg:grid-cols-4">
+        <p className="col-span-full text-muted-foreground">
+          All dates · Includes previous shifts and papers hidden by filters. Invoice totals include tax at
+          creation.
+        </p>
         <div>
           Saved papers<p className="text-xl font-semibold">{desk.slips.length}</p>
         </div>
@@ -77,7 +105,7 @@ function Stack({
           Invoices created<p className="text-xl font-semibold">{posted.length}</p>
         </div>
         <div>
-          Invoiced with tax
+          Invoiced at creation
           <p className="text-xl font-semibold">
             {money(posted.reduce((n, s) => n + (s.invoice?.totalCents ?? 0), 0))}
           </p>
@@ -86,6 +114,19 @@ function Stack({
           Stock movements
           <p className="text-xl font-semibold">{desk.slips.reduce((n, s) => n + (s.moves?.length ?? 0), 0)}</p>
         </div>
+        {posted.length > 0 && (
+          <p className="col-span-full border-t pt-2 tabular-nums">
+            {verifiedCount === posted.length
+              ? 'Last verified total'
+              : verifiedCount + ' of ' + posted.length + ' checked'}
+            {verifiedCount > 0 && (
+              <>
+                {verifiedCount < posted.length && ' · Checked subtotal'} · <strong>{money(verifiedTotal)}</strong>{' '}
+                including {money(verifiedTax)} tax · {changed.length} changed
+              </>
+            )}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1">
@@ -114,6 +155,7 @@ function Stack({
         <div className="divide-y rounded-xl border bg-card">
           {visible.map((s) => {
             const p = s.paper;
+            const amounts = s.invoice && invoiceAmounts(s.invoice);
             return (
               <button
                 key={s.id}
@@ -152,7 +194,15 @@ function Stack({
                   )}
                   {s.invoice && (
                     <span className="block">
-                      #{s.invoice.number} · {money(s.invoice.totalCents)}
+                      #{s.invoice.number} · {money(amounts?.checked?.total ?? s.invoice.totalCents)}
+                      {amounts?.checked ? ' last verified' : ' at creation'}
+                      {amounts?.zeroTax && (
+                        <strong className="block text-destructive">Check tax · $0.00 on taxable lines</strong>
+                      )}
+                      {amounts?.changed && <strong className="block">Amounts changed in QuickBooks</strong>}
+                      {s.invoice.syncIssue && (
+                        <strong className="block">Check QuickBooks · Amounts unverified</strong>
+                      )}
                     </span>
                   )}
                 </span>

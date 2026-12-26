@@ -106,6 +106,30 @@ describe('Paperwork requests', () => {
       expect(req.body).not.toHaveProperty('paper');
     }
   });
+  it('keeps original and checked amounts distinct and rejects unverified taxable-line flags', async () => {
+    const invoice = {
+      id: '7',
+      number: 'A7',
+      realmId: '9',
+      environment: 'sandbox',
+      hasTaxableLines: true,
+      totalCents: 10000,
+      taxCents: 0,
+      currentTaxCents: 825,
+      currentTotalCents: 10825,
+      amountsChanged: true,
+      amountsCheckedAt: '2026-12-26T14:12:00Z',
+      syncIssue: false,
+    };
+    const original = { ...slip, state: 'posted', invoice };
+    invoke
+      .mockResolvedValueOnce({ data: { success: true, slip: original } })
+      .mockResolvedValueOnce({
+        data: { success: true, slip: { ...original, invoice: { ...invoice, hasTaxableLines: 'true' } } },
+      });
+    expect((await checkInvoice('shop', slip)).invoice).toEqual(invoice);
+    await expect(checkInvoice('shop', slip)).rejects.toThrow('Check the original');
+  });
   it('does not display success for another slip or an unverified receipt', async () => {
     for (const item of [{ ...slip, id: 'other' }, { ...slip, state: 'posted' }, null]) {
       invoke.mockResolvedValueOnce({ data: { success: true, slip: item } });
