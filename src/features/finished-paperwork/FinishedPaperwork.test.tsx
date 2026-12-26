@@ -15,6 +15,7 @@ import {
   saveSlip,
 } from './api';
 import { useSlipDraft } from './useSlipDraft';
+import { dispatchProposal, paymentTerms } from './dispatch';
 import { parsePapers } from './importPaper';
 import { shopSuggestion } from './proposal';
 import { counted, findMatches, newSlip, percentageAmount, readiness, summarize } from './model';
@@ -823,5 +824,112 @@ describe('Desk records and review state', () => {
     expect(readiness(s, d).join(' ')).toContain('original issue location');
     prior.evidence = 'Bin proof · receiving log 890';
     expect(readiness(s, d)).toEqual([]);
+  });
+});
+
+describe('Dispatch review', () => {
+  function sample() {
+    const s = fixture();
+    s.state = 'held';
+    s.paper.holds = ['Service date'];
+    s.paper.source = { service_date: 'Dec 19', serial_or_unit_id: 'Unit #07' };
+    s.paper.serial = 'Unit #07';
+    s.paper.serviceDate = '';
+    s.paper.teamId = undefined;
+    s.paper.equipmentId = undefined;
+    s.paper.dueDate = undefined;
+    const data = desk(s);
+    data.equipment[0].name = 'Forklift Unit 07';
+    data.settings.confirmations = [
+      { reference: s.paper.reference, note: 'Dispatch WO-106 confirms 2024-12-19, unit 07. Net 30 approved.' },
+    ];
+    data.jobs = [{ id: 'visit', equipmentId: 'lift', title: 'Earlier visit', serviceDate: '2024-12-19' }];
+    return { s, data };
+  }
+  it('shows the proposed details and waits for separate confirmation of the job and hold', async () => {
+    const { s, data } = sample();
+    renderDesk(data);
+    await screen.findByText('Service date · 2024-12-19');
+    expect(screen.getByLabelText('Service date')).toHaveValue('');
+    expect(screen.getByText('Net 30 · Invoice 2024-12-20 · Due 2025-01-19')).toBeInTheDocument();
+    await click('Use dispatch details');
+    expect(screen.getByLabelText('Service date')).toHaveValue('2024-12-19');
+    expect(screen.getByLabelText('Customer team')).toHaveValue('shop');
+    expect(screen.getByLabelText('Due date')).toHaveValue('2025-01-19');
+    expect(screen.getByLabelText('Service date needs checking')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Use this completed visit' })).toBeInTheDocument();
+    expect(screen.queryByText('Linked to this paper')).not.toBeInTheDocument();
+    await click('Save & next');
+    const updated = vi.mocked(saveSlip).mock.calls.at(-1)?.[3];
+    expect(updated).toMatchObject({ holds: ['Service date'], reference: s.paper.reference, equipmentId: 'lift' });
+    expect(updated?.workOrderId).toBeUndefined();
+    expect(updated?.matchEvidence).toContain('Dispatch WO-106');
+    expect(issueStock).not.toHaveBeenCalled();
+    expect(commitSlip).not.toHaveBeenCalled();
+    expect(exportInvoice).not.toHaveBeenCalled();
+  });
+  it('does not overwrite existing values or choose between duplicate units, conflicting dates and payment terms', () => {
+    const { s, data } = sample();
+    const terms = dispatchProposal(data, s.paper, '2025-01-01', true);
+    expect(terms.fields).toEqual({ dueDate: '2025-01-19' });
+    data.equipment.push({ ...data.equipment[0], id: 'second' });
+    s.paper.source = { service_date: 'Dec 18', labor_and_billing_notes: 'Net 45' };
+    expect(paymentTerms(data, s.paper)).toEqual({});
+    expect(dispatchProposal(data, s.paper, '2025-01-01', false).fields).toEqual({});
+    s.paper = { ...fixture().paper, teamId: 'existing', equipmentId: 'saved', dueDate: '2025-02-01' };
+    expect(dispatchProposal(data, s.paper, '2025-01-01', false).fields).toEqual({});
+  });
+  it('rejects a conflicting serial and a repeated date or unit in owner evidence', () => {
+    const { s, data } = sample();
+    s.paper.source = { serial_or_unit_id: 'Unit 07 / PIN: Z99999' };
+    const candidate = dispatchProposal(data, s.paper, '2025-01-01', false);
+    expect(candidate.fields.equipmentId).toBeUndefined();
+    expect(candidate.fields.serviceDate).toBe('2024-12-19');
+    data.settings.confirmations = [
+      {
+        reference: s.paper.reference,
+        note: 'Dispatch WO-106 confirms 2024-12-19, unit 07. Other unit 08 on 2024-12-20.',
+      },
+    ];
+    expect(dispatchProposal(data, s.paper, '2025-01-01', false).labels).toEqual([]);
+  });
+  it('only offers a prior match on one eligible original issue and never takes it from stock', async () => {
+    const s = fixture();
+    s.paper.workOrderId = 'visit';
+    s.paper.lines = [
+      {
+        ...part,
+        evidence: '1x Filter, already issued',
+        needsReview: true,
+        usage: 'prior',
+        priorRequired: true,
+        itemId: undefined,
+        stockQuantity: undefined,
+        priceCents: null,
+      },
+    ];
+    const d = desk(s);
+    d.settings.units[0].aliases = ['Filter'];
+    d.items[0].available = 0;
+    d.jobs = [{ id: 'visit', equipmentId: 'lift', title: 'Repair', serviceDate: s.paper.serviceDate }];
+    d.priorIssues = [
+      {
+        id: 'tx',
+        workOrderId: 'visit',
+        itemId: 'filter',
+        source: 'Shop',
+        sourceVerified: true,
+        reference: 'previous',
+        quantity: 1,
+        before: 1,
+        after: 0,
+        eligible: true,
+      },
+    ];
+    renderDesk(d);
+    await click('Match earlier issue');
+    expect(screen.getByLabelText('Previous stock issue')).toHaveValue('tx');
+    expect(screen.getByRole('button', { name: 'Confirm line 1' })).toBeEnabled();
+    expect(issueStock).not.toHaveBeenCalled();
   });
 });

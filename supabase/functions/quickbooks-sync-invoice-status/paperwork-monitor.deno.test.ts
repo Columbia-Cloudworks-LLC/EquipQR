@@ -17,7 +17,14 @@ const clientFor = (fetch: typeof globalThis.fetch) =>
     global: { fetch },
   });
 
-Deno.test("scheduled sync accepts the configured bearer plus exactly one valid DB nonce", async () => {
+// Test-only stand-ins for claims already authenticated by the Edge gateway.
+function gatewayToken(role: string, exp = Math.floor(Date.now() / 1000) + 300) {
+  return "header." + btoa(JSON.stringify({ role, exp })).replace(/=+$/, "") + ".signature";
+}
+
+Deno.test("scheduled sync accepts an independently issued anonymous bearer with one valid DB nonce", async () => {
+  const anon = gatewayToken("anon");
+  const rejected: string[] = [];
   const attempts: string[] = [];
   let available = true;
   const client = clientFor(async (input, init) => {
@@ -40,16 +47,20 @@ Deno.test("scheduled sync accepts the configured bearer plus exactly one valid D
         },
       }),
       client,
-      "public-jwt",
+      (reason) => rejected.push(reason),
     );
-  assertEquals(await call("public-jwt", ""), false);
+  assertEquals(await call(anon, ""), false);
   assertEquals(await call("wrong", id), false);
-  assertEquals(await call("public-jwt", "invalid"), false);
-  assertEquals(await call("public-jwt", id, "GET"), false);
+  assertEquals(await call(anon, "invalid"), false);
+  assertEquals(await call(anon, id, "GET"), false);
+  assertEquals(await call(gatewayToken("authenticated"), id), false);
+  assertEquals(await call(gatewayToken("anon", 1), id), false);
+  assertEquals(await call(gatewayToken("service_role"), id), false);
   assertEquals(attempts, []);
-  assertEquals(await call("public-jwt", id), true);
-  assertEquals(await call("public-jwt", id), false);
+  assertEquals(await call(anon, id), true);
+  assertEquals(await call(anon, id), false);
   assertEquals(attempts, [id, id]);
+  assertEquals(rejected.at(-1), "expired-or-used-challenge");
   const failure = clientFor(() =>
     Promise.resolve(Response.json({ message: "denied" }, { status: 403 }))
   );
@@ -57,13 +68,17 @@ Deno.test("scheduled sync accepts the configured bearer plus exactly one valid D
     await consumeSchedulerNonce(
       new Request("http://127.0.0.1:51434/sync", {
         method: "POST",
-        headers: { authorization: "Bearer public-jwt", "x-paperwork-nonce": id },
+        headers: { authorization: "Bearer " + anon, "x-paperwork-nonce": id },
       }),
       failure,
-      "public-jwt",
+      (reason) => rejected.push(reason),
     ),
     false,
   );
+  assertEquals(rejected.at(-1), "challenge-store-unavailable");
+  assert(rejected.includes("missing-challenge"));
+  assert(rejected.includes("invalid-challenge"));
+  assert(!JSON.stringify(rejected).includes(id));
 });
 
 Deno.test("monitor distinguishes a completed idle run, verified reads and a failed tenant", async () => {

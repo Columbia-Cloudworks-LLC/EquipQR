@@ -18,6 +18,7 @@ import {
   states,
   summarize,
 } from './model';
+import { DispatchDetails } from './DispatchDetails';
 import { ShopEvidence } from './ShopEvidence';
 import { Source, Match } from './Intake';
 import { Charges } from './Charges';
@@ -464,6 +465,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
         >
           <div className="min-w-0 space-y-4">
             <ShopEvidence desk={desk} paper={paper} />
+            <DispatchDetails {...{ desk, paper, frozen, patch }} />
             <Source {...{ desk, paper, patch, frozen, duplicate }} />
             <Match {...{ desk, paper, patch, frozen }} />
             <Charges {...{ desk, slip, patch }} />

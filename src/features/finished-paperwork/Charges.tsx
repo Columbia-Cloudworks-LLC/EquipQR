@@ -13,6 +13,8 @@ import {
   type Use,
 } from './contract';
 import { LineEvidence, PercentFields, Suggestions } from './Suggestions';
+import { billingDates, paymentTerms } from './dispatch';
+import { suggestedPrior } from './proposal';
 import { StockHistory } from './StockHistory';
 import { Choice, Field, Heading, MoneyField } from './Fields';
 import { addLine, counted, hasUnknownPrice, isTime, kinds, money, normalize, shopPrice, summarize } from './model';
@@ -36,6 +38,7 @@ type RowProps = {
 
 function StockFields({ row, desk, paper, locked, change }: RowProps) {
   const [filter, setFilter] = useState('');
+  const previous = suggestedPrior(row, paper, desk);
   const item = desk.items.find((i) => i.id === row.itemId);
   const matches = desk.items.filter((i) =>
     normalize([i.sku, i.name, i.location].join(' ')).includes(normalize(filter)),
@@ -71,6 +74,44 @@ function StockFields({ row, desk, paper, locked, change }: RowProps) {
   }
   return (
     <>
+      {previous && (
+        <div className="space-y-2 rounded-md border p-3 text-sm">
+          <p className="font-semibold">Possible earlier issue · {previous.item.sku}</p>
+          <p>
+            {previous.movement.reference} · {previous.movement.quantity} {previous.rule.countUnit} ·{' '}
+            {previous.movement.source}
+            {previous.movement.before != null &&
+              previous.movement.after != null &&
+              ' · ' + previous.movement.before + ' → ' + previous.movement.after}
+          </p>
+          {previous.movement.sourceVerified ? (
+            <>
+              <p>Review the original withdrawal. Matching it leaves stock unchanged.</p>
+              <Button
+                size="sm"
+                disabled={locked}
+                variant="outline"
+                onClick={() =>
+                  change({
+                    itemId: previous.item.id,
+                    unit: previous.rule.unit,
+                    stockQuantity: previous.stockQuantity,
+                    source: previous.movement.source,
+                    priorId: previous.movement.id,
+                    priceSource: 'shop',
+                    priceCents: previous.rule.priceCents,
+                    needsReview: true,
+                  })
+                }
+              >
+                Match earlier issue
+              </Button>
+            </>
+          ) : (
+            <p>The original bin is unverified. Select the item and issue below, then record the bin proof.</p>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field
           title="Search by SKU or name"
@@ -455,16 +496,10 @@ export function Charges({
 }) {
   const p = slip.paper;
   const { timeZone } = useFormatTimestamp();
-  const ownerNote = desk.settings.confirmations?.find(
-    (c) => normalize(c.reference) === normalize(p.reference),
-  )?.note;
-  const ownerTerms = /\bnet\s*[- ]?\s*(\d{1,3})\b/i.exec(ownerNote ?? '')?.[1];
-  const terms = ownerTerms ?? /\bnet\s+(\d{1,3})\b/i.exec(p.source?.labor_and_billing_notes ?? '')?.[1];
+  const { ownerTerms, terms } = paymentTerms(desk, p);
   function applyTerms() {
-    const invoiceDate = p.invoiceDate || formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd');
-    const date = new Date(invoiceDate + 'T00:00:00Z');
-    date.setUTCDate(date.getUTCDate() + Number(terms));
-    patch({ invoiceDate, dueDate: date.toISOString().slice(0, 10) });
+    if (!terms) return;
+    patch(billingDates(p.invoiceDate || formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd'), Number(terms)));
   }
   const totals = summarize(p);
   const invoice = p.disposition === 'invoice';

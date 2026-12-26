@@ -1,5 +1,6 @@
+import { dispatchProposal } from './dispatch';
 import { describe, expect, it } from 'vitest';
-import { lineCents, type PaperLine } from './contract';
+import { lineCents, type Desk, type PaperLine } from './contract';
 import { packageCount } from './proposal';
 import { parsePapers, proposeFromNotes } from './importPaper';
 
@@ -209,5 +210,30 @@ describe('resuming a partly priced import', () => {
     expect(updated.lines[2]).toMatchObject({ kind: 'supply', percentBps: 500, needsReview: true });
     expect(updated.lines[3]).toMatchObject({ kind: 'part', quantity: 1, unit: 'tube', needsReview: true });
     expect(proposeFromNotes(updated)).toBeUndefined();
+  });
+});
+describe('Dispatch evidence ambiguity', () => {
+  it.each([
+    'Dispatch D-1 confirms 2024-05-10, unit 07/08.',
+    'Dispatch D-2 confirms 2024-05-10, unit 07. Net 30.',
+    'Terms Net 30/60.',
+  ])('declines incomplete or conflicting choices on %s', (note) => {
+    const desk: Desk = {
+      admin: false,
+      members: [],
+      items: [],
+      slips: [],
+      teams: [{ id: 'a', name: 'Client' }],
+      equipment: [{ id: 'm', teamId: 'a', serial: 'S7', manufacturer: 'Maker', model: 'Loader', name: 'Unit 07' }],
+      settings: {
+        enabled: true,
+        reviewer: 'Owner',
+        grants: [],
+        units: [],
+        confirmations: [{ reference: 'D-1', note }],
+      },
+    };
+    const paper = parsePapers('ticket_ref,customer_as_written\nD-1,Client', [])[0].paper;
+    expect(dispatchProposal(desk, paper, '2026-12-26', false).fields).toEqual({});
   });
 });

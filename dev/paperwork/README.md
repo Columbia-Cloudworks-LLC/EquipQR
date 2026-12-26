@@ -28,7 +28,7 @@ For a saved job with recorded stock, reopen the same paper and retry billing. Ch
 
 Keep gateway JWT verification enabled on `quickbooks-export-invoice` and `quickbooks-sync-invoice-status`. In the same project's Vault, set `supabase_url` to the project origin and `paperwork_anon_key` to its legacy anonymous JWT. Keep credentials out of screenshots and logs.
 
-The hourly scheduler sends the bearer with a single-use nonce that expires in two minutes. The sync function verifies the configured bearer, then consumes the nonce atomically. Existing installations can use the service-role fallback when `paperwork_anon_key` is absent.
+The hourly scheduler sends the bearer with a single-use nonce that expires in two minutes. The gateway verifies the project JWT. The sync function checks its anonymous role and consumes the nonce atomically. Existing installations can use the service-role fallback when `paperwork_anon_key` is absent.
 
 Check the desk after a scheduled run. A run with no reads updates the run time only. A confirmed read advances the last check even when the invoice remains unchanged. For a missing receipt, check the original request. Recovery reads QuickBooks by document number and verifies the original customer, dates, lines, tax and total. Recovery never creates a second invoice or stock movement.
 

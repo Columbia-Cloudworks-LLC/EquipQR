@@ -1,3 +1,4 @@
+import { hasGatewayAnonRole } from "../_shared/service-role-auth.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import {
   checkOriginalPaper,
@@ -15,23 +16,30 @@ async function monitor(
   return result.data;
 }
 
-// The gateway still verifies the JWT. A public key by itself never authorizes
-// this service task. Only the database scheduler can mint a short-lived nonce.
+// The scheduler's legacy anon JWT and the runtime's injected anon key may
+// differ after rotation. The gateway verifies the JWT for this project. The
+// public role alone never grants access, even when both keys are identical.
 export async function consumeSchedulerNonce(
   req: Request,
   client: SupabaseClient,
-  expectedAnon: string | undefined,
+  rejected?: (reason: string) => void,
 ) {
-  const nonce = req.headers.get("x-paperwork-nonce");
-  if (
-    req.method !== "POST" || !expectedAnon ||
-    req.headers.get("Authorization") !== "Bearer " + expectedAnon ||
-    !nonce || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(nonce)
-  ) return false;
-  try {
-    return (await monitor(client, "consume", { nonce })) === true;
-  } catch {
+  const deny = (reason: string) => {
+    rejected?.(reason);
     return false;
+  };
+  if (req.method !== "POST" || !hasGatewayAnonRole(req)) return deny("invalid-scheduler-role");
+  const nonce = req.headers.get("x-paperwork-nonce");
+  if (!nonce) return deny("missing-challenge");
+  if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(nonce)) {
+    return deny("invalid-challenge");
+  }
+  try {
+    const consumed = await monitor(client, "consume", { nonce });
+    if (consumed === true) return true;
+    return deny(consumed === false ? "expired-or-used-challenge" : "invalid-challenge-response");
+  } catch {
+    return deny("challenge-store-unavailable");
   }
 }
 

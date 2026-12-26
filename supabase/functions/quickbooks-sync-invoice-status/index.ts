@@ -55,9 +55,7 @@ interface WorkOrderInvoiceRow {
 }
 
 function validateServiceRoleAuth(req: Request, expected: string): boolean {
-  const auth = authorizeServiceRoleRequest(req, expected);
-  if (!auth.ok) logStep("Auth rejected", { reason: auth.reason });
-  return auth.ok;
+  return authorizeServiceRoleRequest(req, expected).ok;
 }
 
 async function refreshTokenIfNeeded(
@@ -462,9 +460,11 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const scheduled = req.headers.has("x-paperwork-nonce") &&
-      await consumeSchedulerNonce(req, supabaseClient, Deno.env.get("SUPABASE_ANON_KEY"));
-    if (!scheduled && !validateServiceRoleAuth(req, serviceRoleKey)) {
+    if (!validateServiceRoleAuth(req, serviceRoleKey) &&
+      !await consumeSchedulerNonce(req, supabaseClient, (reason) => {
+        logStep("Scheduler authorization rejected", { reason, correlation_id: ctx.correlationId });
+      })
+    ) {
       return createErrorResponse("Unauthorized", 401, { req });
     }
 

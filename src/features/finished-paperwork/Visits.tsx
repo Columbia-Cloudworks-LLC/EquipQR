@@ -76,7 +76,7 @@ export function Visits({ desk, paper, patch }: Props) {
     );
   };
   return (
-    <section className="space-y-3 rounded-lg border bg-muted/30 p-3 text-sm">
+    <section id="paperwork-visits" className="scroll-mt-20 space-y-3 rounded-lg border bg-muted/30 p-3 text-sm">
       <h3 className="font-semibold">Compare completed visits</h3>
       <p>
         Paper · {paper.serviceDate || 'Year or date missing'} ·{' '}

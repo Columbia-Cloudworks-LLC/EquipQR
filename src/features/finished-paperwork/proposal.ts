@@ -303,6 +303,24 @@ export function shopSuggestion(line: PaperLine, desk: Desk): PaperLine | undefin
     return { ...line, priceCents: rate.priceCents, priceSource: 'shop', needsReview: false };
   }
   if (line.usage !== 'stock' || (!desk.grant?.issueStock && !desk.admin)) return;
+
+  const candidate = stockCandidate(line, desk);
+  if (!candidate || candidate.stockQuantity > candidate.item.available) return;
+  const { item, rule, stockQuantity } = candidate;
+
+  return {
+    ...line,
+    itemId: item.id,
+    unit: rule.unit,
+    source: item.location,
+    stockQuantity,
+    priceCents: rule.priceCents,
+    priceSource: 'shop',
+    needsReview: false,
+  };
+}
+
+function stockCandidate(line: PaperLine, desk: Desk) {
   const text = ' ' + normalize(line.description).replace(/[^a-z0-9-]+/g, ' ') + ' ';
   const matches = desk.items.filter((i) => {
     const sku = normalize(i.sku);
@@ -326,15 +344,36 @@ export function shopSuggestion(line: PaperLine, desk: Desk): PaperLine | undefin
   const item = matches[0];
   const rule = desk.settings.units.find((u) => u.itemId === item.id && normalize(u.unit) === normalize(line.unit));
   const stockQuantity = rule && counted(line.quantity, rule.factor);
-  if (!rule || !stockQuantity || stockQuantity > item.available) return;
-  return {
-    ...line,
-    itemId: item.id,
-    unit: rule.unit,
-    source: item.location,
-    stockQuantity,
-    priceCents: rule.priceCents,
-    priceSource: 'shop',
-    needsReview: false,
-  };
+
+  if (!rule || !stockQuantity) return;
+  return { item, rule, stockQuantity };
+}
+
+export function suggestedPrior(line: PaperLine, paper: Paper, desk: Desk) {
+  if (
+    line.usage !== 'prior' ||
+    !paper.workOrderId ||
+    line.priorId ||
+    line.itemId ||
+    line.waived ||
+    line.priceCents != null ||
+    !line.evidence ||
+    (!desk.admin && !desk.grant?.issueStock)
+  )
+    return;
+  const candidate = stockCandidate(line, desk);
+  if (!candidate) return;
+  const { item, rule, stockQuantity } = candidate;
+  const prior =
+    desk.priorIssues?.filter(
+      (m) =>
+        m.workOrderId === paper.workOrderId &&
+        m.itemId === item.id &&
+        m.quantity === stockQuantity &&
+        m.source === item.location &&
+        m.eligible === true &&
+        !paper.lines.some((l) => l.priorId === m.id),
+    ) ?? [];
+  if (prior.length !== 1) return;
+  return { movement: prior[0], item, rule, stockQuantity };
 }
