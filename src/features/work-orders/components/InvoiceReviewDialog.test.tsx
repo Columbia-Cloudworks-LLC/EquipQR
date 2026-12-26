@@ -31,6 +31,7 @@ describe('invoice review', () => {
     expect(screen.getByLabelText('Due date')).toHaveValue('');
     expect(screen.getByLabelText('Service date')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Confirm and create invoice' })).toBeDisabled();
+    expect(screen.getByText(/A \$0 invoice can appear settled/)).toBeInTheDocument();
     expect(exportInvoice).not.toHaveBeenCalled();
   });
   it('saves and exports the exact historical dates confirmed by the operator', async () => {
@@ -39,6 +40,9 @@ describe('invoice review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calculate from invoice date and terms' }));
     expect(screen.getByLabelText('Due date')).toHaveValue('2020-10-21');
     fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2020-08-05' } });
+    expect(screen.getByRole('button', { name: 'Confirm and create invoice' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('PM charge'), { target: { value: '125.00' } });
+    expect(screen.getByText('Subtotal before QuickBooks tax: $125.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
     await waitFor(() => expect(exportInvoice).toHaveBeenCalledWith({
       workOrderId: 'wo-1', confirmation: {
@@ -46,6 +50,7 @@ describe('invoice review', () => {
         invoice_date: '2020-09-21', due_date: '2020-10-21', payment_term_id: '1',
         service_dates: { 'pm:1': '2020-08-05' }, existing_invoice_id: null,
         existing_sync_token: null, overwrite_existing_dates: false,
+        zero_price_overrides_cents: { 'pm:1': 12500 },
       },
     }));
     expect(saveInvoiceDates).toHaveBeenCalled();
@@ -81,14 +86,14 @@ describe('invoice review', () => {
     fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2020-09-23' } });
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2020-10-23' } });
     fireEvent.change(screen.getByLabelText('Payment terms'), { target: { value: '1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
-    await screen.findByText('Invoice details saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save dates' }));
+    await screen.findByText('Invoice dates saved.');
     fireEvent.click(screen.getByRole('checkbox'));
     expect(screen.getByLabelText('Invoice date')).toHaveValue('2020-09-22');
     expect(screen.getByLabelText('Invoice date')).toBeDisabled();
     expect(screen.getByLabelText('Due date')).toHaveValue('2020-10-22');
     expect(screen.getByLabelText('Payment terms')).toHaveValue('');
-    expect(screen.queryByText('Invoice details saved.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Invoice dates saved.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and update invoice' }));
     await waitFor(() => expect(exportInvoice).toHaveBeenCalledWith({ workOrderId: 'wo-1', confirmation: {
       source_fingerprint: 'source-v1', invoice_date: '2020-09-22', due_date: '2020-10-22', payment_term_id: null,

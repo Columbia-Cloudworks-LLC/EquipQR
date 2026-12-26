@@ -9,7 +9,7 @@ export const questions = [
   },
   {
     question: 'Do I have to connect this to QuickBooks or my existing business software?',
-    answer: 'No. Start with a CSV or add machines one at a time. Download job summaries as spreadsheets. Only connect QuickBooks Online if you want EquipQR to create draft invoices there. You decide when to send them.',
+    answer: 'No. Start with a CSV or add machines one at a time. Download job summaries as spreadsheets. Only connect QuickBooks Online if you want EquipQR to create unsent invoices there. You decide when to send them.',
   },
   {
     question: 'What happens to my data if I cancel or if something happens to your company?',

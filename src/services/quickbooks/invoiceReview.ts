@@ -45,6 +45,7 @@ export interface InvoiceConfirmation extends InvoiceDates {
   existing_invoice_id: string | null;
   existing_sync_token: string | null;
   overwrite_existing_dates: boolean;
+  zero_price_overrides_cents?: Record<string, number>;
 }
 
 export async function getInvoiceReview(workOrderId: string): Promise<InvoiceReview> {

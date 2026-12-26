@@ -1,6 +1,6 @@
 ---
 title: "Connect QuickBooks"
-description: "Authorize EquipQR to create draft invoices in your QuickBooks Online company."
+description: "Authorize EquipQR to create unsent invoices in your QuickBooks Online company."
 lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Must be Organization Owner or Admin."
@@ -15,7 +15,7 @@ requirement: "Must be Organization Owner or Admin."
 Must be Organization Owner or Admin.
 :::
 
-The QuickBooks integration sends completed work orders to QuickBooks Online as **draft invoices**. You still review and send every invoice from QuickBooks, so you keep full control of customer billing.
+The QuickBooks integration creates unsent invoices in QuickBooks Online from completed work orders. They affect accounting when created. Review each invoice in QuickBooks before sending it to a customer.
 
 ## Check the connection status
 
@@ -30,7 +30,7 @@ To connect EquipQR to QuickBooks Online, complete the following steps:
 1. From the sidebar or the mobile **Menu**, select **Integrations**. You can also select **Organization**, then the **Integrations** tab. The **QuickBooks Online** card sits at the top of the list.
 2. Select **Connect** on the **QuickBooks Online** card. EquipQR sends you to QuickBooks.
 3. Sign in to the QuickBooks company that you want to connect.
-4. Approve the requested access. EquipQR reads customers, items, invoices, and payments. EquipQR writes draft invoices and can create a missing product or service item for a draft. EquipQR does not touch payroll or banking.
+4. Approve the requested access. EquipQR reads customers, items, invoices, and payments. EquipQR creates and updates invoices and can create a missing product or service item for an invoice. EquipQR does not touch payroll or banking.
 
 QuickBooks returns you to the **Integrations** tab, where the **QuickBooks Online** card shows a **Connected** badge. The card also offers **Disconnect** and a shortcut that manages the connection inside QuickBooks.
 
@@ -49,4 +49,4 @@ Before you export an invoice, [map your teams to QuickBooks customers](./map-tea
 The following pages cover the rest of the invoicing setup:
 
 - [Map teams to QuickBooks customers](./map-teams-to-quickbooks-customers): choose where each team's invoices post.
-- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): create a draft invoice.
+- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): create an unsent invoice.

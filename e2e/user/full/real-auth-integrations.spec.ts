@@ -70,7 +70,7 @@ test.describe('real-auth integrations @real-auth', () => {
     await assertGoogleWorkspaceHealthy(page);
   });
 
-  test('exports a completed work order to QuickBooks and opens the draft invoice', async ({
+  test('exports a completed work order to QuickBooks and opens the unsent invoice', async ({
     page,
     assertHealthyShell,
   }) => {

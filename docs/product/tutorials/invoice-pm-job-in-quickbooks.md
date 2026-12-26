@@ -1,6 +1,6 @@
 ---
 title: "Complete a PM job and invoice the job in QuickBooks"
-description: "Follow one preventative maintenance job from work order creation to a draft invoice in QuickBooks Online."
+description: "Follow one preventative maintenance job from work order creation to an unsent invoice in QuickBooks Online."
 lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Organization Owner or Admin, with QuickBooks connected and the equipment's team linked to a QuickBooks customer."
@@ -11,7 +11,7 @@ requirement: "Organization Owner or Admin, with QuickBooks connected and the equ
 **For:** Admin, Owner  
 **Last reviewed:** 2026-12-16
 
-In this tutorial, you run one preventative maintenance (PM) job from start to finish. You create the work order, complete the PM checklist, record billable costs, complete the work order, and export a draft invoice to QuickBooks Online.
+In this tutorial, you run one preventative maintenance (PM) job from start to finish. You create the work order, complete the PM checklist, record billable costs, complete the work order, and export an unsent invoice to QuickBooks Online.
 
 The walkthroughs below show individual steps in EquipQR. To follow the invoice steps, use a shop connected to QuickBooks and a team linked to the correct customer.
 
@@ -67,23 +67,23 @@ To complete the work order, select **Complete**, and confirm. EquipQR locks the 
 
 <GuidePlayer guide="close" />
 
-## Export the draft invoice
+## Export the unsent invoice
 
 To export the invoice, complete the following steps:
 
 1. In the work order header, open **Export** on desktop or **Actions** on a phone, and select **QuickBooks**, then **Create New Invoice**.
-2. Enter the service date, the invoice date, the payment terms, and the due date.
-3. Confirm the export.
+2. Enter the service date, the invoice date, the payment terms, and the due date. Enter the PM charge if the invoice would otherwise total $0.
+3. Check the amount and confirm the export.
 
-The work order header shows an invoice badge with the draft total and the invoice number.
+The work order header shows an invoice badge with the unpaid balance and the invoice number.
 
-## Check the draft in QuickBooks
+## Check the invoice in QuickBooks
 
-To check the result, open the **Export** menu, and select **QuickBooks**, then **Open Invoice**. QuickBooks Online opens the draft with a labor line, a parts line, and a PM line.
+To check the result, open the **Export** menu, and select **QuickBooks**, then **Open Invoice**. QuickBooks Online opens the invoice with the PM line and any billable labor or parts you recorded.
 
 ## What you learned
 
-You took one PM job from a new work order to a draft invoice. You also saw that EquipQR locks a completed work order and that QuickBooks holds the final pricing and delivery.
+You took one PM job from a new work order to an unsent invoice. You also saw that EquipQR locks a completed work order and that QuickBooks is where you make final edits and send the invoice.
 
 ## Related pages
 

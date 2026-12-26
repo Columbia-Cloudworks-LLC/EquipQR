@@ -73,7 +73,7 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
       {
         question: 'How does QuickBooks export relate to work orders?',
         answer:
-          'Completed work orders can be exported as QuickBooks Online draft invoices when integrations are configured. Summarized billing lines reduce duplicate entry.',
+          'Completed work orders can be exported as QuickBooks Online unsent invoices when integrations are configured. Summarized billing lines reduce duplicate entry.',
       },
       {
         question: 'Does EquipQR support team assignment?',
@@ -90,11 +90,11 @@ export const FEATURE_SEO_BY_PATH: Record<string, FeatureSeoEntry> = {
     path: '/features/quickbooks',
     pageTitle: 'QuickBooks Work Order Invoice Export for Repair Shops',
     description:
-      'Push completed jobs into QuickBooks Online as draft invoices with summarized Labor and Parts lines. Fewer spreadsheets between shop floor and accounting.',
+      'Push completed jobs into QuickBooks Online as unsent invoices with summarized Labor and Parts lines. Fewer spreadsheets between shop floor and accounting.',
     breadcrumbLabel: 'QuickBooks',
     heroTitle: 'Stop retyping finished jobs.',
     heroDescription:
-      'Link QuickBooks Online, map teams to customers, and export completed work orders as draft invoices in one guided workflow.',
+      'Link QuickBooks Online, map teams to customers, and export completed work orders as unsent invoices in one guided workflow.',
     faq: [
       {
         question: 'Which QuickBooks product does EquipQR integrate with?',

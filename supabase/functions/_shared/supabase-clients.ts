@@ -445,6 +445,9 @@ function isErrorMessageSafe(error: string): boolean {
  *   messages to keep response bodies free of attacker-controlled substrings.
  */
 const EXACT_SAFE_ERROR_MESSAGE_BY_INPUT = new Map<string, string>([
+  ["Add a charge before exporting. QuickBooks cannot collect payment on a $0 invoice.", "Add a charge before exporting. QuickBooks cannot collect payment on a $0 invoice."],
+  ["Edit prices on an existing invoice in QuickBooks.", "Edit prices on an existing invoice in QuickBooks."],
+  ["Enter a valid price for each unpriced invoice line.", "Enter a valid price for each unpriced invoice line."],
   ["Confirm whether invoice dates should be replaced.", "Confirm whether invoice dates should be replaced."],
   ["Could not read QuickBooks billing details. Try again before exporting.", "Could not read QuickBooks billing details. Try again before exporting."],
   ["Invoice export history changed. Reload and review again.", "Invoice export history changed. Reload and review again."],

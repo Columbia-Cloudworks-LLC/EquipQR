@@ -55,6 +55,9 @@ const ALLOWED_FIELDS_PATTERN = ALLOWED_VALIDATION_FIELDS.join("|");
  * only known-safe messages reach clients.
  */
 export const SAFE_ERROR_PATTERNS: RegExp[] = [
+  /^Add a charge before exporting\. QuickBooks cannot collect payment on a \$0 invoice\.$/,
+  /^Edit prices on an existing invoice in QuickBooks\.$/,
+  /^Enter a valid price for each unpriced invoice line\.$/,
   /^Confirm whether invoice dates should be replaced\.$/,
   /^Could not read QuickBooks billing details\. Try again before exporting\.$/,
   /^Invoice export history changed\. Reload and review again\.$/,

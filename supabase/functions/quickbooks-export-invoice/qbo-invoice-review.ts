@@ -24,6 +24,7 @@ export interface InvoiceConfirmation {
   existing_invoice_id: string | null;
   existing_sync_token: string | null;
   overwrite_existing_dates?: boolean;
+  zero_price_overrides_cents?: Record<string, number>;
 }
 export interface InvoiceTerm {
   id: string;
@@ -35,6 +36,7 @@ export interface InvoiceTerm {
 export interface InvoiceService {
   key: string;
   description: string;
+  amount: number;
 }
 export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -303,6 +305,35 @@ export function validateConfirmation(
       "Keep the existing payment terms or select replacement terms. Clear terms directly in QuickBooks.",
     );
   }
+  const overrides = value.zero_price_overrides_cents ?? {};
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+  }
+  for (const [key, cents] of Object.entries(overrides)) {
+    const service = services.find((item) => item.key === key);
+    if (
+      !service || service.amount !== 0 ||
+      !Number.isSafeInteger(cents) || cents < 0
+    ) {
+      throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+    }
+  }
+  if (existing && Object.keys(overrides).length > 0) {
+    throw new InvoiceReviewError("Edit prices on an existing invoice in QuickBooks.");
+  }
+  const subtotalCents = services.reduce(
+    (sum, service) => sum + Math.round(service.amount * 100) +
+      (overrides[service.key] ?? 0),
+    0,
+  );
+  if (!Number.isSafeInteger(subtotalCents)) {
+    throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+  }
+  if (!existing && subtotalCents <= 0) {
+    throw new InvoiceReviewError(
+      "Add a charge before exporting. QuickBooks cannot collect payment on a $0 invoice.",
+    );
+  }
   if (
     existing && !value.overwrite_existing_dates &&
     (value.invoice_date !== existing.TxnDate ||
@@ -328,7 +359,21 @@ export function mergeInvoiceLines(
       "Invoice lines changed. Review again before exporting.",
     );
   }
-  if (!existing) return generated;
+  if (!existing) {
+    return generated.map((line, index) => {
+      const cents = confirmation.zero_price_overrides_cents?.[services[index].key] ?? 0;
+      if (cents === 0) return line;
+      const quantity = line.SalesItemLineDetail.Qty ?? 1;
+      return {
+        ...line,
+        Amount: cents / 100,
+        SalesItemLineDetail: {
+          ...line.SalesItemLineDetail,
+          UnitPrice: cents / 100 / quantity,
+        },
+      };
+    });
+  }
   const reason = updateBlockingReason(existing, saved, services, realmId);
   if (reason) throw new InvoiceReviewError(reason);
   const replacements = new Map(

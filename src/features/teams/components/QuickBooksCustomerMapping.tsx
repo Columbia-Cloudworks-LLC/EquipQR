@@ -576,7 +576,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
           QuickBooks invoice export
         </CardTitle>
         <CardDescription className="text-xs">
-          Connect this team&apos;s customer account to a QuickBooks customer for draft invoice export
+          Connect this team&apos;s customer account to a QuickBooks customer for unsent invoice export
         </CardDescription>
       </CardHeader>
       <CardContent>{body}</CardContent>

@@ -76,11 +76,11 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     changefreq: 'monthly',
     title: 'Built for Repair Shops',
     description:
-      'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and send a QuickBooks draft.',
+      'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and create an unsent QuickBooks invoice.',
     heading: 'Find the last repair before you open the hood.',
     navLabel: 'Repair shops',
     bodyParagraphs: [
-      'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and send a QuickBooks draft.',
+      'Scan a machine at drop-off and pull its service record on the phone. Photos stay on the work order. Close the job and create an unsent QuickBooks invoice.',
       'A loader hits the lot. You scan the sticker. Last service, open issues, and photos are on the phone.',
     ],
   },
@@ -133,7 +133,7 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     changefreq: 'monthly',
     navLabel: 'QuickBooks',
     extraBodyParagraphs: [
-      'Finished field work becomes draft invoices with fewer manual line items and less re-keying in accounting.',
+      'Finished field work becomes unsent invoices with fewer manual line items and less re-keying in accounting.',
     ],
   }),
   deriveFeatureMarketingRoute({

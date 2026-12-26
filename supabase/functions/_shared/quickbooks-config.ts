@@ -39,12 +39,14 @@ const envFlagTrue = (value: string | undefined): boolean => {
 
 /** Resolve QBO Data API host. Local dev with sandbox companies sets QBO_USE_SANDBOX=true. */
 export function resolveQboApiBase(): string {
-  const explicit = Deno.env.get("QBO_API_BASE")?.trim();
-  if (explicit) return explicit.replace(/\/+$/, "");
+  const explicit = Deno.env.get("QBO_API_BASE")?.trim().replace(/\/+$/, "");
   if (envFlagTrue(Deno.env.get("QBO_USE_SANDBOX"))) {
+    if (explicit && explicit !== QBO_API_BASE_SANDBOX) {
+      throw new Error("QBO_API_BASE conflicts with QBO_USE_SANDBOX");
+    }
     return QBO_API_BASE_SANDBOX;
   }
-  return QBO_API_BASE_PRODUCTION;
+  return explicit || QBO_API_BASE_PRODUCTION;
 }
 
 /** Resolved base URL for the QuickBooks Data API. */

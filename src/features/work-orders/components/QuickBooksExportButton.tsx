@@ -1,7 +1,7 @@
 /**
  * QuickBooks Export Button Component
  *
- * Allows admin/owners to export a work order to QuickBooks as a draft invoice.
+ * Allows admin/owners to export a work order to QuickBooks as an unsent invoice.
  * Shows loading state and handles success/error feedback.
  */
 

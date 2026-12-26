@@ -36,15 +36,35 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
     ])),
   }));
   const [replaceDates, setReplaceDates] = useState(false);
+  const [unpricedCharges, setUnpricedCharges] = useState<Record<string, string>>({});
+  const chargeFormat = /^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/;
+  const invalidCharge = Object.values(unpricedCharges).some(
+    (value) => value.trim() !== '' && !chargeFormat.test(value.trim()),
+  );
+  const zeroPriceOverridesCents = review.services.reduce<Record<string, number>>(
+    (result, service) => {
+      if (existing || service.amount !== 0) return result;
+      const cents = Math.round(Number(unpricedCharges[service.key] || 0) * 100);
+      if (Number.isSafeInteger(cents) && cents > 0) result[service.key] = cents;
+      return result;
+    },
+    {},
+  );
+  const subtotalCents = review.services.reduce(
+    (sum, service) => sum + Math.round(service.amount * 100) +
+      (zeroPriceOverridesCents[service.key] ?? 0),
+    0,
+  );
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const exportMutation = useExportToQuickBooks();
   const datesLocked = Boolean(existing && !replaceDates);
   const pending = saving || exportMutation.isPending;
-  const complete = Boolean(dates.invoice_date && dates.due_date && review.services.every(
+  const datesComplete = Boolean(dates.invoice_date && dates.due_date && review.services.every(
     (service) => dates.service_dates[service.key],
   ));
+  const complete = datesComplete && !invalidCharge && (Boolean(existing) || subtotalCents > 0);
 
   const editDates = (next: Partial<InvoiceDates>) => {
     setDates((current) => ({ ...current, ...next }));
@@ -75,6 +95,9 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
           existing_invoice_id: existing?.id ?? null,
           existing_sync_token: existing?.sync_token ?? null,
           overwrite_existing_dates: replaceDates,
+          ...(Object.keys(zeroPriceOverridesCents).length > 0
+            ? { zero_price_overrides_cents: zeroPriceOverridesCents }
+            : {}),
         },
       });
       onExportSuccess?.();
@@ -146,7 +169,16 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
         <p className="font-medium">Services on this invoice</p>
         {review.services.map((service, index) => <div key={service.key} className="border-b py-3 last:border-b-0 space-y-2">
           <p className="font-medium break-words">{service.description}</p>
-          <p className="text-sm text-muted-foreground">Quantity {service.quantity}, unit price {service.unit_price.toFixed(2)} · Amount {service.amount.toFixed(2)}</p>
+          <p className="text-sm text-muted-foreground">Quantity {service.quantity}, unit price ${service.unit_price.toFixed(2)} · Amount ${service.amount.toFixed(2)}</p>
+          {!existing && service.amount === 0 && <>
+            <Label htmlFor={`charge-${index}`}>{service.key.startsWith('pm:') ? 'PM charge' : 'Charge for this line'}</Label>
+            <Input id={`charge-${index}`} type="text" inputMode="decimal" placeholder="0.00"
+              value={unpricedCharges[service.key] ?? ''} disabled={pending}
+              onChange={(event) => setUnpricedCharges((current) => ({
+                ...current, [service.key]: event.target.value,
+              }))} />
+            <p className="text-xs text-muted-foreground">Enter the amount to charge on this invoice. You can review it in QuickBooks before sending.</p>
+          </>}
           <Label htmlFor={`service-date-${index}`}>Service date</Label>
           <Input id={`service-date-${index}`} type="date" value={dates.service_dates[service.key] ?? ''}
             disabled={pending || Boolean(existing && service.service_date)}
@@ -155,14 +187,17 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
         </div>)}
         <p className="text-xs text-muted-foreground">Service dates require the QuickBooks invoice template's Service date option. On a phone, dates may appear inside invoice details rather than the initial payment screen.</p>
       </div>
-      <p className="rounded-md bg-muted p-3 text-sm">PM prices start at $0. Review and set your standard PM price in QuickBooks before sending. Export does not send an invoice; new invoices have online payments disabled for this review step.</p>
+      {!existing && <p className="text-sm font-medium">Subtotal before QuickBooks tax: ${(subtotalCents / 100).toFixed(2)}</p>}
+      {!existing && subtotalCents <= 0 && <p className="text-sm text-destructive">Add a charge before exporting. A $0 invoice can appear settled in QuickBooks.</p>}
+      {invalidCharge && <p role="alert" className="text-sm text-destructive">Enter a charge in dollars with no more than two decimal places.</p>}
+      <p className="rounded-md bg-muted p-3 text-sm">QuickBooks records an invoice in your books when you export. EquipQR does not email it, and online payments start off. Check the customer, dates, amount, and tax in QuickBooks before sending.</p>
       {review.blocking_reason && <p role="alert" className="text-sm text-destructive">{review.blocking_reason}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {saved && <p role="status" className="text-sm">Invoice details saved.</p>}
-      {!complete && <p className="text-sm text-muted-foreground">Choose an invoice date, due date, and a service date for each line before exporting.</p>}
+      {saved && <p role="status" className="text-sm">Invoice dates saved.</p>}
+      {!datesComplete && <p className="text-sm text-muted-foreground">Choose an invoice date, due date, and a service date for each line before exporting.</p>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
-        <Button variant="outline" onClick={handleSave} disabled={pending}>Save details</Button>
+        <Button variant="outline" onClick={handleSave} disabled={pending}>Save dates</Button>
         <Button onClick={handleExport} disabled={pending || !complete || Boolean(review.blocking_reason)}>
           {pending ? 'Working…' : existing ? 'Confirm and update invoice' : 'Confirm and create invoice'}
         </Button>

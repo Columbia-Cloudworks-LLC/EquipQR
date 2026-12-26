@@ -1,6 +1,6 @@
 import { mirrorClient } from "../_shared/invoice-mirror-test-client.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import {
   deriveQuickBooksInvoiceStatus,
   type QuickBooksInvoice,
@@ -337,26 +337,30 @@ Deno.test("claimInvoiceEvents throws when RPC returns an error", async () => {
 
 function createInvoiceStatusEventMarkMock(opts?: { persistError?: { message: string } }) {
   const eqFilters: Array<[string, unknown]> = [];
-  return {
-    from: (_table: string) => ({
-      update: (_payload: Record<string, unknown>) => ({
-        eq(col: string, val: unknown) {
-          eqFilters.push([col,val]);
-          return this;
-        },
-        error:opts?.persistError ?? null,
-      }),
-    }),
-    get eqFilters() {
-      return eqFilters;
+  const client = createClient("https://example.supabase.co", "test-anon-key", {
+    auth: { persistSession: false },
+  });
+  Object.defineProperty(client, "from", {
+    value: (table: string) => {
+      assertEquals(table, "quickbooks_invoice_status_events");
+      return {
+        update: (_payload: Record<string, unknown>) => ({
+          eq(col: string, val: unknown) {
+            eqFilters.push([col, val]);
+            return this;
+          },
+          error: opts?.persistError ?? null,
+        }),
+      };
     },
-  };
+  });
+  return { client, eqFilters };
 }
 
 Deno.test("markEvent scopes update by id and organization_id", async () => {
   const mock = createInvoiceStatusEventMarkMock();
 
-  await markEvent(mock as SupabaseClient, {id:"evt-mark-1", organization_id:"org-mark-1",attempts:2},"processed");
+  await markEvent(mock.client, {id:"evt-mark-1", organization_id:"org-mark-1",attempts:2},"processed");
 
   assertEquals(mock.eqFilters,[["id","evt-mark-1"],["organization_id","org-mark-1"],["status","processing"],["attempts",2]]);
 });
@@ -368,7 +372,7 @@ Deno.test("markEvent throws when quickbooks_invoice_status_events update fails",
 
   await assertRejects(
     async () =>
-      await markEvent(mock as SupabaseClient,{id:"evt-mark-1", organization_id:"org-1",attempts:1},"processed"),
+      await markEvent(mock.client,{id:"evt-mark-1", organization_id:"org-1",attempts:1},"processed"),
     Error,
     "Failed to mark invoice status event evt-mark-1:",
   );

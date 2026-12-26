@@ -113,7 +113,7 @@ export const QuickBooksIntegration = ({
     return (
       <IntegrationNotConfiguredCard
         title="QuickBooks Online"
-        description="Export work orders as draft invoices"
+        description="Export work orders as unsent invoices"
         icon={quickBooksMark}
       />
     );
@@ -124,7 +124,7 @@ export const QuickBooksIntegration = ({
       <IntegrationCardLayout>
         <IntegrationCardHeader
           title="QuickBooks Online"
-          description="Export work orders as draft invoices"
+          description="Export work orders as unsent invoices"
           icon={quickBooksMark}
         />
         <Alert variant="destructive">
@@ -142,7 +142,7 @@ export const QuickBooksIntegration = ({
     <IntegrationCardLayout>
       <IntegrationCardHeader
         title="QuickBooks Online"
-        description="Export work orders as draft invoices"
+        description="Export work orders as unsent invoices"
         icon={quickBooksMark}
         badge={
           isConnected ? (
