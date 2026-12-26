@@ -34,7 +34,7 @@ test('gateway JWT exceptions stay limited to reviewed endpoints', () => {
   const config = readFileSync('supabase/config.toml', 'utf8').replace(/#.*$/gm, '');
   const bypass = Array.from(config.matchAll(/\[functions\.([^\]]+)\][^\[]*?\bverify_jwt\s*=\s*false/g), m => m[1]);
   assert.deepEqual(bypass.sort(), [
-    ...modes.signed, ...modes.state, ...modes.token, ...modes.public, 'send-push-notification',
+    ...modes.signed, ...modes.state, ...modes.token, ...modes.public,
     'export-report', 'export-work-orders-excel', 'get-google-export-destination',
     'set-google-export-destination', 'list-google-drive-destinations',
     'manage-google-drive-destination-folder', 'export-work-orders-to-google-docs',

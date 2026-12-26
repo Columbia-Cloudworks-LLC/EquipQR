@@ -216,9 +216,9 @@ verify_jwt = false
 # without Supabase JWTs. Validation uses Google JWKS signature + issuer/audience checks.
 
 [functions.send-push-notification]
-verify_jwt = false
-# Called from database via pg_net when notifications are inserted.
-# Uses service role key passed in Authorization header for authentication.
+verify_jwt = true
+# Queue workers and direct service callers must pass the JWT gateway.
+# The handler also enforces service-role authorization via service-role-auth.ts.
 # Also handles cleanup of expired push subscriptions.
 
 [functions.queue-worker]

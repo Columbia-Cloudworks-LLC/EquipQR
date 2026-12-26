@@ -14,12 +14,19 @@ const payload = {
 async function withDelivery(
   outcomes: (number | "network" | "misleading-message")[],
   verify: (call: () => Promise<Response>, deleted: string[], sent: string[]) => Promise<void>,
-  options: { preferenceError?: boolean; disabled?: boolean; cleanupError?: boolean } = {},
+  options: {
+    preferenceError?: boolean;
+    disabled?: boolean;
+    cleanupError?: boolean;
+    bearer?: string;
+    rejectBearer?: boolean;
+  } = {},
 ) {
   const keys = webpush.generateVAPIDKeys();
   const env = {
     SUPABASE_URL: "http://127.0.0.1:54321",
     SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+    SUPABASE_ANON_KEY: "test-anon-key",
     VAPID_PUBLIC_KEY: keys.publicKey,
     VAPID_PRIVATE_KEY: keys.privateKey,
     VAPID_SUBJECT: "mailto:test@example.com",
@@ -34,6 +41,13 @@ async function withDelivery(
   const receipts = new Map<string,Record<string,unknown>>();
   const fetchStub = stub(globalThis, "fetch", (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (options.bearer) {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      // The alternate JWT must reach PostgREST unchanged, including on receipt writes.
+      if (headers.get("Authorization") !== `Bearer ${options.bearer}` || options.rejectBearer) {
+        return Promise.resolve(Response.json({ message: "Unauthorized" }, { status: 401 }));
+      }
+    }
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     if (url.pathname.endsWith("/mutation_receipts")) {
       const body = JSON.parse(String(init?.body ?? "{}"));
@@ -71,7 +85,7 @@ async function withDelivery(
   });
   try {
     await verify(() => handlePushNotification(new Request("http://localhost/push", {
-      method: "POST", headers: { Authorization: "Bearer test-service-key", "Content-Type": "application/json" },
+      method: "POST", headers: { Authorization: `Bearer ${options.bearer ?? "test-service-key"}`, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     })), deleted, sent);
   } finally {
@@ -82,6 +96,36 @@ async function withDelivery(
       else Deno.env.set(key, value);
     }
   }
+}
+
+// Model the boundary after gateway verification. The stub also checks the
+// credential used for each database request. No real credentials are used.
+function gatewayBearer(role: string) {
+  const claims = btoa(JSON.stringify({ role, exp: Math.floor(Date.now() / 1000) + 300 }));
+  return `test.${claims}.signature`;
+}
+
+Deno.test("a separately issued service JWT delivers using the caller's database authority", async () => {
+  await withDelivery([201], async (call, _deleted, sent) => {
+    assertEquals((await call()).status, 200);
+    assertEquals(sent.length, 1);
+  }, { bearer: gatewayBearer("service_role") });
+});
+
+Deno.test("a rejected database credential cannot use the runtime key to send", async () => {
+  await withDelivery([201], async (call, _deleted, sent) => {
+    assertEquals((await call()).status, 401);
+    assertEquals(sent, []);
+  }, { bearer: gatewayBearer("service_role"), rejectBearer: true });
+});
+
+for (const role of ["anon", "authenticated"]) {
+  Deno.test(`push rejects a ${role} token even if the gateway accepted it`, async () => {
+    await withDelivery([201], async (call, _deleted, sent) => {
+      assertEquals((await call()).status, 401);
+      assertEquals(sent, []);
+    }, { bearer: gatewayBearer(role) });
+  });
 }
 
 for (const failure of [429, 503, "network", "misleading-message"] as const) {

@@ -104,7 +104,7 @@ Deno.test("every caller of authorizeServiceRoleRequest has verify_jwt = true", a
 
   assertEquals(
     callers.sort(),
-    ["queue-worker", "quickbooks-refresh-tokens", "quickbooks-sync-invoice-status"],
+    ["queue-worker", "quickbooks-refresh-tokens", "quickbooks-sync-invoice-status", "send-push-notification"],
   );
 
   for (const name of callers) {
