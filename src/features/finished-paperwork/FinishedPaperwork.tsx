@@ -1,0 +1,305 @@
+import { useCallback, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { ClipboardList, Plus, RefreshCw, Settings2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import PageHeader from '@/components/layout/PageHeader';
+import Page from '@/components/layout/Page';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useUser } from '@/contexts/useUser';
+import { getDesk } from './api';
+import type { Desk, Slip } from './contract';
+import { Editor } from './Editor';
+import { Setup } from './Setup';
+import { PaperImport } from './PaperImport';
+import { newSlip, normalize, money, reviewerName, states } from './model';
+
+type Destination = 'new' | 'stack' | Slip;
+// Keep the current queue while opening paperwork. Search text stays out of URLs and storage.
+function useStackFilters() {
+  const [search, setSearch] = useState('');
+  const [group, setGroup] = useState('All');
+  return { search, setSearch, group, setGroup };
+}
+
+function Stack({
+  desk,
+  open,
+  filters,
+}: {
+  desk: Desk;
+  open: (to: Destination) => void;
+  filters: ReturnType<typeof useStackFilters>;
+}) {
+  const { search, setSearch, group, setGroup } = filters;
+  const groups = {
+    All: desk.slips,
+    Drafts: desk.slips.filter((s) => s.state === 'draft' || s.state === 'ready'),
+    Held: desk.slips.filter((s) => s.state === 'held'),
+    Checking: desk.slips.filter((s) => s.state === 'check' || s.state === 'pending'),
+    Finished: desk.slips.filter((s) => ['billed', 'internal', 'posted'].includes(s.state)),
+  };
+  const visible = groups[group as keyof typeof groups].filter((s) =>
+    normalize(
+      [
+        s.paper.reference,
+        s.paper.customer,
+        s.paper.equipment,
+        s.paper.serial,
+        s.paper.po,
+        s.paper.author,
+        s.paper.related,
+        s.paper.notes,
+        s.invoice?.number,
+        ...s.paper.holds,
+      ].join(' '),
+    ).includes(normalize(search)),
+  );
+  const posted = desk.slips.filter((s) => s.state === 'posted' && s.invoice);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm lg:grid-cols-4">
+        <div>
+          Saved papers<p className="text-xl font-semibold">{desk.slips.length}</p>
+        </div>
+        <div>
+          Invoices created<p className="text-xl font-semibold">{posted.length}</p>
+        </div>
+        <div>
+          Invoiced with tax
+          <p className="text-xl font-semibold">
+            {money(posted.reduce((n, s) => n + (s.invoice?.totalCents ?? 0), 0))}
+          </p>
+        </div>
+        <div>
+          Stock movements
+          <p className="text-xl font-semibold">{desk.slips.reduce((n, s) => n + (s.moves?.length ?? 0), 0)}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1">
+          {Object.entries(groups).map(([key, rows]) => (
+            <Button
+              key={key}
+              size="sm"
+              variant={group === key ? 'secondary' : 'ghost'}
+              aria-pressed={group === key}
+              onClick={() => setGroup(key)}
+            >
+              {key} · {rows.length}
+            </Button>
+          ))}
+        </div>
+        <Input
+          type="search"
+          className="sm:max-w-xs"
+          aria-label="Search paperwork"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Paper, customer, machine or PO"
+        />
+      </div>
+      {visible.length ? (
+        <div className="divide-y rounded-xl border bg-card">
+          {visible.map((s) => {
+            const p = s.paper;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className="grid w-full gap-2 break-words p-4 text-left text-sm hover:bg-muted/60 sm:grid-cols-2 lg:grid-cols-[1.1fr_1.3fr_1.2fr_1fr]"
+                onClick={() => open(s)}
+              >
+                <span className="min-w-0">
+                  <strong className="block">{p.reference || 'Missing paper number'}</strong>
+                  {p.customer || 'Customer unknown'}
+                  {!p.reference && p.notes && (
+                    <span className="block truncate text-muted-foreground">{p.notes}</span>
+                  )}
+                </span>
+                <span className="min-w-0">
+                  {p.equipment || p.serial || 'Machine unmatched'}
+                  <span className="block text-muted-foreground">
+                    {p.serviceDate || 'Date unknown'} · {s.workOrderId ? 'Service recorded' : 'Draft service'}
+                  </span>
+                </span>
+                <span className="min-w-0">
+                  <strong>{states[s.state]}</strong>
+                  {p.holds.length > 0 && (
+                    <span className="block">
+                      {p.holds.join(' · ')} · {reviewerName(desk, s)}
+                    </span>
+                  )}
+                  {s.invoice && (
+                    <span className="block">
+                      #{s.invoice.number} · {money(s.invoice.totalCents)}
+                    </span>
+                  )}
+                </span>
+                <span>
+                  {s.moves?.length || 0} stock {s.moves?.length === 1 ? 'movement' : 'movements'}
+                  {!!s.corrections?.length && <span className="block">{s.corrections.length} corrections</span>}
+                  <span className="block text-muted-foreground">
+                    {s.invoice ? 'Created unsent' : 'No email sent'}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed p-8 text-center">
+          <ClipboardList className="mx-auto mb-3 size-7" />
+          {desk.slips.length ? (
+            <p>No papers match these filters.</p>
+          ) : (
+            <>
+              <h2 className="font-semibold">Start with the first slip</h2>
+              <p className="mb-4 mt-1 text-sm text-muted-foreground">
+                Copy what you have. Missing numbers and unanswered questions can wait.
+              </p>
+              <Button onClick={() => open('new')}>
+                <Plus />
+                Enter finished paperwork
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Workspace({ org, user }: { org: string; user: string }) {
+  const filters = useStackFilters();
+  const [params, setParams] = useSearchParams();
+  const [selected, setSelected] = useState<Slip>();
+  const [setup, setSetup] = useState(false);
+  const [queryKey] = useState(() => ['finished-paperwork', org, user] as const);
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey,
+    queryFn: () => getDesk(org),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const { data: desk, refetch } = query;
+  const onSaved = useCallback(
+    (s: Slip) => {
+      client.setQueryData<Desk>(
+        queryKey,
+        (d) => d && { ...d, slips: [s, ...d.slips.filter((i) => i.id !== s.id)] },
+      );
+    },
+    [client, queryKey],
+  );
+
+  const refresh = useCallback(async () => {
+    const result = await refetch({ throwOnError: true });
+    if (!result.data) throw new Error('Stack unavailable. Check your connection.');
+    return result.data;
+  }, [refetch]);
+
+  function open(to: Destination) {
+    const next = to === 'new' ? newSlip() : to === 'stack' ? undefined : to;
+    setSelected(next);
+    setParams(next ? { slip: next.id } : {}, { replace: true });
+    setSetup(false);
+  }
+
+  if (!desk)
+    return (
+      <Page>
+        <PageHeader title="Finished paperwork" />
+        {query.isError ? (
+          <div role="alert" className="mt-4 space-y-3">
+            <p>{query.error.message}</p>
+            <Button variant="outline" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="mt-4">
+            Loading your stack…
+          </p>
+        )}
+      </Page>
+    );
+  const current = desk.slips.find((s) => s.id === params.get('slip')) ?? selected;
+  const enabled = desk.settings.enabled && (desk.admin || !!desk.grant);
+  const edit = enabled && current && !setup;
+  return (
+    <Page className="min-w-0 space-y-5">
+      <PageHeader
+        title="Finished paperwork"
+        description={
+          edit
+            ? 'Save as you go. Nothing posts until you confirm.'
+            : 'Enter completed visits, check stock and create unsent invoices.'
+        }
+        actions={
+          !edit && (
+            <>
+              {enabled && !setup && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    title="Refresh stack"
+                    aria-label="Refresh stack"
+                    onClick={() => void refetch()}
+                  >
+                    <RefreshCw />
+                  </Button>
+                  <PaperImport org={org} desk={desk} onSaved={() => void refetch()} />
+                  <Button onClick={() => open('new')}>
+                    <Plus />
+                    New slip
+                  </Button>
+                </>
+              )}
+              {desk.admin && desk.settings.enabled && (
+                <Button variant="outline" onClick={() => setSetup((s) => !s)}>
+                  <Settings2 />
+                  {setup ? 'Back to stack' : 'Shop setup'}
+                </Button>
+              )}
+            </>
+          )
+        }
+      />
+      <div data-clarity-mask="true" className="min-w-0">
+        {desk.admin && (setup || !enabled) ? (
+          <Setup
+            org={org}
+            desk={desk}
+            onSaved={() => {
+              setSetup(false);
+              void refetch();
+            }}
+          />
+        ) : !enabled ? (
+          <p>Finished paperwork is unavailable for this account. Your shop owner can enable access.</p>
+        ) : current ? (
+          <Editor key={current.id} initial={current} {...{ org, desk, onSaved, refresh }} navigate={open} />
+        ) : (
+          <Stack desk={desk} open={open} filters={filters} />
+        )}
+      </div>
+    </Page>
+  );
+}
+
+export default function FinishedPaperwork() {
+  const { currentOrganization } = useOrganization();
+  const { currentUser } = useUser();
+  return currentOrganization && currentUser ? (
+    <Workspace key={currentOrganization.id + currentUser.id} org={currentOrganization.id} user={currentUser.id} />
+  ) : (
+    <Page>
+      <p role="status">Loading your account…</p>
+    </Page>
+  );
+}

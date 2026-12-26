@@ -47,6 +47,7 @@ function loggedForm(overrides: Partial<WorkOrderFormData> = {}): WorkOrderFormDa
     priority: 'medium',
     isHistorical: true,
     status: 'completed',
+    assigneeId: 'tech-7',
     completedDate: SERVICE_DATE,
     historicalStartDate: SERVICE_DATE,
     ...overrides,
@@ -122,22 +123,34 @@ describe('useWorkOrderSubmission', () => {
       });
     });
 
-    it('files an unassigned sheet under the person entering it, and keeps a chosen performer', async () => {
+    it('refuses a completed sheet with no performer even when the filing user is known', async () => {
+      const onSuccess = vi.fn();
+      const { result } = renderHook(() => useWorkOrderSubmission({ onSuccess }));
+
+      await act(async () => {
+        await result.current.submitForm(loggedForm({ assigneeId: null }));
+      });
+
+      expect(mocks.historicalMutateAsync).not.toHaveBeenCalled();
+      expect(mocks.createMutateAsync).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it('records the actual performer on the work order and its assignment event', async () => {
       const { result } = renderHook(() => useWorkOrderSubmission({ onSuccess: vi.fn() }));
 
       await act(async () => {
-        await result.current.submitForm(loggedForm());
+        await result.current.submitForm(loggedForm({ assigneeId: 'tech-9' }));
       });
-      const unassigned = mocks.historicalMutateAsync.mock.calls[0][0];
-      expect(unassigned.assigneeId).toBe('entering-admin');
-      expect(
-        unassigned.timelineEvents.find((event: { newStatus: string }) => event.newStatus === 'assigned'),
-      ).toMatchObject({ assigneeId: 'entering-admin' });
 
-      await act(async () => {
-        await result.current.submitForm(loggedForm({ assigneeId: 'tech-7' }));
-      });
-      expect(mocks.historicalMutateAsync.mock.calls[1][0].assigneeId).toBe('tech-7');
+      expect(mocks.historicalMutateAsync).toHaveBeenCalledTimes(1);
+      expect(mocks.historicalMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+        assigneeId: 'tech-9',
+        timelineEvents: expect.arrayContaining([
+          expect.objectContaining({ newStatus: 'assigned', assigneeId: 'tech-9' }),
+        ]),
+      }));
     });
 
     it('attaches the paper sheet photos to the logged record', async () => {

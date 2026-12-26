@@ -1,0 +1,469 @@
+import { useRef, useState } from 'react';
+import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Clock3, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { SaveStatus } from '@/components/ui/SaveStatus';
+import { Textarea } from '@/components/ui/textarea';
+import { checkInvoice, commitSlip, exportInvoice, issueStock, reverseStock, reviewInvoice } from './api';
+import type { Desk, InvoiceReview, Paper, Slip } from './contract';
+import { useSlipDraft } from './useSlipDraft';
+import { findDuplicate, money, movements, readiness, reasons, reviewerName, states, summarize } from './model';
+import { Source, Match } from './Intake';
+import { Charges } from './Charges';
+import { Breakdown, Review } from './Review';
+import { ReverseUsage } from './ReverseUsage';
+
+interface Props {
+  org: string;
+  initial: Slip;
+  desk: Desk;
+  onSaved: (slip: Slip) => void;
+  navigate: (target: 'stack' | 'new' | Slip) => void;
+  refresh: () => Promise<Desk>;
+}
+
+type ReviewState = { slip: Slip; stockOnly: boolean; invoice?: InvoiceReview; correction?: boolean };
+
+function HoldPanel({
+  paper,
+  saved,
+  patch,
+  owner,
+}: {
+  paper: Paper;
+  saved: Paper;
+  patch: (changes: Partial<Paper>) => void;
+  owner: string;
+}) {
+  const [needNote, setNeedNote] = useState(false);
+  const evidence = useRef<HTMLTextAreaElement>(null);
+  function change(reason: string, checked: boolean) {
+    if (!checked && saved.holds.includes(reason) && !paper.reviewNote?.trim()) {
+      setNeedNote(true);
+      evidence.current?.focus();
+      return;
+    }
+    patch({ holds: checked ? [...paper.holds, reason] : paper.holds.filter((h) => h !== reason) });
+  }
+  return (
+    <details className="rounded-lg border bg-card p-3" open={paper.holds.length > 0 || undefined}>
+      <summary className="cursor-pointer text-sm font-medium">
+        Set aside for review {paper.holds.length ? '· ' + paper.holds.length : ''}
+      </summary>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Choose what needs checking. {owner || 'The shop owner'} can review it while you continue.
+      </p>
+      <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-1">
+        {[...new Set([...reasons, ...paper.holds])].map((reason) => (
+          <label key={reason} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0"
+              checked={paper.holds.includes(reason)}
+              onChange={(e) => change(reason, e.target.checked)}
+            />
+            {reason === 'Service date' ? 'Service date needs checking' : reason}
+          </label>
+        ))}
+      </div>
+      <label htmlFor="hold-evidence" className="mt-2 block text-sm font-medium">
+        What needs checking or what resolved it?
+      </label>
+      <Textarea
+        ref={evidence}
+        className="mt-1"
+        id="hold-evidence"
+        value={paper.reviewNote ?? ''}
+        onChange={(e) => patch({ reviewNote: e.target.value })}
+      />
+      {needNote && !paper.reviewNote?.trim() ? (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          Enter what resolved the issue above, then uncheck the hold.
+        </p>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Before clearing a hold, record the evidence. Each checked reason blocks invoicing.
+        </p>
+      )}
+    </details>
+  );
+}
+
+function Receipt({
+  slip,
+  desk,
+  busy,
+  check,
+  uncertain,
+}: {
+  slip: Slip;
+  desk: Desk;
+  busy: boolean;
+  check: () => void;
+  uncertain: boolean;
+}) {
+  const waiting = uncertain || slip.state === 'pending' || slip.state === 'check';
+  const inv = slip.invoice;
+  const Status = waiting ? Clock3 : CheckCircle2;
+  return (
+    <article className="mx-auto max-w-2xl space-y-4 rounded-xl border bg-card p-4 sm:p-6">
+      <header className="flex items-start gap-3">
+        <Status className="mt-1 size-5 shrink-0" aria-hidden />
+        <div>
+          <h2 className="text-lg font-semibold">{waiting ? 'Check the original request' : states[slip.state]}</h2>
+          {waiting && (
+            <p className="text-sm">Confirmation is missing. Check the original instead of posting again.</p>
+          )}
+          {inv && (
+            <p className="text-sm">
+              QuickBooks · {inv.environment} · Company ID {inv.realmId} · Invoice {inv.number || inv.id}
+            </p>
+          )}
+        </div>
+      </header>
+      {inv && (
+        <div className="rounded-lg border border-success/50 bg-success/5 p-3">
+          <p className="text-lg font-semibold">
+            {money(inv.totalCents)} including {money(inv.taxCents)} tax
+          </p>
+          <p className="text-sm">No email sent · No payment taken</p>
+        </div>
+      )}
+      {!inv && !waiting && <p>No new customer invoice. No email sent.</p>}
+      {slip.workOrderId && (
+        <p className="text-sm">Service recorded · WO-{slip.workOrderId.slice(0, 8).toUpperCase()}</p>
+      )}
+      <Breakdown slip={slip} desk={desk} />
+      {waiting && (
+        <Button disabled={busy} onClick={check}>
+          <RefreshCw />
+          {busy ? 'Checking…' : 'Check original request'}
+        </Button>
+      )}
+    </article>
+  );
+}
+
+export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props) {
+  const {
+    slip,
+    patch,
+    dirty,
+    flush,
+    error,
+    replace,
+    saved: savedPaper,
+    discardChanges,
+  } = useSlipDraft(org, initial, onSaved);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [review, setReview] = useState<ReviewState>();
+
+  const lock = useRef(false);
+  const paper = slip.paper;
+  const duplicate = findDuplicate(desk.slips, slip.id, paper.reference, paper.workOrderId);
+  const frozen = !!slip.workOrderId;
+  const editable = !uncertain && (slip.state === 'draft' || slip.state === 'held' || slip.state === 'ready');
+  const held = paper.holds.length > 0;
+  const totals = summarize(paper);
+  const errors = readiness(slip, desk);
+  const stockErrors = readiness(slip, desk, true);
+  const pendingStock = movements(slip, desk).some((m) => !m.recorded);
+  const owner = reviewerName(desk, slip);
+
+  async function run(fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setMessage('');
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Check your connection and try again.');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function invalidAmount() {
+    const invalid = document.querySelector<HTMLInputElement>('#paperwork-entry input[aria-invalid="true"]');
+    invalid?.focus();
+    return !!invalid;
+  }
+  function go(target: 'new' | 'stack') {
+    if (invalidAmount()) return;
+    void run(async () => {
+      await flush();
+      navigate(target);
+    });
+  }
+  function prepare(stockOnly: boolean) {
+    if (invalidAmount()) return;
+    void run(async () => {
+      const saved = await flush();
+      const problems = readiness(saved, desk, stockOnly);
+      if (problems.length) throw new Error(problems[0]);
+      const invoice =
+        !stockOnly && saved.paper.disposition === 'invoice' ? await reviewInvoice(org, saved) : undefined;
+      setReview({ slip: saved, stockOnly, invoice });
+    });
+  }
+  function prepareCorrection() {
+    void run(async () => {
+      const saved = await flush();
+      if (saved.state !== 'held' || !saved.moves?.length)
+        throw new Error('Check the original recorded usage first.');
+      setReview({ slip: saved, stockOnly: true, correction: true });
+    });
+  }
+  function correct(reason: string) {
+    if (!review?.correction) return;
+    void run(async () => {
+      try {
+        const updated = await reverseStock(org, review.slip, reason);
+        replace(updated);
+        await refresh().catch(() =>
+          setMessage('Usage reversed. Refresh the stack before recording corrected counts.'),
+        );
+      } catch (e) {
+        setUncertain(true);
+        throw e;
+      } finally {
+        setReview(undefined);
+      }
+    });
+  }
+  async function reloadOriginal(original: Slip) {
+    const fresh = await refresh();
+    const found = fresh.slips.find((s) => s.id === original.id);
+    if (!found) throw new Error('This slip is unavailable. Check your access and the original paper number.');
+    replace(found);
+    return found;
+  }
+  function confirm() {
+    if (!review) return;
+    void run(async () => {
+      try {
+        const saved = review.stockOnly
+          ? await issueStock(org, review.slip)
+          : review.invoice
+            ? await exportInvoice(org, review.slip, review.invoice.fingerprint)
+            : await commitSlip(org, review.slip);
+        replace(saved);
+        await refresh().catch(() => setMessage('Saved. Refresh the stack before starting the next slip.'));
+      } catch (e) {
+        setUncertain(true);
+        throw e;
+      } finally {
+        setReview(undefined);
+      }
+    });
+  }
+  function check() {
+    void run(async () => {
+      const current = await reloadOriginal(slip);
+      if (current.state === 'pending' || current.state === 'check') {
+        const result = await checkInvoice(org, current);
+        replace(result);
+        if (result.state === 'pending' || result.state === 'check')
+          setMessage('Still waiting for a verified invoice. You can continue with the stack.');
+      } else if (current.state === 'draft' || current.state === 'held' || current.state === 'ready') {
+        setMessage(
+          'The server returned the saved paper. Review its status and any recorded usage before continuing.',
+        );
+      }
+      setUncertain(false);
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => go('stack')}>
+          <ChevronLeft />
+          My stack ({desk.slips.length})
+        </Button>
+        {editable ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {dirty || slip.revision > 0 ? (
+              <SaveStatus status={error ? 'error' : dirty ? 'saving' : 'saved'} />
+            ) : (
+              <span className="text-sm text-muted-foreground">New slip</span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || (!dirty && slip.revision === 0)}
+              onClick={() => go('new')}
+            >
+              Save & next
+            </Button>
+          </div>
+        ) : (
+          <Button disabled={busy} onClick={() => go('new')}>
+            Next slip <ArrowRight />
+          </Button>
+        )}
+      </div>
+      {(message || error) && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+        >
+          <p className="break-words">{error || message}</p>
+          {error && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={busy}
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void run(async () => {
+                    await flush();
+                  })
+                }
+              >
+                Retry save
+              </Button>
+              <Button
+                disabled={busy}
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (window.confirm('Discard unsaved changes and reload the stack?'))
+                    void run(async () => {
+                      await refresh();
+                      discardChanges();
+                      navigate('stack');
+                    });
+                }}
+              >
+                Discard unsaved changes
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {duplicate && (
+        <div className="rounded-lg border border-warning bg-warning/10 p-3 text-sm">
+          {duplicate.paper.reference || 'This completed visit'} is already in the stack. {states[duplicate.state]}{' '}
+          · {duplicate.paper.customer}
+          <Button
+            variant="link"
+            disabled={busy}
+            onClick={() => {
+              if (!dirty || window.confirm('Discard unsaved changes and open the existing slip?')) {
+                discardChanges();
+                navigate(duplicate);
+              }
+            }}
+          >
+            Open original
+          </Button>
+        </div>
+      )}
+      {!editable ? (
+        <Receipt slip={slip} desk={desk} busy={busy} uncertain={uncertain} check={check} />
+      ) : (
+        <fieldset
+          id="paperwork-entry"
+          disabled={busy || !!review}
+          className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]"
+        >
+          <div className="min-w-0 space-y-4">
+            <Source {...{ desk, paper, patch, frozen, duplicate }} />
+            <Match {...{ desk, paper, patch, frozen }} />
+            <Charges {...{ desk, slip, patch }} />
+          </div>
+          <aside className="min-w-0 space-y-3 xl:sticky xl:top-4">
+            <div className="space-y-3 rounded-xl border bg-card p-4">
+              <h2 className="break-words font-semibold">{paper.reference || 'Current paper'}</h2>
+              <p className="flex items-center justify-between gap-2 text-sm">
+                {totals.missing ? 'Priced lines' : 'New charges'}
+                <strong className="text-lg">{money(totals.cents)}</strong>
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {paper.lines.length} {paper.lines.length === 1 ? 'line' : 'lines'} · {slip.moves?.length ?? 0} stock{' '}
+                {slip.moves?.length === 1 ? 'movement' : 'movements'} recorded
+              </p>
+              {errors.length > 0 ? (
+                <div className="rounded-lg bg-muted/60 p-3 text-sm">
+                  <h3 className="flex items-center gap-1.5 font-medium">
+                    <AlertCircle size={15} />
+                    Before review
+                  </h3>
+                  <ul className="ml-4 mt-2 list-disc space-y-1">
+                    {errors.slice(0, 5).map((err) => (
+                      <li key={err}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-sm">Review the customer, quantities and totals before confirming.</p>
+              )}
+              {error && (
+                <p role="alert" className="break-words text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              {message && !error && <p className="break-words text-sm text-destructive">{message}</p>}
+              <Button className="w-full" disabled={!!errors.length} onClick={() => prepare(false)}>
+                {busy
+                  ? 'Working…'
+                  : paper.disposition === 'invoice'
+                    ? 'Review invoice'
+                    : 'Review usage and service'}
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                disabled={!dirty && !slip.revision}
+                onClick={() => go('new')}
+              >
+                {held ? 'Set aside & next' : 'Save draft & next'}
+              </Button>
+            </div>
+            <HoldPanel paper={paper} saved={savedPaper} patch={patch} owner={owner} />
+            {!!slip.corrections?.length && !slip.moves?.length && (
+              <p role="status" className="rounded-md border p-3 text-sm">
+                Stock usage reversed. Check each part and review the corrected quantities before recording them.
+              </p>
+            )}
+            {held && slip.state === 'held' && !!slip.moves?.length && (desk.admin || desk.grant?.issueStock) && (
+              <Button variant="outline" className="w-full" onClick={prepareCorrection}>
+                Correct recorded stock
+              </Button>
+            )}
+            {held && pendingStock && (
+              <div className="space-y-2 rounded-lg border bg-card p-3">
+                <p className="text-sm">Billing can wait. Record only verified stock usage.</p>
+                {stockErrors.length > 0 && <p className="text-sm text-muted-foreground">{stockErrors[0]}</p>}
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  disabled={!!stockErrors.length}
+                  onClick={() => prepare(true)}
+                >
+                  Review stock only
+                </Button>
+              </div>
+            )}
+          </aside>
+        </fieldset>
+      )}
+      {review?.correction ? (
+        <ReverseUsage
+          slip={review.slip}
+          desk={desk}
+          busy={busy}
+          close={() => setReview(undefined)}
+          confirm={correct}
+        />
+      ) : (
+        review && (
+          <Review desk={desk} {...review} busy={busy} close={() => setReview(undefined)} confirm={confirm} />
+        )
+      )}
+    </div>
+  );
+}

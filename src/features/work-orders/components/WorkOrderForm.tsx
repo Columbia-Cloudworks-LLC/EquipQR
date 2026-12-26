@@ -265,10 +265,11 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   const isSubmitting = isLoading || isUpdating;
   // A logged PM is saved as completed with this checklist, so hold the save
   // (button and Ctrl/Cmd+Enter) until the selected template's items are in hand.
+  const missingPerformer = isLogMode && !form.values.assigneeId;
   const isChecklistPending = isLogMode && Boolean(form.values.hasPM) && !logChecklist.isReady;
 
   const handleSubmit = async () => {
-    if (isSubmitting || isChecklistPending) return;
+    if (isSubmitting || missingPerformer || isChecklistPending) return;
     await form.handleSubmit(async (values) => {
       lastSubmittedRef.current = values;
       await submitForm(values);
@@ -582,7 +583,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   label={isLogMode ? 'Performed by' : 'Assignee'}
                   hint={
                     isLogMode && !form.values.assigneeId
-                      ? 'Left unassigned, the record is filed under your name.'
+                      ? 'Choose the technician named on the sheet. If unknown, save a draft in Finished paperwork.'
                       : undefined
                   }
                   labelAction={
@@ -767,7 +768,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
               type="button"
               onClick={() => void handleSubmit()}
               data-testid="submit-button"
-              disabled={isSubmitting || isChecklistPending || !form.isValid}
+              disabled={isSubmitting || missingPerformer || isChecklistPending || !form.isValid}
             >
               {submitLabel}
             </Button>

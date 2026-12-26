@@ -6064,6 +6064,10 @@ export type Database = {
         }
         Returns: Json
       }
+      finished_paperwork: {
+        Args: { p_action: string; p_organization_id: string; p_params?: Json }
+        Returns: Json
+      }
       fulfill_dsr_deletion: {
         Args: { p_admin_user_id: string; p_dsr_request_id: string }
         Returns: Json
@@ -6924,6 +6928,16 @@ export type Database = {
       org_is_operator_editable: {
         Args: { p_organization_id: string }
         Returns: boolean
+      }
+      paperwork_invoice: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_data: Json
+          p_id: string
+          p_org: string
+        }
+        Returns: Json
       }
       peek_google_workspace_oauth_session: {
         Args: { p_nonce: string; p_session_token: string }

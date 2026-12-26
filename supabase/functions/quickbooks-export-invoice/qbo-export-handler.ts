@@ -7,6 +7,7 @@ import {
   updateBlockingReason,
   validateConfirmation,
 } from "./qbo-invoice-review.ts";
+import { handlePaperwork } from "./qbo-paperwork.ts";
 import { getInvoiceServiceDescriptors } from "./qbo-invoice-lines.ts";
 import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
 import {
@@ -58,7 +59,7 @@ export async function handleQuickBooksExportInvoice(
     let body: {
       work_order_id?: string;
       review_work_order_id?: string;
-      action?: "review" | "export";
+      action?: "review" | "export" | "paperwork_review" | "paperwork_export" | "paperwork_check";
       confirmation?: InvoiceConfirmation;
     };
     try {
@@ -66,6 +67,14 @@ export async function handleQuickBooksExportInvoice(
     } catch {
       return createErrorResponse("Invalid JSON body", 400, { req });
     }
+    if (
+      body?.action === "paperwork_review" ||
+      body?.action === "paperwork_export" ||
+      body?.action === "paperwork_check"
+    ) {
+      return await handlePaperwork(context, user.id, body);
+    }
+
     // New review clients omit the legacy export identifier so old deployments
     // reject them safely. Accept the earlier review shape during rolling updates.
     const work_order_id = body.action === "review"
@@ -139,15 +148,15 @@ export async function handleQuickBooksExportInvoice(
 
     const organizationId = workOrder.organization_id as string;
 
-    // Historical / already-billed records are flagged "do not sync" so paper
-    // backlog entries can never be invoiced a second time.
+    // The database keeps this flag on for all orders owned by Finished Paperwork.
+    // They can only be invoiced through its single-dispatch receipt above.
     if (workOrder.quickbooks_sync_excluded === true) {
       logStep("Work order is excluded from QuickBooks sync");
       return new Response(
         JSON.stringify({
           success: false,
           error:
-            "This work order is marked Historical Only / Do Not Sync. Turn on \"Ready to sync / bill in QuickBooks\" on the work order before exporting.",
+            "This work order is excluded from direct export. For finished paperwork, check its receipt on the desk.",
         }),
         {
           status: 409,
@@ -303,6 +312,7 @@ export async function handleQuickBooksExportInvoice(
       return new Response(
         JSON.stringify({
           success: true,
+          environment: QBO_ENVIRONMENT,
           source_fingerprint: sourceFingerprint,
           saved_details: reviewContext.hasSavedDetails
             ? reviewContext.saved

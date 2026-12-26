@@ -41,10 +41,18 @@ EquipQR represents each external customer as a team. Invoice export needs a Quic
 
 EquipQR offers the export only when all the following conditions hold:
 
-- The work order is **Completed**.
+- The work order has **Completed** status.
 - The work order's equipment belongs to a team.
 - That team maps to a QuickBooks customer.
-- The person exporting is an Owner, an Admin, or a member with QuickBooks access.
+- The person exporting from a work order is an owner or an admin with QuickBooks access.
+
+## Finished paperwork
+
+An owner can enable **Finished paperwork** from the dashboard. The owner selects the teams and gives each employee permission to add machines, record stock use, or create unsent invoices. These permissions apply only to the paperwork screen. They do not let the employee change the QuickBooks connection.
+
+The employee can copy a slip or import a CSV as drafts. A draft does not change inventory or create an invoice. Before confirming an invoice, the employee reviews the billing customer, QuickBooks company, service date, charges, and proposed stock changes. The receipt shows the invoice number and tax. Sending the invoice and collecting payment are separate steps.
+
+When a purchase order is missing, the employee can hold the bill and record confirmed parts use. If QuickBooks does not confirm an invoice, check the original request before trying again.
 
 ## Related pages
 

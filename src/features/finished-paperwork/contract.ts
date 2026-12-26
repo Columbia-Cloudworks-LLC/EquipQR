@@ -1,0 +1,145 @@
+// JSON contract shared by the desk, the authenticated RPC and QuickBooks.
+export type ChargeKind = 'labor' | 'travel' | 'mileage' | 'part' | 'supply' | 'fee';
+export type Use = 'stock' | 'prior' | 'outside' | 'none' | 'restock';
+export interface PaperLine {
+  id: string;
+  kind: ChargeKind;
+  description: string;
+  quantity: number; // minutes for labor/travel, stock units as written for materials
+  unit: string;
+  priceCents: number | null; // per hour for labor/travel, otherwise per unit
+  priceSource: string;
+  usage: Use;
+  itemId?: string;
+  stockQuantity?: number; // integer in approved count units
+  source?: string;
+  priorId?: string;
+  waived?: boolean;
+  costCents?: number;
+  markupBps?: number;
+}
+export interface Paper {
+  reference: string;
+  customer: string;
+  equipment: string;
+  serial: string;
+  serviceDate: string;
+  author: string;
+  notes: string;
+  teamId?: string;
+  equipmentId?: string;
+  workOrderId?: string; // attach to existing completed order
+  newEquipment?: { name: string; serial: string; manufacturer: string; model: string; location: string };
+  performerId?: string;
+  meter?: number;
+  approximate?: boolean;
+  po?: string;
+  related?: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  approvedCents?: number; // pre-tax
+  ceilingCents?: number;
+  disposition: 'invoice' | 'internal' | 'billed';
+  holds: string[];
+  reviewNote?: string;
+  lines: PaperLine[];
+}
+export interface Movement {
+  itemId: string;
+  before: number;
+  after: number;
+  lineId: string;
+}
+export interface Slip {
+  id: string;
+  revision: number;
+  paper: Paper;
+  state: 'draft' | 'held' | 'ready' | 'internal' | 'billed' | 'pending' | 'posted' | 'check';
+  workOrderId?: string;
+  totalCents?: number;
+  moves?: Movement[];
+  corrections?: { reason: string; moves: Movement[]; at: string }[];
+  invoice?: InvoiceReceipt;
+  owner?: string;
+  updatedAt?: string;
+}
+export interface InvoiceReceipt {
+  id: string;
+  number: string;
+  totalCents: number;
+  taxCents: number;
+  environment: string;
+  realmId: string;
+}
+export interface InvoiceReview {
+  fingerprint: string;
+  payer: string;
+  company: string;
+  environment: string;
+  realmId: string;
+  taxStatus: string;
+  subtotalCents: number;
+}
+export interface Grant {
+  userId: string;
+  teamIds: string[];
+  createEquipment: boolean;
+  issueStock: boolean;
+  invoice: boolean;
+}
+export interface UnitRule {
+  itemId: string;
+  unit: string;
+  countUnit: string;
+  factor: number;
+  priceCents: number;
+}
+export interface Settings {
+  enabled: boolean;
+  reviewer: string;
+  laborCents?: number;
+  travelCents?: number;
+  mileageCents?: number;
+  units: UnitRule[];
+  grants: Grant[];
+}
+export interface Desk {
+  jobs?: { id: string; equipmentId: string; title: string; serviceDate: string }[];
+  priorIssues?: {
+    id: string;
+    itemId: string;
+    quantity: number;
+    source: string;
+    reference: string;
+    workOrderId?: string;
+  }[];
+  admin: boolean;
+  settings: Settings;
+  grant?: Grant;
+  slips: Slip[];
+  teams: { id: string; name: string; payer?: string; customerName?: string }[];
+  equipment: {
+    id: string;
+    name: string;
+    serial: string;
+    teamId: string;
+    model: string;
+    manufacturer: string;
+    meter?: number;
+  }[];
+  items: { id: string; name: string; sku: string; location: string; available: number }[];
+  members: { id: string; name: string }[];
+}
+export function lineCents(line: PaperLine) {
+  if (line.usage === 'restock' || line.waived) return 0;
+  const divisor = line.kind === 'labor' || line.kind === 'travel' ? 60 : 1;
+  // Match PostgreSQL numeric rounding, including half-cent fractional units (1.005 × 100).
+  const price = line.priceCents ?? 0;
+  if (!Number.isFinite(line.quantity) || !Number.isSafeInteger(price)) return Number.NaN;
+  const [significand, power = '0'] = Math.abs(line.quantity).toString().split('e');
+  const [whole, fraction = ''] = significand.split('.');
+  const scale = fraction.length - Number(power);
+  const numerator = BigInt(whole + fraction) * BigInt(Math.abs(price)) * 10n ** BigInt(Math.max(0, -scale));
+  const denominator = BigInt(divisor) * 10n ** BigInt(Math.max(0, scale));
+  return Math.sign(line.quantity * price) * Number((2n * numerator + denominator) / (2n * denominator));
+}

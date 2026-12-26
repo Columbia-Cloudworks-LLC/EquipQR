@@ -31,6 +31,8 @@
     ]
   },
   "entry": [
+    "dev/paperwork/mock-edge.ts",
+    "dev/paperwork/run-edge.mjs",
     "dev/replay/client.mjs",
     "dev/replay/database.mjs",
     "dev/replay/run-edge.mjs",
