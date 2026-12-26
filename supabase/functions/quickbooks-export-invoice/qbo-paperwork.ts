@@ -1,8 +1,13 @@
+import { setupSandbox } from "./qbo-paperwork-setup.ts";
 import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
 import type { QuickBooksHandlerContext } from "../_shared/quickbooks-serve.ts";
 import { refreshQuickBooksAccessTokenIfNeeded } from "../_shared/quickbooks-token.ts";
 import { createJsonResponse } from "../_shared/supabase-clients.ts";
-import { accountingProvider, DefinitiveRejection } from "./qbo-paperwork-api.ts";
+import {
+  accountingProvider,
+  DefinitiveRejection,
+  unavailableReadiness,
+} from "./qbo-paperwork-api.ts";
 import {
   ensure,
   type ExpectedInvoice,
@@ -19,11 +24,39 @@ const uuid = (value: unknown): value is string =>
 const digest = (value: unknown): value is string =>
   typeof value === "string" && /^[\da-f]{64}$/.test(value);
 
-type Operation = "status" | "review" | "claim" | "finish" | "uncertain" | "rejected";
+export type PaperworkContext = Pick<QuickBooksHandlerContext, "supabaseClient"> & {
+  secrets: Pick<QuickBooksHandlerContext["secrets"], "clientId" | "clientSecret">;
+};
+
+type Operation =
+  | "issue"
+  | "ready"
+  | "status"
+  | "review"
+  | "claim"
+  | "finish"
+  | "uncertain"
+  | "rejected";
 
 // Only return known validation text from the service procedure. Unexpected
 // database messages can include identifiers, SQL or a user's typed notes.
 const validation = new Set([
+  "Resolve the holds first.",
+  "The customer on the paper does not match. Verify the team or request owner confirmation for this payer.",
+  "Select one machine.",
+  "A visit already exists for this machine and day. Match it or document a separate visit.",
+  "Match the earlier stock issue. Do not withdraw the same material again.",
+  "Select an available stock item.",
+  "Verify the stock location and select the item again.",
+  "This part was issued on the selected job already. Match its original movement.",
+  "Confirm one credit amount with evidence and no stock movement.",
+  "Confirm the percentage fee, its base and supporting evidence.",
+  "The percentage fee does not match the confirmed base.",
+  "Insufficient stock for the combined quantities. Verify the item and bin.",
+  "A credit cannot exceed the parts on this invoice.",
+  "Reload the paper and check its status.",
+  "This paper does not need an invoice.",
+  "The connected payer or company changed. Check the new match and confirm it again.",
   "Review the latest paper.",
   "Link a QuickBooks customer to this team first.",
   "The invoice or connected company changed. Review it again.",
@@ -59,7 +92,7 @@ const validation = new Set([
 
 // All states, including recovery, pass through the same service-only RPC. It
 // checks the authenticated actor's current organization, team and desk grants.
-function paperStore(context: QuickBooksHandlerContext, actor: string, org: string, id: string) {
+function paperStore(context: PaperworkContext, actor: string, org: string, id: string) {
   return async (action: Operation, data: Record<string, unknown> = {}) => {
     const { data: result, error } = await context.supabaseClient.rpc("paperwork_invoice", {
       p_action: action,
@@ -99,7 +132,7 @@ function paperStore(context: QuickBooksHandlerContext, actor: string, org: strin
   };
 }
 
-async function connect(context: QuickBooksHandlerContext, org: string, originalRealm?: string) {
+async function access(context: PaperworkContext, org: string, originalRealm?: string) {
   const { supabaseClient, secrets } = context;
   const { data, error } = await supabaseClient.from("quickbooks_credentials")
     .select("id,organization_id,realm_id,access_token_expires_at,refresh_token_expires_at")
@@ -115,7 +148,12 @@ async function connect(context: QuickBooksHandlerContext, org: string, originalR
     secrets.clientId,
     secrets.clientSecret,
   );
-  return accountingProvider(data.realm_id, accessToken);
+  return { realmId: data.realm_id, accessToken };
+}
+
+async function connect(context: PaperworkContext, org: string, originalRealm?: string) {
+  const { realmId, accessToken } = await access(context, org, originalRealm);
+  return accountingProvider(realmId, accessToken);
 }
 
 type Store = ReturnType<typeof paperStore>;
@@ -135,9 +173,9 @@ async function recordResult(
   })).slip;
 }
 
-async function unresolved(store: Store, fingerprint: string) {
+async function unresolved(store: Store, fingerprint: string, reason: string) {
   try {
-    return (await store("uncertain", { fingerprint })).slip;
+    return (await store("uncertain", { fingerprint, reason })).slip;
   } catch {
     // A successful finish followed by a lost database acknowledgement must
     // never reopen a posted paper or trigger a second accounting request.
@@ -145,55 +183,137 @@ async function unresolved(store: Store, fingerprint: string) {
   }
 }
 
+function checkFailure(error: unknown) {
+  return error instanceof PaperworkError
+    ? error.message
+    : "QuickBooks did not confirm the original invoice. Check it again here. Stock is already recorded.";
+}
+
+/** A cron check and a member's explicit check both revalidate the current
+ * actor's grant via the same RPC. This path cannot make a second POST. */
+export async function checkOriginalPaper(
+  context: PaperworkContext,
+  actor: string,
+  org: string,
+  id: string,
+) {
+  const store = paperStore(context, actor, org, id);
+  const { slip, claim } = await store("status");
+  if (slip.state !== "pending" && slip.state !== "check") return slip;
+  ensure(
+    object(claim) && digest(claim.fingerprint) && claim.environment === QBO_ENVIRONMENT &&
+      positiveId(claim.realmId) && object(claim.expected) &&
+      claim.expected.customerId === claim.customerId && Array.isArray(claim.expected.lines),
+    "Check the original request in the company where it was submitted.",
+  );
+  const provider = await connect(context, org, claim.realmId);
+  const expected = claim.expected as ExpectedInvoice;
+  try {
+    const invoice = await provider.check(expected);
+    return await recordResult(store, expected, claim.fingerprint, claim.realmId, invoice);
+  } catch (error) {
+    return await unresolved(store, claim.fingerprint, checkFailure(error));
+  }
+}
+
+async function readiness(context: PaperworkContext, actor: string, org: string, teamId: string) {
+  // The service-only RPC verifies active owner/admin authority for this
+  // organization AND membership of the team in it before any provider lookup.
+  const { data, error } = await context.supabaseClient.rpc("paperwork_invoice", {
+    p_action: "readiness",
+    p_org: org,
+    p_id: teamId,
+    p_actor: actor,
+    p_data: {},
+  });
+  if (error || !object(data)) {
+    throw new PaperworkError(
+      "An owner or administrator must check a team in this organization.",
+      403,
+    );
+  }
+  try {
+    const provider = await connect(context, org);
+    return await provider.readiness(data.customerId, data.payer);
+  } catch {
+    return unavailableReadiness(
+      "Connect the correct QuickBooks company, then check this team again.",
+    );
+  }
+}
+
+async function prepare(
+  context: PaperworkContext,
+  store: Store,
+  org: string,
+  id: string,
+  revision: number,
+) {
+  try {
+    const { slip, customerId, payer } = await store("review", { revision });
+    ensure(
+      slip.revision === revision && (slip.state === "draft" || slip.state === "ready"),
+      "This paper changed. Refresh and review the current figures.",
+    );
+    ensure(
+      positiveId(customerId) && text(payer),
+      "The bookkeeper needs to link this team to a verified QuickBooks customer.",
+    );
+    const paper = readPaper(slip);
+    const provider = await connect(context, org);
+    const { review, claim } = await provider.prepare(org, slip, id, paper, customerId, payer);
+    if (slip.failure) await store("ready", { revision });
+    return { provider, review, claim };
+  } catch (error) {
+    const reason = error instanceof PaperworkError ? error : new PaperworkError(
+      "Your paper is saved. The bookkeeper needs to check the QuickBooks connection before billing.",
+      503,
+    );
+    // Only known, employee-safe text is retained, and the RPC rechecks the
+    // revision and permissions. A stale review cannot overwrite new work.
+    if (reason.status !== 403) {
+      await store("issue", { revision, reason: reason.message }).catch(() => undefined);
+    }
+    throw reason;
+  }
+}
+
 async function processPaper(context: QuickBooksHandlerContext, actor: string, body: unknown) {
-  if (
-    context.req.method !== "POST" || !object(body) || !uuid(body.organizationId) ||
-    !uuid(body.id) || !Number.isSafeInteger(body.revision)
-  ) {
+  if (context.req.method !== "POST" || !object(body) || !uuid(body.organizationId)) {
+    throw new PaperworkError("Choose an organization before checking QuickBooks.", 400);
+  }
+  if (body.action === "paperwork_setup_review" || body.action === "paperwork_setup_confirm") {
+    const org = body.organizationId;
+    return {
+      setup: await setupSandbox(
+        context,
+        actor,
+        org,
+        body,
+        async (realmId) => (await access(context, org, realmId)).accessToken,
+      ),
+    };
+  }
+  if (body.action === "paperwork_readiness") {
+    if (!uuid(body.teamId)) throw new PaperworkError("Choose the team to check.", 400);
+    return { readiness: await readiness(context, actor, body.organizationId, body.teamId) };
+  }
+  if (!uuid(body.id) || typeof body.revision !== "number" || !Number.isSafeInteger(body.revision)) {
     throw new PaperworkError("Open the saved paper to review this invoice.", 400);
   }
   const { organizationId: org, id, revision, action } = body;
+  if (action === "paperwork_check") {
+    return { slip: await checkOriginalPaper(context, actor, org, id) };
+  }
   const store = paperStore(context, actor, org, id);
-  if (action === "paperwork_check" || action === "paperwork_export") {
-    const { slip, claim } = await store("status");
-    if (slip.state === "posted") return { slip };
-    const inFlight = slip.state === "pending" || slip.state === "check";
-    if (action === "paperwork_check") {
-      if (!inFlight) return { slip };
-      // Only the immutable, service-written snapshot is used after a lost reply,
-      // even if item prices, sales tax or the team's billing account changed.
-      ensure(
-        object(claim) && digest(claim.fingerprint) && claim.environment === QBO_ENVIRONMENT &&
-          positiveId(claim.realmId) && object(claim.expected) &&
-          claim.expected.customerId === claim.customerId && Array.isArray(claim.expected.lines),
-        "Check the original request in the company where it was submitted.",
-      );
-      const provider = await connect(context, org, claim.realmId);
-      const expected = claim.expected as ExpectedInvoice;
-      try {
-        const invoice = await provider.check(expected);
-        return {
-          slip: await recordResult(store, expected, claim.fingerprint, claim.realmId, invoice),
-        };
-      } catch {
-        return { slip: await unresolved(store, claim.fingerprint) };
-      }
+  if (action === "paperwork_export") {
+    const { slip } = await store("status");
+    if (slip.state === "posted" || slip.state === "pending" || slip.state === "check") {
+      return { slip };
     }
-    if (inFlight) return { slip };
   }
   ensure(action === "paperwork_export" || action === "paperwork_review", "Review the paper first.");
-  const { slip, customerId, payer } = await store("review", { revision });
-  ensure(
-    slip.revision === revision && (slip.state === "draft" || slip.state === "ready"),
-    "This paper changed. Refresh and review the current figures.",
-  );
-  ensure(
-    positiveId(customerId) && text(payer),
-    "Link the team to a verified QuickBooks customer first.",
-  );
-  const paper = readPaper(slip);
-  const provider = await connect(context, org);
-  const { review, claim } = await provider.prepare(org, slip, id, paper, customerId, payer);
+  const { provider, review, claim } = await prepare(context, store, org, id, revision);
   if (action === "paperwork_review") return { review };
 
   const { expected, fingerprint, realmId } = claim;
@@ -208,7 +328,8 @@ async function processPaper(context: QuickBooksHandlerContext, actor: string, bo
   ensure(
     dispatch.slip.state === "pending" && object(dispatch.claim) &&
       dispatch.claim.fingerprint === fingerprint && dispatch.claim.realmId === realmId &&
-      dispatch.claim.customerId === customerId && dispatch.claim.environment === QBO_ENVIRONMENT,
+      dispatch.claim.customerId === claim.customerId &&
+      dispatch.claim.environment === QBO_ENVIRONMENT,
     "The original invoice request needs to be checked.",
   );
   try {
@@ -216,10 +337,10 @@ async function processPaper(context: QuickBooksHandlerContext, actor: string, bo
     return { slip: await recordResult(store, expected, fingerprint, realmId, invoice) };
   } catch (error) {
     if (error instanceof DefinitiveRejection) {
-      await store("rejected", { fingerprint });
+      await store("rejected", { fingerprint, reason: error.message });
       throw error;
     }
-    return { slip: await unresolved(store, fingerprint) };
+    return { slip: await unresolved(store, fingerprint, checkFailure(error)) };
   }
 }
 

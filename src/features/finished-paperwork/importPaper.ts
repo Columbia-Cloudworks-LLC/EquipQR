@@ -1,5 +1,7 @@
 import Papa from 'papaparse';
 import type { Desk, Paper } from './contract';
+import { draftProposal } from './proposal';
+import { approvedTeams } from './matching';
 
 type Row = Record<string, string>;
 const columns = [
@@ -43,6 +45,59 @@ function serviceDay(raw: string) {
   return formatDay(us[3].length === 2 ? 2000 + Number(us[3]) : Number(us[3]), +us[1], +us[2]);
 }
 
+export function sourceFromNotes(paper: Paper): Row {
+  if (paper.source) return paper.source;
+  // Older imports retained the original columns under these headings in notes.
+  const row: Row = {};
+  let field = '';
+  for (const part of paper.notes.split('\n')) {
+    const index = fields.findIndex((f) => part.startsWith(f + ' · '));
+    if (index >= 0) {
+      field = columns[index];
+      row[field] = part.slice(fields[index].length + 3);
+    } else if (field) row[field] += '\n' + part;
+  }
+  return row;
+}
+
+export function proposeFromNotes(paper: Paper) {
+  if (paper.source && paper.lines.length) return;
+  const source = sourceFromNotes(paper);
+  if (!source.parts_and_inventory_notes && !source.labor_and_billing_notes) return;
+  const proposed = draftProposal(paper, source);
+  if (!proposed.lines.length) return;
+  if (!paper.lines.length) return proposed;
+  // A clerk may already have entered time, a supplier lot or some of the parts.
+  // Keep every existing line and ID. Compare each only once, and let the clerk
+  // review the additions independently of the retained prices and visit.
+  const remaining = [...proposed.lines];
+  const saved = paper.lines.map((line) => {
+    const index = remaining.findIndex(
+      (candidate) =>
+        candidate.kind === line.kind &&
+        candidate.usage === line.usage &&
+        candidate.quantity === line.quantity &&
+        ((candidate.evidence && candidate.evidence === line.evidence) ||
+          candidate.description.trim().toLowerCase() === line.description.trim().toLowerCase() ||
+          ['labor', 'travel', 'mileage'].includes(line.kind) ||
+          (line.usage === 'outside' &&
+            line.costCents != null &&
+            line.costCents === candidate.costCents &&
+            line.unit === candidate.unit &&
+            line.markupBps === candidate.markupBps)),
+    );
+    if (index < 0) return line;
+    const [match] = remaining.splice(index, 1);
+    return {
+      ...line,
+      evidence: line.evidence ?? match.evidence,
+      includedPieces: line.includedPieces ?? match.includedPieces,
+    };
+  });
+  if (!remaining.length) return;
+  return { ...proposed, lines: [...saved, ...remaining] };
+}
+
 function readPaper(row: Row): Paper {
   const value = (key: string) => row[key]?.trim() ?? '';
   const status = value('invoice_status_note');
@@ -61,7 +116,7 @@ function readPaper(row: Row): Paper {
     holds.push('Parts or stock');
   }
   if (/core credit/i.test(status)) holds.push('Price or approval');
-  return {
+  const paper: Paper = {
     reference: value('ticket_ref'),
     customer: value('customer_as_written'),
     author: value('tech_author'),
@@ -77,6 +132,7 @@ function readPaper(row: Row): Paper {
     holds,
     lines: [],
   };
+  return { ...paper, ...draftProposal(paper, row) };
 }
 
 export interface DraftRow {
@@ -85,7 +141,12 @@ export interface DraftRow {
   duplicate: boolean;
 }
 
-export function parsePapers(csv: string, existing: string[], teams?: Desk['teams']): DraftRow[] {
+export function parsePapers(
+  csv: string,
+  existing: string[],
+  teams?: Desk['teams'],
+  aliases?: Desk['settings']['aliases'],
+): DraftRow[] {
   if (csv.length > 2_000_000) throw new Error('Choose a CSV smaller than 2 MB.');
   const parsed = Papa.parse<Row>(csv, {
     header: true,
@@ -103,16 +164,12 @@ export function parsePapers(csv: string, existing: string[], teams?: Desk['teams
   if (unsupported.length) throw new Error('Unrecognized columns — ' + unsupported.join(', '));
   if (!parsed.data.length || parsed.data.length > 100) throw new Error('Choose between 1 and 100 paper records.');
   const keys = new Set(existing.map((ref) => ref.trim().toLowerCase()));
-  const normalize = (s?: string) => s?.trim().toLowerCase();
   return parsed.data.map((row, i) => {
     const paper = readPaper(row);
     if (!paper.reference) throw new Error('Enter a paper reference on row ' + (i + 2) + '.');
     if (teams && paper.disposition === 'invoice') {
-      const written = normalize(paper.customer);
-      const matches = teams.filter(
-        (t) => t.payer && written && [t.payer, t.name, t.customerName].some((name) => normalize(name) === written),
-      );
-      if (matches.length !== 1) paper.holds.push('Customer or payer');
+      const matches = approvedTeams(teams, paper.customer, aliases);
+      if (matches.length !== 1 || !matches[0].payer) paper.holds.push('Customer or payer');
     }
     const key = paper.reference.toLowerCase();
     const duplicate = keys.has(key);

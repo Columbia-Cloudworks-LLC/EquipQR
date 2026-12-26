@@ -5,10 +5,15 @@ import { Textarea } from '@/components/ui/textarea';
 import type { Desk, Paper, Slip } from './contract';
 import { Choice, Field, Heading } from './Fields';
 import { findMatches } from './model';
+import { approvedTeams, machineConflicts } from './matching';
+import { Visits } from './Visits';
+import { sourceFromNotes } from './importPaper';
 
 type IntakeProps = { desk: Desk; paper: Paper; patch: (fields: Partial<Paper>) => void; frozen: boolean };
 
 export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & { duplicate?: Slip }) {
+  const source = sourceFromNotes(paper);
+  const estimate = /(?:~|approx(?:imately)?\.?|about)\s*(\d+(?:\.\d+)?)/i.exec(source.hour_meter ?? '')?.[1];
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <Heading step="1">Copy the paper</Heading>
@@ -23,11 +28,20 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
         />
         <Field
           title="Service date"
+          hint={
+            source.service_date
+              ? 'On paper · ' +
+                source.service_date +
+                (paper.serviceDate ? '' : ' · Confirm the year from dispatch.')
+              : undefined
+          }
           type="date"
           max={new Date().toISOString().slice(0, 10)}
           value={paper.serviceDate}
           disabled={frozen}
-          onChange={(e) => patch({ serviceDate: e.target.value })}
+          onChange={(e) =>
+            patch({ serviceDate: e.target.value, workOrderId: undefined, newVisitReason: undefined })
+          }
         />
         {duplicate && (
           <p className="text-sm text-destructive sm:col-span-2" role="alert">
@@ -37,14 +51,27 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
         <Field
           title="Customer as written"
           value={paper.customer}
-          onChange={(e) => patch({ customer: e.target.value })}
+          onChange={(e) =>
+            patch({
+              customer: e.target.value,
+              ...(!frozen && paper.teamId
+                ? {
+                    teamId: undefined,
+                    workOrderId: undefined,
+                    equipmentId: undefined,
+                    matchEvidence: undefined,
+                    newVisitReason: undefined,
+                  }
+                : {}),
+            })
+          }
         />
         <Field title="Written by" value={paper.author} onChange={(e) => patch({ author: e.target.value })} />
         <Field
           title="Machine as written"
           value={paper.equipment}
           disabled={frozen}
-          onChange={(e) => patch({ equipment: e.target.value })}
+          onChange={(e) => patch({ equipment: e.target.value, matchEvidence: undefined })}
         />
         <Field
           title="Serial, PIN or unit as written"
@@ -53,6 +80,8 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
           onChange={(e) =>
             patch({
               serial: e.target.value,
+              matchEvidence: undefined,
+              newVisitReason: undefined,
               equipmentId: undefined,
               workOrderId: undefined,
               newEquipment: undefined,
@@ -90,6 +119,7 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
         </Choice>
         <Field
           title="Meter at service"
+          hint={source.hour_meter && 'On paper · ' + source.hour_meter}
           type="number"
           min={0}
           step="any"
@@ -99,6 +129,15 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
           value={paper.meter ?? ''}
           onChange={(e) => patch({ meter: e.target.value ? Number(e.target.value) : undefined })}
         >
+          {!frozen && estimate && paper.meter == null && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => patch({ meter: Number(estimate), approximate: true })}
+            >
+              Use about {estimate}
+            </Button>
+          )}
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -155,8 +194,16 @@ export function Match(props: IntakeProps) {
   const matches = findMatches(desk, paper, term);
   const serialMismatch =
     selected && paper.serial && selected.serial?.trim().toLowerCase() !== paper.serial.trim().toLowerCase();
-  const jobs = (desk.jobs ?? []).filter((j) => j.equipmentId === selected?.id);
-  const clear = { equipmentId: undefined, workOrderId: undefined, newEquipment: undefined };
+  const approved = approvedTeams(desk.teams, paper.customer, desk.settings.aliases);
+  const customers = new Set(approved.map((t) => t.id));
+  const evidenceRequired = selected && machineConflicts(paper, selected);
+  const clear = {
+    equipmentId: undefined,
+    workOrderId: undefined,
+    newEquipment: undefined,
+    matchEvidence: undefined,
+    newVisitReason: undefined,
+  };
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <Heading step="2">Match the customer and machine</Heading>
@@ -178,11 +225,37 @@ export function Match(props: IntakeProps) {
       >
         <option value="">Choose a team and billing customer</option>
         {desk.teams.map((t) => (
-          <option key={t.id} value={t.id}>
+          <option
+            key={t.id}
+            value={t.id}
+            disabled={
+              paper.disposition === 'invoice' &&
+              !!paper.customer.trim() &&
+              !!t.payer &&
+              !customers.has(t.id) &&
+              !desk.settings.confirmations?.some((c) => c.reference === paper.reference)
+            }
+          >
             {t.name} · {t.payer ? 'Bill to ' + t.payer : 'No payer linked'}
           </option>
         ))}
       </Choice>
+      {!frozen && !team && approved.length === 1 && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-auto whitespace-normal"
+          onClick={() => patch({ ...clear, teamId: approved[0].id })}
+        >
+          Use verified match · {approved[0].payer || approved[0].name}
+        </Button>
+      )}
+      {!!paper.customer.trim() && paper.disposition === 'invoice' && approved.length !== 1 && (
+        <p className="text-sm">
+          No unique approved name for “{paper.customer}”. Keep the original name and set aside for the shop owner
+          to verify the payer.
+        </p>
+      )}
       {team && selected && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/40 bg-success/5 p-3 text-sm">
@@ -209,26 +282,15 @@ export function Match(props: IntakeProps) {
               </Button>
             )}
           </div>
-          {!!jobs.length && !frozen && (
-            <Choice
-              title="Service record"
-              value={paper.workOrderId ?? ''}
-              onChange={(e) =>
-                patch({
-                  workOrderId: e.target.value || undefined,
-                  lines: paper.lines.map((l) => (l.usage === 'prior' ? { ...l, priorId: undefined } : l)),
-                })
-              }
-              hint="Choose a completed visit only if it matches this paper."
-            >
-              <option value="">Record this as a new visit</option>
-              {jobs.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.serviceDate} · {j.title}
-                </option>
-              ))}
-            </Choice>
+          {!frozen && evidenceRequired && (
+            <Field
+              title="Machine match evidence"
+              value={paper.matchEvidence ?? ''}
+              hint="The identifiers or model differ. Record the dispatch record or verified serial that confirms this machine."
+              onChange={(e) => patch({ matchEvidence: e.target.value })}
+            />
           )}
+          {!frozen && <Visits key={selected.id + paper.serviceDate} desk={desk} paper={paper} patch={patch} />}
         </>
       )}
       {team &&
@@ -252,7 +314,7 @@ export function Match(props: IntakeProps) {
             )}
             <div className="max-h-64 overflow-y-auto rounded-lg border">
               {matches.length ? (
-                matches.slice(0, 50).map(({ asset, exact, partial }) => (
+                matches.slice(0, 50).map(({ asset, exact, partial, unitMatch }) => (
                   <button
                     key={asset.id}
                     type="button"
@@ -268,9 +330,11 @@ export function Match(props: IntakeProps) {
                       <span className={exact ? 'font-medium' : 'text-muted-foreground'}>
                         {exact
                           ? 'Exact serial'
-                          : partial
-                            ? 'Serial contains this text. Verify the unit.'
-                            : 'Check the machine and serial.'}
+                          : unitMatch
+                            ? 'Matching unit number. Check the model and serial.'
+                            : partial
+                              ? 'Serial contains this text. Verify the unit.'
+                              : 'Check the machine and serial.'}
                       </span>
                     </span>
                     <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium">

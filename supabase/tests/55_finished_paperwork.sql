@@ -91,7 +91,7 @@ select is(public.paperwork_invoice('review',:'org',('55000000-aaaa-4500-b000-000
     '{"revision":1}') ->>'customerId','101','verified name '||n) from generate_series(1,3) n;
 select throws_ok(format('select public.paperwork_invoice(''review'',%L,%L,%L,''{"revision":1}'')',
   :'org','55000000-aaaa-4500-b000-000000000004',:'clerk'),'P0001',
-  'The customer on the paper does not match. Check the team or document why this payer is correct.',
+  'The customer on the paper does not match. Verify the team or request owner confirmation for this payer.',
   'unexplained customer mismatch');
 set local role authenticated;
 select is(public.finished_paperwork(:'org','save',jsonb_build_object(
@@ -99,6 +99,15 @@ select is(public.finished_paperwork(:'org','save',jsonb_build_object(
     'paper',(:'doc'::jsonb->'paper')||jsonb_build_object('reference','PAYER-4','holds','[]'::jsonb,
       'customer','Different customer','reviewNote','Signed PO identifies the parent company as payer'))) ->>'revision','2',
     'recorded payer evidence');
+set local role service_role;
+select throws_ok(format('select public.paperwork_invoice(''review'',%L,%L,%L,''{"revision":2}'')',
+  :'org','55000000-aaaa-4500-b000-000000000004',:'clerk'),'P0001',null,'clerk note cannot approve a different payer');
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select is(public.finished_paperwork(:'org','configure',jsonb_set(:'settings','{settings,confirmations}',
+  '[{"reference":"PAYER-4","note":"Verified parent payer on signed PO"}]'))#>>'{confirmations,0,reference}',
+  'PAYER-4','owner confirms this particular payer and ticket');
+set local request.jwt.claim.sub=:'clerk';
 set local role service_role;
 select is(public.paperwork_invoice('review',:'org','55000000-aaaa-4500-b000-000000000004',:'clerk',
   '{"revision":2}') ->>'customerId','101','documented mismatch may proceed');
@@ -165,7 +174,8 @@ set local role authenticated;
 select throws_ok(format('select public.finished_paperwork(%L,''save'',%L)',:'org',
   jsonb_set(:'doc','{paper,lines,0,description}','{}')),'P0001',null,'reject incompatible JSON');
 select jsonb_build_object('id',:'second','revision',0,'paper',
-  ((:'resolved'::jsonb->'paper')-'newEquipment')||jsonb_build_object('reference','WO-502','equipmentId',:'machine')) as second_doc \gset
+  ((:'resolved'::jsonb->'paper')-'newEquipment')||jsonb_build_object('reference','WO-502','equipmentId',:'machine',
+    'newVisitReason','A separate visit after the morning job')) as second_doc \gset
 select is(public.finished_paperwork(:'org','save',
   jsonb_set(:'second_doc','{paper,lines,0,priceCents}','1'))->>'revision','1','incomplete draft is recoverable');
 select throws_ok(format('select public.finished_paperwork(%L,''save'',%L)',:'org',:'second_doc'),'P0001',null,'stale edit is refused');

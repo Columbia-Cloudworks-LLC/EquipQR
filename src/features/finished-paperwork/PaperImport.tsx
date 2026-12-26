@@ -42,6 +42,7 @@ export function PaperImport({ org, desk, onSaved }: { org: string; desk: Desk; o
             csv,
             desk.slips.map((s) => s.paper.reference),
             desk.teams,
+            desk.settings.aliases,
           ),
         );
     } catch (cause) {
@@ -95,7 +96,7 @@ export function PaperImport({ org, desk, onSaved }: { org: string; desk: Desk; o
           Import CSV
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent data-clarity-mask="true" className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Import finished paperwork</DialogTitle>
           <DialogDescription>
@@ -137,6 +138,23 @@ export function PaperImport({ org, desk, onSaved }: { org: string; desk: Desk; o
                 <li key={id} className="p-2">
                   <strong>{paper.reference}</strong> · {paper.customer || 'Customer unknown'} ·{' '}
                   {paper.serviceDate || 'Check date'}
+                  {!duplicate && !!paper.lines.length && (
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer font-medium">
+                        {paper.lines.length} proposed lines · review source
+                      </summary>
+                      <ul className="divide-y">
+                        {paper.lines.map((line) => (
+                          <li className="py-1" key={line.id}>
+                            <strong>
+                              {line.quantity || '?'} {line.unit} · {line.description}
+                            </strong>
+                            <p className="break-words text-muted-foreground">{line.evidence}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   <span className="block text-xs text-muted-foreground">
                     {duplicate ? 'Skip duplicate' : paper.holds.join(' · ') || 'Draft for review'}
                   </span>

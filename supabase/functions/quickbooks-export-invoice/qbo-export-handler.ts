@@ -59,7 +59,8 @@ export async function handleQuickBooksExportInvoice(
     let body: {
       work_order_id?: string;
       review_work_order_id?: string;
-      action?: "review" | "export" | "paperwork_review" | "paperwork_export" | "paperwork_check";
+      action?: "review" | "export" | "paperwork_review" | "paperwork_export" | "paperwork_check" | "paperwork_readiness"
+        | "paperwork_setup_review" | "paperwork_setup_confirm";
       confirmation?: InvoiceConfirmation;
     };
     try {
@@ -70,7 +71,10 @@ export async function handleQuickBooksExportInvoice(
     if (
       body?.action === "paperwork_review" ||
       body?.action === "paperwork_export" ||
-      body?.action === "paperwork_check"
+      body?.action === "paperwork_check" ||
+      body?.action === "paperwork_readiness" ||
+      body?.action === "paperwork_setup_review" ||
+      body?.action === "paperwork_setup_confirm"
     ) {
       return await handlePaperwork(context, user.id, body);
     }

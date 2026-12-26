@@ -45,7 +45,12 @@ export function Breakdown({ slip, desk, stockOnly }: SummaryProps) {
               Invoice {p.invoiceDate} · Due {p.dueDate}
             </p>
             {p.approvedCents != null && <p>Approved before tax · {money(p.approvedCents)}</p>}
-            {p.ceilingCents != null && <p>Limit including tax · {money(p.ceilingCents)}</p>}
+            {p.ceilingCents != null && (
+              <p>
+                {p.ceilingIncludesTax === false ? 'Limit before tax' : 'Limit including tax'} ·{' '}
+                {money(p.ceilingCents)}
+              </p>
+            )}
           </>
         )}
         {p.reviewNote && <p className="break-words">Approval or review evidence · {p.reviewNote}</p>}
@@ -74,8 +79,12 @@ export function Breakdown({ slip, desk, stockOnly }: SummaryProps) {
                           money(l.priceCents) +
                           (isTime(l.kind) ? '/hour' : '/unit') +
                           (l.priceSource === 'shop' ? ' · Shop rate' : ' · Paper price')}
-                  {l.usage === 'prior' && ' · Already taken'}
+                  {l.usage === 'prior' && ' · Already taken · ' + l.source + ' · ' + l.priorId?.slice(0, 8)}
+                  {l.usage === 'outside' && ' · ' + (l.source || 'Outside purchase')}
+                  {l.percentBps != null && ' · ' + l.percentBps / 100 + '% of ' + l.base}
+                  {l.kind === 'credit' && ' · ' + l.evidence}
                 </p>
+                {l.includedPieces && <p className="text-xs">Included · {l.includedPieces}</p>}
               </div>
               <strong className="tabular-nums">{money(invoice ? lineCents(l) : 0)}</strong>
             </div>
@@ -147,7 +156,12 @@ export function Review({ slip, desk, stockOnly, invoice: review, busy, close, co
               QuickBooks · {review.company} · <strong>{review.environment}</strong>
             </p>
             <p>Company ID {review.realmId}</p>
-            <p>Tax status · {review.taxStatus} · QuickBooks calculates tax.</p>
+            <p>
+              Tax status · {review.taxStatus} ·{' '}
+              {review.taxCents != null ? 'Tax ' + money(review.taxCents) : 'QuickBooks calculates tax.'}
+            </p>
+            {review.totalCents != null && <p>Expected total · {money(review.totalCents)}</p>}
+            {!!slip.moves?.length && <strong>Billing only. Recorded stock stays unchanged.</strong>}
           </div>
         )}
         <Breakdown slip={slip} desk={desk} stockOnly={stockOnly} />

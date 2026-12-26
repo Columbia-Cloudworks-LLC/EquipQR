@@ -13,7 +13,8 @@ import type { Desk, Slip } from './contract';
 import { Editor } from './Editor';
 import { Setup } from './Setup';
 import { PaperImport } from './PaperImport';
-import { newSlip, normalize, money, reviewerName, states } from './model';
+import { StackActions } from './StackActions';
+import { newSlip, normalize, money, invoiceStatus, reviewerName, states, readiness, summarize } from './model';
 
 type Destination = 'new' | 'stack' | Slip;
 // Keep the current queue while opening paperwork. Search text stays out of URLs and storage.
@@ -33,9 +34,16 @@ function Stack({
   filters: ReturnType<typeof useStackFilters>;
 }) {
   const { search, setSearch, group, setGroup } = filters;
+  const ready = desk.slips.filter(
+    (s) => (s.state === 'draft' || s.state === 'ready') && !readiness(s, desk).length,
+  );
   const groups = {
     All: desk.slips,
     Drafts: desk.slips.filter((s) => s.state === 'draft' || s.state === 'ready'),
+    'Ready to review': ready,
+    'Stock recorded': desk.slips.filter(
+      (s) => s.moves?.length && !['posted', 'internal', 'billed'].includes(s.state),
+    ),
     Held: desk.slips.filter((s) => s.state === 'held'),
     Checking: desk.slips.filter((s) => s.state === 'check' || s.state === 'pending'),
     Finished: desk.slips.filter((s) => ['billed', 'internal', 'posted'].includes(s.state)),
@@ -51,6 +59,8 @@ function Stack({
         s.paper.author,
         s.paper.related,
         s.paper.notes,
+        s.failure,
+        ...Object.values(s.paper.holdDetails ?? {}),
         s.invoice?.number,
         ...s.paper.holds,
       ].join(' '),
@@ -125,7 +135,16 @@ function Stack({
                   </span>
                 </span>
                 <span className="min-w-0">
-                  <strong>{states[s.state]}</strong>
+                  <strong>{ready.includes(s) ? 'Ready to review' : states[s.state]}</strong>
+                  {s.failure && <span className="block text-destructive">{s.failure}</span>}
+                  {p.holds.map(
+                    (h) =>
+                      p.holdDetails?.[h] && (
+                        <span key={h} className="block">
+                          {p.holdDetails[h]}
+                        </span>
+                      ),
+                  )}
                   {p.holds.length > 0 && (
                     <span className="block">
                       {p.holds.join(' · ')} · {reviewerName(desk, s)}
@@ -137,11 +156,30 @@ function Stack({
                     </span>
                   )}
                 </span>
-                <span>
+                <span className="min-w-0">
+                  {!!s.moves?.length && (
+                    <strong className="block">
+                      {s.moves
+                        .map((m) => {
+                          const l = p.lines.find((l) => l.id === m.lineId);
+                          return l && l.quantity + ' ' + l.unit;
+                        })
+                        .filter(Boolean)
+                        .join(', ')}{' '}
+                      recorded
+                    </strong>
+                  )}
+                  {!s.invoice && p.disposition === 'invoice' && p.lines.length > 0 && (
+                    <span className="block">
+                      {summarize(p).missing
+                        ? 'Missing prices'
+                        : money(summarize(p).cents) + ' before tax · waiting'}
+                    </span>
+                  )}
                   {s.moves?.length || 0} stock {s.moves?.length === 1 ? 'movement' : 'movements'}
                   {!!s.corrections?.length && <span className="block">{s.corrections.length} corrections</span>}
                   <span className="block text-muted-foreground">
-                    {s.invoice ? 'Created unsent' : 'No email sent'}
+                    {s.invoice ? invoiceStatus(s.invoice) : 'No email sent'}
                   </span>
                 </span>
               </button>
@@ -285,7 +323,15 @@ function Workspace({ org, user }: { org: string; user: string }) {
         ) : current ? (
           <Editor key={current.id} initial={current} {...{ org, desk, onSaved, refresh }} navigate={open} />
         ) : (
-          <Stack desk={desk} open={open} filters={filters} />
+          <div className="space-y-4">
+            <StackActions
+              org={org}
+              desk={desk}
+              update={(d) => client.setQueryData(queryKey, d)}
+              refresh={refresh}
+            />
+            <Stack desk={desk} open={open} filters={filters} />
+          </div>
         )}
       </div>
     </Page>

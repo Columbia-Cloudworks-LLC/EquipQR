@@ -1,6 +1,8 @@
 import { formatWorkOrderCostCurrency } from '@/features/work-orders/utils/workOrderCostFormatters';
 import { lineCents, type Desk, type Paper, type PaperLine, type ChargeKind, type Slip } from './contract';
 
+import { approvedTeams, sameVisits, machineConflicts, unitNumber } from './matching';
+
 export const money = formatWorkOrderCostCurrency;
 export const kinds: Record<ChargeKind, string> = {
   labor: 'Labor',
@@ -9,6 +11,7 @@ export const kinds: Record<ChargeKind, string> = {
   part: 'Part',
   supply: 'Supplies',
   fee: 'Fee',
+  credit: 'Core credit',
 };
 export const reasons = [
   'Customer or payer',
@@ -20,6 +23,10 @@ export const reasons = [
   'Tax exemption',
   'Signed document',
   'Possible duplicate',
+  'Vendor amount',
+  'Percentage base',
+  'Core return',
+  'Accounting setup',
   'Other',
 ];
 export const states: Record<Slip['state'], string> = {
@@ -74,6 +81,7 @@ export function reviewerName(desk: Desk, slip: Slip) {
 
 export function findMatches(desk: Desk, paper: Paper, term: string) {
   const query = normalize(term);
+  const unit = unitNumber(term);
   const serial = normalize(paper.serial);
   const result = desk.equipment
     .filter((e) => e.teamId === paper.teamId)
@@ -82,10 +90,19 @@ export function findMatches(desk: Desk, paper: Paper, term: string) {
       const name = normalize(asset.name);
       const fields = [name, asset.model, asset.manufacturer, sn];
       const exact = !!serial && serial === sn;
+      const unitMatch = !!unit && unitNumber(name) === unit;
       const partial = !!serial && !exact && sn.includes(serial);
-      return { asset, exact, partial, show: fields.some((s) => normalize(s || '').includes(query)) };
+      return {
+        asset,
+        exact,
+        partial,
+        unitMatch,
+        show: unitMatch || fields.some((s) => normalize(s || '').includes(query)),
+      };
     });
-  return result.filter((r) => r.show).sort((a, b) => Number(b.exact) - Number(a.exact));
+  return result
+    .filter((r) => r.show)
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || Number(b.unitMatch) - Number(a.unitMatch));
 }
 
 export function shopPrice(line: PaperLine, desk: Desk) {
@@ -151,6 +168,22 @@ export function movements(slip: Slip, desk: Desk) {
     });
 }
 
+export function percentageAmount(paper: Paper, line: PaperLine) {
+  if (!line.base || !line.percentBps) return null;
+  const baseLines = paper.lines.filter(
+    (l) =>
+      !l.percentBps &&
+      !l.waived &&
+      l.usage !== 'restock' &&
+      (line.base === 'subtotal' ||
+        (line.base === 'labor' && l.kind === 'labor') ||
+        (line.base === 'materials' && (l.kind === 'part' || l.kind === 'supply'))),
+  );
+  if (!baseLines.length || baseLines.some(hasUnknownPrice)) return null;
+  const cents = baseLines.reduce((n, l) => n + lineCents(l), 0);
+  return { cents, priceCents: Math.round((cents * line.percentBps) / 10000) };
+}
+
 export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   const p = slip.paper;
   const errors: string[] = [];
@@ -170,6 +203,34 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
     )
   ) {
     errors.push('Check the completed visit against this machine and date.');
+  }
+  const candidates = sameVisits(desk, p);
+  if (!slip.workOrderId && equipment && !p.workOrderId && candidates.length && !p.newVisitReason?.trim()) {
+    errors.push(
+      'Compare this visit with the existing record. Link the visit or explain why this one is different.',
+    );
+  }
+  if (
+    !slip.workOrderId &&
+    p.workOrderId &&
+    desk.jobs?.some(
+      (j) =>
+        j.id === p.workOrderId &&
+        (j.billed || (j.reserved && normalize(j.reference ?? '') !== normalize(p.reference))),
+    )
+  ) {
+    errors.push('This visit is already billed or reserved. Check the original visit.');
+  }
+  if (!slip.workOrderId && equipment && machineConflicts(p, equipment) && !p.matchEvidence?.trim()) {
+    errors.push('Record how you verified the machine against the different identifier or model.');
+  }
+  if (p.lines.some((l) => l.needsReview && (!stockOnly || l.usage === 'stock' || l.usage === 'prior'))) {
+    errors.push('Check each suggestion against its source and confirm the correct lines.');
+  }
+  if (p.lines.some((l) => l.priorRequired && (l.usage !== 'prior' || !l.priorId))) {
+    errors.push(
+      'The paper reports a previous withdrawal. Match the original movement before recording any stock.',
+    );
   }
   if ((!stockOnly && p.disposition === 'invoice' && !p.customer.trim()) || !team)
     errors.push('Copy the customer and select their team.');
@@ -207,6 +268,7 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
     moves.some(
       (m) =>
         !m.item ||
+        !m.item.location.trim() ||
         !m.qty ||
         m.qty > 2147483647 ||
         !m.line.description.trim() ||
@@ -218,6 +280,24 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   }
   if (moves.some((m) => m.after != null && m.after < 0))
     errors.push('There is not enough stock at this location.');
+  if (
+    moves.some((m) =>
+      desk.priorIssues?.some(
+        (i) => i.workOrderId === p.workOrderId && i.eligible !== false && p.workOrderId && i.itemId === m.item?.id,
+      ),
+    )
+  ) {
+    errors.push('This visit already used this item. Match its previous issue instead of taking it again.');
+  }
+  if (
+    p.lines.some(
+      (l) =>
+        l.usage === 'prior' &&
+        desk.priorIssues?.some((m) => m.id === l.priorId && m.sourceVerified === false) &&
+        !l.evidence?.split('Bin proof · ')[1]?.trim(),
+    )
+  )
+    errors.push('Record proof of the original issue location.');
   if (stockOnly) return errors;
   if (p.holds.length) errors.push('Resolve the holds or set this slip aside.');
   if (
@@ -243,6 +323,7 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
         !desk.priorIssues?.some(
           (m) =>
             m.id === l.priorId &&
+            m.eligible !== false &&
             m.itemId === l.itemId &&
             m.workOrderId === p.workOrderId &&
             m.quantity === l.stockQuantity &&
@@ -258,17 +339,46 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   if (p.disposition !== 'invoice') return errors;
   if (!desk.admin && !desk.grant?.invoice) errors.push('Invoice permission is required.');
   if (team && !team.payer) errors.push('This team needs a verified QuickBooks customer.');
+  if (team?.payer && p.customer.trim()) {
+    const allowed = approvedTeams(desk.teams, p.customer, desk.settings.aliases);
+    if (
+      (allowed.length !== 1 || allowed[0].id !== p.teamId) &&
+      !desk.settings.confirmations?.some((c) => c.reference === p.reference && c.note.trim())
+    )
+      errors.push('The billing customer needs an approved name or alias. Set this aside for the shop owner.');
+  }
   if (
-    team?.payer &&
-    p.customer.trim() &&
-    ![team.name, team.payer, team.customerName].some(
-      (name) => name && normalize(name) === normalize(p.customer),
-    ) &&
-    !p.reviewNote?.trim()
+    p.lines.some(
+      (l) =>
+        l.percentBps != null &&
+        (l.percentBps <= 0 ||
+          l.percentBps > 10000 ||
+          !l.evidence?.trim() ||
+          l.quantity !== 1 ||
+          !l.base ||
+          l.priceCents == null ||
+          percentageAmount(p, l)?.priceCents !== l.priceCents),
+    )
   ) {
-    errors.push(
-      'The name on the paper differs from the billing customer. Record how you verified the match or set it aside.',
-    );
+    errors.push('Choose a percentage base and check the calculated charge.');
+  }
+  if (
+    p.lines.some(
+      (l) =>
+        l.kind === 'credit' &&
+        (!l.evidence?.trim() ||
+          l.quantity !== 1 ||
+          l.waived ||
+          l.markupBps != null ||
+          l.usage !== 'none' ||
+          l.priceSource !== 'paper'),
+    )
+  ) {
+    errors.push('Document the returned core and enter a single positive credit amount.');
+  }
+  const credits = p.lines.filter((l) => l.kind === 'credit').reduce((n, l) => n + (l.priceCents ?? 0), 0);
+  if (credits > p.lines.filter((l) => l.kind === 'part').reduce((n, l) => n + lineCents(l), 0)) {
+    errors.push('The credit needs a matching part charge on this invoice.');
   }
   if (!p.invoiceDate || !p.dueDate || p.dueDate < p.invoiceDate) errors.push('Check the invoice and due dates.');
   if (
@@ -287,7 +397,7 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
         l.usage !== 'restock' &&
         !l.waived &&
         l.priceCents != null &&
-        (lineCents(l) < 1 || l.priceCents > 999999999),
+        ((l.kind === 'credit' ? l.priceCents : lineCents(l)) < 1 || l.priceCents > 999999999),
     )
   ) {
     errors.push('Use a positive sale price. Choose Waived for a free line.');
@@ -299,8 +409,17 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   ) {
     errors.push('Check the supplier cost and markup.');
   }
-  if (!totals.cents) errors.push('Add a priced line or choose internal work.');
+  if (totals.cents <= 0) errors.push('Add a priced line or choose internal work.');
   if (totals.difference) errors.push('Match the approved pre-tax subtotal.');
   if (p.ceilingCents != null && totals.cents > p.ceilingCents) errors.push('This exceeds the approval limit.');
   return errors;
+}
+
+export function invoiceStatus(inv: NonNullable<Slip['invoice']>) {
+  const state = inv.status?.replaceAll('_', ' ').trim();
+  if (state?.toLowerCase() === 'voided') return 'Voided';
+  if (inv.paidAt || state?.toLowerCase() === 'paid') return 'Paid';
+  if (inv.sentAt && (!state || /unsent|draft/i.test(state))) return 'Sent';
+  if (state) return state.charAt(0).toUpperCase() + state.slice(1);
+  return inv.balanceCents != null && inv.balanceCents < inv.totalCents ? 'Payment recorded' : 'Created unsent';
 }

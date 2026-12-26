@@ -1,3 +1,5 @@
+import { formatInTimeZone } from 'date-fns-tz';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,6 +12,7 @@ import {
   type Slip,
   type Use,
 } from './contract';
+import { LineEvidence, PercentFields, Suggestions } from './Suggestions';
 import { StockHistory } from './StockHistory';
 import { Choice, Field, Heading, MoneyField } from './Fields';
 import { addLine, counted, hasUnknownPrice, isTime, kinds, money, normalize, shopPrice, summarize } from './model';
@@ -40,6 +43,10 @@ function StockFields({ row, desk, paper, locked, change }: RowProps) {
   const options = item && !matches.includes(item) ? [item, ...matches] : matches;
   const rules = desk.settings.units.filter((u) => u.itemId === item?.id);
   const unit = rules.find((u) => u.unit === row.unit);
+  const history =
+    desk.priorIssues?.filter(
+      (m) => m.itemId === row.itemId && m.workOrderId === paper.workOrderId && !!paper.workOrderId,
+    ) ?? [];
   function pick(itemId: string, unitName?: string) {
     const selected = desk.items.find((i) => i.id === itemId);
     const allowed = desk.settings.units.filter((r) => r.itemId === itemId);
@@ -103,6 +110,10 @@ function StockFields({ row, desk, paper, locked, change }: RowProps) {
             <p>
               {item.available} {unit.countUnit} on hand · {row.quantity} {row.unit} ={' '}
               {row.stockQuantity ?? 'Check count'} {unit.countUnit}
+              {row.stockQuantity != null &&
+                row.usage === 'stock' &&
+                !locked &&
+                ' · ' + (item.available - row.stockQuantity) + ' left after this line'}
             </p>
           ) : rules.length ? (
             <p>Choose the unit written on the paper. Different units can change the price and stock count.</p>
@@ -126,17 +137,45 @@ function StockFields({ row, desk, paper, locked, change }: RowProps) {
           ))}
         </Choice>
       )}
+      {!!history.length && (
+        <div className="space-y-1 rounded-md border p-3 text-sm">
+          <strong>Previous movements on this visit</strong>
+          {history.map((m) => (
+            <p key={m.id}>
+              {m.source} · {m.quantity} already taken{' '}
+              {m.before != null && m.after != null ? ' · ' + m.before + ' → ' + m.after : ''}
+              {m.eligible === false ? ' · Already linked or returned' : ''}
+            </p>
+          ))}
+        </div>
+      )}
+      {row.usage === 'prior' && history.some((m) => m.id === row.priorId && m.sourceVerified === false) && (
+        <Field
+          title="Original bin proof"
+          value={row.evidence?.split('Bin proof · ')[1] ?? ''}
+          hint="Enter the issue receipt or count record that confirms the original location."
+          onChange={(e) =>
+            change({ evidence: (row.evidence?.split('Bin proof · ')[0] ?? '') + 'Bin proof · ' + e.target.value })
+          }
+        />
+      )}
       {row.usage === 'prior' && (
         <Choice
           title="Previous stock issue"
           value={row.priorId ?? ''}
           hint="Choose the completed visit above and match its original movement. This won’t deduct again."
-          onChange={(e) => change({ priorId: e.target.value || undefined })}
+          onChange={(e) =>
+            change({
+              priorId: e.target.value || undefined,
+              source: history.find((m) => m.id === e.target.value)?.source ?? item?.location,
+            })
+          }
         >
           <option value="">Select a movement</option>
           {desk.priorIssues
             ?.filter(
               (m) =>
+                m.eligible !== false &&
                 m.itemId === row.itemId &&
                 m.quantity === row.stockQuantity &&
                 m.workOrderId &&
@@ -144,7 +183,7 @@ function StockFields({ row, desk, paper, locked, change }: RowProps) {
             )
             .map((m) => (
               <option key={m.id} value={m.id}>
-                {m.reference} · {m.quantity} {unit?.countUnit} · {m.source}
+                {m.reference} · {m.quantity} {unit?.countUnit} · {m.source} · {m.id.slice(0, 8)}
               </option>
             ))}
         </Choice>
@@ -194,12 +233,18 @@ function PriceFields({ row, desk, change }: RowProps) {
           </option>
         )}
         <option value="paper">Approved on paper</option>
-        <option value="markup">Cost plus markup</option>
-        <option value="waived">Waived</option>
+        {row.kind !== 'credit' && <option value="markup">Cost plus markup</option>}
+        {row.kind !== 'credit' && <option value="waived">Waived</option>}
       </Choice>
       {method === 'paper' && (
         <MoneyField
-          title={isTime(row.kind) ? 'Hourly rate ($)' : 'Selling price per unit ($)'}
+          title={
+            row.kind === 'credit'
+              ? 'Credit amount ($)'
+              : isTime(row.kind)
+                ? 'Hourly rate ($)'
+                : 'Selling price per unit ($)'
+          }
           value={row.priceCents}
           onChange={(priceCents) => change({ priceSource: 'paper', priceCents: priceCents ?? null })}
         />
@@ -230,20 +275,44 @@ function PriceFields({ row, desk, change }: RowProps) {
 
 function ChargeRow(props: RowProps & { index: number; remove: () => void }) {
   const { row, desk, locked, change, index, remove, paper } = props;
+  const [editing, setEditing] = useState(false);
   const material = row.kind === 'part' || row.kind === 'supply';
   const link = row.usage === 'stock' || row.usage === 'prior';
   const unit = desk.settings.units.find((u) => u.itemId === row.itemId && u.unit === row.unit);
   const bill = row.usage !== 'restock' && paper.disposition === 'invoice';
+  if (
+    row.needsReview === false &&
+    row.priceSource === 'shop' &&
+    row.priceCents === shopPrice(row, desk) &&
+    !editing
+  ) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+        <div className="min-w-0 flex-1 break-words">
+          <p className="font-medium">
+            {index + 1}. {row.description} · {row.quantity} {row.unit}
+          </p>
+          <p className="text-muted-foreground">
+            {row.source && row.source + ' · '}Shop rate · {bill ? money(lineCents(row)) : 'No customer charge'}
+          </p>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          Edit line {index + 1}
+        </Button>
+      </div>
+    );
+  }
   return (
     <fieldset className="min-w-0 space-y-3 rounded-lg border p-3">
       <legend className="px-1 text-sm font-semibold">
         {index + 1}. {kinds[row.kind]}
       </legend>
+      <LineEvidence {...props} />
       <div className="grid gap-3 sm:grid-cols-2">
         {material && (
           <Choice
             title="Inventory action"
-            disabled={locked}
+            disabled={locked || row.priorRequired || row.percentBps != null}
             value={row.usage}
             onChange={(e) => {
               const usage = e.target.value as Use;
@@ -271,7 +340,7 @@ function ChargeRow(props: RowProps & { index: number; remove: () => void }) {
         )}
         <Field
           title={isTime(row.kind) ? 'Minutes' : row.kind === 'mileage' ? 'Miles' : 'Quantity'}
-          disabled={locked}
+          disabled={locked || row.kind === 'credit' || row.percentBps != null}
           type="number"
           inputMode={isTime(row.kind) ? 'numeric' : 'decimal'}
           min={0}
@@ -303,7 +372,50 @@ function ChargeRow(props: RowProps & { index: number; remove: () => void }) {
           />
         </div>
       )}
-      {bill && (!link || !!unit) && <PriceFields {...props} />}
+      {bill && row.percentBps != null ? (
+        <PercentFields {...props} />
+      ) : (
+        bill && (!link || !!unit) && <PriceFields {...props} />
+      )}
+      {bill && row.usage === 'none' && (row.kind === 'supply' || row.kind === 'fee') && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            change({
+              percentBps: row.percentBps == null ? 0 : undefined,
+              base: undefined,
+              priceCents: null,
+              priceSource: 'paper',
+              waived: false,
+              quantity: 1,
+              markupBps: undefined,
+              costCents: undefined,
+            })
+          }
+        >
+          {row.percentBps == null ? 'Use a percentage' : 'Use a fixed price'}
+        </Button>
+      )}
+      {row.needsReview && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={
+            row.quantity <= 0 ||
+            !row.description.trim() ||
+            (link && (!row.itemId || !row.stockQuantity || !unit)) ||
+            (row.usage === 'prior' && !row.priorId) ||
+            (row.percentBps != null && (!row.base || !row.priceCents))
+          }
+          onClick={() => {
+            change({ needsReview: false });
+            setEditing(false);
+          }}
+        >
+          Confirm line {index + 1}
+        </Button>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
         <span className="text-sm font-medium tabular-nums">
           {row.usage === 'restock'
@@ -317,7 +429,13 @@ function ChargeRow(props: RowProps & { index: number; remove: () => void }) {
         {locked ? (
           <span className="text-xs">Stock recorded</span>
         ) : (
-          <Button size="sm" variant="ghost" aria-label={'Remove line ' + (index + 1)} onClick={remove}>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={'Remove line ' + (index + 1)}
+            disabled={row.priorRequired}
+            onClick={remove}
+          >
             <Trash2 /> Remove
           </Button>
         )}
@@ -336,11 +454,23 @@ export function Charges({
   patch: (fields: Partial<Paper>) => void;
 }) {
   const p = slip.paper;
+  const { timeZone } = useFormatTimestamp();
+  const ownerNote = desk.settings.confirmations?.find(
+    (c) => normalize(c.reference) === normalize(p.reference),
+  )?.note;
+  const ownerTerms = /\bnet\s*[- ]?\s*(\d{1,3})\b/i.exec(ownerNote ?? '')?.[1];
+  const terms = ownerTerms ?? /\bnet\s+(\d{1,3})\b/i.exec(p.source?.labor_and_billing_notes ?? '')?.[1];
+  function applyTerms() {
+    const invoiceDate = p.invoiceDate || formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd');
+    const date = new Date(invoiceDate + 'T00:00:00Z');
+    date.setUTCDate(date.getUTCDate() + Number(terms));
+    patch({ invoiceDate, dueDate: date.toISOString().slice(0, 10) });
+  }
   const totals = summarize(p);
   const invoice = p.disposition === 'invoice';
   const referenceNeeded = p.lines.some((l) => l.usage !== 'restock' && (l.priceSource === 'paper' || l.waived));
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <section id="paperwork-charges" className="scroll-mt-20 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <Heading step="3">Labor, parts and billing</Heading>
       <StockHistory slip={slip} desk={desk} />
       {!!slip.moves?.length && (
@@ -366,6 +496,7 @@ export function Charges({
         <option value="internal">Internal or warranty · No customer charge</option>
         <option value="billed">Already billed</option>
       </Choice>
+      <Suggestions paper={p} patch={patch} desk={desk} />
       {p.lines.map((row, i) => (
         <ChargeRow
           key={row.id}
@@ -375,7 +506,23 @@ export function Charges({
           paper={p}
           stockRecorded={!!slip.moves?.length}
           locked={!!slip.moves?.some((m) => m.lineId === row.id)}
-          change={(fields) => patch({ lines: p.lines.map((l) => (l.id === row.id ? { ...l, ...fields } : l)) })}
+          change={(fields) =>
+            patch({
+              lines: p.lines.map((l) =>
+                l.id === row.id
+                  ? {
+                      ...l,
+                      ...fields,
+                      ...(l.needsReview != null &&
+                      fields.needsReview == null &&
+                      !slip.moves?.some((m) => m.lineId === l.id)
+                        ? { needsReview: true }
+                        : {}),
+                    }
+                  : l,
+              ),
+            })
+          }
           remove={() => patch({ lines: p.lines.filter((l) => l.id !== row.id) })}
         />
       ))}
@@ -389,6 +536,7 @@ export function Charges({
               variant="outline"
               onClick={() => {
                 const row = addLine(k, desk);
+                if (row.kind === 'credit') row.description = 'Core return';
                 if (row.usage === 'stock' && slip.moves?.length) row.usage = 'none';
                 patch({ lines: [...p.lines, row] });
               }}
@@ -420,6 +568,26 @@ export function Charges({
       <div className="grid gap-3 sm:grid-cols-2">
         {invoice && (
           <>
+            {(!p.invoiceDate || (terms && !p.dueDate)) && (
+              <div className="flex flex-wrap gap-2 sm:col-span-2">
+                {!p.invoiceDate && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => patch({ invoiceDate: formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd') })}
+                  >
+                    Invoice today
+                  </Button>
+                )}
+                {terms && !p.dueDate && (
+                  <Button size="sm" variant="outline" onClick={applyTerms}>
+                    {p.invoiceDate ? 'Use Net ' : 'Invoice today · Net '}
+                    {terms}
+                    {ownerTerms ? ' approved by owner' : ' from paper'}
+                  </Button>
+                )}
+              </div>
+            )}
             <Field
               title="Invoice date"
               type="date"
@@ -438,10 +606,32 @@ export function Charges({
               onChange={(approvedCents) => patch({ approvedCents })}
             />
             <MoneyField
-              title="Approval limit with tax ($)"
+              title={
+                p.ceilingIncludesTax === false ? 'Approval limit before tax ($)' : 'Approval limit with tax ($)'
+              }
               value={p.ceilingCents}
               onChange={(ceilingCents) => patch({ ceilingCents })}
             />
+            {p.ceilingCents != null && (
+              <Choice
+                title="Limit applies to"
+                value={p.ceilingIncludesTax === false ? 'subtotal' : 'total'}
+                onChange={(e) => patch({ ceilingIncludesTax: e.target.value === 'total' })}
+              >
+                <option value="total">Total including tax</option>
+                <option value="subtotal">Subtotal before tax only</option>
+              </Choice>
+            )}
+            <Choice
+              title="Customer tax status on paper"
+              value={p.taxTreatment ?? ''}
+              hint="QuickBooks will check this against its customer record."
+              onChange={(e) => patch({ taxTreatment: (e.target.value || undefined) as Paper['taxTreatment'] })}
+            >
+              <option value="">Check QuickBooks</option>
+              <option value="taxable">Taxable</option>
+              <option value="exempt">Exempt</option>
+            </Choice>
           </>
         )}
         <Field title="Purchase order" value={p.po ?? ''} onChange={(e) => patch({ po: e.target.value })} />
@@ -451,6 +641,11 @@ export function Charges({
           onChange={(e) => patch({ related: e.target.value })}
         />
       </div>
+      {p.source?.labor_and_billing_notes && (
+        <p className="whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">
+          Paper · {p.source.labor_and_billing_notes} {p.source.invoice_status_note}
+        </p>
+      )}
       <Field
         title="Approval or review evidence"
         hint={

@@ -1,3 +1,4 @@
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Clock3, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,7 +7,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { checkInvoice, commitSlip, exportInvoice, issueStock, reverseStock, reviewInvoice } from './api';
 import type { Desk, InvoiceReview, Paper, Slip } from './contract';
 import { useSlipDraft } from './useSlipDraft';
-import { findDuplicate, money, movements, readiness, reasons, reviewerName, states, summarize } from './model';
+import {
+  findDuplicate,
+  invoiceStatus,
+  money,
+  movements,
+  readiness,
+  reasons,
+  reviewerName,
+  states,
+  summarize,
+} from './model';
+import { ShopEvidence } from './ShopEvidence';
 import { Source, Match } from './Intake';
 import { Charges } from './Charges';
 import { Breakdown, Review } from './Review';
@@ -22,6 +34,24 @@ interface Props {
 }
 
 type ReviewState = { slip: Slip; stockOnly: boolean; invoice?: InvoiceReview; correction?: boolean };
+
+const help: Record<string, string> = {
+  'Customer or payer': 'The shop owner can verify the original name and link the billing customer.',
+  'Service date': 'Check the dispatch record for the missing service year.',
+  'Tax exemption': 'Verify the certificate and QuickBooks tax status before billing.',
+  'Missing PO': 'Obtain the purchase order and enter its number in billing.',
+  'Signed document': 'Check the signed sheet and record where it is filed.',
+  'Parts or stock': 'The stock lead can verify the item, location and prior issue.',
+  'Price or approval': 'Confirm the approved rate or limit with the bookkeeper.',
+  'Equipment match': 'Check the serial and model against the dispatch record.',
+  'Possible duplicate': 'Compare completed visits and any earlier invoice before continuing.',
+  'Accounting setup': 'The bookkeeper needs to check the missing QuickBooks setup. Your work is saved.',
+  'Percentage base': 'Verify which charges are included in the percentage.',
+  'Vendor amount': 'Verify whether the supplier amount covers each piece or the whole order.',
+  'Core return': 'Verify the returned part and any credit against a receipt.',
+  'Confirm internal work': 'Verify the previous ticket and record service with no customer charge.',
+  Other: 'Write the exact missing fact so the reviewer can resolve it.',
+};
 
 function HoldPanel({
   paper,
@@ -42,7 +72,12 @@ function HoldPanel({
       evidence.current?.focus();
       return;
     }
-    patch({ holds: checked ? [...paper.holds, reason] : paper.holds.filter((h) => h !== reason) });
+    patch({
+      holds: checked ? [...paper.holds, reason] : paper.holds.filter((h) => h !== reason),
+      ...(checked && !paper.holdDetails?.[reason]
+        ? { holdDetails: { ...paper.holdDetails, [reason]: help[reason] ?? reason } }
+        : {}),
+    });
   }
   return (
     <details className="rounded-lg border bg-card p-3" open={paper.holds.length > 0 || undefined}>
@@ -52,6 +87,20 @@ function HoldPanel({
       <p className="mt-2 text-sm text-muted-foreground">
         Choose what needs checking. {owner || 'The shop owner'} can review it while you continue.
       </p>
+      {paper.holds.map((h) => (
+        <div className="mt-2 space-y-1 rounded-md bg-muted/60 p-2 text-sm" key={h}>
+          <p className="font-medium">
+            {h} · {owner}
+          </p>
+          <p>{help[h]}</p>
+          <Textarea
+            aria-label={'Details for ' + h}
+            value={paper.holdDetails?.[h] ?? ''}
+            placeholder="What is missing on this slip?"
+            onChange={(e) => patch({ holdDetails: { ...paper.holdDetails, [h]: e.target.value } })}
+          />
+        </div>
+      ))}
       <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-1">
         {[...new Set([...reasons, ...paper.holds])].map((reason) => (
           <label key={reason} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
@@ -101,6 +150,7 @@ function Receipt({
   check: () => void;
   uncertain: boolean;
 }) {
+  const { formatDateTime } = useFormatTimestamp();
   const waiting = uncertain || slip.state === 'pending' || slip.state === 'check';
   const inv = slip.invoice;
   const Status = waiting ? Clock3 : CheckCircle2;
@@ -125,7 +175,19 @@ function Receipt({
           <p className="text-lg font-semibold">
             {money(inv.totalCents)} including {money(inv.taxCents)} tax
           </p>
-          <p className="text-sm">No email sent · No payment taken</p>
+          <p className="text-sm">
+            {invoiceStatus(inv)}
+            {inv.payer && ' · ' + inv.payer}
+            {inv.balanceCents != null && ' · Balance ' + money(inv.balanceCents)}
+          </p>
+          {inv.sentAt && <p className="text-sm">Sent {formatDateTime(inv.sentAt)}</p>}
+          {inv.paidAt && <p className="text-sm">Paid {formatDateTime(inv.paidAt)}</p>}
+          <p className="text-xs">
+            {inv.lastCheck
+              ? 'QuickBooks checked ' + formatDateTime(inv.lastCheck)
+              : 'No verified status check yet'}
+          </p>
+          {inv.lastChange && <p className="text-xs">Last change {formatDateTime(inv.lastChange)}</p>}
         </div>
       )}
       {!inv && !waiting && <p>No new customer invoice. No email sent.</p>}
@@ -203,9 +265,15 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
       const saved = await flush();
       const problems = readiness(saved, desk, stockOnly);
       if (problems.length) throw new Error(problems[0]);
-      const invoice =
-        !stockOnly && saved.paper.disposition === 'invoice' ? await reviewInvoice(org, saved) : undefined;
-      setReview({ slip: saved, stockOnly, invoice });
+      try {
+        const invoice =
+          !stockOnly && saved.paper.disposition === 'invoice' ? await reviewInvoice(org, saved) : undefined;
+        setReview({ slip: saved, stockOnly, invoice });
+      } catch (cause) {
+        // The server records a specific setup failure on the slip for the next shift.
+        await reloadOriginal(saved).catch(() => undefined);
+        throw cause;
+      }
     });
   }
   function prepareCorrection() {
@@ -291,6 +359,21 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
               <span className="text-sm text-muted-foreground">New slip</span>
             )}
             <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => document.getElementById('paperwork-charges')?.scrollIntoView({ block: 'start' })}
+            >
+              Go to charges
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="xl:hidden"
+              onClick={() => document.getElementById('paperwork-review')?.scrollIntoView({ block: 'start' })}
+            >
+              Review & holds
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               disabled={busy || (!dirty && slip.revision === 0)}
@@ -305,6 +388,15 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
           </Button>
         )}
       </div>
+      {slip.failure && (
+        <div className="space-y-1 rounded-lg border border-warning bg-warning/10 p-3 text-sm">
+          <p className="font-semibold">Saved · {owner} can check this issue</p>
+          <p>{slip.failure}</p>
+          {!!slip.moves?.length && (
+            <p>Stock is recorded. Reviewing billing again leaves those counts unchanged.</p>
+          )}
+        </div>
+      )}
       {(message || error) && (
         <div
           role="alert"
@@ -371,11 +463,15 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
           className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]"
         >
           <div className="min-w-0 space-y-4">
+            <ShopEvidence desk={desk} paper={paper} />
             <Source {...{ desk, paper, patch, frozen, duplicate }} />
             <Match {...{ desk, paper, patch, frozen }} />
             <Charges {...{ desk, slip, patch }} />
           </div>
-          <aside className="min-w-0 space-y-3 xl:sticky xl:top-4">
+          <aside
+            id="paperwork-review"
+            className="min-w-0 scroll-mt-20 space-y-3 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto"
+          >
             <div className="space-y-3 rounded-xl border bg-card p-4">
               <h2 className="break-words font-semibold">{paper.reference || 'Current paper'}</h2>
               <p className="flex items-center justify-between gap-2 text-sm">
@@ -383,8 +479,8 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                 <strong className="text-lg">{money(totals.cents)}</strong>
               </p>
               <p className="text-sm text-muted-foreground">
-                {paper.lines.length} {paper.lines.length === 1 ? 'line' : 'lines'} · {slip.moves?.length ?? 0} stock{' '}
-                {slip.moves?.length === 1 ? 'movement' : 'movements'} recorded
+                {paper.lines.length} {paper.lines.length === 1 ? 'line' : 'lines'} · {slip.moves?.length ?? 0}{' '}
+                stock {slip.moves?.length === 1 ? 'movement' : 'movements'} recorded
               </p>
               {errors.length > 0 ? (
                 <div className="rounded-lg bg-muted/60 p-3 text-sm">
@@ -407,11 +503,16 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                 </p>
               )}
               {message && !error && <p className="break-words text-sm text-destructive">{message}</p>}
+              {paper.disposition === 'invoice' && !!slip.moves?.length && (
+                <p className="text-sm">Billing only · Usage is already recorded. No more stock will be taken.</p>
+              )}
               <Button className="w-full" disabled={!!errors.length} onClick={() => prepare(false)}>
                 {busy
                   ? 'Working…'
                   : paper.disposition === 'invoice'
-                    ? 'Review invoice'
+                    ? slip.moves?.length
+                      ? 'Review billing only'
+                      : 'Review invoice'
                     : 'Review usage and service'}
               </Button>
               <Button

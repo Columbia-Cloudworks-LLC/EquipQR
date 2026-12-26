@@ -1,5 +1,5 @@
 // JSON contract shared by the desk, the authenticated RPC and QuickBooks.
-export type ChargeKind = 'labor' | 'travel' | 'mileage' | 'part' | 'supply' | 'fee';
+export type ChargeKind = 'labor' | 'travel' | 'mileage' | 'part' | 'supply' | 'fee' | 'credit';
 export type Use = 'stock' | 'prior' | 'outside' | 'none' | 'restock';
 export interface PaperLine {
   id: string;
@@ -17,6 +17,12 @@ export interface PaperLine {
   waived?: boolean;
   costCents?: number;
   markupBps?: number;
+  evidence?: string;
+  needsReview?: boolean;
+  priorRequired?: boolean;
+  includedPieces?: string;
+  base?: 'labor' | 'materials' | 'subtotal';
+  percentBps?: number;
 }
 export interface Paper {
   reference: string;
@@ -29,7 +35,13 @@ export interface Paper {
   teamId?: string;
   equipmentId?: string;
   workOrderId?: string; // attach to existing completed order
-  newEquipment?: { name: string; serial: string; manufacturer: string; model: string; location: string };
+  newEquipment?: {
+    name: string;
+    serial: string;
+    manufacturer: string;
+    model: string;
+    location: string;
+  };
   performerId?: string;
   meter?: number;
   approximate?: boolean;
@@ -38,10 +50,16 @@ export interface Paper {
   invoiceDate?: string;
   dueDate?: string;
   approvedCents?: number; // pre-tax
+  ceilingIncludesTax?: boolean;
+  taxTreatment?: 'taxable' | 'exempt';
   ceilingCents?: number;
   disposition: 'invoice' | 'internal' | 'billed';
   holds: string[];
   reviewNote?: string;
+  source?: Record<string, string>;
+  matchEvidence?: string;
+  newVisitReason?: string;
+  holdDetails?: Record<string, string>;
   lines: PaperLine[];
 }
 export interface Movement {
@@ -61,9 +79,17 @@ export interface Slip {
   corrections?: { reason: string; moves: Movement[]; at: string }[];
   invoice?: InvoiceReceipt;
   owner?: string;
+  failure?: string;
   updatedAt?: string;
 }
 export interface InvoiceReceipt {
+  payer?: string;
+  status?: string;
+  balanceCents?: number;
+  lastCheck?: string;
+  lastChange?: string;
+  sentAt?: string;
+  paidAt?: string;
   id: string;
   number: string;
   totalCents: number;
@@ -79,6 +105,8 @@ export interface InvoiceReview {
   realmId: string;
   taxStatus: string;
   subtotalCents: number;
+  taxCents?: number | null;
+  totalCents?: number | null;
 }
 export interface Grant {
   userId: string;
@@ -91,6 +119,7 @@ export interface UnitRule {
   itemId: string;
   unit: string;
   countUnit: string;
+  aliases?: string[];
   factor: number;
   priceCents: number;
 }
@@ -101,16 +130,36 @@ export interface Settings {
   travelCents?: number;
   mileageCents?: number;
   units: UnitRule[];
+  aliases?: { name: string; teamId: string; evidence: string }[];
+  confirmations?: { reference: string; note: string }[];
   grants: Grant[];
 }
 export interface Desk {
-  jobs?: { id: string; equipmentId: string; title: string; serviceDate: string }[];
+  jobs?: {
+    id: string;
+    equipmentId: string;
+    title: string;
+    serviceDate: string;
+    reference?: string;
+    description?: string;
+    status?: string;
+    billed?: boolean;
+    reserved?: boolean;
+    meter?: number;
+    totalCents?: number;
+  }[];
+  sync?: { lastCheck?: string; lastAttempt?: string; issue?: string };
   priorIssues?: {
     id: string;
     itemId: string;
     quantity: number;
     source: string;
     reference: string;
+    before?: number;
+    after?: number;
+    issuedAt?: string;
+    sourceVerified?: boolean;
+    eligible?: boolean;
     workOrderId?: string;
   }[];
   admin: boolean;
@@ -127,7 +176,13 @@ export interface Desk {
     manufacturer: string;
     meter?: number;
   }[];
-  items: { id: string; name: string; sku: string; location: string; available: number }[];
+  items: {
+    id: string;
+    name: string;
+    sku: string;
+    location: string;
+    available: number;
+  }[];
   members: { id: string; name: string }[];
 }
 export function lineCents(line: PaperLine) {
@@ -141,5 +196,9 @@ export function lineCents(line: PaperLine) {
   const scale = fraction.length - Number(power);
   const numerator = BigInt(whole + fraction) * BigInt(Math.abs(price)) * 10n ** BigInt(Math.max(0, -scale));
   const denominator = BigInt(divisor) * 10n ** BigInt(Math.max(0, scale));
-  return Math.sign(line.quantity * price) * Number((2n * numerator + denominator) / (2n * denominator));
+  return (
+    (line.kind === 'credit' ? -1 : 1) *
+    Math.sign(line.quantity * price) *
+    Number((2n * numerator + denominator) / (2n * denominator))
+  );
 }

@@ -4,7 +4,7 @@ import type { Json } from '@/integrations/supabase/types';
 import type { Desk, InvoiceReview, Paper, Settings, Slip } from './contract';
 import { deskSchema, settingsSchema, slipSchema, reviewSchema } from './responses';
 
-type Action = 'access' | 'desk' | 'configure' | 'save' | 'commit' | 'issue' | 'reverse';
+type Action = 'access' | 'desk' | 'configure' | 'save' | 'commit' | 'issue' | 'reverse' | 'match';
 
 function readReply<T>(schema: ZodType<T>, raw: unknown, message: string): T {
   const result = schema.safeParse(raw);
@@ -39,6 +39,19 @@ export async function getDesk(org: string): Promise<Desk> {
     deskSchema,
     await deskRpc(org, 'desk'),
     'Cannot display this stack. Refresh the page and try again.',
+  );
+}
+
+export async function matchPapers(
+  org: string,
+  teamId: string,
+  ids: { id: string; revision: number }[],
+  evidence: string,
+): Promise<Desk> {
+  return readReply(
+    deskSchema,
+    await deskRpc(org, 'match', { teamId, ids, evidence }),
+    'Refresh to verify the customer matches.',
   );
 }
 
@@ -80,7 +93,13 @@ async function invoice(
   fingerprint?: string,
 ) {
   const { data, error } = await supabase.functions.invoke<InvoiceReply>('quickbooks-export-invoice', {
-    body: { organizationId: org, id: slip.id, revision: slip.revision, action, fingerprint },
+    body: {
+      organizationId: org,
+      id: slip.id,
+      revision: slip.revision,
+      action,
+      fingerprint,
+    },
   });
   if (error || !data?.success) {
     let message = data?.error;

@@ -55,7 +55,7 @@ const paper = {
 const slip = { id, revision: 1, state: "draft", paper, totalCents: 9515 };
 
 function fixtureInvoice(
-  lines: Array<typeof labor & { waived?: boolean }>,
+  lines: Array<typeof labor & { waived?: boolean; evidence?: string }>,
   taxable = false,
   ceilingCents?: number,
 ) {
@@ -216,6 +216,8 @@ function setup() {
     customerName: payer,
     customerTaxable: false as boolean | null,
     itemType: "Service",
+    missingItem: "",
+    tax: 0,
     realm: "991",
     loseClaim: false,
     loseFinish: false,
@@ -228,7 +230,7 @@ function setup() {
   const posts: ReturnType<typeof invoicePayload>[] = [];
   let document: ReturnType<typeof responseInvoice> | undefined;
   let claim: Record<string, unknown> | undefined;
-  const current: typeof slip & { invoice?: unknown } = structuredClone(slip);
+  const current: typeof slip & { invoice?: unknown; failure?: string } = structuredClone(slip);
   const api = "http://127.0.0.1:51234";
   const secrets = {
     supabaseUrl: api,
@@ -266,6 +268,8 @@ function setup() {
     if (controls.issue) {
       return Response.json({ message: controls.issue, code: "P0001" }, { status: 400 });
     }
+    if (p_action === "issue") current.failure = p_data.reason;
+    if (p_action === "ready") delete current.failure;
     let acquired = false;
     if (p_action === "claim") {
       if (!claim && !controls.loseClaim) {
@@ -306,6 +310,7 @@ function setup() {
     const query = url.searchParams.get("query");
     if (query?.includes("FROM Item")) {
       const name = query.match(/Name = '([^']+)'/)?.[1];
+      if (name === controls.missingItem) return Response.json({ QueryResponse: {} });
       return Response.json({
         QueryResponse: {
           Item: [
@@ -354,7 +359,7 @@ function setup() {
         },
       }, { status: 400 });
     }
-    document = responseInvoice(payload);
+    document = responseInvoice(payload, controls.tax);
     if (controls.mode === "drop") throw Error("Lost reply");
     if (controls.mode === "mismatch") document.Line[0].SalesItemLineDetail.Qty++;
     return Response.json({ Invoice: document });
@@ -534,4 +539,119 @@ Deno.test("paperwork shows actionable desk conflicts without echoing unknown pro
   app.controls.issue = "Unrecognized private error details";
   assert(!(await app.send("paperwork_review")).body.error.includes("private"));
   assertEquals(app.accounting, []);
+});
+
+Deno.test("owner readiness is scoped, read-only and identifies one missing category", async () => {
+  const app = setup();
+  app.controls.denied = true;
+  assertEquals((await app.send("paperwork_readiness", { teamId: id })).status, 403);
+  assertEquals(app.accounting, []);
+  app.controls.denied = false;
+  app.controls.missingItem = "Shop Supplies";
+  const partial = await app.send("paperwork_readiness", { teamId: id, customerId: "808" });
+  assertEquals(partial.status, 200);
+  const report = partial.body.readiness;
+  assertEquals(report.ready, false);
+  assertEquals(report.company, "Training");
+  assertEquals(report.customerId, "101");
+  assertEquals(report.items.length, 6);
+  assertEquals(report.items.filter((x: { ready: boolean }) => !x.ready).length, 1);
+  assertMatch(
+    report.items.find((x: { kind: string }) => x.kind === "supply").issue,
+    /add or activate/,
+  );
+  app.controls.missingItem = "";
+  assertEquals((await app.send("paperwork_readiness", { teamId: id })).body.readiness.ready, true);
+  app.controls.customerTaxable = null;
+  const unknown = (await app.send("paperwork_readiness", { teamId: id })).body.readiness;
+  assertEquals(unknown.ready, false);
+  assertEquals(unknown.taxStatus, null);
+  assertEquals(app.posts, []);
+  assert(app.actions.every((action) => action === "readiness"));
+});
+
+Deno.test("a setup problem persists on an issued slip and clears after a billing-only retry", async () => {
+  const app = setup();
+  app.current.state = "ready";
+  app.controls.missingItem = "Shop Supplies";
+  const review = await app.send("paperwork_review");
+  assertEquals(review.status, 409);
+  assertEquals(app.current.failure, review.body.error);
+  assertMatch(review.body.error, /bookkeeper.*Shop Supplies/);
+  assert(!app.actions.includes("claim"));
+  app.controls.missingItem = "";
+  const confirmed = await app.review();
+  assertEquals(app.current.failure, undefined);
+  assertEquals((await app.send("paperwork_export", confirmed)).body.slip.state, "posted");
+  assertEquals(app.posts.length, 1);
+  assertEquals(app.actions.filter((a) => a === "claim").length, 1);
+});
+
+Deno.test("core returns need evidence and offset only covered parts with a signed rate", () => {
+  const credit = {
+    ...supplies,
+    id: "C",
+    kind: "credit",
+    description: "Core return",
+    usage: "none",
+    priceSource: "paper",
+    priceCents: 500,
+    evidence: "Return CR-99",
+  };
+  const expected = fixtureInvoice([...paper.lines, credit]);
+  const payload = invoicePayload(expected, "credit");
+  const last = payload.Line.at(-1);
+  assertEquals(last?.Amount, -5);
+  assertEquals(last?.SalesItemLineDetail.Qty, 1);
+  assertEquals(last?.SalesItemLineDetail.UnitPrice, -5);
+  assertEquals(last?.SalesItemLineDetail.ItemRef, payload.Line[0].SalesItemLineDetail.ItemRef);
+  const invoice = responseInvoice(payload);
+  assertEquals(verifyInvoice(expected, "credit", invoice).receipt.totalCents, 9015);
+  invoice.Line[3].Amount = 5;
+  assertThrows(() => verifyInvoice(expected, "credit", invoice), PaperworkError);
+  for (
+    const diff of [{ usage: "stock" }, { quantity: 2 }, { evidence: "" }, { priceCents: 1900 }]
+  ) {
+    assertThrows(() => fixtureInvoice([...paper.lines, { ...credit, ...diff }]), PaperworkError);
+  }
+});
+
+Deno.test("tax exemption mismatches and unresolved gross caps block before claim; explicit pre-tax cap permits verified tax", async () => {
+  const app = setup();
+  const free = await app.send("paperwork_review");
+  assertEquals(free.body.review.taxCents, 0);
+  assertEquals(free.body.review.totalCents, 9515);
+  app.controls.customerTaxable = true;
+  app.controls.tax = 150;
+  Object.assign(app.current.paper, { taxTreatment: "exempt" });
+  assertEquals((await app.send("paperwork_review")).status, 409);
+  Object.assign(app.current.paper, {
+    taxTreatment: "taxable",
+    ceilingCents: 9515,
+    ceilingIncludesTax: true,
+  });
+  assertEquals((await app.send("paperwork_review")).status, 409);
+  assertEquals(app.posts, []);
+  assert(!app.actions.includes("claim"));
+  Object.assign(app.current.paper, { ceilingIncludesTax: false });
+  const review = (await app.send("paperwork_review")).body.review;
+  assertEquals(review.taxCents, null);
+  assertEquals(review.totalCents, null);
+  const posted = await app.send("paperwork_export", { fingerprint: review.fingerprint });
+  assertEquals(posted.body.slip.invoice.totalCents, 9665);
+  assertEquals(posted.body.slip.invoice.taxCents, 150);
+});
+
+Deno.test("production company refuses training setup before any provider lookup", async () => {
+  if (QBO_ENVIRONMENT !== "production") return;
+  const app = setup();
+  for (const action of ["paperwork_setup_review", "paperwork_setup_confirm"]) {
+    const result = await app.send(action, {
+      realmId: "991",
+      target: { type: "item", kind: "supply", taxable: false },
+    });
+    assertEquals(result.status, 403);
+  }
+  assertEquals(app.accounting, []);
+  assertEquals(app.posts, []);
 });

@@ -1,3 +1,5 @@
+import { ShopReadiness } from './Readiness';
+import { ShopRecords } from './ShopRecords';
 import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
@@ -54,7 +56,9 @@ function TeamScope({
   return (
     <fieldset className="space-y-2 rounded-md border p-3 text-sm">
       <legend className="px-1 font-semibold">{member}</legend>
-      <p className="text-xs text-muted-foreground">Choose teams where this employee may process finished work.</p>
+      <p className="text-xs text-muted-foreground">
+        Choose teams where this employee may process finished work.
+      </p>
       <div className="grid max-h-48 gap-2 overflow-auto sm:grid-cols-2">
         {desk.teams.map((team) => (
           <label key={team.id} className="flex gap-2">
@@ -99,7 +103,15 @@ function TeamScope({
   );
 }
 
-function UnitEditor({ value, desk, change }: { value: UnitRule; desk: Desk; change: (value?: UnitRule) => void }) {
+function UnitEditor({
+  value,
+  desk,
+  change,
+}: {
+  value: UnitRule;
+  desk: Desk;
+  change: (value?: UnitRule) => void;
+}) {
   const id = useId();
   return (
     <div className="grid items-end gap-2 rounded-md border p-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -118,6 +130,24 @@ function UnitEditor({ value, desk, change }: { value: UnitRule; desk: Desk; chan
             </option>
           ))}
         </select>
+      </label>
+      <label className="sm:col-span-2 lg:col-span-4">
+        Names on paper (one per line)
+        <textarea
+          rows={2}
+          className={selectStyle}
+          defaultValue={(value.aliases || []).join('\n')}
+          placeholder="Approved shop shorthand for this item and location"
+          onChange={(e) =>
+            change({
+              ...value,
+              aliases: e.target.value
+                .split('\n')
+                .map((v) => v.trim())
+                .filter(Boolean),
+            })
+          }
+        />
       </label>
       <label htmlFor={id + '-0'}>
         Unit on paper
@@ -190,7 +220,8 @@ export function Setup({ org, desk, onSaved }: Props) {
     try {
       if (draft.grants.some((g) => !g.teamIds.length))
         throw new Error('Select a team for every employee or remove their access.');
-      if (draft.enabled && !draft.reviewer.trim()) throw new Error('Choose who handles incomplete paperwork.');
+      if (draft.enabled && !draft.reviewer.trim())
+        throw new Error('Choose who handles incomplete paperwork.');
       const stored = await configure(org, draft);
       setDraft(stored);
       setSaved(true);
@@ -204,131 +235,147 @@ export function Setup({ org, desk, onSaved }: Props) {
   };
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      <fieldset className="min-w-0 space-y-4" disabled={pending}>
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" checked={draft.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
-          Enable finished paperwork for this shop
-        </label>
-        <label htmlFor="paperwork-reviewer" className="block text-sm">
-          Who reviews exceptions?
-          <Input
-            id="paperwork-reviewer"
-            placeholder="Person or queue"
-            maxLength={100}
-            value={draft.reviewer}
-            required={draft.enabled}
-            onChange={(e) => update({ reviewer: e.target.value })}
-          />
-        </label>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Rate label="Labor ($/hour)" value={draft.laborCents} change={(laborCents) => update({ laborCents })} />
-          <Rate
-            label="Travel ($/hour)"
-            value={draft.travelCents}
-            change={(travelCents) => update({ travelCents })}
-          />
-          <Rate
-            label="Mileage ($/mile)"
-            value={draft.mileageCents}
-            change={(mileageCents) => update({ mileageCents })}
-          />
-        </div>
-        <h3 className="font-semibold">Employee access</h3>
-        <p className="text-sm text-muted-foreground">
-          Connect QuickBooks and map each team to its customer in advance. Employees can use the approved account
-          without managing the connection.
-        </p>
-        {draft.grants.map((grant) => (
-          <TeamScope
-            key={grant.userId}
-            grant={grant}
-            desk={desk}
-            member={desk.members.find((m) => m.id === grant.userId)?.name || 'Unavailable employee'}
-            change={(next) =>
-              update({
-                grants: draft.grants.flatMap((g) => (g.userId !== grant.userId ? [g] : next ? [next] : [])),
-              })
-            }
-          />
-        ))}
-        <select
-          className={selectStyle}
-          value=""
-          aria-label="Add employee"
-          onChange={(e) => {
-            if (e.target.value)
-              update({
-                grants: [
-                  ...draft.grants,
-                  {
-                    userId: e.target.value,
-                    teamIds: [],
-                    createEquipment: false,
-                    issueStock: false,
-                    invoice: false,
-                  },
-                ],
-              });
-          }}
-        >
-          <option value="">Add an employee…</option>
-          {desk.members
-            .filter((m) => !draft.grants.some((g) => g.userId === m.id))
-            .map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-        </select>
-        <h3 className="font-semibold">Prices and stock units</h3>
-        <p className="text-sm text-muted-foreground">
-          Use the unit already counted in inventory. These rules never convert the existing balance. For oil
-          already counted in quarts, 1 US gallon uses 4 quarts. Choose a whole count for every issue.
-        </p>
-        {draft.units.map((rule, i) => (
-          <UnitEditor
-            key={keys[i]}
-            value={rule}
-            desk={desk}
-            change={(next) => {
-              if (!next) setKeys((prev) => prev.filter((_, index) => index !== i));
-              update({ units: draft.units.flatMap((u, index) => (index !== i ? [u] : next ? [next] : [])) });
+    <div className="space-y-4">
+      <ShopReadiness desk={desk} org={org} draft={draft} />
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset className="min-w-0 space-y-4" disabled={pending}>
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input
+              type="checkbox"
+              checked={draft.enabled}
+              onChange={(e) => update({ enabled: e.target.checked })}
+            />
+            Enable finished paperwork for this shop
+          </label>
+          <label htmlFor="paperwork-reviewer" className="block text-sm">
+            Who reviews exceptions?
+            <Input
+              id="paperwork-reviewer"
+              placeholder="Person or queue"
+              maxLength={100}
+              value={draft.reviewer}
+              required={draft.enabled}
+              onChange={(e) => update({ reviewer: e.target.value })}
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Rate
+              label="Labor ($/hour)"
+              value={draft.laborCents}
+              change={(laborCents) => update({ laborCents })}
+            />
+            <Rate
+              label="Travel ($/hour)"
+              value={draft.travelCents}
+              change={(travelCents) => update({ travelCents })}
+            />
+            <Rate
+              label="Mileage ($/mile)"
+              value={draft.mileageCents}
+              change={(mileageCents) => update({ mileageCents })}
+            />
+          </div>
+          <ShopRecords desk={desk} draft={draft} update={update} />
+          <h3 className="font-semibold">Employee access</h3>
+          <p className="text-sm text-muted-foreground">
+            Connect QuickBooks and map each team to its customer in advance. Employees can use the approved
+            account without managing the connection.
+          </p>
+          {draft.grants.map((grant) => (
+            <TeamScope
+              key={grant.userId}
+              grant={grant}
+              desk={desk}
+              member={desk.members.find((m) => m.id === grant.userId)?.name || 'Unavailable employee'}
+              change={(next) =>
+                update({
+                  grants: draft.grants.flatMap((g) => (g.userId !== grant.userId ? [g] : next ? [next] : [])),
+                })
+              }
+            />
+          ))}
+          <select
+            className={selectStyle}
+            value=""
+            aria-label="Add employee"
+            onChange={(e) => {
+              if (e.target.value)
+                update({
+                  grants: [
+                    ...draft.grants,
+                    {
+                      userId: e.target.value,
+                      teamIds: [],
+                      createEquipment: false,
+                      issueStock: false,
+                      invoice: false,
+                    },
+                  ],
+                });
             }}
-          />
-        ))}
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            setKeys((prev) => [...prev, crypto.randomUUID()]);
-            update({ units: [...draft.units, { itemId: '', unit: '', countUnit: '', factor: 1, priceCents: 0 }] });
-          }}
-        >
-          <Plus aria-hidden /> Add stock rule
-        </Button>
-      </fieldset>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Saving…' : 'Save shop settings'}
-        </Button>
-        {saved && (
-          <p role="status" className="text-sm">
-            Settings saved
+          >
+            <option value="">Add an employee…</option>
+            {desk.members
+              .filter((m) => !draft.grants.some((g) => g.userId === m.id))
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+          <h3 className="font-semibold">Prices and stock units</h3>
+          <p className="text-sm text-muted-foreground">
+            Use the unit already counted in inventory. These rules never convert the existing balance. For oil
+            already counted in quarts, 1 US gallon uses 4 quarts. Choose a whole count for every issue.
           </p>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </div>
-    </form>
+          {draft.units.map((rule, i) => (
+            <UnitEditor
+              key={keys[i]}
+              value={rule}
+              desk={desk}
+              change={(next) => {
+                if (!next) setKeys((prev) => prev.filter((_, index) => index !== i));
+                update({
+                  units: draft.units.flatMap((u, index) => (index !== i ? [u] : next ? [next] : [])),
+                });
+              }}
+            />
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setKeys((prev) => [...prev, crypto.randomUUID()]);
+              update({
+                units: [...draft.units, { itemId: '', unit: '', countUnit: '', factor: 1, priceCents: 0 }],
+              });
+            }}
+          >
+            <Plus aria-hidden /> Add stock rule
+          </Button>
+        </fieldset>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={pending}>
+            {pending ? 'Saving…' : 'Save shop settings'}
+          </Button>
+          {saved && (
+            <p role="status" className="text-sm">
+              Settings saved
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }

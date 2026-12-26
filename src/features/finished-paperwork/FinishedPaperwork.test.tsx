@@ -9,12 +9,15 @@ import {
   exportInvoice,
   getDesk,
   issueStock,
+  matchPapers,
   reverseStock,
   reviewInvoice,
   saveSlip,
 } from './api';
 import { useSlipDraft } from './useSlipDraft';
-import { counted, findMatches, newSlip, readiness, summarize } from './model';
+import { parsePapers } from './importPaper';
+import { shopSuggestion } from './proposal';
+import { counted, findMatches, newSlip, percentageAmount, readiness, summarize } from './model';
 import FinishedPaperwork from './FinishedPaperwork';
 
 vi.mock('@/contexts/OrganizationContext', () => ({
@@ -31,6 +34,7 @@ vi.mock('./api', () => ({
   exportInvoice: vi.fn(),
   commitSlip: vi.fn(),
   issueStock: vi.fn(),
+  matchPapers: vi.fn(),
   reverseStock: vi.fn(),
   checkInvoice: vi.fn(),
 }));
@@ -127,7 +131,12 @@ function renderDesk(data: Desk) {
     </MemoryRouter>,
   );
 }
-const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }));
+const click = async (name: string | RegExp) => {
+  const button = await screen.findByRole('button', { name });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+};
 const change = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
 
@@ -449,12 +458,15 @@ describe('Finished paperwork desk', () => {
 });
 
 describe('Paper checks', () => {
-  it('asks for evidence when the customer matches neither team nor payer', () => {
+  it('requires an approved alias when the customer matches neither team nor payer', () => {
     const s = fixture();
     s.paper.customer = 'Another business';
-    expect(readiness(s, desk()).join(' ')).toContain('differs from the billing customer');
+    expect(readiness(s, desk()).join(' ')).toContain('approved name or alias');
     s.paper.reviewNote = 'Verified trade name on PO 234';
-    expect(readiness(s, desk())).toEqual([]);
+    expect(readiness(s, desk()).join(' ')).toContain('approved name or alias');
+    const d = desk();
+    d.settings.aliases = [{ name: s.paper.customer, teamId: 'shop', evidence: 'Approved by owner' }];
+    expect(readiness(s, d)).toEqual([]);
   });
 
   it.each(['Equipment match', 'Parts or stock', 'Service date', 'Possible duplicate'])(
@@ -543,5 +555,273 @@ describe('Paper checks', () => {
         'This exceeds the approval limit.',
       ]),
     );
+  });
+});
+
+describe('Clerk review after import', () => {
+  it('requires an explicit visit choice and shows prior stock and billing before committing', async () => {
+    const s = fixture();
+    const data = desk(s);
+    data.jobs = [
+      {
+        id: 'job',
+        equipmentId: 'lift',
+        title: 'Previous visit',
+        serviceDate: s.paper.serviceDate,
+        meter: 2400,
+        totalCents: 10400,
+      },
+    ];
+    data.priorIssues = [
+      {
+        id: 'tx',
+        workOrderId: 'job',
+        itemId: 'filter',
+        quantity: 1,
+        source: 'Shop',
+        reference: 'WO',
+        before: 4,
+        after: 3,
+      },
+    ];
+    renderDesk(data);
+    expect(await screen.findByText(/Previous visit/)).toBeInTheDocument();
+    expect(screen.getByText(/Meter 2400/)).toHaveTextContent('$104.00');
+    expect(screen.getByText(/1 taken/)).toHaveTextContent('4 → 3');
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    await click('Use this completed visit');
+    expect(screen.getByText(/already used this item/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    change('Inventory action', 'prior');
+    change('Inventory item and source', 'filter');
+    change('Previous stock issue', 'tx');
+    await click('Review invoice');
+    expect(await screen.findByText('No stock changes.')).toBeInTheDocument();
+    expect(commitSlip).not.toHaveBeenCalled();
+  });
+  it('blocks billed jobs and requires evidence for separate work on the same day', async () => {
+    const s = fixture();
+    const data = desk(s);
+    data.jobs = [
+      { id: 'job', equipmentId: 'lift', title: 'Oil service', serviceDate: s.paper.serviceDate, billed: true },
+    ];
+    renderDesk(data);
+    await screen.findByText(/Already billed/, { selector: 'p' });
+    expect(screen.queryByRole('button', { name: 'Use this completed visit' })).not.toBeInTheDocument();
+    await click('This was a separate visit');
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    change('Evidence for a separate visit', 'Confirmed second callout on dispatch 112');
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeEnabled();
+  });
+  it('reopens a previous imported draft, confirms exact rates and stock suggestions, and leaves posting for review', async () => {
+    const s = fixture();
+    s.paper.notes = 'Paper · WO-106\nMaterials · 1x Filter\nTime and billing · 45 min shop labor';
+    s.paper.lines = [];
+    const data = desk(s);
+    data.settings.units[0].aliases = ['Filter'];
+    renderDesk(data);
+    await click('Propose lines from original notes');
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    await click('Confirm 2 shop suggestions');
+    expect(screen.getByText('Matches the approved amount.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeEnabled();
+    expect(issueStock).not.toHaveBeenCalled();
+    expect(exportInvoice).not.toHaveBeenCalled();
+  });
+  it('confirms only the approved alias group and preserves the distinct unverified name', async () => {
+    const first = fixture();
+    first.state = 'held';
+    first.paper.holds = ['Customer or payer'];
+    first.paper.teamId = undefined;
+    first.paper.customer = 'Trade name';
+    const another = {
+      ...first,
+      id: 'another',
+      paper: { ...first.paper, customer: 'Trade name two', reference: 'other' },
+    };
+    const data = desk(first, another);
+    data.settings.aliases = [{ name: 'Trade name', teamId: 'shop', evidence: 'Checked business record' }];
+    vi.mocked(matchPapers).mockResolvedValue(desk(another));
+    renderDesk(data);
+    await click(/My stack/);
+    fireEvent.click(await screen.findByText(/Review customer names/));
+    change('How did you verify Customer account?', 'Approved name list, item 14');
+    await click('Confirm customer for 1 papers');
+    expect(matchPapers).toHaveBeenCalledWith(
+      'org',
+      'shop',
+      [{ id: first.id, revision: 1 }],
+      'Approved name list, item 14',
+    );
+    expect(await screen.findByText(/Customer verified on/)).toBeInTheDocument();
+    expect(screen.getByText('Trade name two (1)')).toBeInTheDocument();
+  });
+  it('reviews only the bill after a service setup failure and leaves recorded stock unchanged', async () => {
+    const s = {
+      ...fixture(),
+      moves: [movement],
+      workOrderId: 'job',
+      failure: 'Set up the missing Shop Supplies service item.',
+    };
+    open(s);
+    expect(await screen.findByText(/missing Shop Supplies/)).toBeInTheDocument();
+    await click('Review billing only');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Billing only. Recorded stock stays unchanged.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Create unsent invoice' })).toBeEnabled();
+    expect(issueStock).not.toHaveBeenCalled();
+  });
+  it('matches unit punctuation separately from serial fragments', () => {
+    const d = desk();
+    d.equipment[0].name = 'Loader Unit 07';
+    const p = { ...fixture().paper, serial: 'Unit #07' };
+    expect(findMatches(d, p, p.serial)).toEqual([expect.objectContaining({ unitMatch: true, exact: false })]);
+    expect(findMatches(d, p, '#7')).toHaveLength(1);
+    expect(findMatches(d, p, '#14')).toHaveLength(0);
+  });
+  it('refuses shop suggestions on a different truck, ambiguous aliases or prior deductions', () => {
+    const d = desk();
+    const row = parsePapers('ticket_ref,parts_and_inventory_notes\nT,off Truck 3: 1x Filter', [])[0].paper
+      .lines[0];
+    d.settings.units[0].aliases = ['Filter'];
+    expect(shopSuggestion(row, d)).toBeUndefined();
+    d.items[0].location = 'Truck 3';
+    expect(shopSuggestion(row, d)).toMatchObject({ itemId: 'filter', stockQuantity: 1, source: 'Truck 3' });
+    expect(shopSuggestion({ ...row, priorRequired: true }, d)).toBeUndefined();
+    d.items.push({ ...d.items[0], id: 'other' });
+    d.settings.units.push({ ...d.settings.units[0], itemId: 'other' });
+    expect(shopSuggestion(row, d)).toBeUndefined();
+  });
+  it('ties the percentage to its explicit base and invalidates stale calculations', () => {
+    const s = fixture();
+    const charge: PaperLine = {
+      id: 'supplies',
+      kind: 'supply',
+      unit: 'each',
+      quantity: 1,
+      description: 'Supplies',
+      usage: 'none',
+      percentBps: 500,
+      priceSource: 'paper',
+      priceCents: 413,
+      base: 'labor',
+    };
+    s.paper.lines.push(charge);
+    expect(percentageAmount(s.paper, charge)).toEqual({ cents: 8250, priceCents: 413 });
+    charge.base = 'subtotal';
+    expect(percentageAmount(s.paper, charge)).toEqual({ cents: 9515, priceCents: 476 });
+    expect(readiness(s, desk()).join(' ')).toContain('percentage base');
+  });
+});
+
+describe('Desk records and review state', () => {
+  it('uses current synchronized status and dates for a paid invoice', async () => {
+    const s: Slip = {
+      ...fixture(),
+      state: 'posted',
+      invoice: {
+        id: 'verified',
+        number: '123',
+        totalCents: 9515,
+        taxCents: 0,
+        realmId: 'account',
+        environment: 'sandbox',
+        status: 'paid',
+        balanceCents: 0,
+        payer: 'Parts Co',
+        lastCheck: '2026-12-22T10:00:00Z',
+        lastChange: '2026-12-20T10:00:00Z',
+        sentAt: '2026-12-18T10:00:00Z',
+        paidAt: '2026-12-20T10:00:00Z',
+      },
+    };
+    open(s);
+    expect(await screen.findByText(/Paid · Parts Co · Balance/)).toHaveTextContent('$0.00');
+    expect(screen.getByText(/QuickBooks checked/)).toHaveTextContent('2026-12-22');
+    expect(screen.getByText(/Last change/)).toHaveTextContent('2026-12-20');
+    expect(screen.queryByText(/unsent|No email sent/i)).not.toBeInTheDocument();
+    await click(/My stack/);
+    expect(await screen.findByRole('button', { name: /WO-106/ })).toHaveTextContent('Paid');
+    expect(screen.queryByText('Created unsent')).not.toBeInTheDocument();
+  });
+  it('keeps an existing visit reserved by this paper available after reload', () => {
+    const s = fixture();
+    const d = desk(s);
+    s.paper.workOrderId = 'visit';
+    d.jobs = [
+      {
+        id: 'visit',
+        equipmentId: 'lift',
+        reference: s.paper.reference,
+        title: 'Repairs',
+        serviceDate: s.paper.serviceDate,
+        reserved: true,
+      },
+    ];
+    expect(readiness(s, d)).toEqual([]);
+    d.jobs[0].reference = 'Other slip';
+    expect(readiness(s, d).join(' ')).toContain('reserved');
+  });
+  it('uses the invoice date to calculate only explicitly requested terms', async () => {
+    const s = fixture();
+    s.paper.source = { labor_and_billing_notes: 'Shop labor. Net 30 terms.' };
+    s.paper.invoiceDate = '2024-12-22';
+    s.paper.dueDate = undefined;
+    open(s);
+    await click('Use Net 30 from paper');
+    expect(screen.getByLabelText('Due date')).toHaveValue('2025-01-21');
+  });
+  it('offers Net 30 from a matching owner record on older slips', async () => {
+    const s = fixture();
+    s.paper.dueDate = undefined;
+    const d = desk(s);
+    d.settings.confirmations = [{ reference: s.paper.reference, note: 'Net 30 approved' }];
+    renderDesk(d);
+    await click('Use Net 30 approved by owner');
+    expect(screen.getByLabelText('Due date')).toHaveValue('2025-01-19');
+  });
+  it('requires an explicit return record and a matching part before applying a credit', () => {
+    const s = fixture();
+    const credit: PaperLine = {
+      id: 'c',
+      kind: 'credit',
+      usage: 'none',
+      unit: 'each',
+      description: 'Return',
+      priceSource: 'paper',
+      priceCents: 2000,
+      quantity: 1,
+    };
+    s.paper.lines.push(credit);
+    s.paper.reviewNote = 'Return ticket approved';
+    expect(readiness(s, desk()).join(' ')).toContain('returned core');
+    credit.evidence = 'Return 17 matched Filter';
+    expect(readiness(s, desk()).join(' ')).toContain('matching part');
+    credit.priceCents = 1000;
+    s.paper.approvedCents = 8515;
+    expect(readiness(s, desk())).toEqual([]);
+    expect(summarize(s.paper).cents).toBe(8515);
+  });
+  it('requires source evidence for older withdrawals with no recorded bin', () => {
+    const s = fixture();
+    const d = desk();
+    s.paper.workOrderId = 'visit';
+    d.jobs = [{ id: 'visit', equipmentId: 'lift', title: 'Repair', serviceDate: s.paper.serviceDate }];
+    d.priorIssues = [
+      {
+        id: 'tx',
+        workOrderId: 'visit',
+        itemId: 'filter',
+        source: 'Shop',
+        sourceVerified: false,
+        reference: 'invoice',
+        quantity: 1,
+      },
+    ];
+    const prior: PaperLine = { ...part, usage: 'prior', priorRequired: true, priorId: 'tx' };
+    s.paper.lines = [labor, prior];
+    expect(readiness(s, d).join(' ')).toContain('original issue location');
+    prior.evidence = 'Bin proof · receiving log 890';
+    expect(readiness(s, d)).toEqual([]);
   });
 });

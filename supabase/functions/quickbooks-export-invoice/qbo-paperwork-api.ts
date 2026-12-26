@@ -12,6 +12,7 @@ import {
   type ExpectedInvoice,
   expectedInvoice,
   invoicePayload,
+  itemNames,
   object,
   PaperworkError,
   positiveId,
@@ -21,6 +22,34 @@ import {
 } from "./qbo-paperwork-lines.ts";
 
 export class DefinitiveRejection extends PaperworkError {}
+
+const itemSetup = Object.entries(itemNames).map(([kind, name]) => ({ kind, name }));
+
+export function unavailableReadiness(reason: string) {
+  return {
+    ready: false,
+    environment: QBO_ENVIRONMENT,
+    realmId: null,
+    company: null,
+    payer: null,
+    customerId: null,
+    taxStatus: null,
+    issues: [reason],
+    items: itemSetup.map(({ kind, name }) => ({
+      kind,
+      name,
+      ready: false,
+      taxable: null,
+      issue: "Connect QuickBooks to check this item.",
+    })),
+  };
+}
+
+function setupFailure(error: unknown) {
+  return error instanceof PaperworkError
+    ? error.message
+    : "QuickBooks could not confirm the setup. Check the connection and retry.";
+}
 
 /** Only an explicit, single validation fault can release the original dispatch lock.
  * A duplicate-number response or an ambiguous transport failure needs reconciliation. */
@@ -55,7 +84,7 @@ export function accountingProvider(realmId: string, token: string) {
     const body: unknown = await response.json();
     if (payload && response.status === 400 && invalidRequest(body)) {
       throw new DefinitiveRejection(
-        "QuickBooks rejected the invoice. Review the shop setup before retrying.",
+        "QuickBooks rejected the invoice. Service and stock are saved. The bookkeeper can check the setup, then retry billing on this paper.",
       );
     }
     ensure(
@@ -81,15 +110,95 @@ export function accountingProvider(realmId: string, token: string) {
       `Name = '${escapeQuickBooksQueryValue(name)}' AND Active = true`,
     );
     const item = rows[0];
+    ensure(rows.length > 0, `The bookkeeper needs to add or activate “${name}” in QuickBooks.`);
     ensure(
-      rows.length === 1 && object(item) && positiveId(item.Id) && item.Active === true &&
-        item.Name === name && (item.Type === "Service" || item.Type === "NonInventory") &&
-        typeof item.Taxable === "boolean",
-      `Have the shop verify the active QuickBooks service or non-inventory item “${name}” and its tax setting.`,
+      rows.length === 1,
+      `The bookkeeper needs to resolve duplicate “${name}” items in QuickBooks.`,
+    );
+    ensure(
+      object(item) && positiveId(item.Id) && item.Active === true && item.Name === name,
+      `The bookkeeper needs to verify the exact name and active ID for “${name}” in QuickBooks.`,
+    );
+    ensure(
+      item.Type === "Service" || item.Type === "NonInventory",
+      `The bookkeeper needs to use a service or non-inventory item for “${name}” to avoid counting stock twice.`,
+    );
+    ensure(
+      typeof item.Taxable === "boolean",
+      `The bookkeeper needs to confirm the tax setting for “${name}” in QuickBooks.`,
     );
     return [name, { id: item.Id, taxable: item.Taxable }];
   }
+
+  async function companyName() {
+    const company = (await get(`companyinfo/${realmId}`)).CompanyInfo;
+    ensure(
+      object(company) && text(company.CompanyName),
+      "The connected QuickBooks company could not be verified.",
+    );
+    return company.CompanyName;
+  }
+
+  async function verifyPayer(customerId: unknown, payer: unknown) {
+    ensure(
+      positiveId(customerId) && text(payer),
+      "The bookkeeper needs to link this team to a QuickBooks customer.",
+    );
+    const customer = (await get(`customer/${customerId}`)).Customer;
+    ensure(
+      object(customer) && customer.Id === customerId && customer.Active === true &&
+        text(customer.DisplayName) && customer.DisplayName.trim() === payer.trim(),
+      "The QuickBooks customer changed. Check the team’s billing account before posting.",
+    );
+    ensure(
+      typeof customer.Taxable === "boolean",
+      "QuickBooks could not verify the customer's tax status. Keep this paper on hold.",
+    );
+    ensure(
+      !customer.CurrencyRef ||
+        (object(customer.CurrencyRef) && customer.CurrencyRef.value === "USD"),
+      "This customer uses another currency. Check the billing account before posting.",
+    );
+    return { customerId, payer, taxable: customer.Taxable };
+  }
+
   return {
+    // Inspect every category even when one category or the payer is unavailable.
+    // An unsuccessful readiness check cannot change QuickBooks or a paper.
+    async readiness(customerId: unknown, payer: unknown) {
+      const [company, customer, ...checks] = await Promise.allSettled(
+        [
+          companyName(),
+          verifyPayer(customerId, payer),
+          ...itemSetup.map(({ name }) => resolveItem(name)),
+        ] as const,
+      );
+      const items = itemSetup.map(({ kind, name }, i) => {
+        const check = checks[i];
+        return {
+          kind,
+          name,
+          ready: check.status === "fulfilled",
+          taxable: check.status === "fulfilled" ? check.value[1].taxable : null,
+          issue: check.status === "rejected" ? setupFailure(check.reason) : null,
+        };
+      });
+      const issues = [company, customer].flatMap((check) =>
+        check.status === "rejected" ? [setupFailure(check.reason)] : []
+      );
+      const verified = customer.status === "fulfilled" ? customer.value : null;
+      return {
+        ready: issues.length === 0 && items.every((item) => item.ready),
+        environment: QBO_ENVIRONMENT,
+        realmId,
+        company: company.status === "fulfilled" ? company.value : null,
+        payer: verified?.payer ?? null,
+        customerId: verified?.customerId ?? null,
+        taxStatus: verified ? (verified.taxable ? "Taxable" : "Exempt") : null,
+        issues,
+        items,
+      };
+    },
     async prepare(
       org: string,
       slip: Record<string, unknown>,
@@ -99,59 +208,40 @@ export function accountingProvider(realmId: string, token: string) {
       payer: string,
     ) {
       const names = Array.from(new Set(paper.lines.map((l) => l.item)));
-      const [companyData, customerData, refs] = await Promise.all([
-        get(`companyinfo/${realmId}`),
-        get(`customer/${customerId}`),
+      const [company, customer, refs] = await Promise.all([
+        companyName(),
+        verifyPayer(customerId, payer),
         Promise.all(names.map(resolveItem)),
       ]);
-      const company = companyData.CompanyInfo;
-      const customer = customerData.Customer;
-      ensure(
-        object(company) && text(company.CompanyName),
-        "The connected QuickBooks company could not be verified.",
-      );
-      ensure(
-        object(customer) && customer.Id === customerId && customer.Active === true &&
-          text(customer.DisplayName) && customer.DisplayName.trim() === payer.trim(),
-        "The QuickBooks customer changed. Check the team’s billing account before posting.",
-      );
-      ensure(
-        typeof customer.Taxable === "boolean",
-        "QuickBooks could not verify the customer's tax status. Keep this paper on hold.",
-      );
-      ensure(
-        !customer.CurrencyRef ||
-          (object(customer.CurrencyRef) && customer.CurrencyRef.value === "USD"),
-        "This customer uses another currency. Check the billing account before posting.",
-      );
-      const expected = expectedInvoice(paper, id, customerId, customer.Taxable, new Map(refs));
-      const companyName = company.CompanyName;
+      const expected = expectedInvoice(paper, id, customerId, customer.taxable, new Map(refs));
       const environment = QBO_ENVIRONMENT;
       const fingerprint = await invoiceSourceFingerprint({
         organizationId: org,
         id,
         revision: slip.revision,
         paper: slip.paper,
-        companyName,
+        companyName: company,
         customerId,
         payer,
-        taxable: customer.Taxable,
+        taxable: customer.taxable,
         environment,
         realmId,
         expected,
       });
-      const taxStatus = customer.Taxable
+      const taxStatus = customer.taxable
         ? expected.hasTaxableLines ? "Taxable · QuickBooks calculates tax" : "No taxable items"
         : "Exempt · verified in QuickBooks";
       return {
         review: {
           fingerprint,
           payer,
-          company: companyName,
+          company,
           environment,
           realmId,
           taxStatus,
           subtotalCents: expected.subtotalCents,
+          taxCents: expected.hasTaxableLines ? null : 0,
+          totalCents: expected.hasTaxableLines ? null : expected.subtotalCents,
         },
         claim: {
           revision: slip.revision,

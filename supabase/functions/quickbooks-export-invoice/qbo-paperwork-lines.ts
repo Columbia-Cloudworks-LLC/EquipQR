@@ -29,13 +29,13 @@ export function positiveId(value: unknown): value is string {
   return typeof value === "string" && /^[1-9]\d*$/.test(value);
 }
 
-const itemNames = {
+export const itemNames = {
   labor: QBO_INVOICE_ITEM_NAMES.labor,
-  travel: "Travel",
-  mileage: "Mileage",
+  travel: Deno.env.get("QBO_INVOICE_TRAVEL_ITEM_NAME")?.trim() || "Travel",
+  mileage: Deno.env.get("QBO_INVOICE_MILEAGE_ITEM_NAME")?.trim() || "Mileage",
   part: QBO_INVOICE_ITEM_NAMES.parts,
-  supply: "Shop Supplies",
-  fee: "Fees",
+  supply: Deno.env.get("QBO_INVOICE_SUPPLIES_ITEM_NAME")?.trim() || "Shop Supplies",
+  fee: Deno.env.get("QBO_INVOICE_FEE_ITEM_NAME")?.trim() || "Fees",
 };
 
 const money = (value: unknown): value is number =>
@@ -57,11 +57,21 @@ function extended(qty: number, unitCents: number, time: boolean) {
 function sale(line: unknown) {
   const invalid = "Check the price source, quantity and unit on every charge.";
   ensure(
-    object(line) && text(line.id) && text(line.kind) && Object.hasOwn(itemNames, line.kind) &&
+    object(line) && text(line.id) && text(line.kind) &&
+      (Object.hasOwn(itemNames, line.kind) || line.kind === "credit") &&
       text(line.description) && text(line.unit) && text(line.usage) &&
       ["stock", "prior", "outside", "none", "restock"].includes(line.usage),
     invalid,
   );
+  const credit = line.kind === "credit";
+  if (credit) {
+    ensure(
+      line.usage === "none" && !line.waived && line.quantity === 1 &&
+        line.priceSource === "paper" &&
+        text(line.evidence) && !line.itemId && !line.stockQuantity,
+      "Record the returned core, its documented value and the return reference.",
+    );
+  }
   if (line.usage === "restock" || line.waived === true) return null;
   const { quantity, priceCents, kind } = line;
   const time = kind === "labor" || kind === "travel";
@@ -89,11 +99,13 @@ function sale(line: unknown) {
   const suffix = " (" + unit + ")";
   return {
     id: line.id,
-    item: itemNames[kind as keyof typeof itemNames],
+    // A core credit offsets this invoice’s parts sales. It never moves inventory.
+    item: credit ? itemNames.part : itemNames[kind as keyof typeof itemNames],
     description: normalized.endsWith(suffix.toLowerCase()) ? description : description + suffix,
-    amountCents,
+    amountCents: credit ? -amountCents : amountCents,
     qty,
-    rate,
+    rate: credit ? -rate : rate,
+    kind,
   };
 }
 
@@ -111,6 +123,9 @@ export function readPaper(slip: Record<string, unknown>) {
     "Check the paper number, service date, invoice date and payment due date.",
   );
   const lines = paper.lines.map(sale).filter((line) => line !== null);
+  const partsNet = lines.filter((line) => line.kind === "part" || line.kind === "credit")
+    .reduce((sum, line) => sum + line.amountCents, 0);
+  ensure(partsNet >= 0, "The core credit must be covered by parts charged on this paper.");
   const subtotalCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
   ensure(
     money(subtotalCents) && subtotalCents > 0 &&
@@ -127,6 +142,8 @@ export function readPaper(slip: Record<string, unknown>) {
     dueDate: paper.dueDate,
     memo: `Paper ${paper.reference}${text(paper.po) ? " | PO " + paper.po : ""}`,
     ceilingCents: money(paper.ceilingCents) ? paper.ceilingCents : null,
+    ceilingIncludesTax: paper.ceilingIncludesTax !== false,
+    taxTreatment: paper.taxTreatment,
     lines,
     subtotalCents,
   };
@@ -155,15 +172,20 @@ export function expectedInvoice(
       taxCode: chargeTax ? (QBO_TAXABLE_TAX_CODE_REF || "TAX") : QBO_NON_TAXABLE_TAX_CODE_REF,
     };
   });
+  ensure(
+    paper.taxTreatment == null || paper.taxTreatment === (taxable ? "taxable" : "exempt"),
+    "The paper and QuickBooks disagree on the customer's tax status. The bookkeeper needs to verify the exemption.",
+  );
   const hasTaxableLines = lines.some((l) => l.chargeTax);
   ensure(
-    !hasTaxableLines || paper.ceilingCents === null,
-    "Confirm the tax-inclusive limit before posting this invoice.",
+    !hasTaxableLines || !paper.ceilingIncludesTax || paper.ceilingCents === null,
+    "The bookkeeper must verify the total including tax against the limit. QuickBooks calculates tax only after posting, so this paper is saved without an invoice.",
   );
   return {
     ...paper,
     lines,
     hasTaxableLines,
+    totalCents: hasTaxableLines ? null : paper.subtotalCents,
     customerId,
     number: "EQ-" + id.replaceAll("-", "").slice(0, 18).toUpperCase(),
   };
@@ -197,7 +219,11 @@ export function invoicePayload(expected: ExpectedInvoice, fingerprint: string) {
   };
 }
 
-function toCents(amount: unknown) {
+function toCents(amount: unknown, signed = false): number | null {
+  if (signed && typeof amount === "number" && amount < 0) {
+    const positive = toCents(-amount);
+    return positive === null ? null : -positive;
+  }
   if (typeof amount !== "number" || amount < 0) return null;
   const cents = Math.round(amount * 100);
   return money(cents) && Math.abs(cents - amount * 100) < 1e-5 ? cents : null;
@@ -226,6 +252,8 @@ export function verifyInvoice(expected: ExpectedInvoice, fingerprint: string, in
   ensure(
     totalCents !== null && taxCents !== null && (expected.hasTaxableLines || taxCents === 0) &&
       totalCents === expected.subtotalCents + taxCents &&
+      (expected.ceilingCents == null || expected.ceilingIncludesTax === false ||
+        totalCents <= expected.ceilingCents) &&
       toCents(invoice.Balance) === totalCents,
     mismatch,
   );
@@ -237,7 +265,8 @@ export function verifyInvoice(expected: ExpectedInvoice, fingerprint: string, in
     const actual = lines[i];
     ensure(
       object(actual) && text(actual.Id) && actual.Description === l.description &&
-        actual.DetailType === "SalesItemLineDetail" && toCents(actual.Amount) === l.amountCents,
+        actual.DetailType === "SalesItemLineDetail" &&
+        toCents(actual.Amount, l.amountCents < 0) === l.amountCents,
       mismatch,
     );
     const detail = actual.SalesItemLineDetail;
