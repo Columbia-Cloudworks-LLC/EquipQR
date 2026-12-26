@@ -95,6 +95,7 @@ The following scheduled and background functions use the service role:
 | Function | Reason | Config |
 |----------|--------|--------|
 | `quickbooks-refresh-tokens` | System cron job; requires service role to enumerate credentials | `verify_jwt = true` (requires service role JWT) |
+| `send-push-notification` | The queue worker and direct service callers must pass the gateway and the service-role check. PostgREST validates separately issued service JWTs on each query. | `verify_jwt = true` |
 
 ### Operator endpoints
 

@@ -100,7 +100,7 @@ The following functions run background work:
 | Function | Gateway JWT | Purpose |
 | --- | --- | --- |
 | `queue-worker` | Required | Drains the message queues and invokes the matching function for each message, for example `send-push-notification` for the `notifications` queue. |
-| `send-push-notification` | Off | Sends Web Push notifications to a person's registered devices. |
+| `send-push-notification` | Required | Only the service role can send Web Push notifications to a person's registered devices. |
 | `send-invitation-email` | Required | Sends an organization invitation email. |
 | `healthcheck` | Off | Reports backend and database health to the uptime monitor. |
 
