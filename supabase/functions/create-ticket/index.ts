@@ -1,674 +1,288 @@
-/**
- * CREATE-TICKET Edge Function
- *
- * Creates an in-app bug report ticket. The function:
- * 1. Authenticates the user via JWT
- * 2. Validates and sanitizes the request payload (title, description, metadata)
- * 3. Enforces per-user rate limiting (max 3 tickets per hour)
- * 4. Creates a GitHub Issue in Columbia-Cloudworks-LLC/EquipQR
- * 5. Inserts a record into the tickets table with the GitHub issue number
- *
- * Security:
- * - User content is sanitized to prevent markdown injection and @mention abuse
- * - Metadata fields are whitelisted and length-capped (client values are untrusted)
- * - Rate limiting prevents GitHub issue flooding and DB spam
- * - GitHub issue number is NOT returned to the client to avoid leaking repo info
- *
- * Privacy: The GitHub issue body contains only the user's UUID -- no PII/email.
- */
-
-import { claimDelivery } from "../_shared/delivery-claim.ts";
+import { requireSecret } from "../_shared/require-secret.ts";
 import {
-  createUserSupabaseClient,
   createAdminSupabaseClient,
-  requireUser,
   createErrorResponse,
   createJsonResponse,
+  createUserSupabaseClient,
   handleCorsPreflightIfNeeded,
-  withCorrelationId,
   type RequestContext,
+  requireUser,
+  withCorrelationId,
 } from "../_shared/supabase-clients.ts";
-import { MissingSecretError, requireSecret } from "../_shared/require-secret.ts";
+import { isDfyOperator } from "../_shared/dfy-operator.ts";
+import {
+  errorKinds,
+  MAX_DESCRIPTION,
+  MAX_SCREENSHOT,
+  object,
+  queryKinds,
+  redact,
+  safeRoute,
+  validReplay,
+} from "../_shared/ticket-data.ts";
 
-const FUNCTION_NAME = "create-ticket";
+const previewUrl = "https://uzvtxxvgjzstndbyrwxg.supabase.co";
+const maxBytes = 1_050_000;
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const fixtureIds = new Set(
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) =>
+    "bb0e8400-e29b-41d4-a716-44665544" + String(n).padStart(4, "0")
+  ),
+);
 
-const GITHUB_REPO_OWNER = "Columbia-Cloudworks-LLC";
-const GITHUB_REPO_NAME = "EquipQR";
-const GITHUB_ASSIGNEE = "viralarchitect";
-const GITHUB_LABEL = "user-reported";
-
-const MIN_TITLE_LENGTH = 5;
-const MAX_TITLE_LENGTH = 200;
-const MIN_DESCRIPTION_LENGTH = 10;
-const MAX_DESCRIPTION_LENGTH = 5000;
-
-const MAX_METADATA_FIELD_LENGTH = 500;
-const MAX_METADATA_ARRAY_ITEM_LENGTH = 200;
-const MAX_METADATA_ARRAY_SIZE = 10;
-
-const RATE_LIMIT_MAX_TICKETS = 3;
-const RATE_LIMIT_WINDOW_MINUTES = 60;
-
-/** Shape persisted for ticket metadata; derived from what sanitizeMetadata() keeps. */
-type SanitizedMetadata = ReturnType<typeof sanitizeMetadata>;
-
-interface TicketRequestBody {
-  requestId?: string;
-  title?: string;
-  description?: string;
-  metadata?: Record<string, unknown>;
+function exempt(user: Parameters<typeof isDfyOperator>[0], preview: boolean) {
+  return isDfyOperator(user) ||
+    (preview && !!user.email_confirmed_at && fixtureIds.has(user.id));
 }
 
-interface ParsedTicketPayload {
-  trimmedTitle: string;
-  trimmedDescription: string;
-  metadataObj: Record<string, unknown>;
-}
-
-type ValidationResult =
-  | { ok: true; payload: ParsedTicketPayload }
-  | { ok: false; response: Response };
-
-const REDACTED_LOG_FIELDS = new Set([
-  "title",
-  "description",
-  "body",
-  "name",
-  "email",
-]);
-
-function logStep(step: string, details?: Record<string, unknown>) {
-  if (details) {
-    const safeDetails: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(details)) {
-      safeDetails[key] = REDACTED_LOG_FIELDS.has(key.toLowerCase())
-        ? "[REDACTED]"
-        : value;
-    }
-    console.log(`[CREATE-TICKET] ${step} | ${JSON.stringify(safeDetails)}`);
-  } else {
-    console.log(`[CREATE-TICKET] ${step}`);
-  }
-}
-
-function stripHtmlTags(input: string): string {
-  const tagPattern = /<[^>]*>/g;
-  let result = input;
-  let previous: string;
-  do {
-    previous = result;
-    result = result.replace(tagPattern, "");
-  } while (result !== previous);
-  return result;
-}
-
-function sanitizeForMarkdown(input: string): string {
-  return stripHtmlTags(
-    input
-      .replace(/@/g, "@\u200B")
-      .replace(/\\/g, "\\\\")
-      .replace(/\|/g, "\\|")
-      .replace(/\[([^\]]*)\]\(([^)]*)\)/g, "\\[$1\\]\\($2\\)")
-      .replace(/`{3,}/g, (match) => "`\u200B" + match.slice(1))
-  );
-}
-
-function redactPII(input: string): string {
-  return input
-    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[email redacted]")
-    .replace(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g, "[phone redacted]");
-}
-
-function stripQueryString(url: string): string {
-  const qIndex = url.indexOf("?");
-  return qIndex >= 0 ? url.slice(0, qIndex) : url;
-}
-
-function safeString(
-  raw: Record<string, unknown>,
-  key: string,
-  maxLen: number,
-  fallback: string
-): string {
-  const val = raw[key];
-  return typeof val === "string" ? val.slice(0, maxLen) : fallback;
-}
-
-function safeNumber(
-  raw: Record<string, unknown>,
-  key: string,
-  fallback: number
-): number {
-  const val = raw[key];
-  return typeof val === "number" && isFinite(val) ? val : fallback;
-}
-
-function safeBool(
-  raw: Record<string, unknown>,
-  key: string,
-  fallback: boolean
-): boolean {
-  const val = raw[key];
-  return typeof val === "boolean" ? val : fallback;
-}
-
-function safeNullableString(
-  raw: Record<string, unknown>,
-  key: string,
-  maxLen: number
-): string | null {
-  const val = raw[key];
-  return typeof val === "string" ? val.slice(0, maxLen) : null;
-}
-
-function safeStringArray(
-  raw: Record<string, unknown>,
-  key: string,
-  maxItems: number,
-  maxItemLen: number
-): string[] {
-  const val = raw[key];
-  if (!Array.isArray(val)) return [];
-  return val
-    .filter((item): item is string => typeof item === "string")
-    .slice(0, maxItems)
-    .map((s) => s.slice(0, maxItemLen));
-}
-
-function sanitizeMetadata(raw: Record<string, unknown>) {
-  const rawFlags = (typeof raw.featureFlags === "object" && raw.featureFlags !== null)
-    ? raw.featureFlags as Record<string, unknown>
-    : {};
-  const featureFlags: Record<string, boolean> = {};
-  for (const key of ["billingEnabled", "quickbooksEnabled"]) {
-    if (typeof rawFlags[key] === "boolean") {
-      featureFlags[key] = rawFlags[key] as boolean;
-    }
-  }
-
-  const rawPerf = (typeof raw.performanceMetrics === "object" && raw.performanceMetrics !== null)
-    ? raw.performanceMetrics as Record<string, unknown>
-    : {};
-
-  return {
-    appVersion: safeString(raw, "appVersion", 50, "Unknown"),
-    userAgent: safeString(raw, "userAgent", MAX_METADATA_FIELD_LENGTH, "Unknown"),
-    currentUrl: safeString(raw, "currentUrl", MAX_METADATA_FIELD_LENGTH, "Unknown"),
-    timestamp: safeString(raw, "timestamp", 50, new Date().toISOString()),
-    screenSize: safeString(raw, "screenSize", 20, "Unknown"),
-    devicePixelRatio: safeNumber(raw, "devicePixelRatio", 1),
-    isOnline: safeBool(raw, "isOnline", true),
-    timezone: safeString(raw, "timezone", 100, "Unknown"),
-    sessionDuration: safeNumber(raw, "sessionDuration", 0),
-    organizationId: safeNullableString(raw, "organizationId", 50),
-    organizationPlan: safeNullableString(raw, "organizationPlan", 20),
-    userRole: safeNullableString(raw, "userRole", 20),
-    featureFlags,
-    recentErrors: safeStringArray(raw, "recentErrors", MAX_METADATA_ARRAY_SIZE, MAX_METADATA_ARRAY_ITEM_LENGTH),
-    failedQueries: safeStringArray(raw, "failedQueries", MAX_METADATA_ARRAY_SIZE, MAX_METADATA_ARRAY_ITEM_LENGTH),
-    performanceMetrics: {
-      pageLoadTime: typeof rawPerf.pageLoadTime === "number" && isFinite(rawPerf.pageLoadTime)
-        ? rawPerf.pageLoadTime : null,
-      memoryUsage: typeof rawPerf.memoryUsage === "number" && isFinite(rawPerf.memoryUsage)
-        ? rawPerf.memoryUsage : null,
-    },
-  };
-}
-
-function buildGitHubIssueBody(
-  userId: string,
-  description: string,
-  metadata: SanitizedMetadata
-): string {
-  const safeDescription = sanitizeForMarkdown(redactPII(description));
-  const safeRoute = stripQueryString(metadata.currentUrl);
-
-  const diagRows = [
-    `| **App Version** | ${sanitizeForMarkdown(metadata.appVersion)} |`,
-    `| **Browser/OS** | ${sanitizeForMarkdown(metadata.userAgent)} |`,
-    `| **Route** | ${sanitizeForMarkdown(safeRoute)} |`,
-    `| **Screen** | ${sanitizeForMarkdown(metadata.screenSize)} @${metadata.devicePixelRatio}x |`,
-    `| **Online** | ${metadata.isOnline} |`,
-    `| **Timezone** | ${sanitizeForMarkdown(metadata.timezone)} |`,
-    `| **Session Duration** | ${metadata.sessionDuration}s |`,
-  ];
-
-  if (metadata.organizationPlan) {
-    diagRows.push(`| **Org Plan** | ${sanitizeForMarkdown(metadata.organizationPlan)} |`);
-  }
-  if (metadata.userRole) {
-    diagRows.push(`| **User Role** | ${sanitizeForMarkdown(metadata.userRole)} |`);
-  }
-  if (metadata.performanceMetrics.pageLoadTime !== null) {
-    diagRows.push(`| **Page Load** | ${metadata.performanceMetrics.pageLoadTime}ms |`);
-  }
-  if (metadata.performanceMetrics.memoryUsage !== null) {
-    diagRows.push(`| **Memory** | ${metadata.performanceMetrics.memoryUsage}MB |`);
-  }
-
-  let errorsSection = "";
-  if (metadata.recentErrors.length > 0) {
-    const safeErrors = metadata.recentErrors.map(e => sanitizeForMarkdown(e)).join("\n");
-    errorsSection = `\n**Recent Errors (${metadata.recentErrors.length}):**\n\n\`\`\`\n${safeErrors}\n\`\`\`\n`;
-  }
-
-  let queriesSection = "";
-  if (metadata.failedQueries.length > 0) {
-    const safeQueries = metadata.failedQueries
-      .map(q => `- \`${sanitizeForMarkdown(q)}\``)
-      .join("\n");
-    queriesSection = `\n**Failed Queries:**\n\n${safeQueries}\n`;
-  }
-
-  return `## User-Reported Issue
-
-**Reported by:** User UUID \`${userId}\`
-
-### Description
-
-\`\`\`
-${safeDescription}
-\`\`\`
-
-<details>
-<summary>Session Diagnostics</summary>
-
-| Field | Value |
-|-------|-------|
-${diagRows.join("\n")}
-${errorsSection}${queriesSection}
-</details>
-
----
-*This issue was automatically created via the EquipQR in-app bug reporting system.*`;
-}
-
-async function checkRateLimit(
-  adminClient: ReturnType<typeof createAdminSupabaseClient>,
-  userId: string
-): Promise<boolean> {
-  const windowStart = new Date(
-    Date.now() - RATE_LIMIT_WINDOW_MINUTES * 60 * 1000
-  ).toISOString();
-
-  const { count, error } = await adminClient
-    .from("tickets")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", windowStart);
-
-  if (error) {
-    logStep("WARNING: Rate limit check failed, allowing request", {
-      error: error.message,
-    });
-    return true;
-  }
-
-  return (count ?? 0) < RATE_LIMIT_MAX_TICKETS;
-}
-
-async function createGitHubIssue(
-  title: string,
-  body: string,
-  githubPat: string
-): Promise<{ number: number; html_url: string }> {
-  const url = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/issues`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${githubPat}`,
-      Accept: "application/vnd.github.v3+json",
-      "Content-Type": "application/json",
-      "User-Agent": "EquipQR-BugReporter",
-    },
-    body: JSON.stringify({
-      title,
-      body,
-      assignees: [GITHUB_ASSIGNEE],
-      labels: [GITHUB_LABEL],
-    }),
-  });
-
-  if (!response.ok) {
-    logStep("GitHub API error", {
-      status: response.status,
-      statusText: response.statusText,
-    });
-    throw new Error("GitHub API request failed");
-  }
-
-  const data = await response.json();
-  return { number: data.number, html_url: data.html_url };
-}
-
-async function closeGitHubIssue(
-  issueNumber: number,
-  githubPat: string
-): Promise<void> {
-  const url = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/issues/${issueNumber}`;
-  try {
-    const response = await fetch(url, {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${githubPat}`,
-        Accept: "application/vnd.github.v3+json",
-        "Content-Type": "application/json",
-        "User-Agent": "EquipQR-BugReporter",
-      },
-      body: JSON.stringify({
-        state: "closed",
-        state_reason: "not_planned",
-        labels: [GITHUB_LABEL, "orphan-cleanup"],
-      }),
-    });
-
-    if (!response.ok) {
-      logStep("WARNING: Failed to close orphan GitHub issue", {
-        issueNumber,
-        status: response.status,
-        statusText: response.statusText,
-      });
-    } else {
-      logStep("Orphan GitHub issue closed successfully", { issueNumber });
-    }
-  } catch (error) {
-    logStep("WARNING: Exception closing orphan GitHub issue", {
-      issueNumber,
-      message: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
-const DB_INSERT_MAX_RETRIES = 2;
-const DB_INSERT_RETRY_DELAY_MS = 500;
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function coerceMetadataObject(rawMetadata: unknown): Record<string, unknown> | null {
-  if (rawMetadata === null || rawMetadata === undefined) {
-    return {};
-  }
-  if (typeof rawMetadata !== "object") {
+async function readBody(req: Request) {
+  const reader = req.body?.getReader();
+  if (!reader || Number(req.headers.get("content-length")) > maxBytes) {
     return null;
   }
-  return rawMetadata as Record<string, unknown>;
+  const decoder = new TextDecoder();
+  let total = 0, text = "";
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.length;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(part.value, { stream: true });
+  }
+  return JSON.parse(text + decoder.decode());
 }
 
-function validateTitleAndDescription(
-  title: unknown,
-  description: unknown
-): ValidationResult {
-  if (!title || !description) {
-    return {
-      ok: false,
-      response: createErrorResponse("title and description are required", 400),
-    };
-  }
-
-  const trimmedTitle = String(title).trim();
-  const trimmedDescription = String(description).trim();
-
+function validScreenshot(value: unknown): value is string {
   if (
-    trimmedTitle.length < MIN_TITLE_LENGTH ||
-    trimmedTitle.length > MAX_TITLE_LENGTH
-  ) {
-    return {
-      ok: false,
-      response: createErrorResponse(
-        `Title must be between ${MIN_TITLE_LENGTH} and ${MAX_TITLE_LENGTH} characters`,
-        400
-      ),
-    };
-  }
-
-  if (
-    trimmedDescription.length < MIN_DESCRIPTION_LENGTH ||
-    trimmedDescription.length > MAX_DESCRIPTION_LENGTH
-  ) {
-    return {
-      ok: false,
-      response: createErrorResponse(
-        `Description must be between ${MIN_DESCRIPTION_LENGTH} and ${MAX_DESCRIPTION_LENGTH} characters`,
-        400
-      ),
-    };
-  }
-
-  return {
-    ok: true,
-    payload: {
-      trimmedTitle,
-      trimmedDescription,
-      metadataObj: {},
-    },
-  };
-}
-
-function parseTicketRequestBody(body: TicketRequestBody): ValidationResult {
-  const { title, description, metadata: rawMetadata = {} } = body;
-  const validation = validateTitleAndDescription(title, description);
-  if (!validation.ok) {
-    return validation;
-  }
-
-  const metadataObj = coerceMetadataObject(rawMetadata);
-  if (metadataObj === null) {
-    return {
-      ok: false,
-      response: createErrorResponse("metadata must be an object or omitted", 400),
-    };
-  }
-
-  return {
-    ok: true,
-    payload: {
-      ...validation.payload,
-      metadataObj,
-    },
-  };
-}
-
-async function insertTicketWithRetry(
-  adminClient: ReturnType<typeof createAdminSupabaseClient>,
-  params: {
-    userId: string;
-    trimmedTitle: string;
-    trimmedDescription: string;
-    sanitizedMetadata: SanitizedMetadata;
-    githubIssue: { number: number; html_url: string };
-  }
-): Promise<{ ticket: { id: string } | null; lastInsertError?: string }> {
-  let ticket: { id: string } | null = null;
-  let lastInsertError: string | undefined;
-
-  for (let attempt = 1; attempt <= DB_INSERT_MAX_RETRIES + 1; attempt++) {
-    const { data, error: insertError } = await adminClient
-      .from("tickets")
-      .insert({
-        user_id: params.userId,
-        title: params.trimmedTitle,
-        description: params.trimmedDescription,
-        status: "open",
-        github_issue_number: params.githubIssue.number,
-        github_issue_url: params.githubIssue.html_url,
-        metadata: params.sanitizedMetadata,
-      })
-      .select("id")
-      .single();
-
-    if (!insertError && data) {
-      ticket = data;
-      break;
-    }
-
-    if (insertError?.code === "23505") {
-      logStep("Unique-violation on retry — prior insert succeeded, fetching existing ticket", {
-        issueNumber: params.githubIssue.number,
-        attempt,
-      });
-
-      const { data: existing } = await adminClient
-        .from("tickets")
-        .select("id")
-        .eq("github_issue_number", params.githubIssue.number)
-        .eq("user_id", params.userId)
-        .maybeSingle();
-
-      if (existing) {
-        ticket = existing;
-        break;
-      }
-    }
-
-    lastInsertError = insertError?.message;
-    logStep(`DB insert attempt ${attempt} failed`, {
-      error: lastInsertError,
-      code: insertError?.code,
-      willRetry: attempt <= DB_INSERT_MAX_RETRIES,
-    });
-
-    if (attempt <= DB_INSERT_MAX_RETRIES) {
-      await delay(DB_INSERT_RETRY_DELAY_MS * attempt);
-    }
-  }
-
-  return { ticket, lastInsertError };
-}
-
-async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
-  const corsResponse = handleCorsPreflightIfNeeded(req);
-  if (corsResponse) return corsResponse;
-
+    typeof value !== "string" || value.length > MAX_SCREENSHOT ||
+    !value.startsWith("/9j/") || !/^[a-zA-Z0-9+/]+={0,2}$/.test(value)
+  ) return false;
   try {
-    const supabase = createUserSupabaseClient(req);
-    const auth = await requireUser(req, supabase);
-    if ("error" in auth) {
-      return createErrorResponse(auth.error, auth.status);
+    const bytes = atob(value);
+    if (!bytes.endsWith("\xff\xd9")) return false;
+    // Canvas JPEGs have a JFIF marker and no EXIF/user comment segments.
+    if (
+      !bytes.startsWith("\xff\xd8\xff\xe0") || bytes.slice(6, 10) !== "JFIF"
+    ) return false;
+    for (
+      let offset = 2;
+      offset + 10 < bytes.length && bytes.charCodeAt(offset) === 255;
+    ) {
+      const marker = bytes.charCodeAt(offset + 1);
+      if (marker === 0xe1 || marker === 0xfe) return false;
+      const word = (i: number) =>
+        (bytes.charCodeAt(offset + i) << 8) + bytes.charCodeAt(offset + i + 1);
+      if (marker === 0xc0 || marker === 0xc2) {
+        return word(5) > 0 && word(7) > 0 && word(5) <= 1600 && word(7) <= 1600;
+      }
+      if (word(2) < 2) return false;
+      offset += 2 + word(2);
     }
-    const { user } = auth;
-    logStep("User authenticated", { userId: user.id });
-
-    if (req.method !== "POST") {
-      return createErrorResponse("Method not allowed", 405);
-    }
-
-    let body: TicketRequestBody;
-    try {
-      body = await req.json();
-    } catch {
-      return createErrorResponse("Invalid JSON body", 400);
-    }
-
-    const parsed = parseTicketRequestBody(body);
-    if (!parsed.ok) {
-      return parsed.response;
-    }
-
-    const { trimmedTitle, trimmedDescription, metadataObj } = parsed.payload;
-    const sanitizedMetadata = sanitizeMetadata(metadataObj);
-
-    const adminClient = createAdminSupabaseClient();
-    if (!body.requestId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)) {
-      return createErrorResponse("Request ID required", 400);
-    }
-    const githubPat = requireSecret("GITHUB_PAT", { functionName: FUNCTION_NAME });
-    const claim = await claimDelivery(adminClient, "ticket", user.id, user.id, body.requestId,
-      [trimmedTitle, trimmedDescription]);
-    if (!claim.acquired) {
-      return claim.prior.ticketId
-        ? createJsonResponse({ success: true, ticketId: claim.prior.ticketId })
-        : createErrorResponse("Ticket submission pending confirmation", 409);
-    }
-    const withinRateLimit = await checkRateLimit(adminClient, user.id);
-    if (!withinRateLimit) {
-      await claim.release();
-      logStep("Rate limit exceeded", { userId: user.id });
-      return createErrorResponse(
-        `Rate limit exceeded. You can submit up to ${RATE_LIMIT_MAX_TICKETS} reports per hour`,
-        429
-      );
-    }
-
-    logStep("Creating GitHub issue");
-
-    const sanitizedTitle = sanitizeForMarkdown(redactPII(trimmedTitle));
-
-    let githubIssue: { number: number; html_url: string };
-    try {
-      const issueBody = buildGitHubIssueBody(
-        user.id,
-        trimmedDescription,
-        sanitizedMetadata
-      );
-      githubIssue = await createGitHubIssue(
-        sanitizedTitle,
-        issueBody + `\n<!-- equipqr-ticket:${body.requestId} -->`,
-        githubPat
-      );
-      logStep("GitHub issue created", {
-        issueNumber: githubIssue.number,
-        url: githubIssue.html_url,
-      });
-    } catch (error) {
-      logStep("ERROR: Failed to create GitHub issue", {
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return createErrorResponse("Failed to create GitHub issue", 500);
-    }
-
-    const { ticket, lastInsertError } = await insertTicketWithRetry(adminClient, {
-      userId: user.id,
-      trimmedTitle,
-      trimmedDescription,
-      sanitizedMetadata,
-      githubIssue,
-    });
-
-    if (!ticket) {
-      logStep("ERROR: All DB insert attempts failed, compensating by closing GitHub issue", {
-        issueNumber: githubIssue.number,
-        lastError: lastInsertError,
-      });
-      await closeGitHubIssue(githubIssue.number, githubPat);
-      return createErrorResponse("Failed to create ticket record", 500);
-    }
-
-    await claim.finish({ ticketId: ticket.id, issue: githubIssue.number });
-    logStep("Ticket created successfully", {
-      ticketId: ticket.id,
-      githubIssueNumber: githubIssue.number,
-    });
-
-    return createJsonResponse({
-      success: true,
-      ticketId: ticket.id,
-    });
-  } catch (error) {
-    if (error instanceof MissingSecretError) {
-      return createErrorResponse(error, 500);
-    }
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error("[CREATE-TICKET] Unhandled error:", errorMessage);
-    return createErrorResponse("An unexpected error occurred", 500);
+  } catch {
+    return false;
   }
+  return false;
+}
+
+function parseReport(raw: unknown) {
+  if (
+    !object(raw) || typeof raw.requestId !== "string" ||
+    !uuid.test(raw.requestId) ||
+    typeof raw.description !== "string" ||
+    raw.description.length > MAX_DESCRIPTION ||
+    !object(raw.metadata)
+  ) return null;
+  const description = redact(raw.description);
+  if (description.length < 10) return null;
+  const evidence = raw.evidence ?? {};
+  if (!object(evidence)) return null;
+  const { screenshot, replay } = evidence;
+  if (
+    screenshot !== undefined &&
+    (raw.includeScreenshot !== true || !validScreenshot(screenshot))
+  ) return null;
+  if (
+    replay !== undefined && (raw.includeReplay !== true || !validReplay(replay))
+  ) return null;
+  // Rebuild every object, including the nested frame, to drop unexpected fields.
+  return {
+    requestId: raw.requestId,
+    description,
+    metadata: raw.metadata,
+    diagnostics: raw.includeDiagnostics === true,
+    evidence: {
+      screenshot,
+      replay: replay && {
+        duration: replay.duration,
+        height: replay.height,
+        frames: replay.frames.map(({ ms, point, boxes }) => ({
+          ms,
+          point,
+          boxes,
+        })),
+      },
+    },
+  };
+}
+
+function selectLog(values: unknown, allow: string[]) {
+  return Array.isArray(values)
+    ? values.filter((v) => typeof v === "string" && allow.includes(v)).slice(
+      -10,
+    )
+    : [];
+}
+function diagnostics(raw: Record<string, unknown>, include: boolean) {
+  const field = (v: unknown, pattern: RegExp) =>
+    typeof v === "string" && pattern.test(v) ? v : "unknown";
+  return {
+    appVersion: field(raw.appVersion, /^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    commit: field(raw.commit, /^[a-f0-9]{7,40}$/),
+    currentUrl: safeRoute(raw.currentUrl),
+    browser: field(
+      raw.browser,
+      /^(Chrome|Safari|Firefox|Edge|Other)( \d{1,4})?$/,
+    ),
+    screenSize: field(raw.screenSize, /^\d{1,5}x\d{1,5}$/),
+    offlineQueue: include && typeof raw.offlineQueue === "boolean"
+      ? raw.offlineQueue
+      : undefined,
+    recentErrors: include ? selectLog(raw.recentErrors, errorKinds) : [],
+    failedQueries: include ? selectLog(raw.failedQueries, queryKinds) : [],
+  };
+}
+
+type Admin = ReturnType<typeof createAdminSupabaseClient>;
+async function context(
+  admin: Admin,
+  userId: string,
+  organizationId: unknown,
+  include: boolean,
+) {
+  if (typeof organizationId !== "string" || !uuid.test(organizationId)) {
+    return {};
+  }
+  const { data: member } = await admin.from("organization_members").select(
+    "organization_id",
+  )
+    .eq("organization_id", organizationId).eq("user_id", userId).eq(
+      "status",
+      "active",
+    ).maybeSingle();
+  if (!member) return {};
+  if (!include) return { organizationId };
+  // Never collect actor details, names, record IDs, metadata, or changed values.
+  const { data } = await admin.from("audit_log").select(
+    "entity_type,action,created_at",
+  )
+    .eq("organization_id", organizationId).eq("actor_id", userId)
+    .gte("created_at", new Date(Date.now() - 15 * 60_000).toISOString())
+    .order("created_at", { ascending: false }).limit(30);
+  const entities = [
+    "equipment",
+    "inventory_item",
+    "organization_member",
+    "preventative_maintenance",
+    "team",
+    "team_member",
+    "work_order",
+    "customer",
+    "work_order_cost",
+  ];
+  const serverEvents = (data ?? []).filter((row) =>
+    entities.includes(row.entity_type) &&
+    ["INSERT", "UPDATE", "DELETE"].includes(row.action)
+  ).map((row) =>
+    new Date(row.created_at).toISOString() + " " + row.action + " " +
+    row.entity_type
+  );
+  return { organizationId, serverEvents };
+}
+
+async function handle(req: Request, ctx: RequestContext) {
+  const preflight = handleCorsPreflightIfNeeded(req);
+  if (preflight) return preflight;
+  if (req.method !== "POST") {
+    return createErrorResponse("Method not allowed", 405, { req });
+  }
+  const auth = await requireUser(req, createUserSupabaseClient(req));
+  if ("error" in auth) {
+    return createErrorResponse(auth.error, auth.status, { req });
+  }
+  let raw: unknown;
+  try {
+    raw = await readBody(req);
+  } catch {
+    return createErrorResponse("Invalid JSON body", 400, { req });
+  }
+  if (raw === null) {
+    return createErrorResponse("Payload too large", 413, { req });
+  }
+  const report = parseReport(raw);
+  if (!report) return createErrorResponse("Invalid request", 400, { req });
+
+  const url = requireSecret("SUPABASE_URL", { functionName: "create-ticket" });
+  const preview = url === previewUrl;
+  const branch = preview
+    ? "preview"
+    : url === "https://ymxkzronkhwxzcdcbnwq.supabase.co" ||
+        url === "https://supabase.equipqr.app"
+    ? "main"
+    : "development";
+  const { user } = auth;
+  const admin = createAdminSupabaseClient();
+  const metadata = {
+    ...diagnostics(report.metadata, report.diagnostics),
+    ...await context(
+      admin,
+      user.id,
+      report.metadata.organizationId,
+      report.diagnostics,
+    ),
+    traceId: uuid.test(ctx.correlationId)
+      ? ctx.correlationId
+      : crypto.randomUUID(),
+    branch,
+    instance: branch === "main" ? "production" : branch,
+    diagnostics: report.diagnostics,
+  };
+  const { data, error } = await admin.rpc("enqueue_support_ticket", {
+    p_user_id: user.id,
+    p_request_id: report.requestId,
+    p_description: report.description,
+    p_metadata: metadata,
+    p_evidence: report.evidence,
+    p_exempt: exempt(user, preview),
+  });
+  if (error || !data) {
+    return createErrorResponse("Failed to create ticket record", 503, { req });
+  }
+  if (data.retryAt) {
+    const response = createJsonResponse({ retryAt: data.retryAt }, 429, {
+      req,
+    });
+    response.headers.set(
+      "Retry-After",
+      String(
+        Math.max(1, Math.ceil((Date.parse(data.retryAt) - Date.now()) / 1000)),
+      ),
+    );
+    return response;
+  }
+  return createJsonResponse({ success: true, ticketId: data.ticketId }, 202, {
+    req,
+  });
 }
 
 export const __testables = {
   handle,
-  coerceMetadataObject,
-  parseTicketRequestBody,
-  validateTitleAndDescription,
-  sanitizeForMarkdown,
-  redactPII,
-  sanitizeMetadata,
-  insertTicketWithRetry,
-  MIN_TITLE_LENGTH,
-  MAX_TITLE_LENGTH,
-  MIN_DESCRIPTION_LENGTH,
-  MAX_DESCRIPTION_LENGTH,
+  parseReport,
+  diagnostics,
+  exempt,
+  readBody,
+  validScreenshot,
 };
-
 Deno.serve(withCorrelationId(handle));

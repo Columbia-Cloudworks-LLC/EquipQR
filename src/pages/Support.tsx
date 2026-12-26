@@ -71,8 +71,7 @@ const ContactSection: React.FC<ContactSectionProps> = ({
         {withBugReport && onReportIssue ? (
           <div className="pt-2 border-t">
             <p className="text-sm text-muted-foreground mb-3">
-              Something broken? Report it. Session diagnostics attach
-              automatically. No personal data in the dump.
+              Tell us what went wrong. You choose which attachments and diagnostics to include.
             </p>
             <Button variant="outline" onClick={onReportIssue}>
               <Bug className="mr-2 h-4 w-4" />

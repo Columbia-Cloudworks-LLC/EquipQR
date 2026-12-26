@@ -93,6 +93,7 @@ export default defineConfig(({ mode, command }) => ({
     __ANIMATION_DEBUG__: JSON.stringify(animationDebugEnabled(command, process.env.VERCEL_ENV)),
     // Expose version to the client (prefers env var, falls back to package.json)
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || PKG_VERSION),
+    __REPORT_COMMIT__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || ""),
     __PUBLIC_RELEASES__: JSON.stringify(PUBLIC_RELEASES),
   },
   server: {

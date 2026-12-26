@@ -84,6 +84,12 @@ public = true
 file_size_limit = "50MB"
 allowed_mime_types = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm"]
 
+# Private report attachments. Only the delivery worker can sign links.
+[storage.buckets.ticket-evidence]
+public = false
+file_size_limit = "1500000B"
+allowed_mime_types = ["image/jpeg", "image/svg+xml"]
+
 # Async export job results (#1193) — private; signed URLs only.
 [storage.buckets.export-results]
 public = false
@@ -198,6 +204,10 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.export-work-orders-docx-download]
+verify_jwt = false
+
+# Signed GitHub Actions OIDC only, verified in the function.
+[functions.ticket-delivery]
 verify_jwt = false
 
 [functions.create-ticket]

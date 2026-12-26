@@ -106,7 +106,8 @@ await test("ID-021 duplicate ticket",async()=>{
   const body={requestId:id(),title:"Test report",description:"Opening the report failed.",metadata:{}};
   const responses=await requests(()=>ticket.handle(request(body),{}));
   if(!responses.some(r=>r.ok)) throw Error(await responses[0].text());
-  assert(github,1,"GitHub POSTs");
+  assert(github,0,"no direct GitHub POSTs");
+  assert((await query(api.from("ticket_deliveries").select("ticket_id").eq("user_id",owner))).length,1,"queued deliveries");
   assert((await query(api.from("tickets").select("id").eq("user_id",owner))).length,1,"tickets");
 });
 await test("ID-022 push redelivery",async()=>{
