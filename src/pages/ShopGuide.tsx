@@ -15,7 +15,7 @@ const workflow = [
   ['Tag the machine', 'Print the QR code on a durable label. Stick it where a tech can reach it. Give separately tracked attachments their own tags.'],
   ['Scan in the yard', 'Point a phone camera at the tag. Sign in to open that machine’s record and look up the last service before starting another job.'],
   ['Write up the job', 'Open a work order, log labor and parts, add photos and run the inspection checklist. Use meter readings and PM schedules to plan the next service.'],
-  ['Review the bill', 'Check completed work and export the summary to Excel. If you choose to connect QuickBooks Online, send the job over as a draft invoice and review it there.'],
+  ['Review the bill', 'Check completed work and export the summary to Excel. If you choose to connect QuickBooks Online, send the job over as an unsent invoice and review it there.'],
 ];
 
 function HowItWorks() {

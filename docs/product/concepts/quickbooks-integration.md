@@ -5,7 +5,7 @@ description: "How EquipQR and QuickBooks Online share responsibility for custome
 
 # QuickBooks integration
 
-The QuickBooks integration sends completed work orders to QuickBooks Online as **draft invoices**. You still review and send every invoice from QuickBooks, so you keep control of customer billing.
+The QuickBooks integration creates unsent invoices in QuickBooks Online from completed work orders. They affect accounting when created. Review each invoice in QuickBooks before sending it to a customer.
 
 ## Which system owns which data
 
@@ -15,17 +15,17 @@ Each system stays the source of truth for its own data:
 | --- | --- |
 | Itemized inventory and labor detail | EquipQR |
 | Customers, tax status, and payment terms | QuickBooks Online |
-| Final invoice pricing, delivery, and payment | QuickBooks Online |
+| Final invoice edits, delivery, and payment | QuickBooks Online |
 
-A draft invoice carries summarized billing lines from the work order costs: one line for billable labor and one line for parts and other costs. The private note on the invoice holds the full itemized breakdown.
+An unsent invoice carries summarized billing lines from the work order costs: one line for billable labor and one line for parts and other costs. The private note on the invoice holds the full itemized breakdown.
 
 ## What EquipQR can access
 
 When an Owner or Admin connects a QuickBooks company, EquipQR receives the following access:
 
 - Read access to customers, items, invoices, and payments.
-- Write access for draft invoices.
-- Permission to create a missing product or service item that a draft needs.
+- Write access for unsent invoices.
+- Permission to create a missing product or service item that an invoice needs.
 
 EquipQR does not touch payroll or banking.
 
@@ -52,5 +52,5 @@ The following pages give the steps and the field mapping:
 
 - [Connect QuickBooks](../how-to/integrations/connect-quickbooks): authorize the integration.
 - [Map teams to QuickBooks customers](../how-to/integrations/map-teams-to-quickbooks-customers): link a team to a customer.
-- [Export a work order to QuickBooks](../how-to/integrations/export-work-order-to-quickbooks): create a draft invoice.
+- [Export a work order to QuickBooks](../how-to/integrations/export-work-order-to-quickbooks): create an unsent invoice.
 - [QuickBooks invoice mapping](../reference/quickbooks-invoice-mapping): where each work order field appears on the invoice.

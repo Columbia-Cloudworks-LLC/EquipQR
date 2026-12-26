@@ -1,6 +1,6 @@
 ---
 title: "Export a work order to QuickBooks"
-description: "Send a completed work order to QuickBooks Online as a draft invoice, then review or update the draft."
+description: "Create an unsent invoice in QuickBooks Online from a completed work order, then review or update it."
 lastReviewed: 2026-12-16
 personas: ["admin","owner"]
 requirement: "Only Owners and Admins (or members granted QuickBooks access) can export. The work order must be completed, and its equipment must be on a team linked to a QuickBooks customer."
@@ -15,7 +15,7 @@ requirement: "Only Owners and Admins (or members granted QuickBooks access) can 
 Only Owners, Admins, and members with QuickBooks access can export. The work order must be **Completed**, and its equipment must belong to a team that links to a QuickBooks customer.
 :::
 
-An export creates a draft invoice in QuickBooks Online from a completed work order. EquipQR never sends the invoice. You review the draft and send the invoice from QuickBooks.
+An export creates an unsent invoice in QuickBooks Online from a completed work order. The invoice affects accounting when created. EquipQR does not email it; review the invoice in QuickBooks before sending it to the customer.
 
 ## Before you begin
 
@@ -32,7 +32,7 @@ The walkthrough shows how to locate exports before a QuickBooks connection exist
 
 <GuidePlayer guide="export-desktop" mobile="export-mobile" />
 
-## Create the draft invoice
+## Create the unsent invoice
 
 To export the work order, complete the following steps:
 
@@ -47,21 +47,22 @@ To export the work order, complete the following steps:
    | **Payment terms** | The terms for this customer, such as Net 30. |
    | **Due date** | The payment deadline. To fill this date from the invoice date and terms, select **Calculate from invoice date and terms**. |
 
-4. To keep your entries without exporting, select **Save details**.
-5. Confirm the export.
+4. Review the subtotal. You can enter a charge for a $0 PM or labor line. A new invoice with a $0 subtotal cannot be exported.
+5. To keep the dates without exporting, select **Save dates**. Charges are applied when you export.
+6. Confirm the export.
 
 EquipQR leaves each unknown date empty. A work order that you create or complete today does not mean that the service took place today. For example, work performed on August 5 and billed on September 21 under Net 30 has a service date of August 5, an invoice date of September 21, and a due date of October 21.
 
 The **Work order due date** stays a separate scheduling deadline. The export does not change that date.
 
-After the export finishes, the work order header shows an invoice badge with the draft total and the invoice number.
+After the export finishes, the work order header shows an invoice badge with the unpaid balance and the invoice number.
 
-## Review the draft in QuickBooks
+## Review the invoice in QuickBooks
 
-To review and price the draft, complete the following steps:
+To check and send the invoice, complete the following steps:
 
-1. In the **Export** menu, select **QuickBooks**, then **Open Invoice**. QuickBooks Online opens the draft.
-2. Enter your standard rate on the preventative maintenance (PM) line. EquipQR sets the PM unit price to $0. Billable labor and parts keep their amounts.
+1. In the **Export** menu, select **QuickBooks**, then **Open Invoice**. QuickBooks Online opens the invoice.
+2. Check the PM charge, labor, parts, customer, tax, and dates. Adjust them in QuickBooks if needed. EquipQR includes the PM charge you confirmed during export.
 3. Set the payment options that you want. EquipQR creates each invoice with online payments turned off.
 4. Send the invoice from QuickBooks.
 
@@ -71,7 +72,7 @@ For the field-by-field mapping, see the [QuickBooks invoice mapping](../../refer
 
 ## Update the invoice after a change
 
-To send a changed work order to the existing invoice, complete the following steps:
+To update the linked invoice after a work order change, complete the following steps:
 
 1. In the **Export** menu, select **QuickBooks**, then **Update Invoice**.
 2. Review the linked invoice. By default, EquipQR preserves the QuickBooks dates, the existing service dates, the quantities, and the prices.
@@ -91,5 +92,5 @@ The following pages cover setup, mapping, and a full walkthrough:
 
 - [Connect QuickBooks](./connect-quickbooks): authorize the integration.
 - [Map teams to QuickBooks customers](./map-teams-to-quickbooks-customers): link a team to a customer.
-- [Complete a PM job and invoice the job in QuickBooks](../../tutorials/invoice-pm-job-in-quickbooks): follow one job from creation to draft invoice.
+- [Complete a PM job and invoice the job in QuickBooks](../../tutorials/invoice-pm-job-in-quickbooks): follow one job from creation to unsent invoice.
 - [QuickBooks invoice mapping](../../reference/quickbooks-invoice-mapping): where each work order field appears on the invoice.

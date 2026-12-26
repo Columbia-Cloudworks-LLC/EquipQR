@@ -58,4 +58,4 @@ EquipQR copies the following data from the linked QuickBooks customer:
 The following pages cover the steps before and after mapping:
 
 - [Connect QuickBooks](./connect-quickbooks): authorize the integration.
-- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): create a draft invoice.
+- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): create an unsent invoice.

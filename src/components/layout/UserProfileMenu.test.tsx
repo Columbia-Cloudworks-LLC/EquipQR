@@ -25,6 +25,8 @@ function stubImageLoadSuccess() {
     configurable: true,
     set(this: HTMLImageElement, value: string) {
       this.setAttribute('src', value);
+      Object.defineProperty(this, 'complete', { configurable: true, value: true });
+      Object.defineProperty(this, 'naturalWidth', { configurable: true, value: 1 });
       queueMicrotask(() => {
         this.dispatchEvent(new Event('load'));
       });

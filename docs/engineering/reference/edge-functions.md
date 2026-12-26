@@ -57,7 +57,7 @@ The following functions integrate with QuickBooks Online:
 | `quickbooks-oauth-callback` | Off | Receives the browser redirect from Intuit at the end of the OAuth flow. |
 | `quickbooks-refresh-tokens` | Required | Refreshes the stored QuickBooks tokens on a schedule. |
 | `quickbooks-search-customers` | Required | Searches the QuickBooks customers for the team mapping picker. |
-| `quickbooks-export-invoice` | Required | Creates or updates a draft invoice from a completed work order. |
+| `quickbooks-export-invoice` | Required | Creates or updates an unsent invoice from a completed work order. |
 | `quickbooks-sync-invoice-status` | Required | Syncs the status of exported invoices from QuickBooks. |
 | `quickbooks-webhook-receiver` | Off | Receives Intuit webhook events and records invoice status events. |
 

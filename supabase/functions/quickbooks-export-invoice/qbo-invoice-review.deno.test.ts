@@ -15,7 +15,7 @@ import {
 } from "./qbo-invoice-api.ts";
 import type { PreparedInvoiceArtifacts } from "./qbo-export-context.ts";
 
-const services = [{ key: "pm:123", description: "PM — Monthly" }];
+const services = [{ key: "pm:123", description: "PM — Monthly", amount: 600 }];
 const confirmation: InvoiceConfirmation = {
   source_fingerprint: "fixture",
   invoice_date: "2026-09-21",
@@ -322,6 +322,10 @@ Deno.test("review validation messages remain useful without reflecting arbitrary
   const message =
     "Work order billing details changed since review. Reload and review the invoice again.";
   assertEquals((await createErrorResponse(message, 409).json()).error, message);
+  const zeroCharge = "Add a charge before exporting. QuickBooks cannot collect payment on a $0 invoice.";
+  assertEquals((await createErrorResponse(zeroCharge, 409).json()).error, zeroCharge);
+  const invalidCharge = "Enter a valid price for each unpriced invoice line.";
+  assertEquals((await createErrorResponse(invalidCharge, 409).json()).error, invalidCharge);
   assertEquals(
     (await createErrorResponse(message + " secret", 409).json()).error ===
       message + " secret",
@@ -720,4 +724,70 @@ Deno.test("loadInvoiceReviewContext retains wasDeleted on subsequent reviews aft
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+Deno.test("new invoice rejects a zero-dollar total before calling QuickBooks", () => {
+  assertThrows(
+    () => validateConfirmation(
+      confirmation,
+      null,
+      [{ key: "pm:123", description: "PM — Monthly", amount: 0 }],
+      [],
+    ),
+    InvoiceReviewError,
+    "Add a charge",
+  );
+});
+
+Deno.test("confirmed PM charge becomes a real QuickBooks invoice line", () => {
+  const zeroServices = [{ key: "pm:123", description: "PM — Monthly", amount: 0 }];
+  const priced = validateConfirmation(
+    { ...confirmation, zero_price_overrides_cents: { "pm:123": 12500 } },
+    null,
+    zeroServices,
+    [],
+  );
+  const merged = mergeInvoiceLines(generated, zeroServices, null, saved, priced, "realm");
+  assertEquals(merged[0].Amount, 125);
+  assertEquals(merged[0].SalesItemLineDetail.Qty, 1);
+  assertEquals(merged[0].SalesItemLineDetail.UnitPrice, 125);
+});
+
+Deno.test("unpriced line overrides reject unknown and malformed amounts", () => {
+  const zeroServices = [{ key: "pm:123", description: "PM — Monthly", amount: 0 }];
+  const invalidOverrides: Record<string, number>[] = [
+    { "other": 100 },
+    { "pm:123": -100 },
+    { "pm:123": 1.5 },
+  ];
+  for (const overrides of invalidOverrides) {
+    assertThrows(
+      () => validateConfirmation(
+        { ...confirmation, zero_price_overrides_cents: overrides },
+        null,
+        zeroServices,
+        [],
+      ),
+      InvoiceReviewError,
+      "Enter a valid price",
+    );
+  }
+});
+
+Deno.test("a confirmed charge cannot overwrite prices on an existing invoice", () => {
+  assertThrows(
+    () => validateConfirmation(
+      {
+        ...confirmation,
+        existing_invoice_id: "90",
+        existing_sync_token: "3",
+        zero_price_overrides_cents: { "pm:123": 12500 },
+      },
+      existing,
+      [{ key: "pm:123", description: "PM — Monthly", amount: 0 }],
+      [],
+    ),
+    InvoiceReviewError,
+    "Edit prices on an existing invoice",
+  );
 });

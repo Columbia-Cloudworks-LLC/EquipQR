@@ -28,7 +28,7 @@ const statusClasses: Record<QuickBooksInvoiceStatus, string> = {
 function formatStatusLabel(status: QuickBooksInvoiceStatus): string {
   switch (status) {
     case 'draft':
-      return 'Invoice Draft';
+      return 'Invoice Not Sent';
     case 'sent':
       return 'Awaiting Payment';
     case 'viewed':

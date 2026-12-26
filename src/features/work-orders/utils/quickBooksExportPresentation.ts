@@ -73,7 +73,7 @@ export function getQuickBooksExportAvailability(input: QuickBooksExportAvailabil
   } else if (alreadyExported && hasInvoiceIdentifiers) {
     tooltipMessage = `Previously exported as Invoice ${invoiceDisplay}. Click to update.`;
   } else {
-    tooltipMessage = 'Export work order as a draft invoice in QuickBooks';
+    tooltipMessage = 'Export work order as an unsent invoice in QuickBooks';
   }
 
   const showAsUpdate = alreadyExported && hasInvoiceIdentifiers;
