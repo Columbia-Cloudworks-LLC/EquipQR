@@ -109,8 +109,8 @@ export function StackActions({ org, desk, update, refresh }: Props) {
         </p>
         <p>
           {desk.sync?.lastCheck
-            ? 'QuickBooks checked ' + formatDateTime(desk.sync.lastCheck)
-            : 'No verified QuickBooks check recorded'}
+            ? 'Last QuickBooks batch for this shop · ' + formatDateTime(desk.sync.lastCheck)
+            : 'No completed QuickBooks batch for this shop yet'}
         </p>
       </div>
       {desk.sync?.issue && <p role="alert">{desk.sync.issue}</p>}

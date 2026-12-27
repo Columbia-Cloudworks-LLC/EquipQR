@@ -430,7 +430,24 @@ export function invoiceAmounts(inv: NonNullable<Slip['invoice']>) {
     (checked?.tax ?? inv.taxCents) === 0 &&
     (checked?.total ?? inv.totalCents) > 0 &&
     !voided;
-  return { checked, changed, zeroTax };
+  // A status timestamp is also written at creation. Only a later amount observation
+  // verifies the receipt. Incomplete observations and terminal invoices need review.
+  const pending =
+    !checked &&
+    !inv.syncIssue &&
+    inv.amountsCheckedAt == null &&
+    inv.currentTotalCents == null &&
+    inv.currentTaxCents == null &&
+    !inv.paidAt &&
+    (!inv.status || /^(draft|sent|viewed|partially_paid|overdue)$/i.test(inv.status.trim()));
+  return { checked, changed, zeroTax, pending };
+}
+
+export const pendingVerificationHelp =
+  'Invoices are saved. QuickBooks amounts are checked in hourly batches and may take more than one round. You can keep working without submitting again.';
+
+export function awaitingVerification(s: Slip) {
+  return s.state === 'posted' && !!s.invoice && invoiceAmounts(s.invoice).pending;
 }
 
 export function invoiceStatus(inv: NonNullable<Slip['invoice']>) {

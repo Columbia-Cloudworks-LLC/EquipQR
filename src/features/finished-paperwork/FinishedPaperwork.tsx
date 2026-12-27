@@ -20,6 +20,8 @@ import {
   money,
   invoiceStatus,
   invoiceAmounts,
+  awaitingVerification,
+  pendingVerificationHelp,
   reviewerName,
   states,
   readiness,
@@ -34,19 +36,9 @@ function useStackFilters() {
   return { search, setSearch, group, setGroup };
 }
 
-function Stack({
-  desk,
-  open,
-  filters,
-  ...actions
-}: ComponentProps<typeof StackActions> & {
-  open: (to: Destination) => void;
-  filters: ReturnType<typeof useStackFilters>;
-}) {
-  const { search, setSearch, group, setGroup } = filters;
-  const term = normalize(search);
-  const filtered = !!term || group !== 'All';
-  const matching = desk.slips.filter((s) =>
+function matchesSearch(s: Slip, term: string) {
+  return (
+    !term ||
     normalize(
       [
         s.paper.reference,
@@ -62,8 +54,23 @@ function Stack({
         s.invoice?.number,
         ...s.paper.holds,
       ].join(' '),
-    ).includes(term),
+    ).includes(term)
   );
+}
+
+function Stack({
+  desk,
+  open,
+  filters,
+  ...actions
+}: ComponentProps<typeof StackActions> & {
+  open: (to: Destination) => void;
+  filters: ReturnType<typeof useStackFilters>;
+}) {
+  const { search, setSearch, group, setGroup } = filters;
+  const term = normalize(search);
+  const filtered = !!term || group !== 'All';
+  const matching = desk.slips.filter((s) => matchesSearch(s, term));
   const ready = matching.filter(
     (s) => (s.state === 'draft' || s.state === 'ready') && !readiness(s, desk).length,
   );
@@ -84,18 +91,21 @@ function Stack({
   const visible = groups[group as keyof typeof groups];
   const posted = visible.filter((s) => s.state === 'posted' && s.invoice);
   let changed = 0;
+  let pending = 0;
   let verifiedCount = 0;
   let verifiedTotal = 0;
   let verifiedTax = 0;
   for (const slip of posted) {
     if (!slip.invoice) continue;
     const amounts = invoiceAmounts(slip.invoice);
+    if (amounts.pending) pending++;
     if (!amounts.checked) continue;
     verifiedCount++;
     verifiedTotal += amounts.checked.total;
     verifiedTax += amounts.checked.tax;
     if (amounts.changed) changed++;
   }
+  const unverified = posted.length - verifiedCount - pending;
   return (
     <div className="space-y-4">
       <section
@@ -148,17 +158,20 @@ function Stack({
           <p className="text-xl font-semibold">{visible.reduce((n, s) => n + (s.moves?.length ?? 0), 0)}</p>
         </div>
         {posted.length > 0 && (
-          <p className="col-span-full border-t pt-2 tabular-nums">
-            {verifiedCount === posted.length
-              ? 'Last verified total'
-              : verifiedCount + ' of ' + posted.length + ' checked'}
+          <div role="status" aria-atomic="true" className="col-span-full space-y-1 border-t pt-2 tabular-nums">
+            <p className="font-semibold">
+              QuickBooks amounts · {verifiedCount} of {posted.length} verified
+              {pending > 0 && ' · ' + pending + ' pending'}
+              {unverified > 0 && ' · ' + unverified + (unverified === 1 ? ' needs review' : ' need review')}
+            </p>
             {verifiedCount > 0 && (
-              <>
-                {verifiedCount < posted.length && ' · Checked subtotal'} · <strong>{money(verifiedTotal)}</strong>{' '}
-                including {money(verifiedTax)} tax · {changed} changed
-              </>
+              <p>
+                {verifiedCount === posted.length ? 'Last verified total' : 'Verified subtotal'} ·{' '}
+                <strong>{money(verifiedTotal)}</strong> including {money(verifiedTax)} tax · {changed} changed
+              </p>
             )}
-          </p>
+            {pending > 0 && <p className="text-muted-foreground">{pendingVerificationHelp}</p>}
+          </div>
         )}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -234,7 +247,10 @@ function Stack({
                         <strong className="block text-destructive">Check tax · $0.00 on taxable lines</strong>
                       )}
                       {amounts?.changed && <strong className="block">Amounts changed in QuickBooks</strong>}
-                      {s.invoice.syncIssue && (
+                      {s.state === 'posted' && amounts?.pending && (
+                        <span className="block font-medium">Pending QuickBooks verification</span>
+                      )}
+                      {!amounts?.checked && !amounts?.pending && (
                         <strong className="block">Check QuickBooks · Amounts unverified</strong>
                       )}
                     </span>
@@ -305,6 +321,17 @@ function Workspace({ org, user }: { org: string; user: string }) {
     queryFn: () => getDesk(org),
     gcTime: 0,
     retry: false,
+    // Read saved results only. Never trigger an export or poll while editing a draft.
+    refetchInterval: ({ state: { data } }) => {
+      if (setup || !data?.settings.enabled || !(data.admin || data.grant)) return false;
+      const id = params.get('slip') ?? selected?.id;
+      const term = normalize(filters.search);
+      const waiting = id
+        ? data.slips.some((s) => s.id === id && awaitingVerification(s))
+        : (filters.group === 'All' || filters.group === 'Finished') &&
+          data.slips.some((s) => awaitingVerification(s) && matchesSearch(s, term));
+      return waiting ? 60_000 : false;
+    },
     refetchOnWindowFocus: false,
   });
   const { data: desk, refetch } = query;
@@ -392,6 +419,11 @@ function Workspace({ org, user }: { org: string; user: string }) {
           )
         }
       />
+      {query.isRefetchError && (
+        <p role="alert" className="text-sm">
+          Couldn’t refresh the stack. Showing the last saved results. Check your connection before continuing.
+        </p>
+      )}
       <div data-clarity-mask="true" className="min-w-0">
         {desk.admin && (setup || !enabled) ? (
           <Setup

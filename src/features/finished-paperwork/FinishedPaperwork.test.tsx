@@ -1211,7 +1211,7 @@ describe('Sales tax evidence', () => {
     expect(totals).toHaveTextContent('$120.00');
     expect(totals).toHaveTextContent('Includes $5.00 tax');
     expect(totals).toHaveTextContent('Stock movements1');
-    expect(totals).toHaveTextContent('0 of 1 checked');
+    expect(totals).toHaveTextContent('0 of 1 verified · 1 pending');
     expect(totals).not.toHaveTextContent('1 changed');
     expect(screen.getByText(/Service recorded ·/)).toHaveTextContent('Service recorded · 1');
     expect(screen.getByRole('button', { name: 'Changed invoices · 0' })).toBeVisible();
@@ -1239,12 +1239,72 @@ describe('Sales tax evidence', () => {
     );
     await click(/My stack/);
     expect(screen.getByText('$475.75')).toBeVisible();
-    expect(screen.getByText(/Checked subtotal/)).toHaveTextContent(
-      '1 of 5 checked · Checked subtotal · $102.00 including $6.85 tax · 1 changed',
+    expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('1 of 5 verified · 1 pending · 3 need review');
+    expect(screen.getByText(/Verified subtotal/)).toHaveTextContent(
+      'Verified subtotal · $102.00 including $6.85 tax · 1 changed',
     );
     expect(screen.queryByText(/Last verified total/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Changed invoices · 1' })).toBeVisible();
   });
+  it('distinguishes a posted invoice awaiting its first check from a missing confirmation', async () => {
+    const data = desk(posted('NEW-1', { status: 'draft', lastCheck: '2026-12-26T09:30:00Z' }));
+    data.sync = { lastCheck: '2026-12-26T10:00:00Z' };
+    renderDesk(data);
+    expect(await screen.findByText('Pending QuickBooks verification')).toBeVisible();
+    expect(screen.getByText(/hourly batches/)).toHaveTextContent('without submitting again');
+    expect(screen.queryByText(/QuickBooks checked|Last verified|Check original request/)).toBeNull();
+    await click(/My stack/);
+    expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('0 of 1 verified · 1 pending');
+    expect(screen.getByText(/Last QuickBooks batch for this shop/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /NEW-1/ })).toHaveTextContent('Pending QuickBooks verification');
+    expect(screen.getByRole('button', { name: 'Checking · 0' })).toBeVisible();
+  });
+
+  it.each(['stack', 'receipt'])('refreshes a pending %s and stops when verified, without submitting', async (view) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const other = posted('OLDER-2', {});
+      open(posted('NEW-1', { status: 'draft' }), other);
+      await screen.findByText('Pending QuickBooks verification');
+      if (view === 'stack') {
+        await click(/My stack/);
+        change('Search paperwork', 'NEW-');
+        expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('0 of 1 verified · 1 pending');
+      }
+      vi.mocked(getDesk).mockResolvedValue(desk(posted('NEW-1', {
+        ...verified, currentTotalCents: 9515, currentTaxCents: 0, amountsChanged: false,
+      }), other));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(await screen.findByText(/Last verified/)).toHaveTextContent('$95.15 including $0.00 tax');
+      expect(screen.queryByText('Pending QuickBooks verification')).toBeNull();
+      if (view === 'stack') {
+        expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('1 of 1 verified');
+        expect(screen.getByLabelText('Search paperwork')).toHaveValue('NEW-');
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(getDesk).toHaveBeenCalledTimes(2);
+      expect(exportInvoice).not.toHaveBeenCalled();
+      expect(checkInvoice).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the editor and unrelated filters alone while another invoice waits', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      open(fixture(), posted('OTHER-1', {}));
+      await screen.findByLabelText('Paper number');
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      await click(/My stack/);
+      await click('Drafts · 1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(getDesk).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not display a current amount after a failed check', async () => {
     open({
       ...fixture(),

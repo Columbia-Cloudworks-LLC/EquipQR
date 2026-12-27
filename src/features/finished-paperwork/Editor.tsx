@@ -12,6 +12,7 @@ import {
   findDuplicate,
   invoiceStatus,
   invoiceAmounts,
+  pendingVerificationHelp,
   money,
   movements,
   readiness,
@@ -163,7 +164,8 @@ function Receipt({
   const waiting = uncertain || slip.state === 'pending' || slip.state === 'check';
   const inv = slip.invoice;
   const amounts = inv && invoiceAmounts(inv);
-  const attention = amounts?.zeroTax || amounts?.changed || inv?.syncIssue;
+  const unverified = inv && !amounts?.checked && !amounts?.pending;
+  const attention = amounts?.zeroTax || amounts?.changed || unverified;
   const Status = waiting ? Clock3 : attention ? AlertCircle : CheckCircle2;
   return (
     <article className="mx-auto max-w-2xl space-y-4 rounded-xl border bg-card p-4 sm:p-6">
@@ -196,7 +198,7 @@ function Receipt({
                 </p>
               )}
               {amounts?.changed && <p className="font-semibold">The QuickBooks amounts changed after creation.</p>}
-              {inv.syncIssue && <p>The latest check could not verify the current amounts.</p>}
+              {unverified && <p>The latest check could not verify the current amounts.</p>}
               <p>
                 Have the bookkeeper check the original QuickBooks invoice before delivery or collection. Do not
                 create another invoice.
@@ -206,8 +208,14 @@ function Receipt({
           <p className="text-base font-semibold">
             At creation · {money(inv.totalCents)} including {money(inv.taxCents)} tax
           </p>
+          {!waiting && amounts?.pending && (
+            <div role="status" className="text-sm">
+              <p className="font-semibold">Pending QuickBooks verification</p>
+              <p>{pendingVerificationHelp}</p>
+            </div>
+          )}
           {amounts?.checked && (
-            <div>
+            <div role="status">
               <p className="text-base font-semibold">
                 Last verified · {money(amounts.checked.total)} including {money(amounts.checked.tax)} tax
               </p>
@@ -221,11 +229,9 @@ function Receipt({
           </p>
           {inv.sentAt && <p className="text-sm">Sent {formatDateTime(inv.sentAt)}</p>}
           {inv.paidAt && <p className="text-sm">Paid {formatDateTime(inv.paidAt)}</p>}
-          <p className="text-xs">
-            {inv.lastCheck
-              ? 'QuickBooks checked ' + formatDateTime(inv.lastCheck)
-              : 'No verified status check yet'}
-          </p>
+          {!amounts?.checked && !amounts?.pending && inv.lastCheck && (
+            <p className="text-xs">QuickBooks checked status only · {formatDateTime(inv.lastCheck)}</p>
+          )}
           {inv.lastChange && <p className="text-xs">Last change {formatDateTime(inv.lastChange)}</p>}
         </div>
       )}
@@ -546,7 +552,13 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
         </div>
       )}
       {!editable ? (
-        <Receipt slip={slip} desk={desk} busy={busy} uncertain={uncertain} check={check} />
+        <Receipt
+          slip={slip.state === 'posted' && initial.state === 'posted' ? initial : slip}
+          desk={desk}
+          busy={busy}
+          uncertain={uncertain}
+          check={check}
+        />
       ) : (
         <fieldset
           id="paperwork-entry"
