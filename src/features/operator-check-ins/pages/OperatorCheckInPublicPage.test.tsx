@@ -209,7 +209,9 @@ describe('OperatorCheckInPublicPage', () => {
 
     renderPublicPage();
 
-    expect(await screen.findByText(/check-in complete/i)).toBeInTheDocument();
+    expect(await screen.findByText(/check-in already recorded/i)).toBeInTheDocument();
+    expect(screen.getByText(/midnight UTC/i)).toBeInTheDocument();
+    expect(screen.getByText(/no new check-in/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /submit daily check-in/i })).not.toBeInTheDocument();
   });
 });

@@ -160,7 +160,7 @@ export const MARKETING_ROUTES: readonly MarketingRoute[] = [
     changefreq: 'monthly',
     navLabel: 'Fleet map',
     extraBodyParagraphs: [
-      'Open the map. See last confirmed locations, open work, and machines due for PM. No GPS hardware required.',
+      'Check the last recorded location of each machine. Filter by team or location source. No GPS hardware required.',
     ],
   }),
   deriveFeatureMarketingRoute({

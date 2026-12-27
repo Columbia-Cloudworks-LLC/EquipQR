@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EquipQRIcon from '@/components/ui/EquipQRIcon';
+import { savePendingRedirect } from '@/utils/redirectValidation';
 import { useAuth } from '@/hooks/useAuth';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
 import { useSession } from '@/hooks/useSession';
@@ -264,8 +265,9 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
     if (user || !equipmentId) return;
 
     const orgParam = orgIdFromUrl ? `&org=${encodeURIComponent(orgIdFromUrl)}` : '';
-    sessionStorage.setItem('pendingRedirect', `/qr/equipment/${equipmentId}?qr=true${orgParam}`);
-    window.location.replace('/auth?tab=signin');
+    const destination = `/qr/equipment/${equipmentId}?qr=true${orgParam}`;
+    const saved = savePendingRedirect(destination);
+    window.location.replace(saved ? '/auth?tab=signin' : '/auth?tab=signin&next=' + encodeURIComponent(destination));
   }, [authLoading, equipmentId, user, orgIdFromUrl]);
 
   useEffect(() => {

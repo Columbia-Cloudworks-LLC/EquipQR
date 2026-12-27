@@ -37,7 +37,7 @@ interface SignUpFormProps {
   onSuccess: (message: string, email?: string) => void;
   onBeforeSignupSubmit?: () => void;
   onGoogleSignUp: (organizationName: string) => void;
-  onError: (error: string) => void;
+  onError: (error: string, awaitingAcceptance?: boolean) => void;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
   prefillEmail?: string;
@@ -72,7 +72,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [acceptanceTouched, setAcceptanceTouched] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [showRetryAcceptance, setShowRetryAcceptance] = useState(false);
+  const [pendingAgreement, setPendingAgreement] = useState<{ userId: string | undefined } | null>(null);
   const [emailSignupOpen, setEmailSignupOpen] = useState(Boolean(prefillEmail));
 
   const complexity = validatePasswordComplexity(formData.password);
@@ -159,7 +159,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!emailSignupOpen) {
+    if (isLoading || !emailSignupOpen) {
       return;
     }
 
@@ -216,71 +216,56 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       }
 
       const accessToken = data.session?.access_token;
-      const newUserId = data.user?.id;
+      const newUserId = data.user?.id ?? data.session?.user?.id;
 
       if (accessToken) {
-        try {
-          const recorded = await recordTermsAcceptance(accessToken);
-          if (!recorded) {
-            if (newUserId) markPendingTermsAcceptanceForUser(newUserId);
-            setShowRetryAcceptance(true);
-            onError(
-              'Your account was created, but we could not save legal acceptance evidence. Use “Retry acceptance” below or sign out and sign in again after verifying email.',
-            );
-            setIsLoading(false);
-            return;
-          }
-        } catch {
+        const recorded = await recordTermsAcceptance(accessToken).catch(() => false);
+        if (!recorded) {
           if (newUserId) markPendingTermsAcceptanceForUser(newUserId);
-          setShowRetryAcceptance(true);
-          onError(
-            'Your account was created, but we could not reach the server to save legal acceptance. Check your connection and use “Retry acceptance” below.',
-          );
-          setIsLoading(false);
+          setPendingAgreement({ userId: newUserId });
+          onError('Account created. We could not save your agreement. Check your connection and try again.', true);
           return;
         }
       } else if (newUserId) {
         markPendingTermsAcceptanceForUser(newUserId);
       }
 
-      onSuccess(
-        accessToken
-          ? 'Account created successfully! Please check your email to verify your account and complete organization setup.'
-          : 'Account created successfully! After you verify your email, your first sign-in will save your Terms acceptance record automatically. Please check your inbox to verify your account.',
-        submittedEmail,
-      );
+      if (accessToken) {
+        onSuccess('Account created. Opening your shop.');
+      } else {
+        onSuccess('Follow the verification link in your inbox to finish setting up your account.', submittedEmail);
+      }
     } catch (error) {
       onError(error instanceof Error ? error.message : 'An error occurred during sign up');
     } finally {
       resetCaptcha();
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handleRetryAcceptance = async () => {
     setIsLoading(true);
     try {
       const { session } = await getCurrentAuthSession();
-      const token = session?.access_token;
-      if (!token) {
-        onError('Sign in first, then retry saving acceptance.');
-        setIsLoading(false);
+      // The browser session may have changed in a different tab since signup.
+      const originalUserId = pendingAgreement?.userId;
+      if (!originalUserId || !session?.access_token || session.user.id !== originalUserId) {
+        onError('Sign in to the original account before retrying your agreement.', true);
         return;
       }
-      const ok = await recordTermsAcceptance(token);
+      const ok = await recordTermsAcceptance(session.access_token);
       if (ok) {
-        setShowRetryAcceptance(false);
-        const uid = session?.user?.id;
-        if (uid) clearPendingTermsAcceptanceForUser(uid);
+        setPendingAgreement(null);
+        clearPendingTermsAcceptanceForUser(originalUserId);
         onSuccess('Legal acceptance recorded successfully.');
       } else {
-        onError('Could not record acceptance. Try again shortly or contact support.');
+        onError('Could not record acceptance. Try again shortly or contact support.', true);
       }
-    } catch (e) {
-      onError(e instanceof Error ? e.message : 'Retry failed');
+    } catch {
+      onError('Could not confirm your account. Sign in again and retry.', true);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleTurnstileVerify = (token: string) => {
@@ -297,9 +282,10 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     onError('CAPTCHA expired. Please complete it again.');
   };
 
-  const googleSignupReady = canStartGoogleSignup(formData.organizationName, orgNameError);
+  const googleSignupReady = termsAccepted && canStartGoogleSignup(formData.organizationName, orgNameError);
 
   const handleGoogleSignUp = () => {
+    if (!termsAccepted) return;
     setTouched(prev => ({ ...prev, organizationName: true }));
     const conflict = invitedOrgName
       ? getInvitedOrgNameConflict(formData.organizationName, invitedOrgName)
@@ -315,8 +301,17 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     onGoogleSignUp(organizationName);
   };
 
+  if (pendingAgreement) {
+    return (
+      <Button type="button" className="w-full" onClick={handleRetryAcceptance} disabled={isLoading}>
+        Retry saving legal acceptance
+      </Button>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} aria-busy={isLoading}>
+      <fieldset disabled={isLoading} className="min-w-0 space-y-4">
       {invitedOrgName && <SignUpInviteBanner invitedOrgName={invitedOrgName} />}
 
       <SignUpPrivacyNotice />
@@ -343,6 +338,15 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
           </p>
         )}
       </div>
+
+      <SignUpTermsAcceptance
+        termsAccepted={termsAccepted}
+        error={getAcceptanceError()}
+        onCheckedChange={accepted => {
+          setTermsAccepted(accepted);
+          setAcceptanceTouched(true);
+        }}
+      />
 
       {emailSignupOpen ? null : (
         <>
@@ -420,15 +424,6 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         onBlur={() => handleBlur('confirmPassword')}
       />
 
-      <SignUpTermsAcceptance
-        termsAccepted={termsAccepted}
-        error={getAcceptanceError()}
-        onCheckedChange={accepted => {
-          setTermsAccepted(accepted);
-          setAcceptanceTouched(true);
-        }}
-      />
-
       {captchaEnabled && (
         <TurnstileWidget
           key={captchaAttempt}
@@ -443,23 +438,11 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         type="submit"
         className="w-full"
         disabled={isLoading || !formIsValid()}
-        onClick={() => {
-          setSubmitAttempted(true);
-          if (!formIsValid()) {
-            setTouched(ALL_SIGNUP_FIELDS_TOUCHED);
-            setAcceptanceTouched(true);
-          }
-        }}
       >
         {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-label="Creating account" />}
         Create Account & Organization
       </Button>
 
-      {showRetryAcceptance && (
-        <Button type="button" variant="outline" className="w-full" onClick={handleRetryAcceptance} disabled={isLoading}>
-          Retry saving legal acceptance
-        </Button>
-      )}
 
       {!formIsValid() && Object.keys(touched).length > 0 && (
         <p className="text-xs text-muted-foreground text-center">Fill in all required fields to continue</p>
@@ -475,6 +458,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       </button>
         </>
       ) : null}
+      </fieldset>
     </form>
   );
 };

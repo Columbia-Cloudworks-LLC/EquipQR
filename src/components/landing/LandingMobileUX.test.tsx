@@ -59,9 +59,8 @@ describe('Public shop walkthrough', () => {
     renderHome();
     const table = screen.getByRole('table', { name: /compare shop/i });
     expect(within(table).getAllByRole('rowheader')).toHaveLength(5);
-    const results = within(screen.getByRole('list', { name: 'Customer results' }));
-    expect(results.getByText('100%')).toBeInTheDocument();
-    expect(results.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByText('Matt Hankins')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /try the repair walkthrough/i })).toHaveAttribute('href', '/how-it-works#how-it-works');
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.getByRole('link', { name: /data export/i })).toHaveAttribute('href', '/security-and-data#export');
     expect(footer.getByRole('link', { name: /pledge/i })).toHaveAttribute('href', '/security-and-data#privacy');
@@ -70,11 +69,12 @@ describe('Public shop walkthrough', () => {
     expect(footer.getByRole('button', { name: 'Product' })).toBeInTheDocument();
   });
 
-  it('offers all five destinations and account access in the mobile menu', async () => {
+  it('offers the feature directory, five guides and account access in the mobile menu', async () => {
     const user = renderHome();
     await user.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     const menu = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
-    expect(menu.getAllByRole('link')).toHaveLength(7);
+    expect(menu.getAllByRole('link')).toHaveLength(8);
+    expect(menu.getByRole('link', { name: 'Features' })).toHaveAttribute('href', '/#features');
     expect(menu.getByRole('link', { name: 'Start Free' })).toHaveAttribute('href', '/auth?tab=signup');
     await user.click(menu.getByRole('link', { name: 'Pricing' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -3,7 +3,7 @@ import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
 import { Button } from '@/components/ui/button';
 
 interface TurnstileWidgetProps {
-  action: 'signup' | 'login' | 'privacy_request' | 'operator_check_in' | 'quick_form';
+  action: 'signup' | 'login' | 'password_reset' | 'privacy_request' | 'operator_check_in' | 'quick_form';
   onSuccess: (token: string) => void;
   onError?: () => void;
   onExpire: () => void;

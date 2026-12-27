@@ -45,14 +45,15 @@ export const StandardFeaturePage = ({
     throw new Error(`Missing feature SEO config for path: ${seoPath}`);
   }
 
-  const primaryCta = content.ctaPrimaryText ?? DEFAULT_PRIMARY_CTA;
+  const preview = showcases.find(item => item.kind === 'image' || item.kind === 'image-grid');
+  const remaining = showcases.filter(item => item !== preview);
   const examples = (
     <FeatureSection
       title={content.showcaseTitle}
       description={content.showcaseDescription}
       className={content.showcaseClassName}
     >
-      <FeatureShowcaseList items={showcases} />
+      <FeatureShowcaseList items={remaining} />
     </FeatureSection>
   );
 
@@ -63,11 +64,9 @@ export const StandardFeaturePage = ({
         <FeatureHero
           title={seo.heroTitle}
           description={seo.heroDescription}
-          ctaText={primaryCta}
+          ctaText={DEFAULT_PRIMARY_CTA}
+          preview={preview}
         />
-
-        {/* A single map or phone view can introduce the workflow up front. */}
-        {showcases.length === 1 && examples}
 
         <FeatureSection
           title={content.benefitsTitle}
@@ -103,12 +102,12 @@ export const StandardFeaturePage = ({
 
         {afterSteps}
 
-        {showcases.length > 1 && examples}
+        {remaining.length > 0 && examples}
 
         <FeatureCTA
           title={content.ctaTitle}
           description={content.ctaDescription}
-          primaryCtaText={primaryCta}
+          primaryCtaText={DEFAULT_PRIMARY_CTA}
           className={content.ctaClassName}
         />
       </FeaturePageLayout>

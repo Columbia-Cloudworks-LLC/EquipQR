@@ -14,7 +14,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Create the first work order',
   ctaDescription:
     'Open a job on a machine, assign it, and keep the history on that unit.',
-  ctaPrimaryText: 'Create the first work order',
 };
 
 export const benefits: Benefit[] = [
@@ -49,7 +48,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Assign & Accept',
     description:
-      'Assignees receive notifications and can accept or decline. Once accepted, they see the full work order with PM checklist, parts, and equipment details.',
+      'Review the request, choose the technician and select Accept & Assign. Open the work order to check the equipment, parts and any attached checklist.',
   },
   {
     number: 3,
@@ -61,7 +60,7 @@ export const steps: Step[] = [
     number: 4,
     title: 'Close & Record',
     description:
-      'Mark the work order complete. The PM record and service history are stored permanently on the equipment for compliance and future reference.',
+      'Mark the work order complete. Open the machine’s service history to review the work and any recorded inspection results.',
   },
 ];
 

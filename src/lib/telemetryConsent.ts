@@ -98,6 +98,11 @@ export function setTelemetryConsentDecision(decision: TelemetryConsentDecision):
   const storage = getLocalStorage();
   if (!storage) return false;
   try {
+    // Fail closed across tabs if the browser interrupts a multi-key write.
+    storage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, 'rejected');
+    if (decision === 'rejected') {
+      return storage.getItem(TELEMETRY_CONSENT_STORAGE_KEY) === 'rejected';
+    }
     const scope = getConfiguredTelemetryProviders().join(',');
     storage.setItem(TELEMETRY_CONSENT_SCOPE_STORAGE_KEY, scope);
     storage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, decision);

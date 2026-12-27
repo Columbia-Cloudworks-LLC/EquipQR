@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -92,18 +93,21 @@ export function setupSignUpPasswordFields() {
   return { user, ...fields };
 }
 
+export function signupSession(id: string): Session {
+  return {
+    access_token: 'test-access-token-' + id,
+    refresh_token: 'test-refresh-token',
+    expires_in: 3600,
+    token_type: 'bearer',
+    user: { id, aud: 'authenticated', created_at: '2026-01-01T00:00:00Z', app_metadata: {}, user_metadata: {} },
+  };
+}
+
 export function setupSignUpFormBeforeEach(): void {
   vi.clearAllMocks();
-  mockSignUpWithEmail.mockResolvedValue({
-    error: null,
-    data: {
-      user: { id: 'u1' } as never,
-      session: { access_token: 'test-access-token' } as never,
-    },
-  });
-  mockGetCurrentAuthSession.mockResolvedValue({
-    session: { access_token: 'test-access-token' } as never,
-  });
+  const session = signupSession('u1');
+  mockSignUpWithEmail.mockResolvedValue({ error: null, data: { user: session.user, session } });
+  mockGetCurrentAuthSession.mockResolvedValue({ session });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {

@@ -67,7 +67,11 @@ describe('prerenderMarketingHtmlTemplate', () => {
     expect(home).toContain('imagesrcset="/images/landing/scan-ex014-800.webp 800w, /images/landing/scan-ex014-1536.webp 1536w"');
     expect(home).not.toContain('scan-excavator-');
     expect(generate('/field-proof')).toContain('equipment-yard-1200.webp');
-    expect(generate('/pricing')).not.toContain('scan-ex014');
+    for (const path of ['/pricing', '/faq']) {
+      expect(generate(path)).toContain('workshop-tools-1200.webp');
+      expect(generate(path)).not.toContain('equipment-yard-1200.webp');
+    }
+    expect(generate('/features/inventory')).not.toContain('rel="preload" as="image"');
     expect(generate('/privacy-policy')).not.toContain('rel="preload"');
   });
 

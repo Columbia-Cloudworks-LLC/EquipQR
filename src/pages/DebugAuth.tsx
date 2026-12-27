@@ -39,7 +39,7 @@ const DebugAuth = () => {
             </div>
 
             <div className="flex gap-2">
-              <Button onClick={signOut} variant="outline">
+              <Button onClick={() => void signOut()} variant="outline">
                 Sign Out
               </Button>
               <Button onClick={handleClearStorage} variant="destructive">

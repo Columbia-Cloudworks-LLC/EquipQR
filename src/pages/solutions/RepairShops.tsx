@@ -13,6 +13,7 @@ export default function RepairShops() {
       />
       <section className="shop-mast">
         <div className="shop-wrap">
+          <div className="shop-eyebrow">Repair shops</div>
           <h1 data-route-heading="true" tabIndex={-1}>Find the last repair before you open the hood.</h1>
           <p>A loader hits the lot. Scan the sticker to see its last service, open issues and photos on your phone.</p>
           <div className="shop-actions"><StartFree /></div>

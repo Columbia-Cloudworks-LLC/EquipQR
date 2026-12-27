@@ -50,6 +50,11 @@ describe('App', () => {
     expect(screen.getByText('Auth')).toBeInTheDocument();
   });
 
+  it('renders password recovery without a dashboard session', () => {
+    renderApp(['/auth/reset-password']);
+    expect(screen.getByText('Password recovery')).toBeInTheDocument();
+  });
+
   it('renders support page for /support path', () => {
     renderApp(['/support']);
     expect(screen.getByText('Support')).toBeInTheDocument();

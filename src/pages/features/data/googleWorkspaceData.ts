@@ -15,7 +15,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Connect Google Workspace',
   ctaDescription:
     'Create a free account, connect Workspace, and import the first members.',
-  ctaPrimaryText: 'Connect Google Workspace',
 };
 
 export const benefits: Benefit[] = [
@@ -29,7 +28,7 @@ export const benefits: Benefit[] = [
     icon: Users,
     title: 'Import members',
     description:
-      'Select people individually or in bulk and assign their roles. Invitations stay pending until each person signs in.',
+      'Select people individually or in bulk. Choose who needs administrator access.',
   },
   {
     icon: Shield,
@@ -56,7 +55,7 @@ export const steps: Step[] = [
     number: 3,
     title: 'Import Members',
     description:
-      'Open "Import from Google Workspace" and select which users to add. Assign roles (admin, member, viewer). Selected users show as pending until they sign in with Google.',
+      'Open "Import from Google Workspace" and select which users to add. Leave Admin unchecked for members. Select Admin only for people who should manage the organization. Selected users show as pending until they sign in with Google.',
   },
   {
     number: 4,
@@ -74,13 +73,5 @@ export const showcases: ImageScreenshot[] = [
     title: 'Connect & Sync Directory',
     description:
       'Connect your Google Workspace in Organization Settings. After authorization, sync your directory to load users. View connected domain and use "Sync Directory" to refresh the list.',
-  },
-  {
-    kind: 'image',
-    imageUrl: landingImage('team-detail-2026-04.webp'),
-    imageAlt: 'Team member list showing Google Workspace members imported into EquipQR with assigned roles',
-    title: 'Import from Google Workspace',
-    description:
-      'Select users from your synced directory to add as organization members. Choose roles, then confirm. Imported members appear in the team roster and can sign in immediately with their Google account.',
   },
 ];

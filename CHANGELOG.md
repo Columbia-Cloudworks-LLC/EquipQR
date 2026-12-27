@@ -51,6 +51,12 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Account verification** — Agreement retries stay with the original signup account. Google signup checks that sign-out completed. Two-factor sign-in now distinguishes incorrect codes from connection issues.
+- **Privacy notice** — The cookie notice lists all five campaign tags used for analytics after opt-in.
+- **Account access** — Request a password reset from email sign-in. Google signup now asks for the same agreement as email signup.
+- **Public forms** — Quick Forms respect the shop’s scan location setting. Required yes-or-no questions now show both choices. A check-in already on file is clearly marked when someone else scans the same code.
+- **Sign-in** — Passwords keep their original spaces. Failed attempts keep the email form open, and scanned links return to the requested record after sign-in.
+
 - **Work order maps** — If Google Maps fails to load, the work order stays open. You can still open directions or retry the map when your connection returns.
 - **QuickBooks invoices** — Set PM or unpriced labor charges during review. New invoices need a positive subtotal, and export guidance now identifies them as unsent.
 - **Push notifications** — Fixed a sign-in error that could block delivery from an authorized service.
@@ -68,6 +74,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 - **Dashboard work orders** — Cancelled jobs no longer appear as active or high priority. Work order totals include records beyond the first page of results.
 
 ### Changed
+
+- **Public pages** — Find feature guides from the main menu, enlarge product screens and jump to key sections of the privacy policy.
 
 - **Settings** — Search personal preferences and shop controls in one place. Review scan privacy, connected apps, and temporary support access before making changes.
 

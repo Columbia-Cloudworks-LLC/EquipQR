@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@vitest-harness/utils/test-utils';
+import { CookieConsentProvider } from '@/contexts/CookieConsentContext';
 import PrivacyPolicy from './PrivacyPolicy';
+import { LANDING_UTM_STORAGE_KEY, UTM_PARAM_NAMES } from '@/lib/googleAnalytics';
 
 vi.mock('react-router-dom', async () => {
   const { createReactRouterDomTestMock } = await import(
@@ -14,8 +16,16 @@ describe('PrivacyPolicy', () => {
     vi.clearAllMocks();
   });
 
+  it('names exactly the campaign fields retained while awaiting consent', () => {
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
+    const notice = screen.getByText(LANDING_UTM_STORAGE_KEY).closest('p');
+    const tags = Array.from(notice?.querySelectorAll('code') ?? [], node => node.textContent);
+    expect(tags.filter(tag => tag?.startsWith('utm_'))).toEqual([...UTM_PARAM_NAMES]);
+    expect(notice).toHaveTextContent(/unless you opt in/i);
+  });
+
   it('renders shell, navigation, numbered sections, and data-handling promises', () => {
-    render(<PrivacyPolicy />);
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
 
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Privacy Policy');
@@ -85,7 +95,7 @@ describe('PrivacyPolicy', () => {
   });
 
   it('lists subprocessors, California rights tables, and contact / privacy-request links', () => {
-    render(<PrivacyPolicy />);
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
 
     expect(screen.getByText('4. External Service Providers (Subprocessors)')).toBeInTheDocument();
     expect(screen.getByText(/4\.1 Supabase/)).toBeInTheDocument();

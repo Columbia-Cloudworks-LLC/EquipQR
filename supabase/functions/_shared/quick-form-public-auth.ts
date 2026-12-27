@@ -23,6 +23,18 @@ export interface ResolvedQuickForm {
   organization_name: string;
 }
 
+/** Call only after the token RPC resolves the form. Never use a caller-supplied organization. */
+export async function quickFormLocationAllowed(
+  admin: SupabaseClient,
+  form: ResolvedQuickForm,
+): Promise<boolean> {
+  const { data, error } = await admin.from("organizations")
+    .select("scan_location_collection_enabled")
+    .eq("id", form.organization_id)
+    .maybeSingle();
+  return !error && data?.scan_location_collection_enabled === true;
+}
+
 export function isValidPublicQuickFormToken(token: string): boolean {
   const trimmed = token.trim();
   return (

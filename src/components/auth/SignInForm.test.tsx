@@ -139,16 +139,15 @@ describe('SignInForm', () => {
     });
   });
 
-  it('should trim surrounding password whitespace before sign-in submission', async () => {
+  it('preserves surrounding password whitespace exactly as accepted at signup', async () => {
     render(<SignInForm {...defaultProps} />);
 
     fillFormFast('test@example.com', '  password123  ');
 
-    const submitButton = screen.getByRole('button', { name: 'Sign In' });
-    fireEvent.click(submitButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
     await waitFor(() => {
-      expect(mockSignIn).toHaveBeenCalledWith('test@example.com', 'password123');
+      expect(mockSignIn).toHaveBeenCalledWith('test@example.com', '  password123  ');
     });
   });
 
@@ -188,8 +187,11 @@ describe('SignInForm', () => {
     fireEvent.click(submitButton);
 
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalledWith('Invalid credentials');
+      expect(screen.getByText('Invalid credentials')).toHaveAttribute('id', 'signin-auth-error');
     });
+    expect(mockOnError).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'corrected' } });
+    expect(screen.queryByText('Invalid credentials')).not.toBeInTheDocument();
 
     expect(mockSetIsLoading).toHaveBeenCalledWith(true);
     expect(mockSetIsLoading).toHaveBeenCalledWith(false);

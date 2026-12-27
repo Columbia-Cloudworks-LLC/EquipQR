@@ -21,7 +21,7 @@ import {
   parseQuickFormData,
   validateQuickFormValues,
 } from "../_shared/quick-form-validation.ts";
-import { requireQuickFormToken } from "../_shared/quick-form-public-auth.ts";
+import { quickFormLocationAllowed, requireQuickFormToken } from "../_shared/quick-form-public-auth.ts";
 import { isTurnstileRequired, verifyTurnstile } from "../_shared/turnstile-gate.ts";
 
 /** Public endpoint: Supabase session auth is intentionally omitted; access is gated by the form token hash. */
@@ -72,6 +72,10 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
   const form = tokenAuth.form;
   const tokenHash = tokenAuth.tokenHash;
   const formData = parseQuickFormData(form.form_data);
+  // Re-check on both load and submit in case the shop opted out in between.
+  // The only privileged read is scoped to the organization from the verified token.
+  const collectLocation = formData.collectLocation === true &&
+    await quickFormLocationAllowed(createAdminSupabaseClient(), form);
 
   if (body.action === "load") {
     return createJsonResponse({
@@ -81,7 +85,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
         description: form.description,
         organizationName: form.organization_name,
         fields: formData.fields,
-        collectLocation: formData.collectLocation === true,
+        collectLocation,
       },
       captchaRequired: isTurnstileRequired(),
     }, 200, { req });
@@ -109,11 +113,12 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     browser_timezone: normalizeTextValue(body.clientTimezone, 100),
   };
   if (
-    formData.collectLocation === true &&
+    collectLocation &&
     typeof body.latitude === "number" &&
     typeof body.longitude === "number" &&
     Number.isFinite(body.latitude) &&
-    Number.isFinite(body.longitude)
+    Number.isFinite(body.longitude) &&
+    Math.abs(body.latitude) <= 90 && Math.abs(body.longitude) <= 180
   ) {
     clientContext.gps = { latitude: body.latitude, longitude: body.longitude };
   }
@@ -123,7 +128,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     name: form.name,
     description: form.description,
     fields: formData.fields,
-    collectLocation: formData.collectLocation === true,
+    collectLocation,
   };
 
   const { data: inserted, error: insertError } = await createAdminSupabaseClient().rpc(

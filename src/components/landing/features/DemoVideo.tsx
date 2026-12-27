@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
 import { cn } from '@/lib/utils';
 
@@ -45,6 +45,7 @@ export const DemoVideo: React.FC<DemoVideoProps> = ({
   className,
 }) => {
   const prefersReducedMotion = usePrefersReducedMotion();
+  const [failed, setFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const mp4Src = buildUrl(`${baseName}.mp4`);
@@ -89,7 +90,16 @@ export const DemoVideo: React.FC<DemoVideoProps> = ({
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => undefined);
     }
-  }, [prefersReducedMotion]);
+  }, [prefersReducedMotion, failed]);
+
+  if (failed) {
+    return (
+      <div className="border-l-2 border-primary pl-5">
+        <p className="font-semibold">Demo video unavailable</p>
+        <p className="mt-2 text-muted-foreground">Follow the steps above or use the screenshots below.</p>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -101,6 +111,7 @@ export const DemoVideo: React.FC<DemoVideoProps> = ({
     >
       <video
         ref={videoRef}
+        onError={() => setFailed(true)}
         className="h-full w-full object-cover"
         poster={posterSrc}
         autoPlay={!prefersReducedMotion}
@@ -112,7 +123,7 @@ export const DemoVideo: React.FC<DemoVideoProps> = ({
         aria-label={alt}
       >
         <source src={webmSrc} type="video/webm" />
-        <source src={mp4Src} type="video/mp4" />
+        <source src={mp4Src} type="video/mp4" onError={() => setFailed(true)} />
         {/* Browsers without <video> support fall through to this text. */}
         <p>
           Your browser does not support inline video.{' '}

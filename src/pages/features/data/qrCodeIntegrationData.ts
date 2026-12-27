@@ -17,7 +17,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Print the first labels',
   ctaDescription:
     'Create a free account, generate labels, and stick them on the fleet.',
-  ctaPrimaryText: 'Print the first labels',
 };
 
 export const benefits: Benefit[] = [
@@ -52,13 +51,13 @@ export const steps: Step[] = [
     number: 2,
     title: 'Scan in the Field',
     description:
-      'Use your phone camera or the in-app QR scanner to scan any label. The scan opens that equipment or item page. Public links skip login when you configure them that way.',
+      'Use your phone camera or the in-app QR scanner to scan any label. Sign in to see private records. A tag alone does not grant access to shop work orders.',
   },
   {
     number: 3,
     title: 'View Details & History',
     description:
-      'Access specs, maintenance history, active work orders, and linked documents. Create or accept work orders from the same screen when signed in.',
+      'Check the latest preventive maintenance and active work orders on the scan screen. Open the machine in the dashboard for its full service history.',
   },
 ];
 
@@ -69,7 +68,7 @@ export const showcases: Screenshot[] = [
     imageAlt: 'EquipQR Equipment QR Code modal showing scannable QR code with equipment URL and download options',
     title: 'Equipment QR Codes',
     description:
-      'Each piece of equipment gets its own unique QR code. Technicians scan the code with any smartphone camera to open equipment details, maintenance history, and active work orders. No app download required.',
+      'A phone camera opens the machine’s scan page. Sign in to see current work and the most recent maintenance.',
   },
   {
     kind: 'image',

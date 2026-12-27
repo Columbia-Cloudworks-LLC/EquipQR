@@ -75,7 +75,9 @@ describe('MFAVerification', () => {
   });
 
   it('displays error message on verification failure', async () => {
-    mockChallengeAndVerify.mockResolvedValueOnce({ error: new Error('Invalid code') });
+    mockChallengeAndVerify.mockResolvedValueOnce({
+      error: Object.assign(new Error('Invalid code'), { code: 'mfa_verification_failed' }),
+    });
 
     render(<MFAVerification onSuccess={mockOnSuccess} onError={mockOnError} />);
 
@@ -92,7 +94,25 @@ describe('MFAVerification', () => {
 
     // Verify onError is called with the error message
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalled();
+      expect(mockOnError).toHaveBeenCalledWith('Invalid verification code. Please try again.');
     });
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid verification code');
+    expect(otpInput).toHaveValue('');
+    fireEvent.change(otpInput, { target: { value: '1' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('allows retry after a service failure without treating the code as invalid', async () => {
+    mockChallengeAndVerify.mockResolvedValueOnce({ error: new Error('service unavailable') })
+      .mockResolvedValueOnce({ error: null });
+    render(<MFAVerification onSuccess={mockOnSuccess} />);
+    const input = screen.getByRole('textbox', { hidden: true });
+    fireEvent.change(input, { target: { value: '123456' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not verify/i);
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(input).toHaveValue('123456');
+    fireEvent.click(screen.getByRole('button', { name: /verify/i }));
+    await waitFor(() => expect(mockOnSuccess).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

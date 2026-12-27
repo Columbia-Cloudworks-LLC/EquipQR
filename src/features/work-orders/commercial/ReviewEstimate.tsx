@@ -1,14 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CheckCircle2, FileText, Printer } from 'lucide-react';
+import { PageSEO } from '@/components/seo/PageSEO';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { estimateToken } from './estimateToken';
+import { getEstimateToken, subscribeToEstimate } from './estimateToken';
 import { reviewEstimate, type Estimate } from './api';
 import { QuoteDetails, QuoteStatus } from './QuoteDetails';
 import { money } from './pricing';
 
 export default function ReviewEstimate() {
+  const token = useSyncExternalStore(subscribeToEstimate, getEstimateToken);
+  // A new link must never inherit the previous revision's signer or consent.
+  return <EstimateReview key={token} estimateToken={token} />;
+}
+
+function EstimateReview({ estimateToken }: { estimateToken: string }) {
   const [estimate, setEstimate] = useState<Estimate | null>();
   const [decision, setDecision] = useState<'approved' | 'declined'>('approved');
   const [name, setName] = useState('');
@@ -28,7 +35,7 @@ export default function ReviewEstimate() {
       if (mounted) setEstimate(data);
     }).catch(() => { if (mounted) setFailed(true); });
     return () => { mounted = false; };
-  }, [attempt]);
+  }, [attempt, estimateToken]);
 
   async function decide() {
     if (!consent || name.trim().length < 2 || sending) return;
@@ -47,10 +54,11 @@ export default function ReviewEstimate() {
 
   const approve = decision === 'approved';
   return (
-    <main data-clarity-mask="true" className="min-h-screen bg-muted/40 px-3 py-6 sm:py-12 print:p-0">
+    <main id="main-content" tabIndex={-1} data-clarity-mask="true" className="min-h-screen bg-muted/40 px-3 py-6 sm:py-12 print:p-0">
+      <PageSEO title="Review repair estimate" noindex />
       <div className="mx-auto max-w-xl space-y-4">
-        <div className="flex items-center gap-2 font-semibold"><FileText className="size-5" /> EquipQR</div>
-        <article className="space-y-6 rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:border-0 print:shadow-none">
+        <div className="flex items-center gap-2 border-t-4 border-primary pt-4 font-semibold"><FileText className="size-5" /> EquipQR</div>
+        <article className="space-y-6 [overflow-wrap:anywhere] rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-8 print:border-0 print:shadow-none">
           {!estimate ? (
             estimate === null ? (
               <div className="space-y-2">
@@ -58,7 +66,10 @@ export default function ReviewEstimate() {
                 <p className="text-sm">Open the original link or contact the shop. The estimate may have expired, been withdrawn or already received a response.</p>
               </div>
             ) : failed ? (
-              <Button variant="outline" onClick={() => setAttempt(attempt + 1)}>Try loading the estimate again</Button>
+              <div className="space-y-3">
+                <h1 className="text-xl font-semibold">Unable to load the estimate</h1>
+                <Button className="h-auto min-h-11 whitespace-normal" variant="outline" onClick={() => setAttempt(attempt + 1)}>Try loading the estimate again</Button>
+              </div>
             ) : <p role="status">Loading estimate…</p>
           ) : (
             <>

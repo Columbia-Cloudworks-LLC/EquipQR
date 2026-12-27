@@ -1,5 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
+import { act } from '@testing-library/react';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import { EstimateDraft, ShareEstimate } from './EstimateDraft';
 import type { Estimate } from './api';
@@ -7,7 +8,13 @@ import ReviewEstimate from './ReviewEstimate';
 
 const review = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ reviewEstimate: review }));
-vi.mock('./estimateToken', () => ({ estimateToken: 'demo-token' }));
+function openLink(token: string) {
+  act(() => {
+    window.location.pathname = '/estimate';
+    window.location.hash = '#' + token;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+}
 
 const quote: Estimate = {
   shop: 'Example Shop', revision: 2, scope: 'Replace pump', total: 12500, state: 'pending',
@@ -40,11 +47,33 @@ describe('repair estimate', () => {
     }
   });
 
+  it('clears signer and consent when another revision opens in the same tab', async () => {
+    const user = userEvent.setup();
+    const replace = vi.spyOn(history, 'replaceState');
+    review.mockResolvedValueOnce(quote).mockResolvedValueOnce({ ...quote, shop: 'Second shop' });
+    openLink('a'.repeat(64));
+    render(<ReviewEstimate />);
+    await screen.findByText('Example Shop');
+    await user.type(screen.getByLabelText('Type your full name to sign'), 'Pat Jones');
+    await user.click(screen.getByRole('checkbox'));
+    openLink('main-content');
+    expect(screen.getByLabelText('Type your full name to sign')).toHaveValue('Pat Jones');
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    openLink('b'.repeat(64));
+    await screen.findByText('Second shop');
+    expect(replace).toHaveBeenLastCalledWith(history.state, '', '/estimate');
+    replace.mockRestore();
+    expect(screen.getByLabelText('Type your full name to sign')).toHaveValue('');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(review).toHaveBeenLastCalledWith({ p_token: 'b'.repeat(64) });
+  });
+
   it('clears consent after a decision change and records only a signed decision', async () => {
     const user = userEvent.setup();
     review.mockResolvedValueOnce(quote).mockResolvedValueOnce({
       ...quote, state: 'declined', decidedAt: '2026-12-11T10:45:00Z', signer: 'Pat Jones',
     });
+    openLink('a'.repeat(64));
     render(<ReviewEstimate />);
     await screen.findByText('Example Shop');
     const submit = screen.getByRole('button', { name: 'Sign and approve' });
@@ -57,7 +86,7 @@ describe('repair estimate', () => {
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Sign and decline' }));
     await waitFor(() => expect(review).toHaveBeenLastCalledWith({
-      p_token: 'demo-token', p_decision: 'declined', p_signer: 'Pat Jones', p_consent: true,
+      p_token: 'a'.repeat(64), p_decision: 'declined', p_signer: 'Pat Jones', p_consent: true,
     }));
     expect(await screen.findByText('Pat Jones')).toBeVisible();
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -65,6 +94,7 @@ describe('repair estimate', () => {
 
   it('never shows signing controls on a closed link', async () => {
     review.mockResolvedValueOnce(null);
+    openLink('a'.repeat(64));
     render(<ReviewEstimate />);
     expect(await screen.findByText('This link is no longer available')).toBeVisible();
     expect(screen.queryByRole('checkbox')).toBeNull();

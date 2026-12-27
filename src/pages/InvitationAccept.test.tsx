@@ -93,15 +93,18 @@ describe('InvitationAccept Page', () => {
   });
 
   describe('Error States', () => {
-    it('shows error when invitation is not found', async () => {
+    it('covers expired, used and mismatched links when the secure lookup returns no rows', async () => {
       mockRpc.mockResolvedValue({ data: [], error: null });
 
       render(<InvitationAccept />);
 
       await waitFor(() => {
-        expect(screen.getByText('Invalid Invitation')).toBeInTheDocument();
+        expect(screen.getByText('Can’t open invitation')).toBeInTheDocument();
       });
       expect(screen.getByText(/Invitation not found/)).toBeInTheDocument();
+      expect(screen.getByText(/invited email address/)).toBeInTheDocument();
+      expect(screen.getByText(/expired or was already used/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /switch accounts/i })).toBeEnabled();
     });
 
     it('shows error when supabase returns an error', async () => {
@@ -110,7 +113,7 @@ describe('InvitationAccept Page', () => {
       render(<InvitationAccept />);
 
       await waitFor(() => {
-        expect(screen.getByText('Invalid Invitation')).toBeInTheDocument();
+        expect(screen.getByText('Can’t open invitation')).toBeInTheDocument();
       });
     });
   });
@@ -176,38 +179,15 @@ describe('InvitationAccept Page', () => {
     });
   });
 
-  describe('Expired Invitation', () => {
-    it('shows expired message for expired invitations', async () => {
-      const expiredInvitation = {
-        ...mockInvitation,
-        expires_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() // Yesterday
-      };
-
-      mockRpc.mockResolvedValue({ data: [expiredInvitation], error: null });
-
-      render(<InvitationAccept />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Invitation Expired')).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('Already Processed Invitation', () => {
-    it('shows message for already accepted invitations', async () => {
-      const acceptedInvitation = {
-        ...mockInvitation,
-        status: 'accepted'
-      };
-
-      mockRpc.mockResolvedValue({ data: [acceptedInvitation], error: null });
-
-      render(<InvitationAccept />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Invitation Already Processed')).toBeInTheDocument();
-      });
-    });
+  it.each([
+    { expires_at: new Date(0).toISOString() },
+    { expires_at: 'invalid' },
+    { status: 'accepted' },
+  ])('blocks actions on stale invitation data %o', async (changes) => {
+    mockRpc.mockResolvedValue({ data: [{ ...mockInvitation, ...changes }], error: null });
+    render(<InvitationAccept />);
+    expect(await screen.findByText(/expired or was already used/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /accept|decline/i })).not.toBeInTheDocument();
   });
 
   describe('Accept Invitation Flow', () => {
@@ -281,7 +261,8 @@ describe('InvitationAccept Page', () => {
 
       const navigateCall = mockNavigate.mock.calls[0][0];
       expect(navigateCall).toContain('/auth');
-      expect(navigateCall).toContain('tab=signup');
+      expect(navigateCall).toBe('/auth?tab=signup');
+      expect(mockNavigate.mock.calls[0][1].state.invitation.email).toBe(mockInvitation.email);
     });
 
     it('stores pending redirect in session storage', async () => {

@@ -1,7 +1,7 @@
 import { PRIVACY_VERSION_HASH, TERMS_VERSION_HASH } from '@/lib/legalPolicyVersions';
 import type { PasswordComplexityResult } from '@/lib/passwordPolicy';
 
-export const SIGNUP_EMAIL_REGEX = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+export const SIGNUP_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const STRENGTH_LABELS = ['', 'Weak', 'Fair', 'Good', 'Strong'] as const;
 
@@ -105,7 +105,8 @@ export function getSignupAcceptanceError(
 export function isSignupFormValid(ctx: SignUpValidationContext): boolean {
   const baseValid =
     ctx.formData.name.trim() &&
-    ctx.formData.email.trim() &&
+    isSignupEmailValid(ctx.formData.email) &&
+    !ctx.emailError &&
     ctx.complexity.valid &&
     ctx.formData.confirmPassword &&
     ctx.formData.organizationName.trim() &&

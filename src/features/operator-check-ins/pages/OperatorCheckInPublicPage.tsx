@@ -7,10 +7,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ExternalLink } from '@/components/ui/external-link';
 import { OPERATOR_DAILY_CHECK_INS_DOCS_URL } from '@/lib/documentationUrl';
 import TurnstileWidget from '@/components/ui/TurnstileWidget';
-import { PageSEO } from '@/components/seo/PageSEO';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
   PublicFormErrorState,
+  PublicFormPanel,
   PublicFormLoadingState,
   PublicFormSuccessCard,
 } from '@/features/public-forms/PublicFormStates';
@@ -44,6 +44,8 @@ export default function OperatorCheckInPublicPage() {
   const [dataFields, setDataFields] = useState<OperatorChecklistDataField[]>([]);
   const [items, setItems] = useState<OperatorChecklistTemplateItem[]>([]);
   const [equipmentPreviewFields, setEquipmentPreviewFields] = useState<CapturedFieldValue[]>([]);
+  const [alreadyRecorded, setAlreadyRecorded] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [locationCollectionEnabled, setLocationCollectionEnabled] = useState(false);
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [complianceNotice, setComplianceNotice] = useState('');
@@ -92,11 +94,11 @@ export default function OperatorCheckInPublicPage() {
         setDataFields(data.template.dataFields);
         setItems(data.template.checklistItems);
         setEquipmentPreviewFields(data.equipmentPreviewFields);
-        setLocationCollectionEnabled(data.locationCollectionEnabled);
+        setLocationCollectionEnabled(data.locationCollectionEnabled && !data.alreadySubmittedToday);
         setCaptchaRequired(data.captchaRequired);
         setComplianceNotice(data.complianceNotice);
         if (data.alreadySubmittedToday) {
-          setSubmitted(true);
+          setAlreadyRecorded(true);
           setSubmittedAt(data.lastSubmittedAt ?? null);
         }
       } catch {
@@ -133,11 +135,9 @@ export default function OperatorCheckInPublicPage() {
   );
 
   const hasFormProgress = useMemo(() => {
-    const hasOperatorInput = Object.values(operatorValues).some((value) => {
-      if (value === undefined || value === null || value === '') return false;
-      if (value === false) return false;
-      return true;
-    });
+    const hasOperatorInput = Object.values(operatorValues).some(
+      (value) => value !== undefined && value !== null && value !== '',
+    );
     return Object.keys(answers).length > 0 || hasOperatorInput || captchaToken !== null;
   }, [answers, operatorValues, captchaToken]);
 
@@ -163,6 +163,7 @@ export default function OperatorCheckInPublicPage() {
 
   async function handleSubmit() {
     if (!canSubmit || submitting) return;
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const result = await submitOperatorCheckin({
@@ -179,6 +180,7 @@ export default function OperatorCheckInPublicPage() {
       setSubmitted(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to submit check-in.';
+      setSubmitError(message);
       toast.error(message);
     } finally {
       resetCaptcha();
@@ -187,6 +189,7 @@ export default function OperatorCheckInPublicPage() {
   }
 
   function toggleAnswer(itemId: string, passed: boolean) {
+    if (submitting) return;
     setAnswers((prev) => ({
       ...prev,
       [itemId]: { item_id: itemId, passed },
@@ -211,6 +214,18 @@ export default function OperatorCheckInPublicPage() {
     return <PublicFormErrorState message={loadError} />;
   }
 
+  const checkInDay = 'The daily check-in period starts at midnight UTC.';
+  if (alreadyRecorded) {
+    return (
+      <PublicFormSuccessCard title="Check-in already recorded">
+        <p>A check-in for <strong>{templateName}</strong> was recorded
+          {submittedAt ? ` at ${formatPublicSubmittedAt(submittedAt)}` : ' in this period'}.</p>
+        <p>No new check-in was submitted. {checkInDay} Ask your supervisor if you need to record another inspection.</p>
+        <p>{complianceNotice}</p>
+      </PublicFormSuccessCard>
+    );
+  }
+
   if (submitted) {
     return (
       <PublicFormSuccessCard title="Check-in complete">
@@ -219,130 +234,129 @@ export default function OperatorCheckInPublicPage() {
           {submittedAt ? ` at ${formatPublicSubmittedAt(submittedAt)}` : ''}.
         </p>
         <p>{complianceNotice}</p>
-        <p className="text-xs">You can close this page. Submit again tomorrow with the same QR code.</p>
+        <p className="text-xs">{checkInDay} Use this QR code again in the next period.</p>
       </PublicFormSuccessCard>
     );
   }
 
   return (
-    <>
-      <PageSEO title={`Daily Check-In — ${templateName}`} noindex />
-      <div className="min-h-screen bg-background p-4 pb-24 max-w-lg mx-auto space-y-4">
-        <div>
-          <h1 className="text-2xl font-semibold">{templateName}</h1>
-          <p className="text-sm text-muted-foreground mt-1">Daily operator check-in</p>
-          <p className="text-sm mt-2">
-            <ExternalLink href={OPERATOR_DAILY_CHECK_INS_DOCS_URL}>
-              What is a daily operator check-in?
-            </ExternalLink>
-          </p>
-        </div>
-
-        <Alert>
-          <AlertDescription>{complianceNotice}</AlertDescription>
-        </Alert>
-
-        {captchaMisconfigured && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              This check-in form cannot accept submissions right now because CAPTCHA is not configured for this environment.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {(operatorFields.length > 0 || readOnlyFields.length > 0) && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Check-in details</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {operatorFields.map((field) => (
-                <PublicFormFieldInput
-                  key={field.id}
-                  fieldId={`operator-field-${field.id}`}
-                  label={field.label}
-                  inputType={field.inputType ?? 'text'}
-                  required={field.required === true}
-                  helpText={field.helpText}
-                  value={operatorValues[field.id]}
-                  onChange={(value) => updateOperatorValue(field.id, value)}
-                />
-              ))}
-              {readOnlyFields.map((field) => (
-                <div key={field.id} className="space-y-1">
-                  <p className="text-sm font-medium">{field.label}</p>
-                  {field.helpText && <p className="text-xs text-muted-foreground">{field.helpText}</p>}
-                  <p className="text-sm text-muted-foreground">{getReadOnlyValue(field)}</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        )}
-
-        {items.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            Swipe right for Pass, left for Fail. You can also tap Pass or Fail.
-          </p>
-        )}
-
-        {Object.entries(grouped).map(([section, sectionItems]) => (
-          <Card key={section}>
-            <CardHeader>
-              <CardTitle className="text-base">{section}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {sectionItems.map((item) => (
-                <OperatorCheckinChecklistItemRow
-                  key={item.id}
-                  item={item}
-                  answer={answers[item.id]}
-                  onAnswer={(passed) => toggleAnswer(item.id, passed)}
-                />
-              ))}
-            </CardContent>
-          </Card>
-        ))}
-
-        {showCaptcha && (
-          <TurnstileWidget
-            key={captchaAttempt}
-            action="operator_check_in"
-            onSuccess={(token) => setCaptchaToken(token)}
-            onExpire={() => setCaptchaToken(null)}
-          />
-        )}
-
-        {validationMessages.length > 0 && (
-          <Alert>
-            <AlertDescription>
-              <ul className="list-disc list-inside space-y-1">
-                {validationMessages.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {captchaRequired && !captchaToken && !captchaMisconfigured && (
-          <p className="text-xs text-muted-foreground text-center">Complete the CAPTCHA below to submit.</p>
-        )}
-
-        {hasFormProgress && (
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full min-h-[44px] touch-manipulation"
-            onClick={handleResetForm}
-          >
-            Reset form
-          </Button>
-        )}
-
-        <Button className="w-full" size="lg" disabled={!canSubmit || submitting} onClick={() => void handleSubmit()}>
-          {submitting ? 'Submitting…' : 'Submit daily check-in'}
-        </Button>
+    <PublicFormPanel submitting={submitting}>
+      <p className="border-t-4 border-primary pt-4 text-sm font-semibold text-primary">EquipQR · Daily check-in</p>
+      <div>
+        <h1 className="text-2xl font-semibold">{templateName}</h1>
+        <p className="text-sm text-muted-foreground mt-1">Daily operator check-in</p>
+        <p className="text-sm mt-2">
+          <ExternalLink href={OPERATOR_DAILY_CHECK_INS_DOCS_URL}>
+            What is a daily operator check-in?
+          </ExternalLink>
+        </p>
       </div>
-    </>
+
+      <Alert>
+        <AlertDescription>{complianceNotice}</AlertDescription>
+      </Alert>
+
+      {captchaMisconfigured && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            This check-in form cannot accept submissions right now because CAPTCHA is not configured for this environment.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {(operatorFields.length > 0 || readOnlyFields.length > 0) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Check-in details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {operatorFields.map((field) => (
+              <PublicFormFieldInput
+                key={field.id}
+                fieldId={`operator-field-${field.id}`}
+                label={field.label}
+                inputType={field.inputType ?? 'text'}
+                required={field.required === true}
+                helpText={field.helpText}
+                value={operatorValues[field.id]}
+                onChange={(value) => updateOperatorValue(field.id, value)}
+              />
+            ))}
+            {readOnlyFields.map((field) => (
+              <div key={field.id} className="space-y-1">
+                <p className="text-sm font-medium">{field.label}</p>
+                {field.helpText && <p className="text-xs text-muted-foreground">{field.helpText}</p>}
+                <p className="text-sm text-muted-foreground">{getReadOnlyValue(field)}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {items.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Swipe right for Pass, left for Fail. You can also tap Pass or Fail.
+        </p>
+      )}
+
+      {Object.entries(grouped).map(([section, sectionItems]) => (
+        <Card key={section}>
+          <CardHeader>
+            <CardTitle className="text-base">{section}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {sectionItems.map((item) => (
+              <OperatorCheckinChecklistItemRow
+                key={item.id}
+                item={item}
+                answer={answers[item.id]}
+                onAnswer={(passed) => toggleAnswer(item.id, passed)}
+              />
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+
+      {showCaptcha && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="operator_check_in"
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+        />
+      )}
+
+      {validationMessages.length > 0 && (
+        <Alert>
+          <AlertDescription>
+            <ul className="list-disc list-inside space-y-1">
+              {validationMessages.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {captchaRequired && !captchaToken && !captchaMisconfigured && (
+        <p className="text-xs text-muted-foreground text-center">Complete verification to submit.</p>
+      )}
+
+      {hasFormProgress && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full min-h-[44px] touch-manipulation"
+          onClick={handleResetForm}
+        >
+          Reset form
+        </Button>
+      )}
+
+      {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
+      <Button className="w-full" size="lg" disabled={!canSubmit || submitting} onClick={() => void handleSubmit()}>
+        {submitting ? 'Submitting…' : 'Submit daily check-in'}
+      </Button>
+    </PublicFormPanel>
   );
 }

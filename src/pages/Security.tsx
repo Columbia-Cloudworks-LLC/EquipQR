@@ -1,11 +1,13 @@
-import Page from '@/components/layout/Page';
+import { PublicDocument } from '@/components/legal/PublicDocument';
+import { PageSEO } from '@/components/seo/PageSEO';
 import { PageBackButton } from '@/components/layout/PageBackButton';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Shield, Lock, Database, AlertTriangle } from 'lucide-react';
 
 export default function Security() {
   return (
-    <Page maxWidth="4xl" padding="responsive">
+    <PublicDocument>
+      <PageSEO title="Security" description="Account access, data protection and how to report a security concern to EquipQR." path="/security" />
       <div className="space-y-6">
         <PageBackButton />
 
@@ -15,13 +17,13 @@ export default function Security() {
             Security
           </h1>
           <p className="text-muted-foreground mt-2">
-            EquipQR security controls and trust posture overview.
+            How EquipQR protects shop records and where to report a concern.
           </p>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle>Authentication and Access Control</CardTitle>
+            <CardTitle as="h2">Authentication and Access Control</CardTitle>
             <CardDescription>Identity, tenant isolation, and least-privilege access.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
@@ -33,7 +35,7 @@ export default function Security() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle as="h2" className="flex items-center gap-2">
               <Database className="h-5 w-5" />
               Data Protection
             </CardTitle>
@@ -47,7 +49,7 @@ export default function Security() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle as="h2" className="flex items-center gap-2">
               <Lock className="h-5 w-5" />
               Monitoring and Response
             </CardTitle>
@@ -60,7 +62,7 @@ export default function Security() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle as="h2" className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5" />
               Responsible Disclosure
             </CardTitle>
@@ -70,6 +72,6 @@ export default function Security() {
           </CardContent>
         </Card>
       </div>
-    </Page>
+    </PublicDocument>
   );
 }

@@ -184,6 +184,7 @@ vi.mock('@/features/work-orders/launcher/GlobalWorkOrderLauncher', () => ({
 vi.mock('@/routes/lazyPublicPages', () => ({
   AnimationTest: null,
   Auth: () => <div data-testid="auth-page">Auth</div>,
+  PasswordRecovery: () => <div>Password recovery</div>,
   DebugAuth: null,
   DebugScanFeedback: null,
   ReviewEstimate: () => <div>Review estimate</div>,

@@ -166,6 +166,15 @@ describe('GoogleAnalyticsTelemetry consent gating', () => {
     expect(gaScript()).not.toBeNull();
   });
 
+  it('clears attribution on rejection and ignores subsequent tagged links', () => {
+    localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, 'rejected');
+    localStorage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, 'rejected');
+    sessionStorage.setItem(LANDING_UTM_STORAGE_KEY, 'utm_source=older');
+    renderApp('/?utm_source=newer');
+    expect(sessionStorage.getItem(LANDING_UTM_STORAGE_KEY)).toBeNull();
+    expect(gaScript()).toBeNull();
+  });
+
   it('keeps a legacy rejection without asking again', () => {
     localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, 'accepted');
     localStorage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, 'rejected');

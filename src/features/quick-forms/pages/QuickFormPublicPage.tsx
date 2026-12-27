@@ -5,10 +5,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import TurnstileWidget from '@/components/ui/TurnstileWidget';
-import { PageSEO } from '@/components/seo/PageSEO';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
   PublicFormErrorState,
+  PublicFormPanel,
   PublicFormLoadingState,
   PublicFormSuccessCard,
 } from '@/features/public-forms/PublicFormStates';
@@ -100,8 +100,8 @@ export default function QuickFormPublicPage() {
         token,
         fieldValues: values,
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        latitude: coords?.lat ?? null,
-        longitude: coords?.lng ?? null,
+        latitude: collectLocation && coords ? coords.lat : null,
+        longitude: collectLocation && coords ? coords.lng : null,
         captchaToken: captchaToken ?? undefined,
       });
       setSubmittedAt(result.submittedAt);
@@ -141,91 +141,89 @@ export default function QuickFormPublicPage() {
   }
 
   return (
-    <>
-      <PageSEO title={`${formName} — Quick Form`} noindex />
-      <div className="min-h-screen bg-background p-4 pb-24 max-w-lg mx-auto space-y-4">
-        <div>
-          <h1 className="text-2xl font-semibold">{formName}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{organizationName}</p>
-          {formDescription && <p className="text-sm mt-2">{formDescription}</p>}
-        </div>
-
-        {captchaMisconfigured && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              This form cannot accept submissions right now because CAPTCHA is not configured for this environment.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Form details</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {fields.map((field) => (
-              <PublicFormFieldInput
-                key={field.id}
-                fieldId={`quick-form-field-${field.id}`}
-                label={field.label}
-                inputType={field.inputType}
-                required={field.required !== false}
-                helpText={field.helpText}
-                value={values[field.id]}
-                onChange={(value) => updateValue(field.id, value)}
-              />
-            ))}
-
-            {collectLocation && (
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Your location</p>
-                <p className="text-sm text-muted-foreground">
-                  {gpsStatus === 'pending'
-                    ? 'Requesting location…'
-                    : gpsStatus === 'granted' && coords
-                      ? `${coords.lat}, ${coords.lng}`
-                      : 'Not provided'}
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {showCaptcha && (
-          <TurnstileWidget
-            key={captchaAttempt}
-            action="quick_form"
-            onSuccess={(token) => setCaptchaToken(token)}
-            onExpire={() => setCaptchaToken(null)}
-          />
-        )}
-
-        {validation.errors.length > 0 && (
-          <Alert>
-            <AlertDescription>
-              <ul className="list-disc list-inside space-y-1">
-                {validation.errors.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {captchaRequired && !captchaToken && !captchaMisconfigured && (
-          <p className="text-xs text-muted-foreground text-center">Complete the CAPTCHA below to submit.</p>
-        )}
-
-        {submitError && (
-          <Alert variant="destructive">
-            <AlertDescription>{submitError}</AlertDescription>
-          </Alert>
-        )}
-
-        <Button className="w-full" size="lg" disabled={!canSubmit || submitting} onClick={() => void handleSubmit()}>
-          {submitting ? 'Submitting…' : 'Submit'}
-        </Button>
+    <PublicFormPanel submitting={submitting}>
+      <p className="border-t-4 border-primary pt-4 text-sm font-semibold text-primary">EquipQR · Quick form</p>
+      <div>
+        <h1 className="text-2xl font-semibold">{formName}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{organizationName}</p>
+        {formDescription && <p className="text-sm mt-2">{formDescription}</p>}
       </div>
-    </>
+
+      {captchaMisconfigured && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            This form cannot accept submissions right now because CAPTCHA is not configured for this environment.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Form details</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {fields.map((field) => (
+            <PublicFormFieldInput
+              key={field.id}
+              fieldId={`quick-form-field-${field.id}`}
+              label={field.label}
+              inputType={field.inputType}
+              required={field.required !== false}
+              helpText={field.helpText}
+              value={values[field.id]}
+              onChange={(value) => updateValue(field.id, value)}
+            />
+          ))}
+
+          {collectLocation && (
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Your location</p>
+              <p className="text-sm text-muted-foreground">
+                {gpsStatus === 'pending'
+                  ? 'Requesting location…'
+                  : gpsStatus === 'granted' && coords
+                    ? `${coords.lat}, ${coords.lng}`
+                    : 'Not provided'}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {showCaptcha && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="quick_form"
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+        />
+      )}
+
+      {validation.errors.length > 0 && (
+        <Alert>
+          <AlertDescription>
+            <ul className="list-disc list-inside space-y-1">
+              {validation.errors.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {captchaRequired && !captchaToken && !captchaMisconfigured && (
+        <p className="text-xs text-muted-foreground text-center">Complete verification to submit.</p>
+      )}
+
+      {submitError && (
+        <Alert variant="destructive">
+          <AlertDescription>{submitError}</AlertDescription>
+        </Alert>
+      )}
+
+      <Button className="w-full" size="lg" disabled={!canSubmit || submitting} onClick={() => void handleSubmit()}>
+        {submitting ? 'Submitting…' : 'Submit'}
+      </Button>
+    </PublicFormPanel>
   );
 }

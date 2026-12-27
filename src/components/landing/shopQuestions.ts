@@ -1,10 +1,10 @@
 export const questions = [
   {
-    question: 'Why shouldn’t I just use AI to build a tool like this myself?',
+    question: 'What should I test before switching from our own system?',
     answer: 'A shop needs a phone camera that reads tags, permissions that separate crews and a way to finish a job when the signal drops. Try a job on your own phone. Add a part, reconnect and compare the ticket with your stock count. You can also check the release log or email the engineer who supports EquipQR.',
   },
   {
-    question: 'Are you going to jack up the price once my whole fleet is in here?',
+    question: 'What does it cost to add more machines or people?',
     answer: 'The self-serve plan is $0 a month with unlimited seats. For paid subscriptions, our terms require 30 days’ notice of price changes, effective at the next renewal. You can download your equipment CSV and work order spreadsheets and cancel before then without an exit fee.',
   },
   {
@@ -25,6 +25,6 @@ export const questions = [
   },
   {
     question: 'Will my mechanics actually use this, or is it just more office paperwork?',
-    answer: 'A scan brings up the machine, so the tech skips retyping its serial number. Open the job, log the time and parts and attach a photo right there. At 3-A Equipment in Giddings, every technician on the team uses EquipQR daily. Try the sample work order before changing your routine.',
+    answer: 'A scan brings up the machine, so the tech skips retyping its serial number. Open the job, log the time and parts and attach a photo right there. Try the sample work order before changing your routine.',
   },
 ];

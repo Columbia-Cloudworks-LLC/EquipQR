@@ -14,7 +14,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Create the first team',
   ctaDescription:
     'Create a free account, add a team, and put the first machines on it.',
-  ctaPrimaryText: 'Create the first team',
 };
 
 export const benefits: Benefit[] = [

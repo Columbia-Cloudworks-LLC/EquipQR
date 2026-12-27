@@ -9,6 +9,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { ExternalLink } from "@/components/ui/external-link";
+import { PageSEO } from "@/components/seo/PageSEO";
 import LandingHeader from "@/components/landing/LandingHeader";
 import LegalFooter from "@/components/layout/LegalFooter";
 import Page from "@/components/layout/Page";
@@ -140,15 +141,28 @@ export const DashboardSupport: React.FC = () => {
  */
 const Support: React.FC = () => {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="shop-info min-h-screen flex flex-col bg-background">
+      <PageSEO title="Support" description="Browse shop guides, check service status or contact EquipQR support." path="/support" />
       <LandingHeader />
-      <div className="container mx-auto p-6 max-w-4xl mt-16">
-        <div className="space-y-6">
-          <h1 className="text-3xl font-bold">Support</h1>
-
-          <HelpCenterCard />
-
-          <ContactSection />
+      <main id="main-content" tabIndex={-1} className="shop-wrap flex-1 pt-28 pb-16">
+        <div className="space-y-8">
+          <div>
+            <p className="shop-eyebrow">EquipQR</p>
+            <h1 data-route-heading="true" tabIndex={-1}>Support</h1>
+          </div>
+          <div className="support-channels">
+            <HelpCenterCard />
+            <ContactSection />
+          </div>
+          <section>
+            <h2 className="text-xl font-semibold">Trouble signing in?</h2>
+            <p className="mt-2 max-w-prose leading-relaxed text-muted-foreground">
+              Use the same Google account you used to join the shop. For an email login,{' '}
+              <a href="/auth/reset-password" className="underline">request a password reset</a>.
+              If you still can’t get in, email support with the message you see.
+              Keep passwords, verification codes and invitation links private.
+            </p>
+          </section>
 
           <section className="flex flex-wrap items-center justify-between gap-4 border-t pt-6">
             <h2 className="text-lg font-semibold">Set up your first machine</h2>
@@ -157,8 +171,8 @@ const Support: React.FC = () => {
             </Button>
           </section>
         </div>
-      </div>
-      <LegalFooter />
+      </main>
+      <LegalFooter contextAware={false} />
     </div>
   );
 };

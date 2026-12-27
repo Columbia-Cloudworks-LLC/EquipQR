@@ -7,9 +7,12 @@ import { EquipQrMark } from './EquipQrMark';
 import { shopPages } from '@/lib/shopPages';
 import './shop.css';
 
-const links = shopPages.map(({ path, navLabel }) => (
-  <NavLink key={path} to={path}>{navLabel}</NavLink>
-));
+const links = [
+  <Link key="features" to="/#features">Features</Link>,
+  ...shopPages.map(({ path, navLabel }) => (
+    <NavLink key={path} to={path}>{navLabel}</NavLink>
+  )),
+];
 
 export default function LandingHeader() {
   return (

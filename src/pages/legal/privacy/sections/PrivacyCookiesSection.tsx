@@ -1,3 +1,4 @@
+import { TelemetryConsentSettings } from '@/components/settings/TelemetryConsentSettings';
 import { PolicyList } from '@/components/legal/PolicyList';
 import { LegalPolicySection } from '@/components/legal/LegalPolicySection';
 
@@ -25,6 +26,8 @@ export function PrivacyCookiesSection() {
               can still use core product flows. Security widgets such as Cloudflare Turnstile and map surfaces
               may still load when those features are used; they are not advertising trackers.
             </p>
+
+            <TelemetryConsentSettings />
 
             <h3>Cookies</h3>
             <p>
@@ -159,7 +162,7 @@ export function PrivacyCookiesSection() {
             <p>
               Google Analytics shares the same choice as diagnostic session replay below: it never loads
               unless you choose &quot;Accept All (Help Us Improve)&quot; on the cookies notice or turn on
-              &quot;Help improve EquipQR with usage analytics&quot; in Settings. When active, it sets the
+              &quot;Help improve EquipQR with usage analytics&quot; here or in Settings. When active, it sets the
               first-party cookies <code>_ga</code> and <code>_ga_&lt;ID&gt;</code> (up to two years) to
               tell visits apart; they are removed when you opt out. See Section 4.12 for what is sent to
               Google.
@@ -173,7 +176,7 @@ export function PrivacyCookiesSection() {
             </p>
             <p>
               Clarity never loads unless you choose &quot;Accept All (Help Us Improve)&quot; on the cookies
-              notice or turn on &quot;Help improve EquipQR with usage analytics&quot; in Settings.
+              notice or turn on &quot;Help improve EquipQR with usage analytics&quot; here or in Settings.
               Choosing &quot;Essential Only&quot; or turning the setting off stores your opt-out and stops
               Clarity. When active, Clarity sets the first-party cookies <code>_clck</code> (up to one
               year) and <code>_clsk</code> (one day) to group page views into a session; they are removed
@@ -182,21 +185,28 @@ export function PrivacyCookiesSection() {
 
             <h3>Session Storage</h3>
             <p>
-              We use sessionStorage for two purposes. First, storing a pending redirect URL when a QR
-              code scan requires you to log in first; this is strictly necessary for that sign-in flow.
-              Second, when you arrive from a tagged link (for example, our Google Business Profile), we
+              We use sessionStorage to return you to a requested page after sign-in. During Google
+              signup, <code>pendingSignupOrganizationName</code> holds your organization name, the
+              start time and the policy versions you accepted so we can finish setup after Google
+              returns you to EquipQR. During password recovery, <code>equipqr:recovery-session</code>
+              keeps a session identifier so you can refresh this tab without losing the reset form.
+              It contains no password or access token. These temporary values are cleared after use
+              or when you close the tab.
+            </p>
+            <p>
+              When you arrive from a tagged link (for example, our Google Business Profile), we
               keep the campaign tags (<code>utm_source</code>, <code>utm_medium</code>,{' '}
-              <code>utm_campaign</code>) under <code>equipqr:landing-utm</code> so they can be attached
+              <code>utm_campaign</code>, <code>utm_term</code> and <code>utm_content</code>) under{' '}
+              <code>equipqr:landing-utm</code> so they can be attached
               to your first page view if you opt in to usage analytics. These tags never leave your
-              browser unless you opt in. Both values are cleared after use or when the browser tab is
-              closed.
+              browser unless you opt in. These tags are cleared when you decline analytics, after use or when the browser tab is closed.
             </p>
 
             <h3>Authentication Session</h3>
             <p>
               Supabase Auth stores a JWT access token and refresh token in your browser. These
               tokens are used solely to authenticate your requests to EquipQR and are managed
-              entirely by the Supabase Auth SDK. They are not accessible to third-party scripts.
+              entirely by the Supabase Auth SDK.
               Authentication storage remains available regardless of Accept or Reject.
             </p></LegalPolicySection>
   );

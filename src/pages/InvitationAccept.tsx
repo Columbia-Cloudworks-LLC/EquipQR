@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { PageSEO } from '@/components/seo/PageSEO';
+import { savePendingRedirect } from '@/utils/redirectValidation';
+import { z } from 'zod';
 import { useSession } from '@/hooks/useSession';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
@@ -23,25 +26,38 @@ interface InvitationData {
   expires_at: string;
 }
 
-interface AcceptInvitationResponse {
-  success: boolean;
-  error?: string;
-  organization_id?: string;
-  organization_name?: string;
-  role?: string;
+function isActiveInvitation(invitation: InvitationData | null): invitation is InvitationData {
+  return invitation?.status === 'pending' && Date.parse(invitation.expires_at) > Date.now();
 }
+
+const acceptResponse = z.object({
+  success: z.boolean(),
+  error: z.string().nullish(),
+  organization_id: z.string().nullish(),
+  organization_name: z.string().nullish(),
+});
 
 const InvitationAccept = () => {
   const { token } = useParams<{ token: string }>();
+  return (
+    <>
+      <PageSEO title="Organization invitation" noindex />
+      <Invitation key={token} token={token} />
+    </>
+  );
+};
+
+function Invitation({ token }: { token: string | undefined }) {
   const navigate = useNavigate();
   const { isLoading: sessionLoading, refreshSession, switchOrganization } = useSession();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const [invitation, setInvitation] = useState<InvitationData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [accepting, setAccepting] = useState(false);
+  const [action, setAction] = useState<'accept' | 'decline' | 'switch' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchInvitation = async () => {
       if (!token) {
         setError('Invalid invitation link');
@@ -56,13 +72,11 @@ const InvitationAccept = () => {
             p_token: token
           });
 
+        if (cancelled) return;
         if (invitationError) throw invitationError;
 
-        if (!invitationData || invitationData.length === 0) {
-          setError('Invitation not found or you do not have permission to access it');
-          setLoading(false);
-          return;
-        }
+        // The lookup intentionally returns no record for expired, used or mismatched links.
+        if (!invitationData?.length) return;
 
         const invitation = invitationData[0];
         
@@ -78,21 +92,54 @@ const InvitationAccept = () => {
           expires_at: invitation.expires_at
         });
 
-      } catch (err: unknown) {
-        logger.error('Error fetching invitation', err);
-        setError(err instanceof Error ? err.message : 'Failed to load invitation');
+      } catch {
+        if (cancelled) return;
+        setError('Unable to load the invitation. Check your connection and open the original link again.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchInvitation();
+    void fetchInvitation();
+    return () => { cancelled = true; };
   }, [token]);
 
-  const handleAcceptInvitation = async () => {
-    if (!invitation || !user || !token) return;
+  useEffect(() => {
+    if (loading || sessionLoading || user || !isActiveInvitation(invitation)) return;
 
-    setAccepting(true);
+    // Keep the invitation secret and contact details out of the auth URL.
+    const saved = savePendingRedirect(window.location.pathname + window.location.search);
+    navigate('/auth?tab=signup', {
+      replace: true,
+      state: {
+        invitation: {
+          email: invitation.email,
+          orgId: invitation.organization_id,
+          orgName: invitation.organization_name,
+          reopen: !saved,
+        },
+      },
+    });
+  }, [loading, sessionLoading, user, invitation, navigate]);
+
+  async function switchAccounts() {
+    if (action) return;
+    setAction('switch');
+    try {
+      await signOut({ scope: 'local' });
+      const saved = savePendingRedirect(window.location.pathname);
+      if (!saved) toast.info('Reopen your invitation after signing in.');
+      navigate('/auth', { replace: true });
+    } catch {
+      setError('Could not sign out. Check your connection and try again.');
+      setAction(null);
+    }
+  }
+
+  const handleAcceptInvitation = async () => {
+    if (!invitation || !user || !token || action) return;
+
+    setAction('accept');
     
     try {
       // Use the atomic function to accept the invitation
@@ -102,14 +149,14 @@ const InvitationAccept = () => {
 
       if (error) throw error;
 
-      const result = data as unknown as AcceptInvitationResponse;
+      const result = acceptResponse.parse(data);
       
       if (!result?.success) {
         toast.error(result?.error || 'Failed to accept invitation');
         return;
       }
 
-      toast.success(`Welcome to ${result.organization_name}!`);
+      toast.success(`Welcome to ${result.organization_name ?? invitation.organization_name}!`);
 
       const invitedOrganizationId = result.organization_id ?? invitation.organization_id;
 
@@ -133,13 +180,14 @@ const InvitationAccept = () => {
       logger.error('Error accepting invitation', err);
       toast.error(err instanceof Error ? err.message : 'Failed to accept invitation');
     } finally {
-      setAccepting(false);
+      setAction(null);
     }
   };
 
   const handleDeclineInvitation = async () => {
-    if (!invitation || !token) return;
+    if (!invitation || !user || !token || action) return;
 
+    setAction('decline');
     try {
       const { error } = await supabase
         .from('organization_invitations')
@@ -157,14 +205,16 @@ const InvitationAccept = () => {
       navigate('/');
 
     } catch (err: unknown) {
-      console.error('Error declining invitation:', err);
+      logger.error('Error declining invitation', err);
       toast.error('Failed to decline invitation');
+    } finally {
+      setAction(null);
     }
   };
 
   if (loading || sessionLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div role="main" id="main-content" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4 [overflow-wrap:anywhere]">
         <Card className="w-full max-w-md">
           <CardContent className="p-6">
             <div className="flex items-center justify-center">
@@ -177,20 +227,25 @@ const InvitationAccept = () => {
     );
   }
 
-  if (error || !invitation) {
+  if (error || !isActiveInvitation(invitation)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div role="main" id="main-content" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4 [overflow-wrap:anywhere]">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
             <XCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <CardTitle>Invalid Invitation</CardTitle>
+            <CardTitle as="h1">Can’t open invitation</CardTitle>
           </CardHeader>
           <CardContent className="text-center">
             <p className="text-muted-foreground mb-4">
-              {error || 'This invitation link is invalid or has expired.'}
+              {error || 'Invitation not found. Check that you’re using the invited email address. If the link expired or was already used, ask the shop for a new one.'}
             </p>
-            <Button onClick={() => navigate('/')}>
-              Go to Dashboard
+            {user && (
+              <Button className="mb-3 w-full" disabled={action !== null} onClick={switchAccounts}>
+                {action === 'switch' ? 'Signing out…' : 'Sign out and switch accounts'}
+              </Button>
+            )}
+            <Button variant="outline" disabled={action !== null} onClick={() => navigate('/')}>
+              {user ? 'Go to Dashboard' : 'Return home'}
             </Button>
           </CardContent>
         </Card>
@@ -198,58 +253,14 @@ const InvitationAccept = () => {
     );
   }
 
-  // Check if invitation is expired
-  const isExpired = new Date(invitation.expires_at) < new Date();
-  const isAlreadyProcessed = invitation.status !== 'pending';
-
-  if (isExpired || isAlreadyProcessed) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <XCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <CardTitle>
-              {isExpired ? 'Invitation Expired' : 'Invitation Already Processed'}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-center">
-            <p className="text-muted-foreground mb-4">
-              {isExpired 
-                ? 'This invitation has expired. Please request a new invitation from your organization administrator.'
-                : `This invitation has already been ${invitation.status}.`
-              }
-            </p>
-            <Button onClick={() => navigate('/')}>
-              Go to Dashboard
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  if (!user) {
-    // Store pending redirect back to this invitation URL
-    const currentPath = window.location.pathname + window.location.search;
-    sessionStorage.setItem('pendingRedirect', currentPath);
-
-    // Build auth URL with signup tab and prefilled email
-    const authParams = new URLSearchParams();
-    authParams.set('tab', 'signup');
-    if (invitation.email) authParams.set('email', invitation.email);
-    if (invitation.organization_id) authParams.set('invitedOrgId', invitation.organization_id);
-    if (invitation.organization_name) authParams.set('invitedOrgName', invitation.organization_name);
-
-    navigate(`/auth?${authParams.toString()}`, { replace: true });
-    return null;
-  }
+  if (!user) return null;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div role="main" id="main-content" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4 [overflow-wrap:anywhere]">
       <Card className="w-full max-w-lg">
         <CardHeader className="text-center">
           <Building2 className="h-12 w-12 text-primary mx-auto mb-4" />
-          <CardTitle className="text-2xl">Organization Invitation</CardTitle>
+          <CardTitle as="h1" className="text-2xl">Organization Invitation</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="text-center">
@@ -290,13 +301,13 @@ const InvitationAccept = () => {
             </ul>
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
             <Button 
               onClick={handleAcceptInvitation}
-              disabled={accepting}
+              disabled={action !== null}
               className="flex-1"
             >
-              {accepting ? (
+              {action === 'accept' ? (
                 <>
                   <Clock className="h-4 w-4 mr-2 animate-spin" />
                   Accepting...
@@ -311,9 +322,9 @@ const InvitationAccept = () => {
             <Button 
               variant="outline" 
               onClick={handleDeclineInvitation}
-              disabled={accepting}
+              disabled={action !== null}
             >
-              Decline
+              {action === 'decline' ? 'Declining…' : 'Decline'}
             </Button>
           </div>
 
@@ -324,6 +335,6 @@ const InvitationAccept = () => {
       </Card>
     </div>
   );
-};
+}
 
 export default InvitationAccept;

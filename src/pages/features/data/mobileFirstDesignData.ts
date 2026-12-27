@@ -14,7 +14,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Open EquipQR on a phone',
   ctaDescription:
     'Create a free account and run the next job from a phone.',
-  ctaPrimaryText: 'Open EquipQR on a phone',
 };
 
 export const benefits: Benefit[] = [

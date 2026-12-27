@@ -2,4 +2,4 @@ import QrPageLoadingShell from '@/features/equipment/components/qr/QrPageLoading
 
 export const qrRouteFallback = <QrPageLoadingShell />;
 
-export const textRouteFallback = <div>Loading...</div>;
+export const textRouteFallback = <div data-route-loading>Loading...</div>;

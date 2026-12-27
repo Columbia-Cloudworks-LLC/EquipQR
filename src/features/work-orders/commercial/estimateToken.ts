@@ -7,4 +7,25 @@ function readFragment() {
   return /^[a-f0-9]{64}$/.test(token) ? token : '';
 }
 
-export const estimateToken = readFragment();
+let current = readFragment();
+const listeners = new Set<() => void>();
+
+if (typeof window !== 'undefined') {
+  // Opening another approval link in this tab may only change the fragment.
+  window.addEventListener('hashchange', () => {
+    if (!/^\/estimate\/?$/.test(location.pathname)) return;
+    // The global skip link and Back from that anchor are document navigation.
+    if (!location.hash || location.hash === '#main-content') return;
+    current = readFragment();
+    for (const notify of listeners) notify();
+  });
+}
+
+export function getEstimateToken() {
+  return current;
+}
+
+export function subscribeToEstimate(notify: () => void) {
+  listeners.add(notify);
+  return () => { listeners.delete(notify); };
+}

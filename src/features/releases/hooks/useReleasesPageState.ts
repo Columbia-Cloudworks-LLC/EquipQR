@@ -114,6 +114,7 @@ export function useReleasesPageState(): UseReleasesPageStateResult {
         return;
       }
 
+      target.querySelector('button')?.focus({ preventScroll: true });
       target.scrollIntoView({
         behavior: prefersReducedMotionRef.current ? 'auto' : 'smooth',
         block: 'start',

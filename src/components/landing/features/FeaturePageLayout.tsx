@@ -28,7 +28,7 @@ interface FeaturePageLayoutProps {
 
 export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutProps) => {
   const { pathname } = useLocation();
-  const seo = getFeatureSeoByPath(pathname);
+  const seo = getFeatureSeoByPath(pathname.replace(/\/+$/, '').toLowerCase());
   const slug =
     pathname
       .replace(/^\//, '')
@@ -63,19 +63,13 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
                       Home
                     </Link>
                   </li>
-                  <ChevronRight
-                    className="h-4 w-4 shrink-0 opacity-60"
-                    aria-hidden
-                  />
+                  <li aria-hidden><ChevronRight className="h-4 w-4 shrink-0 opacity-60" /></li>
                   <li>
                     <Link to="/#features" className="hover:text-foreground hover:underline">
                       Features
                     </Link>
                   </li>
-                  <ChevronRight
-                    className="h-4 w-4 shrink-0 opacity-60"
-                    aria-hidden
-                  />
+                  <li aria-hidden><ChevronRight className="h-4 w-4 shrink-0 opacity-60" /></li>
                   <li className="text-foreground font-medium" aria-current="page">
                     {seo.breadcrumbLabel}
                   </li>
@@ -97,7 +91,7 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
             aria-labelledby={`${slug}-faq-heading`}
           >
             <JsonLd id={`faq-${slug}`} data={buildFaqPageSchema(seo.faq)} />
-            <div className="container px-4 mx-auto max-w-3xl">
+            <div className="shop-wrap max-w-3xl">
               <h2
                 id={`${slug}-faq-heading`}
                 className="text-2xl font-bold text-foreground mb-6"

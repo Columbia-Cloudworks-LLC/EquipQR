@@ -186,8 +186,9 @@ export default function ShopGuide({ page }: { page: ShopPage }) {
   return (
     <ShopLayout>
       <PageSEO title={page.title} description={page.description} path={page.path} />
-      <section className="shop-mast">
+      <section className="shop-mast" data-guide={page.path}>
         <div className="shop-wrap">
+          <div className="shop-eyebrow">{page.navLabel}</div>
           <h1 data-route-heading="true" tabIndex={-1}>{page.heading}</h1>
         </div>
       </section>

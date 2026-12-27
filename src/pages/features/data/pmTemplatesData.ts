@@ -21,7 +21,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Attach a PM template',
   ctaDescription:
     'Create a free account and attach a built-in checklist to the next work order.',
-  ctaPrimaryText: 'Attach a PM template',
   ctaClassName: 'bg-muted/30',
 };
 
@@ -58,7 +57,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Excavator PM',
     items: 84,
-    sections: 10,
+    sections: 11,
     description:
       'Checklist for track-type excavators including undercarriage, boom, and bucket inspection.',
     icon: Wrench,
@@ -66,7 +65,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Scissor Lift PM',
     items: 74,
-    sections: 9,
+    sections: 10,
     description: 'Safety-focused checklist covering platform, hydraulics, electrical, and emergency systems.',
     icon: ClipboardCheck,
   },
@@ -80,15 +79,15 @@ export const builtInTemplates: BuiltInTemplate[] = [
   },
   {
     name: 'Pull Trailer PM',
-    items: 65,
-    sections: 8,
-    description: 'DOT-compliant trailer inspection covering lights, brakes, tires, and coupling systems.',
+    items: 51,
+    sections: 9,
+    description: 'Trailer inspection covering lights, brakes, tires, and coupling systems.',
     icon: Truck,
   },
   {
     name: 'Compressor PM',
-    items: 58,
-    sections: 7,
+    items: 53,
+    sections: 8,
     description: 'Industrial compressor maintenance checklist for air systems, filters, and safety valves.',
     icon: Settings2,
   },
@@ -115,9 +114,9 @@ export const steps: Step[] = [
   },
   {
     number: 4,
-    title: 'Permanent Record',
+    title: 'Review completed checks',
     description:
-      'When the work order is completed, the PM checklist becomes a permanent record. Access the full inspection details anytime from the work order history or equipment service records.',
+      'Open the completed work order from the machine’s service history to review the inspection results.',
   },
 ];
 

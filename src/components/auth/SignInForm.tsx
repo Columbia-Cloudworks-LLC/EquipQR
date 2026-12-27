@@ -58,7 +58,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
 
     try {
       const emailTrimmed = formData.email.trim();
-      const passwordTrimmed = formData.password.trim();
+      const { password } = formData;
       const emailValid = /[^\s@]+@[^\s@]+\.[^\s@]+/.test(emailTrimmed);
       const nextErrors: { email?: string; password?: string; auth?: string } = {};
 
@@ -68,7 +68,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
         nextErrors.email = 'Enter a valid email address';
       }
 
-      if (!passwordTrimmed) {
+      if (!password.trim()) {
         nextErrors.password = 'Password is required';
       }
 
@@ -81,15 +81,14 @@ const SignInForm: React.FC<SignInFormProps> = ({
 
       if (captchaEnabled && !captchaToken) return;
       const { error } = captchaToken
-        ? await signIn(emailTrimmed, passwordTrimmed, captchaToken)
-        : await signIn(emailTrimmed, passwordTrimmed);
+        ? await signIn(emailTrimmed, password, captchaToken)
+        : await signIn(emailTrimmed, password);
       
       if (error) {
         const msg =
           error.message?.trim() ||
           'Sign in failed. Check your email and password.';
         setErrors({ auth: msg });
-        onError(msg);
         return;
       }
 
@@ -105,6 +104,9 @@ const SignInForm: React.FC<SignInFormProps> = ({
           // If MFA check fails, proceed normally — user can still be prompted later
         }
       }
+    } catch {
+      const message = 'Unable to sign in. Check your connection and try again.';
+      setErrors({ auth: message });
     } finally {
       resetCaptcha();
       setIsLoading(false);
@@ -202,6 +204,9 @@ const SignInForm: React.FC<SignInFormProps> = ({
           </p>
         )}
       </div>
+      <a href="/auth/reset-password" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+        Forgot your password?
+      </a>
       {captchaEnabled && (
         <TurnstileWidget
           key={captchaAttempt}

@@ -1,3 +1,4 @@
+import { PublicDocument } from '@/components/legal/PublicDocument';
 import { Link } from 'react-router-dom';
 import { PageBackButton } from '@/components/layout/PageBackButton';
 import { Button } from '@/components/ui/button';
@@ -9,18 +10,18 @@ const CONTACT_EMAIL = 'mailto:nicholas.king@columbiacloudworks.com';
 
 export default function DoNotSellOrShare() {
   return (
-    <div className="min-h-screen bg-background">
+    <PublicDocument>
       <PageSEO
         title="Do Not Sell or Share — EquipQR"
         description="How EquipQR handles requests related to sale or sharing of personal information."
         path="/do-not-sell-or-share"
       />
-      <div className="container max-w-3xl mx-auto px-4 py-10 space-y-6">
+      <div className="space-y-6">
         <PageBackButton />
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl">Do Not Sell or Share My Personal Information</CardTitle>
+            <CardTitle as="h1" className="text-2xl">Do Not Sell or Share My Personal Information</CardTitle>
             <p className="text-sm text-muted-foreground pt-2">Effective date: {EFFECTIVE_DATE}</p>
           </CardHeader>
           <CardContent className="prose prose-sm max-w-none dark:prose-invert space-y-4">
@@ -57,6 +58,6 @@ export default function DoNotSellOrShare() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PublicDocument>
   );
 }

@@ -4,6 +4,7 @@ import { ArrowRight, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import EquipQRIcon from '@/components/ui/EquipQRIcon';
+import { savePendingRedirect } from '@/utils/redirectValidation';
 import { useAuth } from '@/hooks/useAuth';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { useSession } from '@/hooks/useSession';
@@ -14,7 +15,7 @@ import { claimTag, requestAccess, resolveTag, type Resolution } from './serviceP
 import { PassportHistory } from './PassportHistory';
 
 function signIn(path: string) {
-  sessionStorage.setItem('pendingRedirect', path);
+  savePendingRedirect(path);
   window.location.assign('/auth?tab=signin&next=' + encodeURIComponent(path));
 }
 
@@ -127,7 +128,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
   }
 
   return (
-    <main className="min-h-screen bg-muted/40 px-4 py-8 text-foreground sm:py-14">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-muted/40 px-4 py-8 text-foreground sm:py-14">
       <div className={result?.state === 'verified' ? 'mx-auto max-w-2xl' : 'mx-auto max-w-md'}>
         <div className="mb-5 flex items-center gap-2 font-semibold">
           <EquipQRIcon className="h-8 w-8" title="" />EquipQR
@@ -195,6 +196,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
             </form>
           ) : null}
           {failed && <div role="alert" className="space-y-3">
+            {!result && <h1 className="text-2xl font-semibold">Equipment tag unavailable</h1>}
             <p>Could not check this tag. Connect to the internet and try again.</p>
             <Button variant="outline" onClick={() => window.location.reload()}>Retry</Button>
           </div>}

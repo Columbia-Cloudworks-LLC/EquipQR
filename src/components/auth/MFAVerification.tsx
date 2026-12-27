@@ -13,7 +13,7 @@ const MFAVerification: React.FC<MFAVerificationProps> = ({ onSuccess, onError })
   const { challengeAndVerify } = useMFA();
   const [code, setCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; invalidCode: boolean } | null>(null);
   const otpContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -22,26 +22,35 @@ const MFAVerification: React.FC<MFAVerificationProps> = ({ onSuccess, onError })
   }, []);
 
   const handleVerify = useCallback(async (verifyCode: string) => {
-    if (verifyCode.length !== 6) return;
+    if (isLoading || verifyCode.length !== 6) return;
 
     setIsLoading(true);
     setError(null);
 
-    const { error: verifyError } = await challengeAndVerify(verifyCode);
-
-    setIsLoading(false);
-
-    if (verifyError) {
-      const message = 'Invalid verification code. Please try again.';
-      setError(message);
+    try {
+      const { error: verifyError } = await challengeAndVerify(verifyCode);
+      if (verifyError) throw verifyError;
+    } catch (cause) {
+      const reason = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
+      const expired = reason === 'mfa_challenge_expired';
+      const invalidCode = expired || reason === 'mfa_verification_failed';
+      const message = expired
+        ? 'Verification expired. Enter a new code from your authenticator app.'
+        : invalidCode
+          ? 'Invalid verification code. Please try again.'
+          : 'Could not verify your code. Check your connection and try again.';
+      setError({ message, invalidCode });
+      if (invalidCode) setCode('');
       onError?.(message);
-      setCode('');
-    } else {
-      onSuccess();
+      return;
+    } finally {
+      setIsLoading(false);
     }
-  }, [challengeAndVerify, onSuccess, onError]);
+    onSuccess();
+  }, [challengeAndVerify, isLoading, onSuccess, onError]);
 
   const handleCodeChange = useCallback((value: string) => {
+    setError(null);
     setCode(value);
     // Auto-submit when 6 digits are entered
     if (value.length === 6) {
@@ -70,7 +79,7 @@ const MFAVerification: React.FC<MFAVerificationProps> = ({ onSuccess, onError })
           onChange={handleCodeChange}
           disabled={isLoading}
           aria-label="Verification code"
-          aria-invalid={error ? 'true' : 'false'}
+          aria-invalid={error?.invalidCode ? 'true' : 'false'}
           aria-describedby={error ? 'mfa-verify-error' : undefined}
         >
           <InputOTPGroup>
@@ -89,7 +98,7 @@ const MFAVerification: React.FC<MFAVerificationProps> = ({ onSuccess, onError })
             className="text-sm text-destructive"
             role="alert"
           >
-            {error}
+            {error.message}
           </p>
         ) : null}
       </div>

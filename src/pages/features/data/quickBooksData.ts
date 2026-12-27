@@ -15,7 +15,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Export an unsent invoice',
   ctaDescription:
     'Connect QuickBooks, map teams to customers, and export a completed job as an unsent invoice.',
-  ctaPrimaryText: 'Export an unsent invoice',
 };
 
 export const benefits: Benefit[] = [
@@ -82,7 +81,7 @@ export const showcases: ShowcaseItem[] = [
       'Organization Settings showing QuickBooks Online connected, Google Workspace connected, and QR scan location toggle',
     title: 'QuickBooks Connected in Organization Settings',
     description:
-      'Connect QuickBooks Online from Organization Settings → Integrations. The connection status badge confirms the OAuth link is active and tokens refresh automatically. No re-authentication needed unless you manually disconnect.',
+      'Connect QuickBooks Online from Organization Settings → Integrations. Check the connection status and reconnect if QuickBooks asks you to authorize access again.',
   },
   {
     kind: 'image',

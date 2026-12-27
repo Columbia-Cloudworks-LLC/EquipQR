@@ -109,7 +109,7 @@ export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
       <ThemeProvider attribute="class" forcedTheme="dark">
         <CookieConsentProvider>
           <TooltipProvider>
-            <AuthProvider>
+            <AuthProvider preserveAuthForm={pathname === '/auth' || pathname === '/auth/reset-password'}>
               <MFAProvider>
                 <UserProvider>
                   <SessionProvider>{children}</SessionProvider>

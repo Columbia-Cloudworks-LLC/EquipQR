@@ -120,10 +120,13 @@ export function prerenderMarketingHtmlTemplate(template: string, route: Marketin
   if (home || shopPages.some(page => page.path === path) || path.startsWith('/features/') || path.startsWith('/solutions/')) {
     const hints = [
       '<link rel="preload" href="/fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin />',
-      home
-        ? `<link rel="preload" as="image" href="${scanPhoto.src}" imagesrcset="${scanPhoto.srcSet}" imagesizes="${scanPhoto.sizes}" fetchpriority="high" />`
-        : '<link rel="preload" as="image" href="/images/landing/stock/equipment-yard-1200.webp" />',
     ];
+    if (home) {
+      hints.push(`<link rel="preload" as="image" href="${scanPhoto.src}" imagesrcset="${scanPhoto.srcSet}" imagesizes="${scanPhoto.sizes}" fetchpriority="high" />`);
+    } else if (!path.startsWith('/features/')) {
+      const photo = path === '/pricing' || path === '/faq' ? 'workshop-tools' : 'equipment-yard';
+      hints.push(`<link rel="preload" as="image" href="/images/landing/stock/${photo}-1200.webp" />`);
+    }
     out = out.replace('<title>', hints.join('\n    ') + '\n    <title>');
   }
 

@@ -4,6 +4,7 @@ import { Route } from 'react-router-dom';
 import SmartLanding from '@/components/landing/SmartLanding';
 import {
   Auth,
+  PasswordRecovery,
   ShopGuide,
   AnimationTest,
   DebugAuth,
@@ -50,6 +51,7 @@ export const publicRouteElements = (
       <Route key={page.path} path={page.path} element={<LazyRoute><ShopGuide page={page} /></LazyRoute>} />
     ))}
     <Route path="/landing" element={<LandingCanonicalRedirect />} />
+    <Route path="/auth/reset-password" element={<LazyRoute><PasswordRecovery /></LazyRoute>} />
     <Route path="/auth" element={<LazyRoute><Auth /></LazyRoute>} />
     {AnimationTest && <Route path="/debug/animation-test" element={<LazyRoute><AnimationTest /></LazyRoute>} />}
     {import.meta.env.DEV && DebugAuth && (

@@ -53,7 +53,7 @@ export function Releases(): JSX.Element {
         description="Customer-facing changes in each published EquipQR release."
         path="/releases"
       />
-      <div className="flex min-h-screen flex-col bg-background">
+      <div className="shop-info flex min-h-screen flex-col bg-background">
         <LandingHeader />
         <main
           id="main-content"

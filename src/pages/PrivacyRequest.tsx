@@ -1,3 +1,4 @@
+import { PublicDocument } from '@/components/legal/PublicDocument';
 import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -107,7 +108,7 @@ export default function PrivacyRequest() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
+    <PublicDocument>
       <PageSEO
         title="Privacy Request"
         description="Submit a data subject request to EquipQR. Access, delete, correct your personal data, or limit use of sensitive personal information under CCPA/CPRA."
@@ -135,15 +136,15 @@ export default function PrivacyRequest() {
           </CardHeader>
           <CardContent>
             {submitted ? (
-              <div className="text-center py-8 space-y-4">
+              <div role="status" className="text-center py-8 space-y-4">
                 <p className="text-lg font-medium">
-                  Thank you. Your request has been received.
+                  We received your request for “{REQUEST_TYPES.find(type => type.value === requestType)?.label}”.
                 </p>
                 <p className="text-muted-foreground">
-                  We will verify your identity and respond within 45 calendar days as required
-                  by law. If we need additional time, we will notify you.
+                  We’ll contact you at <strong>{email.trim()}</strong> to verify your identity.
+                  We’ll respond within 45 calendar days and let you know if we need more time.
                 </p>
-                <div className="flex justify-center gap-4 pt-4">
+                <div className="flex flex-wrap justify-center gap-4 pt-4">
                   <Button variant="outline" asChild>
                     <Link to="/privacy-policy">View Privacy Policy</Link>
                   </Button>
@@ -163,7 +164,7 @@ export default function PrivacyRequest() {
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} className="space-y-6" aria-busy={isSubmitting}>
                 <div className="grid gap-6 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="fullName">
@@ -175,6 +176,7 @@ export default function PrivacyRequest() {
                       required
                       maxLength={PRIVACY_REQUEST_NAME_MAX_LENGTH}
                       placeholder="Jane Doe"
+                      disabled={isSubmitting}
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                     />
@@ -189,6 +191,7 @@ export default function PrivacyRequest() {
                       type="email"
                       required
                       placeholder="jane@example.com"
+                      disabled={isSubmitting}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -199,8 +202,8 @@ export default function PrivacyRequest() {
                   <Label htmlFor="requestType">
                     Request Type <span className="text-destructive">*</span>
                   </Label>
-                  <Select value={requestType} onValueChange={setRequestType} required>
-                    <SelectTrigger id="requestType">
+                  <Select disabled={isSubmitting} value={requestType} onValueChange={setRequestType} required>
+                    <SelectTrigger id="requestType" className="min-h-11 h-auto whitespace-normal text-left [&>span]:line-clamp-none">
                       <SelectValue placeholder="Select a request type" />
                     </SelectTrigger>
                     <SelectContent>
@@ -220,6 +223,7 @@ export default function PrivacyRequest() {
                     placeholder="Provide any additional context that may help us process your request (optional)."
                     rows={4}
                     maxLength={PRIVACY_REQUEST_DETAILS_MAX_LENGTH}
+                    disabled={isSubmitting}
                     value={details}
                     onChange={(e) => setDetails(e.target.value)}
                   />
@@ -273,6 +277,6 @@ export default function PrivacyRequest() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PublicDocument>
   );
 }

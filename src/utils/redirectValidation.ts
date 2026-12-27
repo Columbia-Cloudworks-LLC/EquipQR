@@ -21,6 +21,16 @@ export function getPendingRedirect(): string | null {
   }
 }
 
+export function savePendingRedirect(path: string): boolean {
+  if (!isSafeRedirectPath(path)) return false;
+  try {
+    sessionStorage.setItem(PENDING_REDIRECT_STORAGE_KEY, path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function clearPendingRedirect(): void {
   try {
     sessionStorage?.removeItem(PENDING_REDIRECT_STORAGE_KEY);
@@ -75,7 +85,9 @@ export function buildGoogleOAuthRedirectTo(
   pendingRedirect: string | null | undefined,
 ): string {
   const base = `${origin}/auth`;
-  if (!pendingRedirect || !isSafeRedirectPath(pendingRedirect)) {
+  // Keep invitation and public form secrets out of third-party callback URLs.
+  if (!pendingRedirect || !isSafeRedirectPath(pendingRedirect) ||
+      /^\/(invitation|qr\/(quick-form|operator-check-in))\//i.test(decodeURIComponent(new URL(pendingRedirect, origin).pathname))) {
     return base;
   }
   return `${base}?next=${encodeURIComponent(pendingRedirect)}`;
