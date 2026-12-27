@@ -51,7 +51,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
-- **Work order maps** — If Google Maps fails to load, the work order stays open and the address still links to directions.
+- **Work order maps** — If Google Maps fails to load, the work order stays open. You can still open directions or retry the map when your connection returns.
 - **QuickBooks invoices** — Set PM or unpriced labor charges during review. New invoices need a positive subtotal, and export guidance now identifies them as unsent.
 - **Push notifications** — Fixed a sign-in error that could block delivery from an authorized service.
 - **Repeated submissions** — Retrying a work order, part charge, invoice, or report request no longer creates duplicates. Delayed updates preserve newer changes.
