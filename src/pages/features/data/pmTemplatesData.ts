@@ -104,7 +104,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Complete Checklist',
     description:
-      'Work through the checklist items organized by section. Mark items as OK, flag issues that need attention, or add notes for specific items. Use "Set All OK" to quickly mark completed sections.',
+      'Check each item and flag any issues. After inspecting a section, choose "Mark Section OK" ("All OK" on a phone) next to its heading to mark the remaining unrated items. Flagged items keep their findings.',
   },
   {
     number: 3,

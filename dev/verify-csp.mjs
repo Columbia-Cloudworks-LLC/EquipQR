@@ -48,6 +48,9 @@ async function check(engine) {
         if (body.action === 'load' && Object.hasOwn(formFixtures, endpoint)) {
           return route.fulfill({ headers, json: formFixtures[endpoint] });
         }
+        if (Object.hasOwn(formFixtures, endpoint)) {
+          assert.equal(body.revision, formFixtures[endpoint].revision, endpoint + ' must submit the displayed revision');
+        }
         const token = body.gotrue_meta_security?.captcha_token ?? body.captchaToken;
         submissions.push({ endpoint, token });
         return route.fulfill({ status: 400, headers, json: { error: 'Simulated rejection', message: 'Simulated rejection' } });

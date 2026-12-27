@@ -87,7 +87,7 @@ describe('prerenderMarketingHtmlTemplate', () => {
       '<link rel="canonical" href="https://equipqr.app/features/work-order-management" />'
     );
     expect(html).toContain(
-      'Create, assign, and complete repair-shop work orders with PM templates, parts, photos, and statuses built for field crews.'
+      'Assign a repair to a technician. Keep the parts, photos and inspection checklist on the same ticket.'
     );
     expect(html).toContain('data-prerendered-marketing-route="/features/work-order-management"');
     expect(html).toContain('aria-label="Public marketing pages"');

@@ -7,8 +7,11 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ExternalLink } from '@/components/ui/external-link';
 import { OPERATOR_DAILY_CHECK_INS_DOCS_URL } from '@/lib/documentationUrl';
 import TurnstileWidget from '@/components/ui/TurnstileWidget';
+import { describeFormLoadFailure } from '@/features/public-forms/publicFormLoadError';
+import { preparePublicAnswers } from '@/features/public-forms/publicFormValidation';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
+  LocationChoice,
   PublicFormErrorState,
   PublicFormPanel,
   PublicFormLoadingState,
@@ -38,6 +41,11 @@ import { OperatorCheckinChecklistItemRow } from '@/features/operator-check-ins/c
 
 export default function OperatorCheckInPublicPage() {
   const { token = '' } = useParams<{ token: string }>();
+  return token ? <OperatorForm key={token} token={token} /> : <PublicFormErrorState message="This link is missing a code." />;
+}
+
+function OperatorForm({ token }: { token: string }) {
+  const [revision, setRevision] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [templateName, setTemplateName] = useState('');
@@ -49,7 +57,7 @@ export default function OperatorCheckInPublicPage() {
   const [locationCollectionEnabled, setLocationCollectionEnabled] = useState(false);
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [complianceNotice, setComplianceNotice] = useState('');
-  const [operatorValues, setOperatorValues] = useState<Record<string, unknown>>({});
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [answers, setAnswers] = useState<Record<string, OperatorChecklistAnswer>>({});
 
   const {
@@ -66,10 +74,13 @@ export default function OperatorCheckInPublicPage() {
     showCaptcha,
     captchaMisconfigured,
     coords,
+    requestLocation,
+    clearLocation,
+    locationForSubmit,
     gpsStatus,
   } = usePublicFormSubmission({
     captchaRequired,
-    collectGps: locationCollectionEnabled && Boolean(token),
+    collectGps: locationCollectionEnabled,
   });
 
   const grouped = useMemo(() => groupChecklistItemsBySection(items), [items]);
@@ -90,6 +101,7 @@ export default function OperatorCheckInPublicPage() {
       try {
         const data = await loadOperatorCheckinForm(token);
         if (cancelled) return;
+        setRevision(data.revision);
         setTemplateName(data.template.name);
         setDataFields(data.template.dataFields);
         setItems(data.template.checklistItems);
@@ -101,13 +113,13 @@ export default function OperatorCheckInPublicPage() {
           setAlreadyRecorded(true);
           setSubmittedAt(data.lastSubmittedAt ?? null);
         }
-      } catch {
-        if (!cancelled) setLoadError('This check-in link is not available.');
+      } catch (error) {
+        if (!cancelled) setLoadError(describeFormLoadFailure(error));
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
-    if (token) void load();
+    void load();
     return () => {
       cancelled = true;
     };
@@ -118,12 +130,17 @@ export default function OperatorCheckInPublicPage() {
     () => validateOperatorChecklistAnswers(items, answerList),
     [items, answerList],
   );
+  const operatorValues = useMemo(
+    () => preparePublicAnswers(operatorFields, draft),
+    [operatorFields, draft],
+  );
   const fieldValidation = useMemo(
     () => validateOperatorInputFields(dataFields, operatorValues),
     [dataFields, operatorValues],
   );
 
   const canSubmit =
+    gpsStatus !== 'pending' &&
     !captchaMisconfigured &&
     fieldValidation.isComplete &&
     checklistValidation.isComplete &&
@@ -166,16 +183,21 @@ export default function OperatorCheckInPublicPage() {
     setSubmitError(null);
     setSubmitting(true);
     try {
+      const location = await locationForSubmit();
       const result = await submitOperatorCheckin({
         token,
+        revision,
         operatorFieldValues: operatorValues,
         checklistAnswers: answerList,
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        latitude: coords?.lat ?? null,
-        longitude: coords?.lng ?? null,
-        location: coords ? `${coords.lat}, ${coords.lng}` : null,
+        latitude: location?.lat ?? null,
+        longitude: location?.lng ?? null,
         captchaToken: captchaToken ?? undefined,
       });
+      if ('alreadyRecorded' in result) {
+        setAlreadyRecorded(true);
+        return;
+      }
       setSubmittedAt(result.submittedAt);
       setSubmitted(true);
     } catch (err) {
@@ -197,11 +219,13 @@ export default function OperatorCheckInPublicPage() {
   }
 
   function updateOperatorValue(fieldId: string, value: unknown) {
-    setOperatorValues((prev) => ({ ...prev, [fieldId]: value }));
+    setDraft((prev) => ({ ...prev, [fieldId]: value }));
   }
 
   function handleResetForm() {
-    setOperatorValues({});
+    setSubmitError(null);
+    clearLocation();
+    setDraft({});
     setAnswers({});
     resetCaptcha();
   }
@@ -278,7 +302,7 @@ export default function OperatorCheckInPublicPage() {
                 inputType={field.inputType ?? 'text'}
                 required={field.required === true}
                 helpText={field.helpText}
-                value={operatorValues[field.id]}
+                value={draft[field.id]}
                 onChange={(value) => updateOperatorValue(field.id, value)}
               />
             ))}
@@ -317,6 +341,10 @@ export default function OperatorCheckInPublicPage() {
         </Card>
       ))}
 
+      {locationCollectionEnabled && (
+        <LocationChoice gpsStatus={gpsStatus} requestLocation={requestLocation} clearLocation={clearLocation} />
+      )}
+
       {showCaptcha && (
         <TurnstileWidget
           key={captchaAttempt}
@@ -347,6 +375,7 @@ export default function OperatorCheckInPublicPage() {
           type="button"
           variant="outline"
           className="w-full min-h-[44px] touch-manipulation"
+          disabled={submitting}
           onClick={handleResetForm}
         >
           Reset form

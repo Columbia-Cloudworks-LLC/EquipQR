@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useCookieConsent } from '@/contexts/CookieConsentContext';
 import { describeTelemetryProviders } from '@/lib/telemetryConsent';
@@ -11,6 +11,8 @@ import { describeTelemetryProviders } from '@/lib/telemetryConsent';
 export function CookieConsentBanner() {
   const { needsConsent, decision, telemetryAvailable, accept, reject } = useCookieConsent();
 
+  const { pathname } = useLocation();
+  const publicPage = !pathname.startsWith('/dashboard');
   const notice = useRef<HTMLElement>(null);
   const space = useRef<HTMLDivElement>(null);
 
@@ -18,13 +20,20 @@ export function CookieConsentBanner() {
     const element = notice.current;
     const spacer = space.current;
     if (!element || !spacer) return;
-    const resize = () => { spacer.style.height = element.offsetHeight + 'px'; };
+    const root = document.documentElement;
+    const resize = () => {
+      const height = element.offsetHeight + 'px';
+      spacer.style.height = height;
+      if (publicPage) root.style.setProperty('--public-notice-height', height);
+    };
     resize();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [needsConsent]);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      if (publicPage) root.style.removeProperty('--public-notice-height');
+    };
+  }, [needsConsent, publicPage]);
 
   if (!needsConsent) return null;
 
@@ -35,26 +44,29 @@ export function CookieConsentBanner() {
     <div ref={space} className="shrink-0 print:hidden">
       <section
         ref={notice}
+        data-public-notice={publicPage || undefined}
         aria-label="Cookie consent"
         className="print:hidden fixed inset-x-0 bottom-0 z-(--z-cookie-banner) border-t border-border max-h-[50dvh] overflow-y-auto bg-background/95 p-4 shadow-lg backdrop-blur supports-backdrop-filter:bg-background/90"
       >
         <div className="mx-auto flex max-w-4xl flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
           <div className="space-y-1 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">
+            <p className={publicPage && !telemetryOnly ? 'sr-only' : 'font-medium text-foreground'}>
               {telemetryOnly ? 'Help improve EquipQR' : 'Cookies and browser storage'}
             </p>
             <p>
               {telemetryOnly
                 ? null
-                : 'EquipQR uses cookies and browser storage for sign-in, security, and optional preferences such as sidebar layout. '}
+                : 'We use cookies and browser storage for sign-in, security and optional preferences. '}
               {telemetryAvailable
-                ? `With your permission, we also use ${describeTelemetryProviders()}. These load only if you agree. You can turn them off in the cookies section of our Privacy Policy. We do not use advertising cookies. See `
-                : 'We do not use advertising or third-party tracking cookies. See '}
+                ? `Only with your permission, we use ${describeTelemetryProviders()}. No ad cookies. Change your choice in our `
+                : 'No advertising or third-party tracking cookies. '}
               <Link
                 to="/privacy-policy#cookies"
+                target={publicPage ? '_blank' : undefined}
+                rel={publicPage ? 'noopener noreferrer' : undefined}
                 className="text-primary underline underline-offset-2"
               >
-                Privacy Policy — Cookies, Local Storage, and Session Data
+                Privacy Policy — Cookies<span className="sr-only">, Local Storage, and Session Data{publicPage && ' (opens in a new tab)'}</span>
               </Link>
               .
             </p>

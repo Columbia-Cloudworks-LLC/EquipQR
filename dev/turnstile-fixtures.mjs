@@ -1,6 +1,7 @@
 // Used only by the intercepted CSP test. No external submissions or live keys.
 export const formFixtures = {
   'quick-form': {
+    revision: 'a'.repeat(64),
     captchaRequired: true,
     form: {
       id: 'test-form', name: 'Equipment report', organizationName: 'Test organization',
@@ -9,6 +10,7 @@ export const formFixtures = {
     },
   },
   'operator-check-in': {
+    revision: 'b'.repeat(64),
     captchaRequired: true,
     template: {
       id: 'test-template', name: 'Inspection',

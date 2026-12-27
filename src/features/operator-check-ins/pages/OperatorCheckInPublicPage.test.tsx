@@ -65,6 +65,7 @@ const NAME_FIELD = {
 };
 
 const mockFormResponse: OperatorCheckinLoadResponse = {
+  revision: 'shown',
   template: {
     id: 'template-1',
     name: 'Evidence Daily Safety Walkaround',
@@ -136,8 +137,13 @@ describe('OperatorCheckInPublicPage', () => {
     swipeChecklistRow(brakesRow, 60);
     expect(screen.getByTestId('checklist-item-status-item-brakes')).toHaveTextContent('Pass');
 
+    mockSubmitOperatorCheckin.mockRejectedValueOnce(new Error('Temporary failure'));
+    await user.click(screen.getByRole('button', { name: /pass: headlights and tail lights working/i }));
+    await user.click(screen.getByRole('button', { name: /submit daily check-in/i }));
+    expect(await screen.findByText('Temporary failure')).toBeVisible();
     const resetButton = screen.getByRole('button', { name: /reset form/i });
     await user.click(resetButton);
+    expect(screen.queryByText('Temporary failure')).not.toBeInTheDocument();
 
     expect(screen.getByLabelText(/your name/i)).toHaveValue('');
     expect(screen.getByTestId('checklist-item-status-item-brakes')).toHaveTextContent('Not checked');
@@ -160,6 +166,7 @@ describe('OperatorCheckInPublicPage', () => {
       expect(mockSubmitOperatorCheckin).toHaveBeenCalledWith(
         expect.objectContaining({
           token: TEST_TOKEN,
+          revision: 'shown',
           operatorFieldValues: expect.objectContaining({ 'field-name': 'Evidence Operator' }),
           checklistAnswers: expect.arrayContaining([
             { item_id: 'item-brakes', passed: true },
@@ -170,6 +177,18 @@ describe('OperatorCheckInPublicPage', () => {
     });
 
     expect(screen.getByText(/check-in complete/i)).toBeInTheDocument();
+  });
+
+  it('stops retries when another operator submitted first', async () => {
+    mockSubmitOperatorCheckin.mockResolvedValue({ alreadyRecorded: true });
+    const user = userEvent.setup({ delay: null });
+    renderPublicPage();
+    await user.type(await screen.findByLabelText(/your name/i), 'Operator');
+    await user.click(screen.getByRole('button', { name: /pass: service brakes operate correctly/i }));
+    await user.click(screen.getByRole('button', { name: /pass: headlights and tail lights working/i }));
+    await user.click(screen.getByRole('button', { name: /submit daily check-in/i }));
+    expect(await screen.findByRole('heading', { name: /already recorded/i })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /submit daily check-in/i })).toBeNull();
   });
 
   it('keeps submit disabled until captcha onSuccess provides a token', async () => {

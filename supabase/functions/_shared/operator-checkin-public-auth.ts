@@ -43,7 +43,7 @@ export async function requireOperatorCheckinAssignmentToken(
 
   if (error) {
     console.error("[OPERATOR-CHECKIN] settings lookup failed:", error.message);
-    return { ok: false, error: "Check-in is not available", status: 404 };
+    return { ok: false, error: "Check-in is not available", status: 503 };
   }
 
   const settings = data as ResolvedOperatorCheckinSettings | null;

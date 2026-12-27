@@ -37,6 +37,14 @@ Intake runs through the following stages:
 4. The request starts in `received` (unauthenticated) or `verifying` (authenticated) status.
 5. `due_at` is set to 45 calendar days from receipt.
 
+### Check the intake register
+
+The Privacy Owner checks the restricted `dsr_requests` register each business day. Review open requests in order of `due_at`, including rows where `organization_id` is null. Find a request by its receipt ID. A shop queue shows only requests that a verified member chose to share with that shop.
+
+Production sends a reference-only alert to `privacy@equipqr.app`. Preview skips this alert. Check the register even if no alert arrives. If delivery fails, check the function log for `Operator alert unavailable`. A saved request keeps its original receipt and due date.
+
+For a request without a shop, the Privacy Owner handles verification and follow-up through the restricted operator process. Keep an independent record of delivery and the response. Never assign a shop just to make a request visible.
+
 ### Abuse controls
 
 The intake form applies the following abuse controls:
@@ -58,7 +66,8 @@ If the submitter was signed in, the system auto-links their `user_id`. Verify th
 To verify a requester without an account, complete the following steps:
 
 1. Send a verification email to the address on the request with a time-limited confirmation link.
-2. Upon confirmation, update via the `manage-dsr-request` function with action `verify` and method `email_challenge`.
+2. After confirmation, record the check and its date in the restricted case record. Keep evidence of the message and response.
+3. Use the `manage-dsr-request` action `verify` with method `email_challenge` only for cases assigned to a shop. This function cannot access unassigned cases. The Privacy Owner follows up on those cases directly.
 
 ### Authorized agents
 

@@ -130,6 +130,49 @@ describe('public form validation mirrors (client ↔ edge)', () => {
     }
   });
 
+  it('validates dates, types and full answers before snapshot storage', () => {
+    for (const api of [clientQuick, edgeQuick]) {
+      for (const inputType of ['text', 'textarea', 'date'] as const) {
+        const field = { id: 'a', label: 'Report', inputType };
+        for (const value of [false, 0, {}, [], null, ' ']) {
+          expect(api.validateQuickFormValues([field], { a: value }).isComplete).toBe(false);
+        }
+        const valid = inputType === 'date' ? '2024-02-29' : 'a'.repeat(inputType === 'text' ? 500 : 2000);
+        const invalid = inputType === 'date' ? '2026-02-29' : valid + 'a';
+        expect(api.validateQuickFormValues([field], { a: valid }).isComplete).toBe(true);
+        expect(api.validateQuickFormValues([{ ...field, required: false }], { a: invalid }).isComplete).toBe(false);
+        for (const operator of [clientOperator, edgeOperator]) {
+          const fields = [{ ...field, source: 'operator_input' as const }];
+          expect(operator.validateOperatorInputFields(fields, { a: invalid }).isComplete).toBe(false);
+          expect(operator.validateOperatorInputFields(fields, { a: valid }).isComplete).toBe(true);
+          expect(operator.validateOperatorInputFields(fields, {}).isComplete).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('rejects numeric answers that would be rounded or exceed the safe range', () => {
+    const fields: clientPublic.RequiredInputField[] = [{ id: 'n', inputType: 'number', label: 'Reading', required: false }];
+    for (const raw of ['9007199254740993', '-9007199254740992', '1.234567890123456789', '1e-400', '0x10', '1e']) {
+      const answers = clientPublic.preparePublicAnswers(fields, { n: raw });
+      expect(clientPublic.validateRequiredInputFields(fields, answers).isComplete).toBe(false);
+      expect(edgePublic.validateRequiredInputFields(fields, answers).isComplete).toBe(false);
+    }
+    for (const raw of ['000.00', '1.20', '-.5', '4e-7', '9007199254740991']) {
+      const answers = clientPublic.preparePublicAnswers(fields, { n: raw });
+      expect(answers.n).toBe(Number(raw));
+      expect(edgePublic.validateRequiredInputFields(fields, answers).isComplete).toBe(true);
+    }
+  });
+
+  it('only records a valid coordinate pair for daily check-ins', () => {
+    expect(edgeOperator.formatCheckinCoordinates(0, 0)).toBe('0, 0');
+    expect(edgeOperator.formatCheckinCoordinates(-90, 180)).toBe('-90, 180');
+    for (const [lat, lng] of [[90.1, 0], [0, -181], [Infinity, 2], [3, NaN], ['2', 0], [0, null]]) {
+      expect(edgeOperator.formatCheckinCoordinates(lat, lng)).toBe('Not provided');
+    }
+  });
+
   it('mirrored types stay identical', () => {
     expectTypeOf<edgePublic.PublicFormInputType>().toEqualTypeOf<clientPublic.PublicFormInputType>();
     expectTypeOf<edgePublic.RequiredInputField>().toEqualTypeOf<clientPublic.RequiredInputField>();

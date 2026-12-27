@@ -16882,6 +16882,52 @@ $$;
 ALTER FUNCTION "public"."submit_operator_checkin_public"("p_token_hash" "text", "p_operator_field_values" "jsonb", "p_client_field_values" "jsonb", "p_equipment_field_values" "jsonb", "p_checklist_answers" "jsonb", "p_template_snapshot" "jsonb", "p_is_complete" boolean, "p_required_item_count" integer, "p_answered_required_count" integer, "p_request_fingerprint" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."submit_privacy_intake"("p_email" "text", "p_name" "text", "p_type" "text", "p_details" "text", "p_user_id" "uuid", "p_organization_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_email text := lower(btrim(p_email));
+  v_now timestamptz;
+  v_id uuid;
+  v_due_at timestamptz;
+  v_daily integer;
+  v_duplicate boolean;
+BEGIN
+  -- Serialize just this address. A fresh read after waiting sees the prior commit.
+  PERFORM pg_advisory_xact_lock(hashtextextended('privacy-intake:' || v_email, 0));
+  v_now := clock_timestamp();
+  SELECT count(*), bool_or(r.request_type = p_type AND r.created_at >= v_now - interval '1 hour')
+    INTO v_daily, v_duplicate
+    FROM public.dsr_requests r
+    WHERE r.requester_email = v_email AND r.created_at >= v_now - interval '24 hours';
+  IF v_daily >= 3 OR v_duplicate THEN
+    RETURN jsonb_build_object('limited', true);
+  END IF;
+
+  IF p_organization_id IS NOT NULL THEN
+    PERFORM 1 FROM public.organization_members
+      WHERE organization_id = p_organization_id AND user_id = p_user_id AND status = 'active'
+      FOR SHARE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('forbidden', true);
+    END IF;
+  END IF;
+
+  INSERT INTO public.dsr_requests (
+    requester_email, requester_name, request_type, details, user_id, organization_id, status
+  ) VALUES (
+    v_email, p_name, p_type, p_details, p_user_id, p_organization_id,
+    CASE WHEN p_user_id IS NULL THEN 'received' ELSE 'verifying' END
+  ) RETURNING id, due_at INTO v_id, v_due_at;
+  RETURN jsonb_build_object('id', v_id, 'due_at', v_due_at);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."submit_privacy_intake"("p_email" "text", "p_name" "text", "p_type" "text", "p_details" "text", "p_user_id" "uuid", "p_organization_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."submit_quick_form_public"("p_token_hash" "text", "p_field_values" "jsonb", "p_client_context" "jsonb", "p_form_snapshot" "jsonb", "p_request_fingerprint" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -31137,6 +31183,11 @@ GRANT ALL ON FUNCTION "public"."storage_object_path_segment_uuid"("p_object_name
 
 REVOKE ALL ON FUNCTION "public"."submit_operator_checkin_public"("p_token_hash" "text", "p_operator_field_values" "jsonb", "p_client_field_values" "jsonb", "p_equipment_field_values" "jsonb", "p_checklist_answers" "jsonb", "p_template_snapshot" "jsonb", "p_is_complete" boolean, "p_required_item_count" integer, "p_answered_required_count" integer, "p_request_fingerprint" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."submit_operator_checkin_public"("p_token_hash" "text", "p_operator_field_values" "jsonb", "p_client_field_values" "jsonb", "p_equipment_field_values" "jsonb", "p_checklist_answers" "jsonb", "p_template_snapshot" "jsonb", "p_is_complete" boolean, "p_required_item_count" integer, "p_answered_required_count" integer, "p_request_fingerprint" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."submit_privacy_intake"("p_email" "text", "p_name" "text", "p_type" "text", "p_details" "text", "p_user_id" "uuid", "p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."submit_privacy_intake"("p_email" "text", "p_name" "text", "p_type" "text", "p_details" "text", "p_user_id" "uuid", "p_organization_id" "uuid") TO "service_role";
 
 
 

@@ -26,8 +26,9 @@ To submit a privacy request, complete the following steps:
    | **Request type** | **Access My Data**, **Correct My Data**, **Delete My Data**, **Do Not Sell or Share My Personal Information**, or **Limit Use of Sensitive Personal Information**. |
    | **Additional Details** | Optional context that speeds up the request. |
 
-3. Complete the Cloudflare Turnstile check if prompted. If verification fails, select **Retry verification**.
-4. Submit the request.
+3. If you signed in, you can also share the full request with the owners and admins of the shop shown on the form. Leave the box clear to send it only to EquipQR.
+4. Complete the Cloudflare Turnstile check if prompted. If verification fails, select **Retry verification**.
+5. Submit the request and save your reference. For help, email [the privacy team](mailto:privacy@equipqr.app) with that reference.
 
 The form confirms your submission. The EquipQR privacy operator reviews and acknowledges your request, then fulfills the request within the legal deadline. The deadline is typically 45 days, and the law allows an extension to 90 days.
 

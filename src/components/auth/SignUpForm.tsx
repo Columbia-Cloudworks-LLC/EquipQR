@@ -197,7 +197,11 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         return;
       }
 
-      const redirectUrl = `${window.location.origin}/`;
+      // A fresh verification tab has no pendingRedirect. Resume by signed-in
+      // lookup rather than copying the invitation secret into the email URL.
+      const redirectUrl = invitedOrgId
+        ? `${window.location.origin}/auth?next=%2Finvitation%2Fpending`
+        : `${window.location.origin}/`;
       const submittedEmail = formData.email.trim();
       const signUpData = buildSignupUserMetadata(formData, { invitedOrgId, invitedOrgName });
 
@@ -317,16 +321,14 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       <SignUpPrivacyNotice />
 
       <div className="space-y-2">
-        <Label htmlFor="signup-organization">Organization Name</Label>
+        <Label htmlFor="signup-organization">{invitedOrgName ? 'Your own organization name' : 'Organization Name'}</Label>
         <Input
           id="signup-organization"
           type="text"
           value={formData.organizationName}
           onChange={e => handleInputChange('organizationName', e.target.value)}
           onBlur={() => handleBlur('organizationName')}
-          placeholder={
-            invitedOrgName ? `Enter your organization name (not ${invitedOrgName})` : 'Enter your organization name'
-          }
+          placeholder={invitedOrgName ? 'Your own workspace name' : 'Enter your organization name'}
           required
           aria-invalid={!!getFieldError('organizationName')}
           aria-describedby={getFieldError('organizationName') ? 'signup-org-error' : undefined}

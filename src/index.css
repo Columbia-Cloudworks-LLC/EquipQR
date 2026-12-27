@@ -727,3 +727,32 @@
 #main-content:has([data-sticky-workspace]) {
   overflow: clip visible;
 }
+
+/* Preserve an unobscured scroll target, including on stand-alone QR forms. */
+html:has([data-public-notice]) {
+  scroll-padding-bottom: calc(var(--public-notice-height, 0px) + 12px);
+}
+[data-public-notice] {
+  --primary: 43 100% 55%;
+  --primary-foreground: 210 11% 7%;
+  --muted-foreground: 210 9% 84%;
+  --background: 210 10% 9%;
+  --border: 215 6% 37%;
+  background: #171a1dfc;
+  color: white;
+  padding: 12px max(5vw, 16px) max(12px, env(safe-area-inset-bottom));
+}
+[data-public-notice] > div {
+  max-width: 1140px;
+  align-items: center;
+}
+[data-public-notice] > div > div:first-child {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+[data-public-notice] button { border-radius: 5px; }
+@media (max-width: 639px) {
+  [data-public-notice] > div > div:first-child { max-height: 21dvh; }
+  [data-public-notice] > div > div:last-child { width: 100%; }
+  [data-public-notice] button { padding-inline: 8px; }
+}

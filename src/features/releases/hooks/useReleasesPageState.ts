@@ -65,7 +65,6 @@ export function useReleasesPageState(): UseReleasesPageStateResult {
     PUBLIC_RELEASES.slice(0, INITIAL_VISIBLE_PUBLIC_RELEASES).map((release) => release.version),
   );
 
-  const olderReleaseCount = Math.max(0, PUBLIC_RELEASES.length - INITIAL_VISIBLE_PUBLIC_RELEASES);
 
   useEffect(() => {
     const rawHash = location.hash;
@@ -127,21 +126,14 @@ export function useReleasesPageState(): UseReleasesPageStateResult {
     };
   }, [location.hash]);
 
-  const visibleBaseReleases = useMemo(
-    () =>
-      showOlderReleases
-        ? PUBLIC_RELEASES
-        : PUBLIC_RELEASES.slice(0, INITIAL_VISIBLE_PUBLIC_RELEASES),
-    [showOlderReleases],
+  const matchingReleases = useMemo(
+    () => PUBLIC_RELEASES.filter((release) => releaseMatchesPublicReleaseFilter(release, selectedFilter)),
+    [selectedFilter],
   );
-
-  const visibleReleases = useMemo(
-    () =>
-      visibleBaseReleases.filter((release) =>
-        releaseMatchesPublicReleaseFilter(release, selectedFilter),
-      ),
-    [selectedFilter, visibleBaseReleases],
-  );
+  const olderReleaseCount = Math.max(0, matchingReleases.length - INITIAL_VISIBLE_PUBLIC_RELEASES);
+  const visibleReleases = showOlderReleases
+    ? matchingReleases
+    : matchingReleases.slice(0, INITIAL_VISIBLE_PUBLIC_RELEASES);
 
   const isEmptyFilteredState = selectedFilter !== 'all' && visibleReleases.length === 0;
 

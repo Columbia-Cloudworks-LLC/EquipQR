@@ -48,7 +48,7 @@ export function sectionMatchesPublicReleaseFilter(
     case 'all':
       return true;
     case 'features':
-      return sectionId !== 'fixed' && sectionId !== 'security';
+      return sectionId === 'added' || sectionId === 'changed';
     case 'fixes':
       return sectionId === 'fixed';
     case 'security':

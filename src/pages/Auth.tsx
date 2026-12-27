@@ -85,7 +85,7 @@ const invitationState = z.object({
 
 const Auth = () => {
   const navigate = useNavigate();
-  const { user, signInWithGoogle, isLoading: authLoading, reviewGoogleTerms, finishGoogleTermsReview } = useAuth();
+  const { user, signOut, signInWithGoogle, isLoading: authLoading, reviewGoogleTerms, finishGoogleTermsReview } = useAuth();
   const reviewTerms = reviewGoogleTerms && user && finishGoogleTermsReview;
   const { needsVerification, refreshMFAStatus } = useMFA();
   const location = useLocation();
@@ -94,14 +94,15 @@ const Auth = () => {
   const [success, setSuccess] = useState<SignupSuccessState | null>(null);
   const [pendingQRScan, setPendingQRScan] = useState<string | null>(null);
   const [showMFAVerification, setShowMFAVerification] = useState(false);
+  const [awaitingAgreement, setAwaitingAgreement] = useState(false);
   const suppressAuthRedirectRef = useRef(false);
   const { success: showSuccessToast } = useAppToast();
 
   const { parsedMode, prefillEmail, invitedOrgId, invitedOrgName, reopenInvitation } = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const invitation = invitationState.safeParse(location.state).data?.invitation;
-    const orgId = invitation?.orgId || params.get('invitedOrgId') || undefined;
-    const orgName = invitation?.orgName || params.get('invitedOrgName') || undefined;
+    // InvitationAccept supplies this state only after looking up a pending token.
+    // An auth URL by itself cannot establish who invited someone.
     const modeParam = params.get('mode');
     const tabParam = params.get('tab');
     const parsed: AuthMode =
@@ -111,11 +112,11 @@ const Auth = () => {
           ? tabParam
           : 'signin';
     return {
-      parsedMode: (orgId || orgName) && modeParam !== 'signin' ? 'signup' : parsed,
-      prefillEmail: invitation?.email || params.get('email') || undefined,
+      parsedMode: invitation && modeParam !== 'signin' ? 'signup' : parsed,
+      prefillEmail: invitation?.email,
       reopenInvitation: invitation?.reopen,
-      invitedOrgId: orgId,
-      invitedOrgName: orgName,
+      invitedOrgId: invitation?.orgId,
+      invitedOrgName: invitation?.orgName,
     };
   }, [location.search, location.state]);
 
@@ -140,6 +141,11 @@ const Auth = () => {
       : pendingRedirect.startsWith('/qr/inventory/') ? 'inventory item'
       : pendingRedirect.startsWith('/qr/work-order/') ? 'work order' : 'equipment');
   }, [location.search]);
+
+  // A sign-out in another tab also invalidates the current MFA challenge.
+  useEffect(() => {
+    if (!user && !authLoading) setShowMFAVerification(false);
+  }, [user, authLoading]);
 
   // Handle pending redirects after authentication in one effect
   // (avoids race conditions from a second redirect hook).
@@ -173,6 +179,7 @@ const Auth = () => {
   ]);
 
   const handleSuccess = (message: string, email?: string) => {
+    setAwaitingAgreement(false);
     setError(null);
     if (email) {
       suppressAuthRedirectRef.current = true;
@@ -203,13 +210,27 @@ const Auth = () => {
     navigate(`/auth?${params}`, { replace: true, state: location.state });
   };
 
-  const handleReturnToSignIn = () => {
+  const handleReturnToSignIn = async () => {
+    // Never route an active signup session around a failed agreement retry.
+    if (awaitingAgreement && user) {
+      setIsLoading(true);
+      try {
+        await signOut({ scope: 'local' });
+      } catch {
+        setError('Could not sign out. Retry saving your agreement or check your connection.');
+        return;
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    setAwaitingAgreement(false);
     suppressAuthRedirectRef.current = false;
     setSuccess(null);
     changeMode('signin');
   };
 
   const handleError = (errorMessage: string, awaitingAcceptance = false) => {
+    setAwaitingAgreement(awaitingAcceptance);
     suppressAuthRedirectRef.current = awaitingAcceptance;
     setError(errorMessage);
     setSuccess(null);
@@ -250,9 +271,10 @@ const Auth = () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
+      <main id="main-content" tabIndex={-1} data-route-loading className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" aria-hidden />
+        <p className="sr-only" role="status">Checking your session…</p>
+      </main>
     );
   }
 
@@ -302,7 +324,9 @@ const Auth = () => {
                     ) : (
                       'We sent you a verification link.'
                     )}{' '}
-                    Open your inbox, verify your account, then return to sign in.
+                    {joining
+                      ? 'Verify your email, sign in and select Accept Invitation. If the invitation does not appear, reopen the original link.'
+                      : 'Open your inbox, verify your account, then return to sign in.'}
                   </p>
                 </div>
                 <Alert className="border-success/40 bg-success/10 text-left text-foreground">
@@ -373,14 +397,14 @@ const Auth = () => {
                   </>
                 ) : (
                   <>
-                    Already have an account?{' '}
+                    {!awaitingAgreement && 'Already have an account? '}
                     <button
                       type="button"
                       className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
                       disabled={isLoading}
-                      onClick={() => changeMode('signin')}
+                      onClick={handleReturnToSignIn}
                     >
-                      Sign in
+                      {awaitingAgreement && user ? 'Sign out of this device' : 'Sign in'}
                     </button>
                   </>
                 )}

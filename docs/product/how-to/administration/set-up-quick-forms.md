@@ -63,7 +63,7 @@ EquipQR only adds rows to the ledger. No one can edit a submission.
 The following measures protect each form from abuse:
 
 - A Cloudflare Turnstile check to prevent automated submissions.
-- A 10-minute wait between submissions from the same source.
+- A 10-minute wait between entries on the same link, even from different phones.
 - A limit of 5 submissions for each link in one hour.
 
 ## Related pages

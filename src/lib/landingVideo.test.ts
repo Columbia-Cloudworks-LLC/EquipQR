@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { landingVideo } from '@/lib/landingVideo';
-import { resolvePublicSupabaseOrigin } from '@/lib/publicSupabaseOrigin';
 
-function expectedVideoUrl(filename: string, configuredUrl?: string): string {
-  const origin = resolvePublicSupabaseOrigin(
-    configuredUrl ?? import.meta.env.VITE_SUPABASE_URL,
-  );
-  return `${origin}/storage/v1/object/public/landing-page-videos/${filename}`;
+function expectedVideoUrl(filename: string): string {
+  return `https://supabase.equipqr.app/storage/v1/object/public/landing-page-videos/${filename}`;
 }
 
 describe('landingVideo', () => {
@@ -51,21 +47,21 @@ describe('landingVideo', () => {
   it('keeps production videos when VITE_SUPABASE_URL is the local stack', () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'http://127.0.0.1:54321');
     expect(landingVideo('demo.mp4')).toBe(
-      expectedVideoUrl('demo.mp4', 'http://127.0.0.1:54321'),
+      expectedVideoUrl('demo.mp4'),
     );
   });
 
   it('uses VITE_SUPABASE_URL when it is already the production host', () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://supabase.equipqr.app/');
     expect(landingVideo('demo.mp4')).toBe(
-      expectedVideoUrl('demo.mp4', 'https://supabase.equipqr.app/'),
+      expectedVideoUrl('demo.mp4'),
     );
   });
 
   it('ignores lookalike hosts and extra path segments on VITE_SUPABASE_URL', () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://supabase.equipqr.app.evil.com/storage/v1');
     expect(landingVideo('demo.mp4')).toBe(
-      expectedVideoUrl('demo.mp4', 'https://supabase.equipqr.app.evil.com/storage/v1'),
+      expectedVideoUrl('demo.mp4'),
     );
   });
 });

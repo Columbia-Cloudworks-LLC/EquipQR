@@ -173,8 +173,8 @@ describe('Releases', () => {
         'added',
         'changed',
         'fixed',
-        'security',
-        'security',
+        'added',
+        'changed',
       ]),
     );
 
@@ -190,6 +190,20 @@ describe('Releases', () => {
 
     expect(screen.getByText('Added note 3.0.12')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show 2 older releases' })).toBeInTheDocument();
+  });
+
+  it('finds matches outside the first ten and counts only older matches', async () => {
+    const user = userEvent.setup({ delay: null });
+    await renderReleasesPage(buildReleases([
+      ...Array<ReleaseCategory>(11).fill('added'), 'security', 'fixed',
+    ]));
+    await user.click(screen.getByRole('radio', { name: 'Security' }));
+    expect(screen.getByText('v3.0.2')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /older release/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Features' }));
+    await user.click(screen.getByRole('button', { name: 'Show 1 older release' }));
+    expect(screen.getByText('v3.0.3')).toBeVisible();
+    expect(screen.queryByText('v3.0.2')).not.toBeInTheDocument();
   });
 
   it('reveals and scrolls to an older release when loading a hash deep link', async () => {

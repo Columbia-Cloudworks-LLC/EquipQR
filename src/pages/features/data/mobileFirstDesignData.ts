@@ -40,9 +40,9 @@ export const benefits: Benefit[] = [
 export const steps: Step[] = [
   {
     number: 1,
-    title: 'Access Anywhere',
+    title: 'Choose the right screen',
     description:
-      'Log in from your phone, tablet, or computer. The same data and features are available. The layout fits the screen you\'re on.',
+      'Use your phone for a service call. For bulk edits and spreadsheet controls in Equipment, use a desktop or a wide tablet.',
   },
   {
     number: 2,
@@ -52,15 +52,15 @@ export const steps: Step[] = [
   },
   {
     number: 3,
-    title: 'Use Touch-Optimized Flows',
+    title: 'Record the repair',
     description:
-      'Scan QR codes, fill forms, complete checklists, and add parts from your phone. Large tap targets and simple navigation keep field use quick and error-free.',
+      'Scan QR codes, fill forms, complete checklists, and add parts from your phone.',
   },
   {
     number: 4,
     title: 'Pick up on another device',
     description:
-      'Start on a phone in the field and pick up on a tablet or desktop later. Your account, org, and data stay in sync across all devices.',
+      'Check that your phone has finished syncing. Sign in to the same shop on your computer and open the work order.',
   },
 ];
 

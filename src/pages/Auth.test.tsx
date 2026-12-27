@@ -64,13 +64,14 @@ vi.mock('@/components/auth/SignUpForm', () => ({
     onGoogleSignUp,
   }: {
     onSuccess: (msg: string, email?: string) => void;
-    onError: (msg: string) => void;
+    onError: (msg: string, pending?: boolean) => void;
     onGoogleSignUp: (organizationName: string) => void;
   }) => (
     <form aria-label="Sign up form">
       <button type="button" onClick={() => onGoogleSignUp('Fleet Co')}>Sign up with Google</button>
       <button type="button" onClick={() => onSuccess('Account created', 'viralarchitect@yahoo.com')}>Submit SignUp</button>
       <button type="button" onClick={() => onSuccess('Legal acceptance recorded successfully.')}>Retry Acceptance Success</button>
+      <button type="button" onClick={() => onError('Agreement pending', true)}>Fail Agreement</button>
       <button type="button" onClick={() => onError('Signup failed')}>Trigger SignUp Error</button>
     </form>
   )
@@ -208,12 +209,14 @@ describe('Auth Page', () => {
       expect(screen.getByRole('heading', { name: /create your organization/i })).toBeInTheDocument();
     });
 
-    it('forces signup when invitation params are present', () => {
-      mockLocation.search = '?tab=signin&invitedOrgId=org-1&invitedOrgName=Acme';
+    it('ignores unverified invitations from the query string', () => {
+      mockLocation.search = '?tab=signin&invitedOrgId=org-1&invitedOrgName=Acme&email=someone@example.com';
       render(<Auth />);
 
-      expect(screen.getByRole('form', { name: /sign up form/i })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: /join your organization/i })).toBeInTheDocument();
+      expect(screen.getByRole('form', { name: /sign in form/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /create an account/i }));
+      expect(screen.getByRole('heading', { name: /create your organization/i })).toBeInTheDocument();
+      expect(screen.queryByText(/join your organization/i)).not.toBeInTheDocument();
     });
   });
 
@@ -292,6 +295,50 @@ describe('Auth Page', () => {
       });
       expect(screen.queryByRole('heading', { name: /check your email/i })).not.toBeInTheDocument();
       expect(screen.getByRole('form', { name: /sign up form/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('Session recovery', () => {
+    function session(user: User | null, signOut = vi.fn()) {
+      vi.mocked(useAuthModule.useAuth).mockReturnValue({
+        user, signOut, session: null, isLoading: false,
+        signInWithGoogle: vi.fn(), signUp: vi.fn(), signIn: vi.fn(),
+      });
+    }
+
+    it('releases a failed agreement redirect guard after leaving the signup session', async () => {
+      mockLocation.search = '?tab=signup';
+      session(null);
+      const view = render(<Auth />);
+      fireEvent.click(screen.getByText('Fail Agreement'));
+      const signOut = vi.fn().mockRejectedValueOnce(new Error('offline'));
+      session(mockAuthenticatedUser, signOut);
+      view.rerender(<Auth />);
+      fireEvent.click(screen.getByText('Sign out of this device'));
+      expect(await screen.findByText(/could not sign out/i)).toBeVisible();
+      expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      session(null);
+      view.rerender(<Auth />);
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(screen.getByRole('form', { name: /sign in form/i })).toBeVisible();
+      session(mockAuthenticatedUser);
+      view.rerender(<Auth />);
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }));
+    });
+
+    it('returns to the sign-in form when the MFA session ends in another tab', () => {
+      session(null);
+      const view = render(<Auth />);
+      fireEvent.click(screen.getByRole('button', { name: 'Require MFA' }));
+      session(mockAuthenticatedUser);
+      view.rerender(<Auth />);
+      expect(screen.getByLabelText('Verification code')).toBeInTheDocument();
+      session(null);
+      view.rerender(<Auth />);
+      expect(screen.queryByLabelText('Verification code')).toBeNull();
+      expect(screen.getByRole('form', { name: /sign in form/i })).toBeVisible();
     });
   });
 

@@ -6,13 +6,15 @@ import * as useAuthModule from '@/hooks/useAuth';
 
 // Mock router hooks
 const mockNavigate = vi.fn();
+let mockRouteToken = 'valid-token';
+const mockPending = vi.fn();
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    useParams: () => ({ token: 'valid-token' })
+    useParams: () => ({ token: mockRouteToken })
   };
 });
 
@@ -25,6 +27,7 @@ vi.mock('@/hooks/useAuth', () => ({
 
 // Mock Supabase client
 const mockRpc = vi.fn();
+const mockMembership = vi.fn();
 const mockUpdate = vi.fn(() => ({
   eq: vi.fn().mockReturnThis(),
   select: vi.fn().mockReturnThis(),
@@ -35,6 +38,11 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     rpc: (...args: unknown[]) => mockRpc(...args),
     from: () => ({
+      select: (columns: string) => ({
+        eq: vi.fn().mockReturnThis(),
+        gt: vi.fn().mockReturnThis(),
+        maybeSingle: columns === 'invitation_token' ? mockPending : mockMembership,
+      }),
       update: mockUpdate
     })
   }
@@ -72,6 +80,7 @@ const mockInvitation = {
 
 describe('InvitationAccept Page', () => {
   beforeEach(() => {
+    mockRouteToken = 'valid-token';
     mockNavigate.mockClear();
     mockRpc.mockClear();
     mockUpdate.mockClear();
@@ -80,6 +89,38 @@ describe('InvitationAccept Page', () => {
     } as ReturnType<typeof useAuthModule.useAuth>);
     sessionStorage.clear();
     localStorage.clear();
+  });
+
+  it('retries a failed fresh-tab lookup and resumes without auto-accepting', async () => {
+    mockRouteToken = 'pending';
+    vi.mocked(useAuthModule.useAuth, { partial: true }).mockReturnValue({
+      user: {
+        id: 'user-1',
+        email: 'test@test.com',
+        app_metadata: {},
+        aud: 'authenticated',
+        created_at: '2026-01-01T00:00:00Z',
+        user_metadata: { invited_organization_id: '00000000-0000-4000-8000-000000000001' },
+      },
+      isLoading: false,
+    });
+    mockPending.mockResolvedValueOnce({ data: null, error: { message: 'offline' } })
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ data: { invitation_token: 'verified-invite' }, error: null });
+    mockRpc.mockResolvedValueOnce({ data: [mockInvitation], error: null });
+    render(<InvitationAccept />);
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('button', { name: /accept invitation/i })).toBeVisible();
+    expect(mockRpc).toHaveBeenCalledWith('get_invitation_by_token_secure', { p_token: 'verified-invite' });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers manual recovery when the current account has no invitation hint', async () => {
+    mockRouteToken = 'pending';
+    render(<InvitationAccept />);
+    expect(await screen.findByRole('heading', { name: /reopen your invitation/i })).toBeVisible();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   describe('Loading State', () => {
@@ -224,6 +265,16 @@ describe('InvitationAccept Page', () => {
         });
       });
     });
+  });
+
+  it('does not claim a revoked Google Workspace seat is active', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [mockInvitation], error: null })
+      .mockResolvedValueOnce({ data: { success: false, error: 'User is already a member of this organization' }, error: null });
+    mockMembership.mockResolvedValue({ data: { status: 'inactive', access_source: 'google_workspace' } });
+    render(<InvitationAccept />);
+    fireEvent.click(await screen.findByRole('button', { name: /accept invitation/i }));
+    expect(await screen.findByText(/membership is inactive/i)).toBeInTheDocument();
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   describe('Decline Invitation Flow', () => {

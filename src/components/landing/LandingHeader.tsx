@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Menu } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import {
@@ -15,6 +16,7 @@ const links = [
 ];
 
 export default function LandingHeader() {
+  const followedLink = useRef(false);
   return (
     <header className="shop-header">
       <div className="shop-wrap">
@@ -31,12 +33,22 @@ export default function LandingHeader() {
           <SheetTrigger className="shop-menu" aria-label="Open navigation menu">
             <Menu aria-hidden />
           </SheetTrigger>
-          <SheetContent className="shop-drawer" side="right">
+          <SheetContent className="shop-drawer" side="right" onCloseAutoFocus={event => {
+            if (!followedLink.current) return;
+            followedLink.current = false;
+            event.preventDefault();
+            // The drawer focus trap may still be active during the anchor jump.
+            if (window.location.hash === '#features') document.getElementById('features')?.focus({ preventScroll: true });
+          }}>
             <SheetHeader>
               <SheetTitle>EquipQR</SheetTitle>
               <SheetDescription className="sr-only">Site navigation and account access</SheetDescription>
             </SheetHeader>
-            <nav aria-label="Mobile navigation">
+            <nav aria-label="Mobile navigation" onClickCapture={event => {
+              if (event.target instanceof Element && event.target.closest('a') && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+                followedLink.current = true;
+              }
+            }}>
               {links.map(link => <SheetClose key={link.key} asChild>{link}</SheetClose>)}
               <SheetClose asChild><Link to="/auth?tab=signin">Sign in</Link></SheetClose>
               <SheetClose asChild>

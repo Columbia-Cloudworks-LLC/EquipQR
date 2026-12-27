@@ -5,8 +5,11 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import TurnstileWidget from '@/components/ui/TurnstileWidget';
+import { describeFormLoadFailure } from '@/features/public-forms/publicFormLoadError';
+import { preparePublicAnswers } from '@/features/public-forms/publicFormValidation';
 import { PublicFormFieldInput } from '@/features/public-forms/PublicFormFieldInput';
 import {
+  LocationChoice,
   PublicFormErrorState,
   PublicFormPanel,
   PublicFormLoadingState,
@@ -19,23 +22,23 @@ import {
 import {
   loadQuickForm,
   submitQuickForm,
+  type QuickFormPublicLoadResult,
 } from '@/features/quick-forms/services/quickFormPublicService';
 import {
   validateQuickFormValues,
-  type QuickFormField,
 } from '@/features/quick-forms/types/quickForm';
 
 export default function QuickFormPublicPage() {
   const { token = '' } = useParams<{ token: string }>();
-  const [loading, setLoading] = useState(true);
+  return token ? <QuickForm key={token} token={token} /> : <PublicFormErrorState message="This link is missing a code." />;
+}
+
+function QuickForm({ token }: { token: string }) {
+  const [snapshot, setSnapshot] = useState<QuickFormPublicLoadResult | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formDescription, setFormDescription] = useState<string | null>(null);
-  const [organizationName, setOrganizationName] = useState('');
-  const [fields, setFields] = useState<QuickFormField[]>([]);
-  const [collectLocation, setCollectLocation] = useState(false);
-  const [captchaRequired, setCaptchaRequired] = useState(false);
-  const [values, setValues] = useState<Record<string, unknown>>({});
+  const captchaRequired = snapshot?.captchaRequired ?? false;
+  const collectLocation = snapshot?.form.collectLocation ?? false;
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
@@ -51,57 +54,52 @@ export default function QuickFormPublicPage() {
     resetCaptcha,
     showCaptcha,
     captchaMisconfigured,
-    coords,
+    requestLocation,
+    clearLocation,
+    locationForSubmit,
     gpsStatus,
   } = usePublicFormSubmission({
     captchaRequired,
-    collectGps: collectLocation && Boolean(token),
+    collectGps: collectLocation,
   });
 
   useEffect(() => {
     let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setLoadError(null);
-      try {
-        const data = await loadQuickForm(token);
-        if (cancelled) return;
-        setFormName(data.form.name);
-        setFormDescription(data.form.description);
-        setOrganizationName(data.form.organizationName);
-        setFields(data.form.fields);
-        setCollectLocation(data.form.collectLocation);
-        setCaptchaRequired(data.captchaRequired);
-      } catch {
-        if (!cancelled) setLoadError('This form link is not available.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    if (token) void load();
-    return () => {
-      cancelled = true;
-    };
+    void loadQuickForm(token).then(
+      (data) => { if (!cancelled) setSnapshot(data); },
+      (error) => { if (!cancelled) setLoadError(describeFormLoadFailure(error)); },
+    );
+    return () => { cancelled = true; };
   }, [token]);
 
-  const validation = useMemo(() => validateQuickFormValues(fields, values), [fields, values]);
+  const values = useMemo(
+    () => preparePublicAnswers(snapshot?.form.fields ?? [], draft),
+    [snapshot, draft],
+  );
+  const validation = useMemo(
+    () => validateQuickFormValues(snapshot?.form.fields ?? [], values),
+    [snapshot, values],
+  );
 
   const canSubmit =
+    gpsStatus !== 'pending' &&
     !captchaMisconfigured &&
     validation.isComplete &&
     (!captchaRequired || captchaToken !== null);
 
   async function handleSubmit() {
-    if (!canSubmit || submitting) return;
+    if (!snapshot || !canSubmit || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const location = await locationForSubmit();
       const result = await submitQuickForm({
         token,
+        revision: snapshot.revision,
         fieldValues: values,
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        latitude: collectLocation && coords ? coords.lat : null,
-        longitude: collectLocation && coords ? coords.lng : null,
+        latitude: location?.lat ?? null,
+        longitude: location?.lng ?? null,
         captchaToken: captchaToken ?? undefined,
       });
       setSubmittedAt(result.submittedAt);
@@ -117,16 +115,17 @@ export default function QuickFormPublicPage() {
   }
 
   function updateValue(fieldId: string, value: unknown) {
-    setValues((prev) => ({ ...prev, [fieldId]: value }));
+    setDraft((prev) => ({ ...prev, [fieldId]: value }));
   }
 
-  if (loading) {
+  if (!snapshot && !loadError) {
     return <PublicFormLoadingState message="Loading form…" />;
   }
 
-  if (loadError) {
-    return <PublicFormErrorState message={loadError} />;
+  if (!snapshot) {
+    return <PublicFormErrorState message={loadError ?? 'The form could not load.'} />;
   }
+  const { name: formName, description: formDescription, organizationName, fields } = snapshot.form;
 
   if (submitted) {
     return (
@@ -135,7 +134,7 @@ export default function QuickFormPublicPage() {
           Your <strong className="text-foreground">{formName}</strong> submission was saved
           {submittedAt ? ` at ${formatPublicSubmittedAt(submittedAt)}` : ''}.
         </p>
-        <p className="text-xs">You can close this page. Please wait before submitting again.</p>
+        <p className="text-xs">You can close this page. Please wait before submitting again. This link accepts one entry every 10 minutes.</p>
       </PublicFormSuccessCard>
     );
   }
@@ -147,6 +146,9 @@ export default function QuickFormPublicPage() {
         <h1 className="text-2xl font-semibold">{formName}</h1>
         <p className="text-sm text-muted-foreground mt-1">{organizationName}</p>
         {formDescription && <p className="text-sm mt-2">{formDescription}</p>}
+        <p className="text-sm text-muted-foreground mt-2">
+          Everyone using this link shares a limit of one entry every 10 minutes and five per hour.
+        </p>
       </div>
 
       {captchaMisconfigured && (
@@ -170,22 +172,13 @@ export default function QuickFormPublicPage() {
               inputType={field.inputType}
               required={field.required !== false}
               helpText={field.helpText}
-              value={values[field.id]}
+              value={draft[field.id]}
               onChange={(value) => updateValue(field.id, value)}
             />
           ))}
 
           {collectLocation && (
-            <div className="space-y-1">
-              <p className="text-sm font-medium">Your location</p>
-              <p className="text-sm text-muted-foreground">
-                {gpsStatus === 'pending'
-                  ? 'Requesting location…'
-                  : gpsStatus === 'granted' && coords
-                    ? `${coords.lat}, ${coords.lng}`
-                    : 'Not provided'}
-              </p>
-            </div>
+            <LocationChoice gpsStatus={gpsStatus} requestLocation={requestLocation} clearLocation={clearLocation} />
           )}
         </CardContent>
       </Card>
