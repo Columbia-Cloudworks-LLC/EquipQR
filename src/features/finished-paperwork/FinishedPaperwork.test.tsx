@@ -600,6 +600,46 @@ describe('Clerk review after import', () => {
     expect(await screen.findByText('No stock changes.')).toBeInTheDocument();
     expect(commitSlip).not.toHaveBeenCalled();
   });
+  it('puts eligible stock above unavailable visits, without choosing or hiding any record', async () => {
+    const s = fixture();
+    const data = desk(s);
+    const date = { equipmentId: 'lift', serviceDate: s.paper.serviceDate };
+    data.jobs = [
+      { ...date, id: 'old', title: 'Billed repair', billed: true },
+      { ...date, id: 'held', title: 'Reserved repair', reserved: true, reference: 'WO-107' },
+      { ...date, id: 'empty', title: 'Used withdrawal' },
+      { ...date, id: 'other', title: 'Different quantity' },
+      { ...date, id: 'match', title: 'Matching withdrawal' },
+      { ...date, id: 'wrong', title: 'Wrong date', serviceDate: '2024-12-18', reference: 'WO-106' },
+    ];
+    data.priorIssues = data.jobs.map(({ id }) => ({
+      id: 'tx-' + id,
+      workOrderId: id,
+      itemId: 'filter',
+      quantity: id === 'other' ? 3 : 1,
+      source: 'Shop',
+      reference: 'WO',
+      eligible: id !== 'empty',
+    }));
+    renderDesk(data);
+    const list = (await screen.findByText(/Matching withdrawal/)).closest('ul');
+    if (!list) throw new Error('Missing visit choices');
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent('Matching withdrawal');
+    expect(rows[1]).toHaveTextContent('Different quantity');
+    expect(rows[2]).toHaveTextContent('Used withdrawal');
+    expect(within(list).getAllByText('Stock available to link')).toHaveLength(2);
+    expect(within(list).getAllByRole('button', { name: 'Use this completed visit' })).toHaveLength(3);
+    expect(within(list).queryByText('Linked to this paper')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Review invoice' })).toBeDisabled();
+    expect(data.jobs[0].id).toBe('old');
+    fireEvent.click(within(rows[1]).getByRole('button'));
+    const first = within(list).getAllByRole('listitem')[0];
+    expect(first).toHaveTextContent('Different quantity');
+    expect(first).toHaveTextContent('Linked to this paper');
+    expect(issueStock).not.toHaveBeenCalled();
+  });
   it('blocks billed jobs and requires evidence for separate work on the same day', async () => {
     const s = fixture();
     const data = desk(s);
@@ -1149,7 +1189,45 @@ describe('Sales tax evidence', () => {
     expect(screen.getByRole('button', { name: /VOID-3/ })).not.toHaveTextContent('Check tax');
     expect(screen.getByRole('button', { name: /CHANGED-1/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /SAME-2/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Last verified total/)).toHaveTextContent('$197.15');
+    expect(screen.getByText(/Last verified total/)).toHaveTextContent('$102.00');
+    expect(screen.getByText('$190.30')).toBeVisible();
+  });
+  it('scopes status counts, receipts, verification and stock to the search and active group', async () => {
+    const older = posted('OTHER-1', verified);
+    older.moves = [movement];
+    older.workOrderId = 'old';
+    const fresh = posted('BATCH-1', { totalCents: 12000, taxCents: 500 });
+    fresh.moves = [movement];
+    fresh.workOrderId = 'new';
+    const pending = fixture();
+    pending.paper.reference = 'BATCH-2';
+    open(older, fresh, pending);
+    await click(/My stack/);
+    const totals = screen.getByRole('region', { name: 'Paperwork totals' });
+    expect(totals).toHaveTextContent('$215.15');
+    change('Search paperwork', ' batch- ');
+    expect(totals).toHaveTextContent('Filtered totals · 2 of 3 papers');
+    expect(totals).toHaveTextContent('Invoices created1');
+    expect(totals).toHaveTextContent('$120.00');
+    expect(totals).toHaveTextContent('Includes $5.00 tax');
+    expect(totals).toHaveTextContent('Stock movements1');
+    expect(totals).toHaveTextContent('0 of 1 checked');
+    expect(totals).not.toHaveTextContent('1 changed');
+    expect(screen.getByText(/Service recorded ·/)).toHaveTextContent('Service recorded · 1');
+    expect(screen.getByRole('button', { name: 'Changed invoices · 0' })).toBeVisible();
+    await click('Drafts · 1');
+    expect(totals).toHaveTextContent('1 of 3 papers');
+    expect(totals).toHaveTextContent('Stock movements0');
+    expect(totals).toHaveTextContent('$0.00');
+    expect(totals).not.toHaveTextContent('checked');
+    change('Search paperwork', 'no results');
+    expect(totals).toHaveTextContent('0 of 3 papers');
+    expect(screen.getByText('No papers match these filters.')).toBeVisible();
+    await click('Clear filters');
+    expect(screen.getByLabelText('Search paperwork')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'All · 3' })).toHaveAttribute('aria-pressed', 'true');
+    expect(totals).toHaveTextContent('$215.15');
+    expect(totals).toHaveTextContent('1 changed');
   });
   it('keeps partial checked amounts separate from original, stale and failed receipts', async () => {
     open(

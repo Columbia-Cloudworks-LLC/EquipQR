@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { type ComponentProps, useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus, RefreshCw, Settings2 } from 'lucide-react';
@@ -38,42 +38,15 @@ function Stack({
   desk,
   open,
   filters,
-}: {
-  desk: Desk;
+  ...actions
+}: ComponentProps<typeof StackActions> & {
   open: (to: Destination) => void;
   filters: ReturnType<typeof useStackFilters>;
 }) {
   const { search, setSearch, group, setGroup } = filters;
-  const ready = desk.slips.filter(
-    (s) => (s.state === 'draft' || s.state === 'ready') && !readiness(s, desk).length,
-  );
-  const posted = desk.slips.filter((s) => s.state === 'posted' && s.invoice);
-  const changed: Slip[] = [];
-  let verifiedCount = 0;
-  let verifiedTotal = 0;
-  let verifiedTax = 0;
-  for (const slip of posted) {
-    if (!slip.invoice) continue;
-    const amounts = invoiceAmounts(slip.invoice);
-    if (!amounts.checked) continue;
-    verifiedCount++;
-    verifiedTotal += amounts.checked.total;
-    verifiedTax += amounts.checked.tax;
-    if (amounts.changed) changed.push(slip);
-  }
-  const groups = {
-    All: desk.slips,
-    Drafts: desk.slips.filter((s) => s.state === 'draft' || s.state === 'ready'),
-    'Ready to review': ready,
-    'Stock recorded': desk.slips.filter(
-      (s) => s.moves?.length && !['posted', 'internal', 'billed'].includes(s.state),
-    ),
-    Held: desk.slips.filter((s) => s.state === 'held'),
-    Checking: desk.slips.filter((s) => s.state === 'check' || s.state === 'pending'),
-    Finished: desk.slips.filter((s) => ['billed', 'internal', 'posted'].includes(s.state)),
-    'Changed invoices': changed,
-  };
-  const visible = groups[group as keyof typeof groups].filter((s) =>
+  const term = normalize(search);
+  const filtered = !!term || group !== 'All';
+  const matching = desk.slips.filter((s) =>
     normalize(
       [
         s.paper.reference,
@@ -89,17 +62,72 @@ function Stack({
         s.invoice?.number,
         ...s.paper.holds,
       ].join(' '),
-    ).includes(normalize(search)),
+    ).includes(term),
   );
+  const ready = matching.filter(
+    (s) => (s.state === 'draft' || s.state === 'ready') && !readiness(s, desk).length,
+  );
+  const groups = {
+    All: matching,
+    Drafts: matching.filter((s) => s.state === 'draft' || s.state === 'ready'),
+    'Ready to review': ready,
+    'Stock recorded': matching.filter(
+      (s) => s.moves?.length && !['posted', 'internal', 'billed'].includes(s.state),
+    ),
+    Held: matching.filter((s) => s.state === 'held'),
+    Checking: matching.filter((s) => s.state === 'check' || s.state === 'pending'),
+    Finished: matching.filter((s) => ['billed', 'internal', 'posted'].includes(s.state)),
+    'Changed invoices': matching.filter(
+      (s) => s.state === 'posted' && s.invoice && invoiceAmounts(s.invoice).changed,
+    ),
+  };
+  const visible = groups[group as keyof typeof groups];
+  const posted = visible.filter((s) => s.state === 'posted' && s.invoice);
+  let changed = 0;
+  let verifiedCount = 0;
+  let verifiedTotal = 0;
+  let verifiedTax = 0;
+  for (const slip of posted) {
+    if (!slip.invoice) continue;
+    const amounts = invoiceAmounts(slip.invoice);
+    if (!amounts.checked) continue;
+    verifiedCount++;
+    verifiedTotal += amounts.checked.total;
+    verifiedTax += amounts.checked.tax;
+    if (amounts.changed) changed++;
+  }
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm lg:grid-cols-4">
-        <p className="col-span-full text-muted-foreground">
-          All dates · Includes previous shifts and papers hidden by filters. Invoice totals include tax at
-          creation.
-        </p>
+      <section
+        aria-label="Paperwork totals"
+        className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm lg:grid-cols-4"
+      >
+        <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-muted-foreground">
+            {filtered ? (
+              <strong className="text-foreground">
+                Filtered totals · {visible.length} of {desk.slips.length} papers
+              </strong>
+            ) : (
+              'All dates · Includes previous shifts'
+            )}
+            {' · Invoice totals include tax'}
+          </p>
+          {filtered && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setSearch('');
+                setGroup('All');
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+        </div>
         <div>
-          Saved papers<p className="text-xl font-semibold">{desk.slips.length}</p>
+          Saved papers<p className="text-xl font-semibold">{visible.length}</p>
         </div>
         <div>
           Invoices created<p className="text-xl font-semibold">{posted.length}</p>
@@ -109,10 +137,15 @@ function Stack({
           <p className="text-xl font-semibold">
             {money(posted.reduce((n, s) => n + (s.invoice?.totalCents ?? 0), 0))}
           </p>
+          {posted.length > 0 && (
+            <span className="text-muted-foreground">
+              Includes {money(posted.reduce((n, s) => n + (s.invoice?.taxCents ?? 0), 0))} tax
+            </span>
+          )}
         </div>
         <div>
           Stock movements
-          <p className="text-xl font-semibold">{desk.slips.reduce((n, s) => n + (s.moves?.length ?? 0), 0)}</p>
+          <p className="text-xl font-semibold">{visible.reduce((n, s) => n + (s.moves?.length ?? 0), 0)}</p>
         </div>
         {posted.length > 0 && (
           <p className="col-span-full border-t pt-2 tabular-nums">
@@ -122,12 +155,12 @@ function Stack({
             {verifiedCount > 0 && (
               <>
                 {verifiedCount < posted.length && ' · Checked subtotal'} · <strong>{money(verifiedTotal)}</strong>{' '}
-                including {money(verifiedTax)} tax · {changed.length} changed
+                including {money(verifiedTax)} tax · {changed} changed
               </>
             )}
           </p>
         )}
-      </div>
+      </section>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1">
           {Object.entries(groups).map(([key, rows]) => (
@@ -151,6 +184,7 @@ function Stack({
           placeholder="Paper, customer, machine or PO"
         />
       </div>
+      <StackActions {...actions} desk={{ ...desk, slips: visible }} />
       {visible.length ? (
         <div className="divide-y rounded-xl border bg-card">
           {visible.map((s) => {
@@ -373,15 +407,14 @@ function Workspace({ org, user }: { org: string; user: string }) {
         ) : current ? (
           <Editor key={current.id} initial={current} {...{ org, desk, onSaved, refresh }} navigate={open} />
         ) : (
-          <div className="space-y-4">
-            <StackActions
-              org={org}
-              desk={desk}
-              update={(d) => client.setQueryData(queryKey, d)}
-              refresh={refresh}
-            />
-            <Stack desk={desk} open={open} filters={filters} />
-          </div>
+          <Stack
+            org={org}
+            desk={desk}
+            open={open}
+            filters={filters}
+            update={(d) => client.setQueryData(queryKey, d)}
+            refresh={refresh}
+          />
         )}
       </div>
     </Page>

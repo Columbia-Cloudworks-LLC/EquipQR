@@ -25,14 +25,28 @@ export function Visits({ desk, paper, patch }: Props) {
       lines: paper.lines.map((l) => (l.usage === 'prior' ? { ...l, priorId: undefined } : l)),
     });
   };
-  const row = (job: NonNullable<Desk['jobs']>[number]) => {
+  const describe = (job: NonNullable<Desk['jobs']>[number]) => {
     const selected = job.id === paper.workOrderId;
     const movement = desk.priorIssues?.filter((m) => m.workOrderId === job.id) ?? [];
     const sameDay = !!paper.serviceDate && paper.serviceDate === job.serviceDate;
     const reserved = job.reserved && job.reference?.trim().toLowerCase() !== paper.reference.trim().toLowerCase();
     const blocked = job.billed || reserved || !sameDay;
+    const available = !blocked && movement.some((m) => m.eligible === true);
+    const matchesLine = available && movement.some(
+      (m) =>
+        m.eligible === true &&
+        paper.lines.some(
+          (l) => l.itemId === m.itemId && l.stockQuantity === m.quantity && l.source === m.source,
+        ),
+    );
+    // Keep the explicit choice. Ranking never links a visit or consumes a withdrawal.
+    const rank = selected ? 0 : blocked ? 4 : matchesLine ? 1 : available ? 2 : 3;
+    return { job, selected, movement, reserved, blocked, available, rank };
+  };
+  const row = ({ job, selected, movement, reserved, blocked, available }: ReturnType<typeof describe>) => {
     return (
       <li key={job.id} className="space-y-1 rounded-md border bg-card p-3">
+        {available && !selected && <strong className="block text-primary">Stock available to link</strong>}
         <p>
           <strong>
             {job.serviceDate} · {job.title}
@@ -85,13 +99,18 @@ export function Visits({ desk, paper, patch }: Props) {
       {!!candidates.length && (
         <>
           <p>This machine has a matching visit. Link it or explain why the paper describes different work.</p>
-          <ul className="space-y-2">{candidates.map(row)}</ul>
+          <ul className="space-y-2">
+            {candidates
+              .map(describe)
+              .sort((a, b) => a.rank - b.rank)
+              .map(row)}
+          </ul>
         </>
       )}
       {!!others.length && (
         <details open={!paper.serviceDate || undefined}>
           <summary className="cursor-pointer font-medium">Other dates for this machine · {others.length}</summary>
-          <ul className="mt-2 max-h-64 space-y-2 overflow-auto">{others.map(row)}</ul>
+          <ul className="mt-2 max-h-64 space-y-2 overflow-auto">{others.map(describe).map(row)}</ul>
         </details>
       )}
       {(candidates.length > 0 || paper.workOrderId) && (
