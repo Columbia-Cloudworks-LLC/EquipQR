@@ -64,7 +64,8 @@ vi.mock('@/hooks/useThemeVersion', () => ({
 
 const marker = { place: vi.fn(), remove: vi.fn() };
 
-vi.mock('@vis.gl/react-google-maps', () => ({
+vi.mock('@vis.gl/react-google-maps', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@vis.gl/react-google-maps')>(),
   APIProvider: ({ children, onError }: { children?: React.ReactNode; onError?: () => void }) => (
     <div data-testid="api-provider">
       <button type="button" onClick={onError}>Simulate script error</button>

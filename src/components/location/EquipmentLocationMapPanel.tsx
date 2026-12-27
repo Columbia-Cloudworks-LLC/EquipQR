@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { APIProvider, Map, AdvancedMarker } from '@vis.gl/react-google-maps';
+import {
+  AdvancedMarker,
+  APILoadingStatus,
+  APIProvider,
+  APIProviderContext,
+  Map,
+} from '@vis.gl/react-google-maps';
 import { Check, Edit2, MapPin, Navigation, X } from 'lucide-react';
 import ClickableAddress from '@/components/ui/ClickableAddress';
 import GooglePlacesAutocomplete, { type PlaceLocationData } from '@/components/ui/GooglePlacesAutocomplete';
@@ -67,6 +73,29 @@ function buildAddressString(parts: {
     .join(', ');
 }
 
+const MINI_MAP_LIBRARIES = ['places', 'marker'];
+const REQUIRED_LIBRARIES = ['core', 'maps', ...MINI_MAP_LIBRARIES];
+
+function MiniMapReadiness({ children }: { children: React.ReactNode }) {
+  const provider = React.useContext(APIProviderContext);
+
+  // After a blocked script, vis.gl 1.8.3 can keep its global FAILED status
+  // even when a fresh provider imports every library. Restore readiness only
+  // for this map, and only after all imports on this mount have succeeded.
+  if (
+    provider?.status === APILoadingStatus.FAILED &&
+    REQUIRED_LIBRARIES.every(name => provider.loadedLibraries[name])
+  ) {
+    return (
+      <APIProviderContext.Provider value={{ ...provider, status: APILoadingStatus.LOADED }}>
+        {children}
+      </APIProviderContext.Provider>
+    );
+  }
+
+  return children;
+}
+
 function MiniMapProvider({
   apiKey,
   mapHeight,
@@ -106,8 +135,8 @@ function MiniMapProvider({
   return (
     <ErrorBoundary key={attempt} fallback={fallback}>
       {failed ? fallback : (
-        <APIProvider apiKey={apiKey} libraries={['places', 'marker']} onError={handleFailure}>
-          {children}
+        <APIProvider apiKey={apiKey} libraries={MINI_MAP_LIBRARIES} onError={handleFailure}>
+          <MiniMapReadiness>{children}</MiniMapReadiness>
         </APIProvider>
       )}
     </ErrorBoundary>
