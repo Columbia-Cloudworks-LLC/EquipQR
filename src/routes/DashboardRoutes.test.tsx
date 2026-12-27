@@ -7,6 +7,7 @@ vi.mock('@/routes/lazyDashboardPages', () => {
   const stub = (label: string) => () => <div>{label}</div>;
 
   return {
+    FinishedPaperwork: stub('Finished Paperwork Route'),
     Dashboard: stub('Dashboard Route'),
     Equipment: stub('Equipment Route'),
     BulkEquipment: stub('Bulk Equipment Route'),
@@ -55,6 +56,17 @@ function DashboardRoutesHarness() {
 }
 
 describe('dashboardRouteElements', () => {
+  it('opens the signed-in paperwork desk without looking up a work order', () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard/finished-paperwork']}>
+        <Routes>
+          <Route path="/dashboard/*" element={<DashboardRoutesHarness />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Finished Paperwork Route')).toBeInTheDocument();
+  });
+
   it('renders the organization settings page for /dashboard/organization/settings', () => {
     render(
       <MemoryRouter initialEntries={['/dashboard/organization/settings']}>

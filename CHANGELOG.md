@@ -17,6 +17,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Finished paperwork** — Enter completed visits from paper or CSV, check charges and stock together, and create unsent QuickBooks invoices. Owners choose which employees and teams can use each action.
+
 - **Private issue reports** — Report a problem from your current screen, review optional evidence, and follow replies in Support.
 
 - **Help Center walkthroughs** — Switch between desktop and phone instructions for invitations, parts, checklists, exports, and other shop tasks.

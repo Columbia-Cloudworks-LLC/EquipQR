@@ -231,6 +231,7 @@ vi.mock('@/routes/lazyDashboardPages', () => ({
   EquipmentDetails: () => <div data-testid="equipment-details-page">Equipment Details</div>,
   EquipmentScanner: () => <div data-testid="equipment-scanner-page">Equipment Scanner</div>,
   WorkOrders: () => <div data-testid="work-orders-page">Work Orders</div>,
+  FinishedPaperwork: () => <div data-testid="finished-paperwork-page">Finished paperwork</div>,
   WorkOrderDetails: () => <div data-testid="work-order-details-page">Work Order Details</div>,
   Teams: () => <div data-testid="teams-page">Teams</div>,
   TeamDetails: () => null,

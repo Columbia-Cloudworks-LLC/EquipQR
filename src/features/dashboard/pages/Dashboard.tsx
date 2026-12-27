@@ -20,6 +20,7 @@ import { DashboardStatsGrid } from '@/features/dashboard/components/DashboardSta
 import { FirstJob } from '@/features/onboarding/components/FirstJob';
 import { ProvisionedYardQuickBooksPrompt } from '@/features/onboarding/components/ProvisionedYardQuickBooksPrompt';
 import Page from '@/components/layout/Page';
+import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import {
@@ -211,6 +212,7 @@ const Dashboard = () => {
           title="Dashboard"
           description={`Welcome to ${currentOrganization.name}`}
         />
+        <PaperworkLink org={currentOrganization.id} />
         <DashboardNoTeamsCard organizationName={currentOrganization.name} />
       </Page>
     );
@@ -309,6 +311,7 @@ const Dashboard = () => {
             {toolbar}
           </div>
 
+          <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
           {!selectedTeamId && dashboardStats?.completedWorkOrders === 0 &&
             (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (
               <FirstJob org={currentOrganization.id} equipmentCount={dashboardStats.totalEquipment}

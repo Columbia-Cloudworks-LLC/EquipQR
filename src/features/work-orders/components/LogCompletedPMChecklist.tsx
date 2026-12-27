@@ -19,11 +19,7 @@ interface LogCompletedPMChecklistProps {
   onNotesChange: (itemId: string, notes: string) => void;
 }
 
-/**
- * Compact checklist for a PM logged from paper. Collapsed it reads as a
- * one-line "all OK" summary so the record can be saved straight away; expanded
- * it lists every item with one-tap pills for the few that needed attention.
- */
+/** Report only results that are recorded on this inspection. */
 export const LogCompletedPMChecklist: React.FC<LogCompletedPMChecklistProps> = ({
   items,
   isLoading,
@@ -67,8 +63,9 @@ export const LogCompletedPMChecklist: React.FC<LogCompletedPMChecklistProps> = (
   }
 
   if (items.length === 0) {
-    return null;
+    return <p role="status">Choose the checklist on the sheet or turn off Include PM and save the notes.</p>;
   }
+  const unrecorded = items.filter(item => item.condition == null).length;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -88,7 +85,7 @@ export const LogCompletedPMChecklist: React.FC<LogCompletedPMChecklistProps> = (
               <span className="font-medium">PM checklist</span>{' '}
               <span className="text-muted-foreground">
                 {items.length} items,{' '}
-                {exceptionCount > 0 ? (
+                {unrecorded > 0 ? `${unrecorded} awaiting results` : exceptionCount > 0 ? (
                   <span className="font-medium text-warning">
                     {exceptionCount} need{exceptionCount === 1 ? 's' : ''} attention
                   </span>
@@ -98,7 +95,7 @@ export const LogCompletedPMChecklist: React.FC<LogCompletedPMChecklistProps> = (
               </span>
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {open ? 'Hide' : 'Mark exceptions'}
+              {open ? 'Hide' : 'Record results'}
             </span>
             {open ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

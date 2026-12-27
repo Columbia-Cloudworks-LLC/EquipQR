@@ -83,6 +83,46 @@ for (const [label, balance, email, operation, paid, sent] of [
   });
 }
 
+Deno.test("mirror keeps full QuickBooks amounts separate from the outstanding balance", async () => {
+  const { client, calls } = mirrorClient();
+  for (const totalTax of [1.20, 0]) {
+    await updateMirroredWorkOrders(client, {
+      organizationId: "org-1",
+      realmId: "realm-1",
+      invoice: {
+        Id: "inv-1", SyncToken: "7", DocNumber: "EQ-222", Balance: 12.34,
+        TotalAmt: 909.58, TxnTaxDetail: { TotalTax: totalTax },
+      } as QuickBooksInvoice,
+    });
+  }
+  assertEquals(calls.map(({ p_data: d }) => [d.number, d.totalCents, d.taxCents, d.balance]), [
+    ["EQ-222", 90958, 120, 1234],
+    ["EQ-222", 90958, 0, 1234],
+  ]);
+});
+
+Deno.test("mirror never infers tax from a sparse, incomplete or invalid provider response", async () => {
+  const { client, calls } = mirrorClient();
+  for (const [gross, tax, sparse] of [
+    [100, undefined], [undefined, 6], [1, 2], [-1, 0], [2, -1], [99, 0.006],
+    [100, Number.NaN], [21_474_836.48, 0], [100, 0, true],
+  ] as const) {
+    await updateMirroredWorkOrders(client, {
+      organizationId: "org-1",
+      realmId: "realm-1",
+      invoice: {
+        Id: "inv-1", SyncToken: "7", Balance: 0, sparse,
+        TotalAmt: gross, TxnTaxDetail: { TotalTax: tax },
+      } as QuickBooksInvoice,
+    });
+  }
+  for (const { p_data: data } of calls) {
+    assertEquals(data.taxCents, undefined);
+    assertEquals(data.totalCents, undefined);
+    assertEquals(data.balance, 0);
+  }
+});
+
 Deno.test("fetchPayment returns both payment and intuitTid from response header", async () => {
   const originalFetch = globalThis.fetch;
   try {
@@ -545,6 +585,9 @@ Deno.test("fetchInvoice returns null when invoice is deleted or not found (404 o
     const resDel = await fetchInvoice("tok", "realm", "inv-del");
     assertEquals(resDel.invoice, null);
 
+    globalThis.fetch = () => Promise.resolve(Response.json({ Invoice: { Id: "inv-other" } }));
+    await assertRejects(() => fetchInvoice("tok", "realm", "inv-expected"), Error, "different invoice");
+
     // 200 with missing Invoice.Id throws
     globalThis.fetch = () =>
       Promise.resolve(
@@ -719,4 +762,40 @@ Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBo
   assertEquals(statusUpdates, ["processed"]);
 
   assertEquals(deletions,[{p_org:"org-1",p_realm:"realm-1",p_order:null,p_invoice:"inv-del-1",p_data:{deleted:true,event:"evt-del-1"}}]);
+});
+
+Deno.test("failed reconciliation records an attempt without advancing the last successful check", async () => {
+  let patch: Record<string, unknown> = {};
+  let order = "";
+  let scope = "";
+  const client = createClient("http://127.0.0.1:51433", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+        if (url.pathname.endsWith("/quickbooks_credentials")) return Response.json([]);
+        if (req.method === "PATCH") {
+          patch = await req.json();
+          scope = url.searchParams.get("organization_id") ?? "";
+          return new Response(null, { status: 204 });
+        }
+        order = url.searchParams.get("order") ?? "";
+        return Response.json([{
+          id: "job-1", organization_id: "org-1", quickbooks_invoice_id: "101",
+          quickbooks_realm_id: "991", invoice_last_attempt_at: null,
+        }]);
+      },
+    },
+  });
+  const failures: string[] = [];
+  const result = await __syncTestables.reconcileOpenInvoices(client, "id", "secret", {
+    read: () => { throw new Error("Unexpected successful provider read"); },
+    failed: (org) => failures.push(org),
+  });
+  assertEquals(result, { reconciled: 0, failed: 1 });
+  assertEquals(failures, ["org-1"]);
+  assertEquals(order, "invoice_last_attempt_at.asc.nullsfirst");
+  assertEquals(scope, "eq.org-1");
+  assertEquals(Object.keys(patch).sort(), ["invoice_last_attempt_at", "invoice_sync_error"]);
 });

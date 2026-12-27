@@ -10,6 +10,23 @@ import {
 } from "../quickbooks-export-invoice/qbo-invoice-payload.ts";
 import { deriveInvoiceMirrorTimestamps } from "../_shared/quickbooks-invoice-mirror-flags.ts";
 
+// Only publish a pair of explicit provider amounts. Balance can fall after a
+// payment, and a missing tax field cannot establish that no tax was due.
+function providerCents(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  const scaled = value * 100;
+  const result = Math.round(scaled);
+  if (result > 2_147_483_647 || Math.abs(scaled - result) > 0.000001) return null;
+  return result;
+}
+
+function confirmedAmounts(invoice: QuickBooksInvoice) {
+  const totalCents = providerCents(invoice.TotalAmt);
+  const taxCents = providerCents(invoice.TxnTaxDetail?.TotalTax);
+  if (invoice.sparse || taxCents === null || totalCents === null || taxCents > totalCents) return {};
+  return { totalCents, taxCents };
+}
+
 export async function updateMirroredWorkOrders(
   supabaseClient: SupabaseClient,
   params: {
@@ -31,6 +48,7 @@ export async function updateMirroredWorkOrders(
     p_data: {
       revision: params.invoice.SyncToken, modified: params.invoice.MetaData?.LastUpdatedTime,
       number: params.invoice.DocNumber, environment: QBO_ENVIRONMENT, status: invoiceStatus,
+      ...confirmedAmounts(params.invoice),
       balance: amountToCents(params.invoice.Balance), due: params.invoice.DueDate,
       sent: shouldSetSent ? timestamp : null, paid: shouldSetPaid ? timestamp : null,
       details: params.details,

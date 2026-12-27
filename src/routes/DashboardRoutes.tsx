@@ -2,6 +2,7 @@ import { Route } from 'react-router-dom';
 import { LegacyAuditLog } from './LegacyAuditLog';
 import {
   Dashboard,
+  FinishedPaperwork,
   Equipment,
   BulkEquipment,
   EquipmentDetails,
@@ -45,6 +46,7 @@ export const dashboardRouteElements = (
     <Route path="/equipment/bulk" element={<BulkEquipment />} />
     <Route path="/equipment/:equipmentId" element={<EquipmentDetails />} />
     <Route path="/scan" element={<EquipmentScanner />} />
+    <Route path="/finished-paperwork" element={<FinishedPaperwork />} />
     <Route path="/work-orders" element={<WorkOrders />} />
     <Route path="/work-orders/:workOrderId" element={<WorkOrderDetails />} />
     <Route path="/teams" element={<Teams />} />

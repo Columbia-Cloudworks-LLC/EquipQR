@@ -148,6 +148,8 @@ const workOrder: EquipmentWorkOrder = {
   historical_start_date: null,
   invoice_balance_cents: null,
   invoice_due_date: null,
+  invoice_last_attempt_at: null,
+  invoice_last_checked_at: null,
   invoice_last_synced_at: null,
   invoice_paid_at: null,
   invoice_sent_at: null,

@@ -3,7 +3,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { toast } from 'sonner';
 import {
-  defaultForkliftChecklist,
   type PMChecklistItem,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { Json } from '@/integrations/supabase/types';
@@ -249,6 +248,11 @@ export const useCreateHistoricalWorkOrder = (options?: {
         throw new Error('No organization selected');
       }
 
+      const items = data.pmChecklistData ?? [];
+      if (data.hasPM && data.pmStatus === 'completed' && (!data.pmTemplateId || !items.length || items.some(item => item.condition == null))) {
+        throw new Error('Record the inspection results from the sheet before completing a PM.');
+      }
+      const checklist: Json = JSON.parse(JSON.stringify(items));
       const { data: result, error } = await supabase.rpc(
         'create_historical_work_order_with_pm',
         {
@@ -267,9 +271,7 @@ export const useCreateHistoricalWorkOrder = (options?: {
           p_pm_status: data.pmStatus || 'pending',
           p_pm_completion_date: data.pmCompletionDate,
           p_pm_notes: data.pmNotes,
-          p_pm_checklist_data: (data.hasPM && (!data.pmChecklistData || data.pmChecklistData.length === 0)
-            ? defaultForkliftChecklist
-            : data.pmChecklistData ?? []) as unknown as Json,
+          p_pm_checklist_data: checklist,
           // Omit when absent: both DEFINER overloads retain authenticated EXECUTE
           // after #1310 re-lock (legacy without p_timeline_events + timeline).
           ...(data.timelineEvents

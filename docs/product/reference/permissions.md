@@ -90,6 +90,14 @@ The two revert actions behave as follows:
 - **Revert PM** reopens a completed preventative maintenance (PM) checklist for editing. On a completed work order, the action also returns the work order to the **Accepted** status.
 - **Reopen work order** reopens a completed or cancelled work order and leaves the PM checklist unchanged.
 
+### Finished paperwork
+
+Only owners can enable this workflow and choose employees, teams, approved rates, stock units, and a reviewer. Employees with access can save drafts for their assigned teams. The owner can let an employee add missing equipment, record stock use, or create unsent invoices for a verified customer. Each action has its own permission.
+
+An employee with stock permission can correct a held issue by recording a reason. The stock history retains the original issue and its reversal.
+
+These permissions apply only to finished paperwork. The employee does not gain access to connection settings or other teams.
+
 ## Inventory and cost visibility
 
 Inventory access comes from two grants, not from a role: **Parts Manager** and **Parts Consumer**. Owners and Admins have inventory access by default. Only an Owner or Admin can give or remove a grant, from the **Parts Access** panel on the **Inventory** page or for each member under **Organization**, then **Members**.
@@ -110,8 +118,8 @@ The following table lists inventory and cost access. The Manager and Technician 
 
 The following rules refine the table:
 
-- A Parts Consumer can consume or restore parts only on a work order where that person also works: as a Manager or Technician on the work order's team, or as the assignee.
-- An inventory grant never adds cost visibility. A Parts Manager or Parts Consumer sees costs only when that person also holds a Manager or Technician role on the team, or an Owner or Admin role.
+- A Parts Consumer can consume or restore parts on assigned work orders. They can also do so as a Manager or Technician on the work order's team.
+- An inventory grant never adds cost visibility. To see costs, a Parts Manager or Parts Consumer also needs a Manager or Technician role on the team, or an Owner or Admin role.
 - The customer-safe Service Report PDF never includes costs or labor.
 - Only an Owner or Admin can run a bulk export.
 
