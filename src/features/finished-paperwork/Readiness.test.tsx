@@ -56,6 +56,32 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 describe('Shop readiness', () => {
+  it('only links and checks a current team, even when the list changes', () => {
+    const { rerender } = render(<ShopReadiness desk={desk} draft={desk.settings} org="org" />);
+    const payerLink = () => screen.queryByRole('link', { name: /Manage team payer/ });
+    expect(payerLink()).toHaveAttribute('href', '/dashboard/teams/t');
+    change('Team to verify', 't2');
+    expect(payerLink()).toHaveAttribute('href', '/dashboard/teams/t2');
+
+    const updated = { ...desk, teams: desk.teams.slice(0, 1) };
+    rerender(<ShopReadiness desk={updated} draft={desk.settings} org="org" />);
+    expect(payerLink()).toBeNull();
+    expect(screen.getByLabelText('Team to verify')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Check QuickBooks' })).toBeDisabled();
+    expect(invoke).not.toHaveBeenCalled();
+
+    change('Team to verify', 't');
+    expect(payerLink()).toHaveAttribute('href', '/dashboard/teams/t');
+    expect(screen.getByRole('button', { name: 'Check QuickBooks' })).toBeEnabled();
+  });
+
+  it('does not use a malformed team ID as a navigation path', () => {
+    const badTeam = { ...desk, teams: [{ id: 'north/other', name: 'North' }] };
+    render(<ShopReadiness desk={badTeam} draft={desk.settings} org="org" />);
+    expect(screen.queryByRole('link', { name: /Manage team payer/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check QuickBooks' })).toBeDisabled();
+  });
+
   it('only inspects on request, shows missed checks and requires a second deliberate creation step', async () => {
     invoke
       .mockResolvedValueOnce(data({ readiness: report }))

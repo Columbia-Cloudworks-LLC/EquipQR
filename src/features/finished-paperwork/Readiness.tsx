@@ -200,7 +200,7 @@ function TeamReport({ org, id }: { org: string; id: string }) {
         {id && (
           <a
             className="underline underline-offset-4"
-            href={'/dashboard/teams/' + id}
+            href={'/dashboard/teams/' + encodeURIComponent(id)}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -279,7 +279,8 @@ function TeamReport({ org, id }: { org: string; id: string }) {
   );
 }
 export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Settings; org: string }) {
-  const [team, setTeam] = useState(desk.teams[0]?.id || '');
+  const [selectedTeamId, setSelectedTeamId] = useState(desk.teams[0]?.id || '');
+  const team = desk.teams.find((t) => t.id === selectedTeamId && /^[a-zA-Z0-9_-]+$/.test(t.id))?.id ?? '';
   if (!desk.admin) return null;
   const unlinked = desk.teams.filter(
     (t) => !t.payer && draft.grants.some((g) => g.invoice && g.teamIds.includes(t.id)),
@@ -326,7 +327,8 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
       </div>
       <label className="block">
         Team to verify
-        <select value={team} onChange={(e) => setTeam(e.target.value)} className={selectStyle}>
+        <select value={team} onChange={(e) => setSelectedTeamId(e.target.value)} className={selectStyle}>
+          {!team && <option value="">Choose a team</option>}
           {desk.teams.map((t) => (
             <option value={t.id} key={t.id}>
               {t.name} · {t.payer || 'No payer linked'}
