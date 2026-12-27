@@ -1,10 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { APIProvider, Map, AdvancedMarker } from '@vis.gl/react-google-maps';
 import { Check, Edit2, MapPin, Navigation, X } from 'lucide-react';
 import ClickableAddress from '@/components/ui/ClickableAddress';
 import GooglePlacesAutocomplete, { type PlaceLocationData } from '@/components/ui/GooglePlacesAutocomplete';
 import { Button } from '@/components/ui/button';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { CardContent, CardHeader } from '@/components/ui/card';
 import { MapsUnavailableRetryPanel } from '@/components/location/MapsUnavailableRetryPanel';
 import { LocationSourceSelector } from '@/components/location/LocationSourceSelector';
@@ -64,6 +65,53 @@ function buildAddressString(parts: {
   return [parts.street, parts.city, parts.state, parts.country]
     .filter(Boolean)
     .join(', ');
+}
+
+function MiniMapProvider({
+  apiKey,
+  mapHeight,
+  children,
+}: {
+  apiKey: string;
+  mapHeight: string;
+  children: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const handleFailure = useCallback(() => setFailed(true), []);
+
+  // Google can reject the referrer after the provider reports a successful load.
+  useEffect(() => {
+    const previous = window.gm_authFailure;
+    const onAuthFailure = () => {
+      handleFailure();
+      previous?.();
+    };
+    window.gm_authFailure = onAuthFailure;
+    return () => {
+      if (window.gm_authFailure !== onAuthFailure) return;
+      if (previous) window.gm_authFailure = previous;
+      else delete window.gm_authFailure;
+    };
+  }, [handleFailure]);
+
+  const retry = () => {
+    setFailed(false);
+    setAttempt(value => value + 1);
+  };
+  const fallback = <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retry} />;
+
+  // Keep the boundary mounted during teardown. A partially initialized marker
+  // can throw both when setting its position and when detaching from the map.
+  return (
+    <ErrorBoundary key={attempt} fallback={fallback}>
+      {failed ? fallback : (
+        <APIProvider apiKey={apiKey} libraries={['places', 'marker']} onError={handleFailure}>
+          {children}
+        </APIProvider>
+      )}
+    </ErrorBoundary>
+  );
 }
 
 function MiniMapMarker({ position }: { position: { lat: number; lng: number } }) {
@@ -334,9 +382,9 @@ export function EquipmentLocationMapPanel({
     }
 
     return (
-      <APIProvider apiKey={googleMapsKey} libraries={['places', 'marker']}>
+      <MiniMapProvider apiKey={googleMapsKey} mapHeight={mapHeight}>
         <MiniMapCanvas center={center} mapId={mapId} isDark={isDark} mapHeight={mapHeight} />
-      </APIProvider>
+      </MiniMapProvider>
     );
   };
 
