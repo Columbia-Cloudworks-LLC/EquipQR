@@ -70,6 +70,47 @@ const paper = {
 };
 const slip = { id, revision: 1, state: "draft", paper, totalCents: 9515 };
 
+Deno.test("printed customer note uses reviewed identifiers, never internal notes or cost evidence", () => {
+  const details = {
+    ...paper,
+    po: "PO-775",
+    equipment: "Case 580SN",
+    serial: "unit #6",
+    meter: 4748.5,
+    approximate: true,
+    customerSummary: "Tire delivery",
+    notes: "internal repair note",
+    reviewNote: "supplier cost",
+    source: { work_type: "private", raw_tech_notes: "do not share" },
+  };
+  assertEquals(
+    readPaper({ paper: details }).memo,
+    "Paper QA-26B | PO PO-775 | Service 2026-12-25 | Case 580SN | Unit #6 | Meter approx. 4748.5 | Tire delivery",
+  );
+  assertEquals(
+    readPaper({ paper: { ...paper, serial: "000015", meter: 0 } }).memo,
+    "Paper QA-26B | Service 2026-12-25 | ID 000015 | Meter 0",
+  );
+  assertThrows(() => readPaper({ paper: { ...paper, customerSummary: "a".repeat(101) } }), PaperworkError);
+  assertThrows(() => readPaper({ paper: { ...paper, equipment: "a".repeat(1000) } }), PaperworkError);
+});
+
+Deno.test("customer descriptions expand shop shorthand without rewriting units or evidence", () => {
+  for (const [description, expected] of [
+    ["18in wiper blade from shop stock", "18in wiper blade"],
+    ["Front Idler Assy", "Front Idler Assembly"],
+    ["env fee", "Environmental fee"],
+    ["AW46 hyd oil", "AW46 hydraulic oil"],
+    ["3/4in hyd hose", "3/4in hydraulic hose"],
+    ["ASSY-112 from shop stockroom", "ASSY-112 from shop stockroom"],
+  ]) {
+    const line = { ...oil, description };
+    const draft = readPaper({ paper: { ...paper, lines: [line] } });
+    assertEquals(draft.lines[0].description, "Part - " + expected + " (" + oil.unit + ")");
+    assertEquals(line.description, description);
+  }
+});
+
 function fixtureInvoice(
   lines: Array<typeof labor & { waived?: boolean; evidence?: string }>,
   taxable = false,
@@ -210,6 +251,8 @@ Deno.test("paperwork verifies payer, tax, payment status, service rows and the o
   for (
     const diff of [
       { PrivateNote: "wrong" },
+      { CustomerMemo: undefined },
+      { CustomerMemo: { value: "changed after review" } },
       { DocNumber: "wrong" },
       { CustomerRef: { value: "201" } },
       { TxnDate: "2026-12-25" },
@@ -456,6 +499,11 @@ function setup() {
     const result = await send("paperwork_review");
     assertEquals(result.status, 200);
     assertEquals(result.body.review.subtotalCents, 9515);
+    assertEquals(result.body.review.customerMemo, readPaper(current).memo);
+    assertEquals(
+      result.body.review.descriptions,
+      readPaper(current).lines.map(({ id, description }) => ({ id, description })),
+    );
     return { fingerprint: result.body.review.fingerprint };
   }
   return { controls, actions, actors, accounting, posts, current, send, review };

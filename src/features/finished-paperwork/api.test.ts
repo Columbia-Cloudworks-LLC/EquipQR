@@ -86,6 +86,8 @@ describe('Paperwork requests', () => {
       realmId: '9',
       environment: 'sandbox',
       taxStatus: 'Exempt',
+      customerMemo: 'Paper WO-106 | Service 2024-12-19 | Forklift | ID 290 | Replaced filter',
+      descriptions: [{ id: 'p1', description: 'Part - Filter (each)' }],
       subtotalCents: 9515,
       fingerprint: 'proof',
     };

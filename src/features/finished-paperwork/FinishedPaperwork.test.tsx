@@ -71,6 +71,8 @@ const review: InvoiceReview = {
   realmId: 'demo',
   environment: 'sandbox',
   taxStatus: 'Exempt',
+  customerMemo: 'Paper WO-106 | Service 2024-12-19 | Forklift | ID 290 | Replaced filter',
+  descriptions: [{ id: 'p1', description: 'Part - Filter (each)' }],
   subtotalCents: 9515,
 };
 function fixture(): Slip {
@@ -1279,6 +1281,47 @@ describe('Sales tax evidence', () => {
     expect(screen.getByRole('button', { name: 'Checking · 0' })).toBeVisible();
   });
 
+  it('shows the exact server-reviewed customer text and keeps private approval separate', async () => {
+    open(fixture());
+    await screen.findByLabelText('Paper number');
+    change('Service summary for the customer', 'Replaced filter');
+    change('Approval or review evidence', 'Internal approval by dispatch');
+    await click('Review invoice');
+    const preview = within(await screen.findByRole('region', { name: 'Customer invoice text' }));
+    expect(vi.mocked(reviewInvoice).mock.calls[0][1].paper.customerSummary).toBe('Replaced filter');
+    expect(preview.getByText(review.customerMemo)).toBeVisible();
+    expect(preview.getByText('Part - Filter (each)')).toBeInTheDocument();
+    expect(preview.queryByText(/Internal approval/)).toBeNull();
+    expect(preview.getByText(/Payor view/)).toBeVisible();
+    expect(exportInvoice).not.toHaveBeenCalled();
+  });
+
+  it.each(['Invoice check in progress.', 'Scheduled check queued. Waiting for confirmation.'])(
+    'finishes the shop notice after verification without a manual refresh (%s)',
+    async (issue) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const data = desk(posted('NEW-1', verified));
+        renderDesk({ ...data, sync: { issue } });
+        await click(/My stack/);
+        change('Search paperwork', 'NEW-');
+        expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('1 of 1 verified');
+        expect(screen.getByText(/This stack updates automatically/)).toBeVisible();
+        vi.mocked(getDesk).mockResolvedValue({ ...data, sync: { lastCheck: '2026-12-27T11:00:30Z' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(await screen.findByText(/Last QuickBooks batch for this shop/)).toHaveTextContent('11:00:30');
+        expect(screen.queryByText(/This stack updates automatically/)).toBeNull();
+        expect(screen.getByLabelText('Search paperwork')).toHaveValue('NEW-');
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+        expect(getDesk).toHaveBeenCalledTimes(2);
+        expect(exportInvoice).not.toHaveBeenCalled();
+        expect(checkInvoice).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each(['stack', 'receipt'])('refreshes a pending %s and stops when verified, without submitting', async (view) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
@@ -1304,6 +1347,26 @@ describe('Sales tax evidence', () => {
       expect(getDesk).toHaveBeenCalledTimes(2);
       expect(exportInvoice).not.toHaveBeenCalled();
       expect(checkInvoice).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never refreshes an unfinished draft for a batch, and stops polling on a failed batch', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const data = desk(fixture());
+      renderDesk({ ...data, sync: { issue: 'Invoice check in progress.' } });
+      await screen.findByLabelText('Paper number');
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(getDesk).toHaveBeenCalledTimes(1);
+      await click(/My stack/);
+      const issue = 'The scheduler did not finish. Check the invoice sync settings.';
+      vi.mocked(getDesk).mockResolvedValue({ ...data, sync: { issue } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(await screen.findByText(issue)).toBeVisible();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(getDesk).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

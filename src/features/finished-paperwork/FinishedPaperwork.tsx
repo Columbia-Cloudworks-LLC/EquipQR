@@ -21,6 +21,7 @@ import {
   invoiceStatus,
   invoiceAmounts,
   awaitingVerification,
+  batchInProgress,
   pendingVerificationHelp,
   reviewerName,
   states,
@@ -325,6 +326,9 @@ function Workspace({ org, user }: { org: string; user: string }) {
     refetchInterval: ({ state: { data } }) => {
       if (setup || !data?.settings.enabled || !(data.admin || data.grant)) return false;
       const id = params.get('slip') ?? selected?.id;
+      // The last receipt can arrive before the shop-wide check closes. Poll
+      // only the visible stack notice, even if this filter is already verified.
+      if (!id && batchInProgress(data.sync)) return 15_000;
       const term = normalize(filters.search);
       const waiting = id
         ? data.slips.some((s) => s.id === id && awaitingVerification(s))

@@ -168,6 +168,23 @@ export function Review({ slip, desk, stockOnly, invoice: review, busy, close, co
             {!!slip.moves?.length && <strong>Billing only. Recorded stock stays unchanged.</strong>}
           </div>
         )}
+        {review && (
+          <section className="space-y-2 rounded-lg border p-3 text-sm" aria-label="Customer invoice text">
+            <h3 className="font-semibold">What the customer will see</h3>
+            <p className="break-words">{review.customerMemo}</p>
+            <details>
+              <summary className="cursor-pointer font-medium">
+                Printed descriptions · {review.descriptions.length}
+              </summary>
+              <ol className="mt-1 list-decimal space-y-1 break-words pl-5">
+                {review.descriptions.map((line) => <li key={line.id}>{line.description}</li>)}
+              </ol>
+            </details>
+            <p className="text-xs text-muted-foreground">
+              QuickBooks controls payment fees. Check PDF view and Payor view before sending.
+            </p>
+          </section>
+        )}
         <Breakdown slip={slip} desk={desk} stockOnly={stockOnly} />
         {conflict && <p role="alert">The reviewed total changed. Return to the slip and check pricing.</p>}
         <div className="flex flex-wrap-reverse justify-end gap-2">

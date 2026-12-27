@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { batchInProgress } from './model';
 import { Button } from '@/components/ui/button';
 import type { Desk, Slip } from './contract';
 import { matchPapers, saveSlip } from './api';
@@ -113,7 +114,11 @@ export function StackActions({ org, desk, update, refresh }: Props) {
             : 'No completed QuickBooks batch for this shop yet'}
         </p>
       </div>
-      {desk.sync?.issue && <p role="alert">{desk.sync.issue}</p>}
+      {batchInProgress(desk.sync) ? (
+        <p role="status">QuickBooks is checking the shop’s invoices. This stack updates automatically.</p>
+      ) : (
+        desk.sync?.issue && <p role="alert">{desk.sync.issue}</p>
+      )}
       {!!proposals.length && (
         <details className="rounded-lg border bg-card p-3">
           <summary className="cursor-pointer font-semibold">

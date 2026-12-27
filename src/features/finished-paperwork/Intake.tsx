@@ -149,6 +149,18 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
             Approximate reading
           </label>
         </Field>
+        {paper.disposition === 'invoice' && (
+          <Field
+            className="sm:col-span-2"
+            title="Service summary for the customer"
+            placeholder="For example, replaced windshield and wiper blade"
+            maxLength={100}
+            value={paper.customerSummary ?? ''}
+            disabled={frozen}
+            onChange={(e) => patch({ customerSummary: e.target.value || undefined })}
+            hint="Use the paper to describe the work in one sentence. The invoice also shows the machine and ID as written, service date and meter. Keep private notes and costs out."
+          />
+        )}
       </div>
     </section>
   );

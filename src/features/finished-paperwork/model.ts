@@ -443,6 +443,12 @@ export function invoiceAmounts(inv: NonNullable<Slip['invoice']>) {
   return { checked, changed, zeroTax, pending };
 }
 
+// The server replaces either transient notice with a failure after five minutes.
+export function batchInProgress(sync: Desk['sync']) {
+  return sync?.issue === 'Invoice check in progress.' ||
+    sync?.issue === 'Scheduled check queued. Waiting for confirmation.';
+}
+
 export const pendingVerificationHelp =
   'Invoices are saved. QuickBooks amounts are checked in hourly batches and may take more than one round. You can keep working without submitting again.';
 

@@ -270,6 +270,8 @@ export function accountingProvider(realmId: string, token: string) {
           environment,
           realmId,
           taxStatus,
+          customerMemo: expected.memo,
+          descriptions: expected.lines.map(({ id, description }) => ({ id, description })),
           subtotalCents: expected.subtotalCents,
           taxCents: expected.hasTaxableLines ? null : 0,
           totalCents: expected.hasTaxableLines ? null : expected.subtotalCents,

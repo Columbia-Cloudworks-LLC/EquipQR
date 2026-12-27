@@ -282,6 +282,18 @@ export function Setup({ org, desk, onSaved }: Props) {
             />
           </div>
           <ShopRecords desk={desk} draft={draft} update={update} />
+          <section className="space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
+            <h3 className="font-semibold">Before sending your first QuickBooks invoice</h3>
+            <p>
+              Open Account and settings → Sales → Invoice payments in QuickBooks. Check automatic sending
+              and “Your customer pays the fee”. Turn both off for unsent invoices without a customer ACH fee.
+              QuickBooks can offer this fee even when cards and bank payments are off on the invoice.
+            </p>
+            <p>
+              Preview a long invoice. In PDF view, check the shop name, address, contact email, service note
+              and last page. In Payor view, compare the amount due with the printed total before delivery.
+            </p>
+          </section>
           <h3 className="font-semibold">Employee access</h3>
           <p className="text-sm text-muted-foreground">
             Connect QuickBooks and map each team to its customer in advance. Employees can use the approved

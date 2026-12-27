@@ -54,6 +54,45 @@ function extended(qty: number, unitCents: number, time: boolean) {
   return Number((2n * numerator + divisor) / (2n * divisor));
 }
 
+// Leave the paper, evidence and catalog aliases untouched. Only expand known
+// shop shorthand at print time, after stock and price matching.
+function customerDescription(written: string) {
+  return written.trim()
+    .replace(/\s+from shop stock$/i, "")
+    .replace(/^env fee$/i, "Environmental fee")
+    .replace(/\bAssy\.?$/i, "Assembly")
+    .replace(/\bhyd (?=hose\b|oil\b)/i, "hydraulic ");
+}
+
+// A public, single-line memo from the exact saved paper under review.
+// Never copy freeform service notes, dispatch, cost evidence or CSV rows.
+function serviceMemo(paper: Record<string, unknown>) {
+  const clean = (value: unknown) => text(value) ? value.trim().replace(/\s+/g, " ") : "";
+  const po = clean(paper.po);
+  const machine = object(paper.newEquipment) ? paper.newEquipment : {};
+  const equipment = clean(paper.equipment) || clean(machine.name);
+  const serial = clean(paper.serial) || clean(machine.serial);
+  const meter = typeof paper.meter === "number"
+    ? "Meter " + (paper.approximate === true ? "approx. " : "") + paper.meter
+    : "";
+  const summary = clean(paper.customerSummary);
+  const memo = [
+    "Paper " + clean(paper.reference),
+    po && "PO " + po,
+    "Service " + clean(paper.serviceDate),
+    equipment,
+    serial && (/^unit\b/i.test(serial) ? serial.replace(/^unit/i, "Unit") : "ID " + serial),
+    meter,
+    summary,
+  ].filter(Boolean).join(" | ");
+  ensure(
+    (paper.customerSummary == null || typeof paper.customerSummary === "string") &&
+      summary.length <= 100 && memo.length <= 1000,
+    "Shorten the customer summary or machine details and review the invoice again.",
+  );
+  return memo;
+}
+
 function sale(line: unknown) {
   const invalid = "Check the price source, quantity and unit on every charge.";
   ensure(
@@ -91,7 +130,7 @@ function sale(line: unknown) {
   ensure(Math.round(qty * rate * 100 + 1e-7) === amountCents, invalid);
   const unit = time ? `${quantity} min at $${(priceCents / 100).toFixed(2)}/hr` : line.unit.trim();
   const label = kind[0].toUpperCase() + kind.slice(1);
-  const written = line.description.trim();
+  const written = customerDescription(line.description);
   const normalized = written.toLowerCase();
   const description = normalized === kind || normalized.startsWith(kind + " - ")
     ? written
@@ -140,7 +179,7 @@ export function readPaper(slip: Record<string, unknown>) {
     serviceDate: paper.serviceDate,
     invoiceDate: paper.invoiceDate,
     dueDate: paper.dueDate,
-    memo: `Paper ${paper.reference}${text(paper.po) ? " | PO " + paper.po : ""}`,
+    memo: serviceMemo(paper),
     ceilingCents: money(paper.ceilingCents) ? paper.ceilingCents : null,
     ceilingIncludesTax: paper.ceilingIncludesTax !== false,
     taxTreatment: paper.taxTreatment,
@@ -265,6 +304,7 @@ export function verifyInvoice(expected: ExpectedInvoice, fingerprint: string, in
   ensure(
     object(invoice) && positiveId(invoice.Id) && invoice.DocNumber === expected.number &&
       invoice.PrivateNote === payload.PrivateNote &&
+      object(invoice.CustomerMemo) && invoice.CustomerMemo.value === expected.memo &&
       object(invoice.CustomerRef) && invoice.CustomerRef.value === expected.customerId &&
       invoice.TxnDate === expected.invoiceDate && invoice.DueDate === expected.dueDate &&
       invoice.EmailStatus === "NotSet" &&

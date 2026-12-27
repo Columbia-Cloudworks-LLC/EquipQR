@@ -45,6 +45,7 @@ export interface Paper {
   performerId?: string;
   meter?: number;
   approximate?: boolean;
+  customerSummary?: string;
   po?: string;
   related?: string;
   invoiceDate?: string;
@@ -111,6 +112,8 @@ export interface InvoiceReview {
   environment: string;
   realmId: string;
   taxStatus: string;
+  customerMemo: string;
+  descriptions: { id: string; description: string }[];
   subtotalCents: number;
   taxCents?: number | null;
   totalCents?: number | null;
