@@ -131,12 +131,12 @@ export const subprocessorProviders: SubprocessorProvider[] = [
     items: [
                 {
                   label: 'Purpose:',
-                  content: 'Hosting and content delivery network (CDN) for the EquipQR frontend web application.',
+                  content: 'Hosting, content delivery and performance measurement. Speed Insights is optional in the app. The public Help Center measures page performance separately.',
                 },
                 {
                   label: 'Data sent to Vercel:',
                   content:
-                    'Standard HTTP requests from your browser when you access EquipQR (URL, headers, IP address).',
+                    'Standard HTTP requests from your browser when you access EquipQR (URL, headers, IP address). Performance reports include page timings, browser and device information and a public or general page path.',
                 },
                 {
                   label: 'Data received from Vercel:',
@@ -144,7 +144,7 @@ export const subprocessorProviders: SubprocessorProvider[] = [
                 },
                 {
                   label: 'Data stored in EquipQR:',
-                  content: 'None. Vercel is a hosting platform only.',
+                  content: 'Your app analytics choice is stored in this browser. Vercel provides aggregate performance reports.',
                 },
                 {
                   label: 'Note:',

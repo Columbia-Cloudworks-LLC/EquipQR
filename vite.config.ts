@@ -90,6 +90,7 @@ function resolveManualChunk(id: string): string | undefined {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => ({
   define: {
+    'import.meta.env.VITE_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
     __ANIMATION_DEBUG__: JSON.stringify(animationDebugEnabled(command, process.env.VERCEL_ENV)),
     // Expose version to the client (prefers env var, falls back to package.json)
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || PKG_VERSION),

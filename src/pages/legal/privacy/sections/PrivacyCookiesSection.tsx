@@ -73,7 +73,7 @@ export function PrivacyCookiesSection() {
                   label: <code>equipqr_telemetry_consent_scope</code>,
                   content: (
                     <>
-                      &mdash; Records which optional tools (Google Analytics, Microsoft Clarity) your opt-in
+                      &mdash; Records which optional tools (Google Analytics, Microsoft Clarity, Vercel Speed Insights) your opt-in
                       covered, so we ask again before turning on a tool you have not agreed to.
                     </>
                   ),
@@ -163,6 +163,18 @@ export function PrivacyCookiesSection() {
               first-party cookies <code>_ga</code> and <code>_ga_&lt;ID&gt;</code> (up to two years) to
               tell visits apart; they are removed when you opt out. See Section 4.12 for what is sent to
               Google.
+            </p>
+
+            <h3>Page Performance</h3>
+            <p>
+              If you opt in to usage analytics, Vercel Speed Insights measures loading speed,
+              responsiveness and layout stability on a 25% sample of eligible app pages starting
+              with your next page load. You can turn it off in Settings. We exclude sign-in,
+              invitation and QR links, individual records and URLs with search parameters or fragments.
+            </p>
+            <p>
+              On our separate public Help Center, Speed Insights measures published guides without
+              using your app preferences. Reports omit search parameters and fragments.
             </p>
 
             <h3>Diagnostic Session Replay (Optional)</h3>

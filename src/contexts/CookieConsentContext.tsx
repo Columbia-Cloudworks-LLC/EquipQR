@@ -30,9 +30,9 @@ interface CookieConsentContextValue {
   decision: CookieConsentDecision | null;
   needsConsent: boolean;
   canUsePreferences: boolean;
-  /** Opt-in analytics (Google Analytics 4) and session replay (Microsoft Clarity) decision. */
+  /** Opt-in decision for analytics, performance and session replay. */
   telemetryDecision: TelemetryConsentDecision | null;
-  /** True when a Clarity project id or GA4 measurement id is configured for this build. */
+  /** True when an optional telemetry provider is configured. */
   telemetryAvailable: boolean;
   canUseTelemetry: boolean;
   /** Banner "Accept" / "Accept All": preferences + telemetry (when available). */
