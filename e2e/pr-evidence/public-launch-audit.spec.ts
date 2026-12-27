@@ -5,7 +5,7 @@ test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' }
 
 test('a visitor can try a repair and find the matching work order guide @pr-evidence', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await page.getByRole('button', { name: /^(Reject|Essential Only)$/ }).click();
   await page.evaluate(() => document.fonts.ready);
   const how = page.getByRole('link', { name: 'See how it works', exact: true }).first();
   await evidenceScreenshot(page, '01-home', { target: how });

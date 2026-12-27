@@ -129,6 +129,16 @@ async function check(engine) {
         const submit = await fillFixture(page, action);
         assert(await submit.isDisabled(), action + ' must require a challenge');
         await verify.click();
+        // Resizing across Turnstile's minimum width must replace the challenge
+        // without carrying the previous widget's token into the new layout.
+        await page.setViewportSize({ width: 320, height: 800 });
+        await page.locator('[data-fixture-size="compact"]').waitFor();
+        assert(await submit.isDisabled(), action + ' must clear the replaced challenge');
+        await verify.click();
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.locator('[data-fixture-size="flexible"]').waitFor();
+        assert(await submit.isDisabled(), action + ' must clear the compact challenge');
+        await verify.click();
         await button('Expire ' + action).click();
         assert(await submit.isDisabled(), action + ' must reject an expired token');
         await verify.click();
