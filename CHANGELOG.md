@@ -52,6 +52,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Small screens** — Verification now fits narrow phones on sign-in, recovery and public forms.
 - **Privacy requests** — Save a reference after submitting. Sharing your request with a shop is optional.
 - **Public QR forms** — Choose whether to share your location for each submission. Daily check-ins now tell you when someone else finished first.
 - **Shop guides** — Find tools by task, try a repair on a phone and follow the owner export instructions. Opening the privacy notice keeps your sign-up form intact.

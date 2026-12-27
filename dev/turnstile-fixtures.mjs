@@ -29,6 +29,7 @@ export const fixtureScript = `
     remove: () => {},
     reset: () => { document.documentElement.dataset.challengeReset = 'true'; },
     render: (container, options) => {
+      container.dataset.fixtureSize = options.size;
       const widget = document.createElement('button');
       widget.type = 'button';
       widget.textContent = 'Verify ' + options.action;
