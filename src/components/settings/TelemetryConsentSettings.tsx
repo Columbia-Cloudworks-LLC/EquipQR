@@ -2,11 +2,11 @@ import React from 'react';
 import { toast } from 'sonner';
 import { Activity } from 'lucide-react';
 import { useCookieConsent } from '@/contexts/CookieConsentContext';
-import { getClarityProjectId } from '@/lib/telemetryConsent';
+import { getClarityProjectId, isSpeedInsightsEnabled } from '@/lib/telemetryConsent';
 import { getGaMeasurementId } from '@/lib/googleAnalytics';
 import { SettingsToggleRow } from './SettingsToggleRow';
 
-/** Opt-in / opt-out for Google Analytics 4 and Microsoft Clarity session replay. */
+/** Opt-in / opt-out for optional telemetry providers. */
 export const TelemetryConsentSettings: React.FC = () => {
   const { telemetryAvailable, canUseTelemetry, setTelemetryConsent } = useCookieConsent();
 
@@ -19,6 +19,12 @@ export const TelemetryConsentSettings: React.FC = () => {
   if (getClarityProjectId() !== null) {
     descriptions.push(
       'Shares masked session replays and usage heatmaps (Microsoft Clarity) so we can find and fix interface problems. Text and form fields are masked in your browser.',
+    );
+  }
+
+  if (isSpeedInsightsEnabled()) {
+    descriptions.push(
+      'Vercel Speed Insights measures loading speed, responsiveness and layout stability on a sample of eligible pages starting with your next page load.',
     );
   }
 

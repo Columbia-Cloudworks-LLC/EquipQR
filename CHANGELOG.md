@@ -17,6 +17,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Page speed** — Choose whether to share page performance measurements in Settings. We also measure load times on public Help Center pages.
 - **Finished paperwork** — Enter completed visits from paper or CSV, check charges and stock together, and create unsent QuickBooks invoices. Owners choose which employees and teams can use each action.
 
 - **Private issue reports** — Report a problem from your current screen, review optional evidence, and follow replies in Support.

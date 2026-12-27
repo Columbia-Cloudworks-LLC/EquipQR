@@ -19,5 +19,8 @@
   },
   "overrides": {
     "vite": "6.4.6"
+  },
+  "dependencies": {
+    "@vercel/speed-insights": "2.1.1"
   }
 }

@@ -30,7 +30,9 @@ describe('PrivacyPolicy', () => {
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Privacy Policy');
     expect(screen.getByText(/Last updated:/)).toBeInTheDocument();
-    expect(screen.getByText(/October 14, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/December 27, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/25% sample of eligible app pages/)).toBeInTheDocument();
+    expect(screen.getByText(/On our separate public Help Center/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading').length).toBeGreaterThan(1);
 

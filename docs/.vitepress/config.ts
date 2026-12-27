@@ -231,7 +231,10 @@ export default defineConfig({
     },
   },
   vite: {
-    define: { "import.meta.env.VITE_APP_ORIGIN": JSON.stringify(appOrigin) },
+    define: {
+      "import.meta.env.VITE_APP_ORIGIN": JSON.stringify(appOrigin),
+      "import.meta.env.VITE_DEPLOY_ENV": JSON.stringify(process.env.VERCEL_ENV ?? ""),
+    },
     css: {
       postcss: {
         plugins: [tailwindcssPostcss()],
