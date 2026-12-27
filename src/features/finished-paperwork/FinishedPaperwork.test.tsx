@@ -560,6 +560,25 @@ describe('Paper checks', () => {
 });
 
 describe('Clerk review after import', () => {
+  it('keeps the piece count on a lot, avoids double counting per piece and preserves clerk edits', async () => {
+    const s = fixture();
+    s.paper.lines = [
+      { ...part, usage: 'outside', unit: 'lot', description: 'Vendor lot', includedPieces: '2x mounted tires' },
+    ];
+    open(s);
+    await click('Use included items as description');
+    const description = screen.getByLabelText('Description');
+    expect(description).toHaveValue('2x mounted tires');
+    change('Vendor cost covers', 'each');
+    expect(description).toHaveValue('mounted tires');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(2);
+    change('Vendor cost covers', 'lot');
+    expect(description).toHaveValue('2x mounted tires');
+    expect(screen.getByLabelText('Quantity')).toHaveValue(1);
+    change('Description', 'Custom tire description');
+    change('Vendor cost covers', 'each');
+    expect(description).toHaveValue('Custom tire description');
+  });
   it('requires an explicit visit choice and shows prior stock and billing before committing', async () => {
     const s = fixture();
     const data = desk(s);

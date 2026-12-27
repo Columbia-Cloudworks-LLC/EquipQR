@@ -84,7 +84,9 @@ export function Breakdown({ slip, desk, stockOnly }: SummaryProps) {
                   {l.percentBps != null && ' · ' + l.percentBps / 100 + '% of ' + l.base}
                   {l.kind === 'credit' && ' · ' + l.evidence}
                 </p>
-                {l.includedPieces && <p className="text-xs">Included · {l.includedPieces}</p>}
+                {l.includedPieces && l.includedPieces !== l.description && (
+                  <p className="text-xs">Included · {l.includedPieces}</p>
+                )}
               </div>
               <strong className="tabular-nums">{money(invoice ? lineCents(l) : 0)}</strong>
             </div>

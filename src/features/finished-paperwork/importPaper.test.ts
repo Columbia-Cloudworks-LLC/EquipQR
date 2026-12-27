@@ -133,6 +133,7 @@ describe('reviewable paper suggestions', () => {
       usage: 'outside',
       unit: 'lot',
       quantity: 1,
+      description: '2x Pins, 2x Springs, 2x Bushings',
       costCents: 31840,
       markupBps: 3000,
       priceCents: 41392,
@@ -147,10 +148,19 @@ describe('reviewable paper suggestions', () => {
       'Ready - remember core credit',
     );
     expect(p.lines.filter((l) => l.usage === 'outside')).toHaveLength(1);
-    expect(p.lines.find((l) => l.usage === 'outside')?.priceCents).toBe(51250);
+    expect(p.lines.find((l) => l.usage === 'outside')).toMatchObject({
+      description: 'Front Glass',
+      unit: 'each',
+      priceCents: 51250,
+    });
     expect(p.lines.find((l) => l.description === 'Freight')?.priceCents).toBe(4500);
     expect(p.lines.find((l) => l.kind === 'credit')).toMatchObject({ priceCents: null, needsReview: true });
     expect(p.holds).toEqual(expect.arrayContaining(['Tax exemption', 'Missing PO', 'Core return']));
+  });
+  it('requires a description when the vendor note still contains private pricing', () => {
+    const p = example('Vendor Bill: 2x tires at dealer cost plus 20% markup', '');
+    expect(p.lines[0]).toMatchObject({ unit: 'lot', description: '', needsReview: true });
+    expect(p.lines[0].evidence).toContain('dealer cost');
   });
   it('preserves the original internal ticket link, waiver and ambiguous vendor grouping', () => {
     const p = example(
@@ -160,14 +170,17 @@ describe('reviewable paper suggestions', () => {
     );
     expect(p).toMatchObject({ related: '432', disposition: 'internal' });
     const vendor = example(
-      'Vendor Bill (Vendor #303): 2x tires ($540 cost, 20% markup). Shop stock deduction: 4x Teeth + 4x Pins (Bin G-01, stock now 0 - reorder 12).',
+      'Vendor Bill (Giddings Tire #3310): 2x 12-16.5 12-ply tires mounted ($540 cost, 20% markup). Shop stock deduction: 4x Teeth + 4x Pins (Bin G-01, stock now 0 - reorder 12).',
       '1 hr labor. Waive shop supplies per lead.',
     );
     expect(vendor.lines.find((l) => l.kind === 'supply')?.waived).toBe(true);
     expect(vendor.lines.find((l) => l.usage === 'outside')).toMatchObject({
       priceCents: 64800,
       unit: 'lot',
-      includedPieces: '2x tires',
+      quantity: 1,
+      description: '2x 12-16.5 12-ply tires mounted',
+      includedPieces: '2x 12-16.5 12-ply tires mounted',
+      needsReview: true,
     });
     expect(vendor.lines.find((l) => l.usage === 'restock')?.quantity).toBe(12);
     expect(vendor.holds).toContain('Vendor amount');

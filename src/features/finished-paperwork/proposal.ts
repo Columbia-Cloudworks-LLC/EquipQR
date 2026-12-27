@@ -90,6 +90,13 @@ function fragments(text: string) {
   return pieces.map((s) => s.trim()).filter(Boolean);
 }
 
+// The lot is billed once, so the piece counts belong in its invoice description.
+export function vendorDescription(contents: string, unit: string) {
+  // Unrecognized supplier or pricing notes need a clerk's wording before confirmation.
+  if (/[$%]|\b(?:cost|markup|freight|vendor|supplier|invoice|reorder|stock now)\b/i.test(contents)) return '';
+  return unit === 'lot' ? contents : contents.replace(quantityPrefix, '');
+}
+
 function materials(raw: string): PaperLine[] {
   if (!raw.trim()) return [];
   const lines: PaperLine[] = [];
@@ -104,17 +111,17 @@ function materials(raw: string): PaperLine[] {
     const cost = amount(/(?:cost\s*\$|\$)([\d,]+(?:\.\d{1,2})?)(?=\s|,|\)|$)/i.exec(pieces)?.[1]);
     const markup = amount(/(\d+(?:\.\d+)?)%\s*markup/i.exec(pieces)?.[1]);
     const freight = amount(/\$([\d,.]+)\s*freight\b/i.exec(pieces)?.[1]);
-    const contents = pieces.split(/\s*(?:\(\s*\$|\s+-\s+cost\s+\$)/i)[0].trim();
+    const contents = pieces.split(/(?:\(\s*|\s+[-–—]\s*)(?:cost\s*:?\s*)?\$/i)[0].trim();
     const count = Number(/^(\d+)\s*x/i.exec(contents)?.[1]);
-    const multiple = count > 1 || fragments(contents).length > 1;
+    const unit = count > 1 || fragments(contents).length > 1 ? 'lot' : 'each';
     const calculated = cost != null && markup != null ? cost + Math.round((cost * markup) / 10000) : null;
     lines.push(
       proposal(vendor[1] + ': ' + pieces, {
-        description: multiple ? 'Vendor lot' : contents.replace(quantityPrefix, ''),
+        description: vendorDescription(contents, unit),
         source: vendor[1],
         usage: 'outside',
         quantity: 1,
-        unit: multiple ? 'lot' : 'each',
+        unit,
         includedPieces: contents,
         costCents: cost,
         markupBps: markup,

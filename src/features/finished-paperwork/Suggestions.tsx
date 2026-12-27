@@ -4,7 +4,7 @@ import { lineCents, type Desk, type Paper, type PaperLine } from './contract';
 import { Field, Choice, MoneyField } from './Fields';
 import { proposeFromNotes } from './importPaper';
 import { money, percentageAmount } from './model';
-import { packageCount, shopSuggestion } from './proposal';
+import { packageCount, shopSuggestion, vendorDescription } from './proposal';
 
 interface Props {
   desk: Desk;
@@ -163,7 +163,8 @@ export function LineEvidence({ row, change }: LineProps) {
     );
   if (!row.evidence && !row.includedPieces) return null;
   const count = /^(\d+)\s*x\s/i.exec(row.includedPieces ?? '')?.[1];
-  const multiple = count && Number(count) > 1 && !row.includedPieces?.includes(',');
+  const multiple = count && Number(count) > 1 && packageCount([row]) === 1;
+  const suggested = vendorDescription(row.includedPieces ?? '', row.unit);
   return (
     <div className="space-y-1 rounded-md bg-muted/60 p-3 text-sm">
       <p className="font-medium">{row.needsReview ? 'Compare with paper' : 'Source on paper'}</p>
@@ -185,13 +186,26 @@ export function LineEvidence({ row, change }: LineProps) {
           {row.unit === 'lot' && (
             <p>One vendor amount covers the lot. Confirm this interpretation against the receipt.</p>
           )}
-          {multiple && (
+          {row.usage === 'outside' && row.description === 'Vendor lot' && suggested && (
+            <Button size="sm" variant="outline" onClick={() => change({ description: suggested })}>
+              Use included items as description
+            </Button>
+          )}
+          {multiple && row.usage === 'outside' && (
             <Choice
               title="Vendor cost covers"
               value={row.unit === 'lot' ? 'lot' : 'each'}
-              onChange={(e) =>
-                change({ unit: e.target.value, quantity: e.target.value === 'lot' ? 1 : Number(count) })
-              }
+              onChange={(e) => {
+                const unit = e.target.value;
+                change({
+                  unit,
+                  quantity: unit === 'lot' ? 1 : Number(count),
+                  description:
+                    row.description === suggested
+                      ? vendorDescription(row.includedPieces ?? '', unit)
+                      : row.description,
+                });
+              }}
             >
               <option value="lot">All {count} pieces together</option>
               <option value="each">Each piece separately</option>

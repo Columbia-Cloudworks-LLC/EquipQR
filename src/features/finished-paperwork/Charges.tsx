@@ -400,6 +400,7 @@ function ChargeRow(props: RowProps & { index: number; remove: () => void }) {
       {link && <StockFields {...props} />}
       <Field
         title="Description"
+        hint={bill && row.usage === 'outside' ? 'Customers see this on the invoice. Leave out supplier costs and markup.' : undefined}
         value={row.description}
         onChange={(e) => change({ description: e.target.value })}
       />
