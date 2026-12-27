@@ -83,6 +83,10 @@ vi.mock('@/components/privacy/GoogleAnalyticsTelemetry', () => ({
   GoogleAnalyticsTelemetry: () => null,
 }));
 
+vi.mock('@/components/privacy/SpeedInsightsTelemetry', () => ({
+  SpeedInsightsTelemetry: () => <div data-testid="speed-insights-telemetry" />,
+}));
+
 describe('AppProviders', () => {
   let AppProviders: typeof AppProvidersComponent;
 
@@ -108,6 +112,7 @@ describe('AppProviders', () => {
       expect(screen.getByTestId('session-provider')).toBeInTheDocument();
       expect(screen.getByTestId('toaster')).toBeInTheDocument();
       expect(screen.getByTestId('test-child')).toBeInTheDocument();
+      expect(screen.getByTestId('speed-insights-telemetry')).toBeInTheDocument();
     });
 
     it('uses the lightweight provider chain for QR entry routes', async () => {
@@ -128,6 +133,7 @@ describe('AppProviders', () => {
       expect(screen.getByTestId('session-provider')).toBeInTheDocument();
       expect(screen.getByTestId('test-child')).toBeInTheDocument();
       expect(screen.queryByTestId('user-provider')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('speed-insights-telemetry')).not.toBeInTheDocument();
       expect(screen.getByTestId('toaster')).toBeInTheDocument();
     });
   });
