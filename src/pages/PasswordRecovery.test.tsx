@@ -65,7 +65,7 @@ describe('Password recovery', () => {
   it('offers a logout retry without submitting a changed password again', async () => {
     auth.recoveringPassword = true;
     update.mockResolvedValue({ error: null });
-    auth.signOut.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+    auth.signOut.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
     show();
     for (const label of ['New password', 'Confirm new password']) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: 'sample-recovery!87' } });
@@ -73,6 +73,8 @@ describe('Password recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
     expect(await screen.findByText(/session is still open/)).toBeVisible();
     expect(screen.queryByText('Back to sign in')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry sign out' }));
+    expect(await screen.findByText(/Could not sign out/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Retry sign out' }));
     expect(await screen.findByText('Password updated')).toBeVisible();
     expect(update).toHaveBeenCalledOnce();

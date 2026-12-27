@@ -76,10 +76,7 @@ export function validateQuickFormValues(
   fields: QuickFormField[],
   values: Record<string, unknown>,
 ): { isComplete: boolean; errors: string[] } {
-  const requiredFields = fields
-    .filter((field) => field.required !== false)
-    .map((field) => ({ id: field.id, label: field.label, inputType: field.inputType }));
-  return validateRequiredInputFields(requiredFields, values);
+  return validateRequiredInputFields(fields, values);
 }
 
 export function createQuickFormFieldId(): string {

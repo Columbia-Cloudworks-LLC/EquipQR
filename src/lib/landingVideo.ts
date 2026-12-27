@@ -1,10 +1,4 @@
-import { resolvePublicSupabaseOrigin } from '@/lib/publicSupabaseOrigin';
-
-const LANDING_PAGE_VIDEOS_BUCKET = '/storage/v1/object/public/landing-page-videos';
-
-function landingVideosBucketBaseUrl(): string {
-  return `${resolvePublicSupabaseOrigin()}${LANDING_PAGE_VIDEOS_BUCKET}`;
-}
+const LANDING_PAGE_VIDEOS_BUCKET = 'https://supabase.equipqr.app/storage/v1/object/public/landing-page-videos';
 
 // Demos stay on production storage so a local Force reset does not empty them.
 export function landingVideo(filename: string): string {
@@ -17,5 +11,5 @@ export function landingVideo(filename: string): string {
     throw new Error(`landingVideo(): pr-evidence/ is not a marketing demo (${filename})`);
   }
 
-  return `${landingVideosBucketBaseUrl()}/${normalized}`;
+  return `${LANDING_PAGE_VIDEOS_BUCKET}/${normalized}`;
 }

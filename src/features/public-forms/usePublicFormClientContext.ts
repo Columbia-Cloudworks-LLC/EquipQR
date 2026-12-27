@@ -4,41 +4,83 @@
  */
 
 import { useTurnstileToken } from '@/hooks/useTurnstileToken';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { userLimitsSensitivePi } from '@/features/equipment/services/equipmentQRPermissions';
+import { supabase } from '@/integrations/supabase/client';
 
 export type PublicFormGpsStatus = 'idle' | 'pending' | 'granted' | 'denied';
 
+type Coords = { lat: number; lng: number };
+
 export interface PublicFormGeolocation {
-  coords: { lat: number; lng: number } | null;
+  coords: Coords | null;
   gpsStatus: PublicFormGpsStatus;
+  requestLocation: () => Promise<void>;
+  clearLocation: () => void;
+  locationForSubmit: () => Promise<Coords | null>;
 }
 
-/** Request browser geolocation once when `enabled` becomes true. */
+// Anonymous visitors can opt in per form. A browser permission grant never
+// overrides the signed-in account's privacy setting or a failed profile lookup.
+async function locationParticipant(): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) return null;
+    if (!data.session) return 'anonymous';
+    const id = data.session.user.id;
+    return (await userLimitsSensitivePi(id)) ? null : id;
+  } catch {
+    return null;
+  }
+}
+
 export function usePublicFormGeolocation(enabled: boolean): PublicFormGeolocation {
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [capture, setCapture] = useState<{ coords: Coords; participant: string } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<PublicFormGpsStatus>('idle');
+  const attempt = useRef(0);
+
+  function clearLocation() {
+    attempt.current++;
+    setCapture(null);
+    setGpsStatus('idle');
+  }
 
   useEffect(() => {
+    if (!enabled) clearLocation();
+    return () => { attempt.current++; };
+  }, [enabled]);
+
+  async function requestLocation() {
     if (!enabled) return;
-    if (!navigator.geolocation) {
+    const current = ++attempt.current;
+    setGpsStatus('pending');
+    const participant = await locationParticipant();
+    if (current !== attempt.current) return;
+    if (!participant || !navigator.geolocation) {
       setGpsStatus('denied');
       return;
     }
-    setGpsStatus('pending');
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      ({ coords }) => {
+        if (current !== attempt.current) return;
+        setCapture({ coords: { lat: coords.latitude, lng: coords.longitude }, participant });
         setGpsStatus('granted');
       },
       () => {
-        setCoords(null);
-        setGpsStatus('denied');
+        if (current === attempt.current) setGpsStatus('denied');
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
     );
-  }, [enabled]);
+  }
 
-  return { coords, gpsStatus };
+  async function locationForSubmit() {
+    if (!enabled || !capture) return null;
+    const current = attempt.current;
+    const participant = await locationParticipant();
+    return current === attempt.current && participant === capture.participant ? capture.coords : null;
+  }
+
+  return { coords: capture?.coords ?? null, gpsStatus, requestLocation, clearLocation, locationForSubmit };
 }
 
 export interface PublicFormCaptchaState {

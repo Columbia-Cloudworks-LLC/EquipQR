@@ -6,7 +6,7 @@ export const shopPages = [
     path: '/how-it-works',
     navLabel: 'How It Works',
     title: 'How EquipQR Works for Heavy Equipment Shops',
-    heading: 'Skip the trip back to the office.',
+    heading: 'From QR scan to repair ticket.',
     description: 'From a QR tag on an excavator to a completed work order, see how techs log parts, labor and inspections on a phone, even with poor reception.',
     bodyParagraphs: [
       'Import your equipment list as a CSV, print a label and scan it at the machine.',
@@ -17,7 +17,7 @@ export const shopPages = [
     path: '/pricing',
     navLabel: 'Pricing',
     title: 'Equipment Shop Pricing',
-    heading: 'Add a mechanic without adding a bill.',
+    heading: '$0 a month for the whole shop.',
     description: 'EquipQR costs $0 a month for the self-serve shop plan, with unlimited seats and 5 GB of image storage. No credit card or setup fee.',
     bodyParagraphs: [
       'Start for $0 a month. Invite your whole crew and get 5 GB of image storage.',
@@ -28,10 +28,10 @@ export const shopPages = [
     path: '/security-and-data',
     navLabel: 'Data & Security',
     title: 'Shop Data Ownership, Exports and Security',
-    heading: 'Keep your records when you leave.',
+    heading: 'Protect and export your records.',
     description: 'See how to export your equipment, parts and work orders, how private files are protected and what happens when you cancel.',
     bodyParagraphs: [
-      'Your shop owns its equipment records. Download equipment as CSV and work orders with labor and materials as Excel files.',
+      'Owners can download shop records as a ZIP of CSV files or a single JSON file. Save uploads and scan logs separately.',
       'EquipQR works without access to your accounting system. Organization permissions control record access and signed links expire.',
     ],
   },
@@ -39,7 +39,7 @@ export const shopPages = [
     path: '/field-proof',
     navLabel: 'Field Proof',
     title: 'Field Proof at 3-A Equipment in Giddings, Texas',
-    heading: 'Did every machine get inspected?',
+    heading: 'How 3-A Equipment tracks inspections.',
     description: 'See how 3-A Equipment in Giddings, Texas replaced paper inspection records, meet the US engineer behind EquipQR and read recent fixes.',
     bodyParagraphs: [
       '3-A Equipment uses QR tags to bring up inspection history at the machine and show customers what was checked.',
@@ -50,7 +50,7 @@ export const shopPages = [
     path: '/faq',
     navLabel: 'FAQ',
     title: 'Equipment Shop Questions and Answers',
-    heading: 'What if the crew won’t use it?',
+    heading: 'Questions from the shop floor.',
     description: 'Straight answers about mechanic adoption, building your own tool, prices, QuickBooks, cancellation, private photos and shop data.',
     bodyParagraphs: [
       'Try a single machine first. A tech scans a tag to find its history without searching a binder.',

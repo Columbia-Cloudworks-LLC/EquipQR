@@ -12,6 +12,9 @@ describe('Shop guides', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(page.heading);
     expect(document.querySelector('link[rel=canonical]')).toHaveAttribute('href', 'https://equipqr.app' + page.path);
     expect(document.querySelector('header [aria-current=page]')).toHaveTextContent(page.navLabel);
+    for (const shortcut of document.querySelectorAll<HTMLAnchorElement>('.guide-links a')) {
+      if (shortcut.hash) expect(document.getElementById(shortcut.hash.slice(1))).toBeInTheDocument();
+    }
     for (const link of screen.getAllByRole('link', { name: 'Start Free' })) {
       expect(link).toHaveAttribute('href', '/auth?tab=signup');
     }

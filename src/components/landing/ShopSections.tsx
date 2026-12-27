@@ -52,7 +52,7 @@ export function FieldProof({ full = false }: { full?: boolean }) {
 const dataSteps = [
   { icon: FileSpreadsheet, title: 'Import a fleet spreadsheet', detail: 'Save your Excel fleet sheet as CSV. Map the columns and check for errors before import.' },
   { icon: LockKeyhole, title: 'Control access to records', detail: 'No ERP write access required. We don’t sell your shop records or use them to train AI models.' },
-  { icon: Download, title: 'Download service history', detail: 'Download your fleet as CSV. Export work orders, labor and materials to Excel whenever you need them.' },
+  { icon: Download, title: 'Export shop records', detail: 'Owners can export shop records as JSON or a ZIP of CSV files. Save photos separately.' },
 ];
 
 export function DataSteps() {

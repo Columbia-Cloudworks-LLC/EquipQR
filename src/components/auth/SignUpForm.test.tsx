@@ -619,7 +619,10 @@ describe('SignUpForm', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} />);
 
       await user.tab();
-      expect(screen.getByRole('link', { name: /Privacy Notice at Collection/i })).toHaveFocus();
+      const notice = screen.getByRole('link', { name: /Privacy Notice at Collection/i });
+      expect(notice).toHaveFocus();
+      expect(notice).toHaveAttribute('target', '_blank');
+      expect(notice).toHaveAttribute('rel', 'noopener noreferrer');
 
       await user.tab();
       expect(screen.getByLabelText(/organization name/i)).toHaveFocus();
@@ -756,7 +759,7 @@ describe('SignUpForm', () => {
     it('should show info banner when invitedOrgName is provided', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} invitedOrgName="Acme Corporation" />);
 
-      expect(screen.getByText(/You'll join/i)).toBeInTheDocument();
+      expect(screen.getByText(/sign in and accept the invitation/i)).toBeInTheDocument();
       expect(screen.getByText(/Acme Corporation/i)).toBeInTheDocument();
       expect(screen.getByText(/choose a different name for your own workspace/i)).toBeInTheDocument();
     });
@@ -819,7 +822,7 @@ describe('SignUpForm', () => {
         expect(mockSignUpWithEmail).toHaveBeenCalledWith({
           email: 'john@example.com',
           password: 'SecurePass1!',
-          emailRedirectTo: expect.any(String),
+          emailRedirectTo: `${window.location.origin}/auth?next=%2Finvitation%2Fpending`,
           data: {
             name: 'John Doe',
             organization_name: 'My Company',
@@ -840,13 +843,13 @@ describe('SignUpForm', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} invitedOrgName="Acme Corporation" />);
 
       const orgInput = screen.getByLabelText(/organization name/i);
-      expect(orgInput).toHaveAttribute('placeholder', 'Enter your organization name (not Acme Corporation)');
+      expect(orgInput).toHaveAttribute('placeholder', 'Your own workspace name');
     });
 
     it('should not show banner when no invitation', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} />);
 
-      expect(screen.queryByText(/You'll join/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sign in and accept the invitation/i)).not.toBeInTheDocument();
     });
   });
 });

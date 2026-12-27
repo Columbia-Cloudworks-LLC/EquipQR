@@ -84,7 +84,7 @@ export function Releases(): JSX.Element {
                 <div>
                   <p className="text-sm font-medium text-foreground">Filter visible releases</p>
                   <p className="text-xs text-muted-foreground">
-                    Chips apply to the releases currently shown on the page.
+                    Select All to include removals and deprecations.
                   </p>
                 </div>
                 <ToggleGroup

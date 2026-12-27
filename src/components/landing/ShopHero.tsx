@@ -1,4 +1,4 @@
-import { CirclePlay, Download, Mail, MonitorSmartphone, ScanLine, WifiOff } from 'lucide-react';
+import { ArrowDown, Download, Mail, MonitorSmartphone, ScanLine, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { landingImage, sampleTag, scanPhoto } from '@/lib/landingImage';
@@ -59,7 +59,7 @@ export default function ShopHero() {
             <div className="shop-actions">
               <StartFree />
               <Link className="shop-button shop-outline" to="#how-it-works">
-                <CirclePlay size={20} aria-hidden /> See how it works
+                <ArrowDown size={20} aria-hidden /> See how it works
               </Link>
             </div>
             <p className="shop-terms">$0 per month. No credit card required.</p>

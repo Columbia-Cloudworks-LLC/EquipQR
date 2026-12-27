@@ -161,6 +161,9 @@ export function validateOperatorChecklistAnswers(
 
   for (const answer of answers) {
     const item = items.find((i) => i.id === answer.item_id);
+    if (item && answer.notes != null && (typeof answer.notes !== 'string' || answer.notes.length > 2000)) {
+      errors.push(`Notes for "${item.title}" must be 2000 characters or fewer.`);
+    }
     if (!item) {
       errors.push(`Unknown checklist item: ${answer.item_id}`);
     }
@@ -178,10 +181,10 @@ export function validateOperatorInputFields(
   fields: OperatorChecklistDataField[],
   values: Record<string, unknown>,
 ): OperatorFieldValidationResult {
-  const requiredFields = fields
-    .filter((f) => f.source === 'operator_input' && f.required === true)
-    .map((f) => ({ id: f.id, label: f.label, inputType: f.inputType ?? 'text' }));
-  return validateRequiredInputFields(requiredFields, values);
+  const inputs = fields
+    .filter((f) => f.source === 'operator_input')
+    .map((f) => ({ id: f.id, label: f.label, inputType: f.inputType ?? 'text', required: f.required === true }));
+  return validateRequiredInputFields(inputs, values);
 }
 
 export function formatCapturedFieldValue(value: unknown): string {

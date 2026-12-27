@@ -28,8 +28,11 @@ test.describe('privacy request intake @full', () => {
 
     await page.getByRole('button', { name: /submit request/i }).click();
 
-    await expect(
-      page.getByText(/privacy request has been submitted|thank you|we will respond/i).first(),
-    ).toBeVisible({ timeout: 60_000 });
+    const confirmation = page.getByRole('status').filter({ hasText: /we received your request/i });
+    await expect(confirmation).toBeFocused({ timeout: 60_000 });
+    await expect(confirmation).toBeInViewport();
+    await expect(confirmation).toContainText('reviews requests manually');
+    await page.getByRole('button', { name: /submit another request/i }).click();
+    await expect(page.getByLabel(/full name/i)).toBeFocused();
   });
 });

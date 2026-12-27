@@ -5,7 +5,7 @@ export const questions = [
   },
   {
     question: 'What does it cost to add more machines or people?',
-    answer: 'The self-serve plan is $0 a month with unlimited seats. For paid subscriptions, our terms require 30 days’ notice of price changes, effective at the next renewal. You can download your equipment CSV and work order spreadsheets and cancel before then without an exit fee.',
+    answer: 'The self-serve plan is $0 a month with unlimited seats. For paid subscriptions, our terms require 30 days’ notice of price changes, effective at the next renewal. An owner can export your shop records before cancellation. There is no exit fee.',
   },
   {
     question: 'Do I have to connect this to QuickBooks or my existing business software?',
@@ -13,7 +13,7 @@ export const questions = [
   },
   {
     question: 'What happens to my data if I cancel or if something happens to your company?',
-    answer: 'You own your records. Export equipment as CSV and work orders, labor and parts as Excel files while you have access. Keep copies of photos and audit logs separately. Our terms normally allow 30 days after termination to export. Regular downloads give you a copy even if the service becomes unavailable.',
+    answer: 'You own your records. Use the owner export in Data & privacy to download a ZIP of CSV files or a JSON file while you have access. Save uploads and logs separately. Our terms normally allow 30 days after termination to export. Regular downloads give you a copy even if the service becomes unavailable.',
   },
   {
     question: 'Do you train AI on my shop’s work orders or sell fleet data to manufacturers or dealers?',

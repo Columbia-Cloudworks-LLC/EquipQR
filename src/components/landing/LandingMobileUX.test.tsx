@@ -69,6 +69,13 @@ describe('Public shop walkthrough', () => {
     expect(footer.getByRole('button', { name: 'Product' })).toBeInTheDocument();
   });
 
+  it('links each public feature once from the task groups', () => {
+    renderHome();
+    const links = within(screen.getByRole('navigation', { name: 'Feature guides' })).getAllByRole('link');
+    expect(new Set(links.map(link => link.getAttribute('href'))).size).toBe(11);
+    expect(links).toHaveLength(11);
+  });
+
   it('offers the feature directory, five guides and account access in the mobile menu', async () => {
     const user = renderHome();
     await user.click(screen.getByRole('button', { name: 'Open navigation menu' }));

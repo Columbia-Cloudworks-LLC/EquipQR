@@ -85,6 +85,42 @@ describe('ProtectedRoute', () => {
     expect(screen.queryByText('Protected Content')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['/dashboard/organization?from=help#data', '/dashboard/organization?from=help#data'],
+    ['/dashboard/settings#security', '/dashboard/settings#security'],
+    ['/dashboard/organization#access_token=example', '/dashboard/organization'],
+    ['/dashboard#unknown', '/dashboard'],
+  ])('retains only known settings anchors on %s', (url, expected) => {
+    mockUseAuth.mockReturnValue({ user: null, isLoading: false });
+    sessionStorage.removeItem('pendingRedirect');
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <ProtectedRoute><div>Protected</div></ProtectedRoute>
+      </MemoryRouter>,
+    );
+    expect(sessionStorage.getItem('pendingRedirect')).toBe(expected);
+    sessionStorage.removeItem('pendingRedirect');
+  });
+
+  it.each([
+    ['/dashboard/organization?from=help#data', '/auth?next=%2Fdashboard%2Forganization%3Ffrom%3Dhelp%23data'],
+    ['/dashboard/settings?code=example', '/auth'],
+    ['/invitation/private', '/auth'],
+  ])('keeps ordinary dashboard destinations only if storage is blocked on %s', (url, target) => {
+    mockUseAuth.mockReturnValue({ user: null, isLoading: false });
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    try {
+      render(
+        <MemoryRouter initialEntries={[url]}>
+          <ProtectedRoute><div>Protected</div></ProtectedRoute>
+        </MemoryRouter>,
+      );
+      expect(mockNavigate).toHaveBeenCalledWith(target, true);
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
   it('should render children when user is authenticated', () => {
     const mockUser = {
       id: 'user-1',

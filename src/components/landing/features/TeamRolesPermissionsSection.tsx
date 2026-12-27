@@ -4,17 +4,17 @@ const ORG_ROLES = [
   {
     title: 'Owner',
     description:
-      'Full account control. Manages billing, integrations, and all organization settings. Can promote or remove any member.',
+      'Manages organization settings and integrations. Can grant QuickBooks access to an admin.',
   },
   {
     title: 'Admin',
     description:
-      'Manages members, teams, and equipment organization-wide. Cannot change billing or owner-level settings.',
+      'Manages members, teams and equipment across the shop. Needs an owner’s permission to manage QuickBooks.',
   },
   {
     title: 'Member',
     description:
-      'Works within the teams they belong to. Sees only the equipment and work orders assigned to their teams.',
+      'Works within the teams they belong to. Can see work orders they created, those assigned to them and those on their teams.',
   },
 ] as const;
 
@@ -22,7 +22,7 @@ const TEAM_ROLES = [
   {
     title: 'Manager',
     description:
-      'Manages team members, equipment assignments, and QuickBooks customer mappings. Can create and close work orders.',
+      'Manages the crew and its equipment. Can assign and close work orders. QuickBooks customer mapping requires separate organization access.',
   },
   {
     title: 'Technician',
@@ -67,7 +67,7 @@ const RoleList = ({
 export const TeamRolesPermissionsSection = () => (
   <FeatureSection
     title="Roles & Permissions"
-      description="Organization roles apply across the shop. Team roles set access for each crew."
+    description="Organization roles apply across the shop. Team roles set access for each crew."
   >
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
       <RoleList

@@ -64,7 +64,7 @@ export async function requireQuickFormToken(
 
   if (error) {
     console.error("[QUICK-FORM] form lookup failed:", error.message);
-    return { ok: false, error: "Form is not available", status: 404 };
+    return { ok: false, error: "Form is not available", status: 503 };
   }
 
   const form = data as ResolvedQuickForm | null;

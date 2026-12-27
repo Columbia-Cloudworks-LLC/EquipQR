@@ -197,9 +197,24 @@ describe('SignInForm', () => {
     expect(mockSetIsLoading).toHaveBeenCalledWith(false);
   });
 
+  it('keeps the selected sign-in method visible while waiting for a response', () => {
+    const { rerender } = render(<SignInForm {...defaultProps} isLoading />);
+    expect(screen.getByRole('button', { name: /login with email/i })).toBeDisabled();
+    rerender(<SignInForm {...defaultProps} />);
+    fillFormFast();
+    rerender(<SignInForm {...defaultProps} isLoading />);
+    const back = screen.getByRole('button', { name: /back to google login/i });
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(screen.getByLabelText('Email')).toHaveValue('test@example.com');
+    rerender(<SignInForm {...defaultProps} />);
+    expect(back).toBeEnabled();
+  });
+
   it('should disable submit button when loading', () => {
-    render(<SignInForm {...defaultProps} isLoading={true} />);
+    const { rerender } = render(<SignInForm {...defaultProps} />);
     revealEmailSignIn();
+    rerender(<SignInForm {...defaultProps} isLoading />);
 
     // When loading, the button's accessible name includes the loading spinner's aria-label
     // So it becomes "Loading Sign In" instead of just "Sign In"
@@ -208,8 +223,9 @@ describe('SignInForm', () => {
   });
 
   it('should show loading spinner when loading', () => {
-    render(<SignInForm {...defaultProps} isLoading={true} />);
+    const { rerender } = render(<SignInForm {...defaultProps} />);
     revealEmailSignIn();
+    rerender(<SignInForm {...defaultProps} isLoading />);
 
     const spinner = screen.getByRole('status', { hidden: true });
     expect(spinner).toBeInTheDocument();

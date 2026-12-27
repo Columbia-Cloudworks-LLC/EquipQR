@@ -52,6 +52,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Privacy requests** — Save a reference after submitting. Sharing your request with a shop is optional.
+- **Public QR forms** — Choose whether to share your location for each submission. Daily check-ins now tell you when someone else finished first.
+- **Shop guides** — Find tools by task, try a repair on a phone and follow the owner export instructions. Opening the privacy notice keeps your sign-up form intact.
+
 - **Account verification** — Agreement retries stay with the original signup account. Google signup checks that sign-out completed. Two-factor sign-in now distinguishes incorrect codes from connection issues.
 - **Privacy notice** — The cookie notice lists all five campaign tags used for analytics after opt-in.
 - **Account access** — Request a password reset from email sign-in. Google signup now asks for the same agreement as email signup.

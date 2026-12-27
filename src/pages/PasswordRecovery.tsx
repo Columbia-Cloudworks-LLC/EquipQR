@@ -21,6 +21,7 @@ export default function PasswordRecovery() {
 
   async function cancelRecovery() {
     setBusy(true);
+    setError('');
     try {
       await signOut(result === 'signout' ? undefined : { scope: 'local' });
       if (result === 'signout') {
@@ -102,7 +103,8 @@ export default function PasswordRecovery() {
           {isLoading ? <p role="status">Checking your link…</p> : result === 'signout' ? (
             <div className="space-y-3">
               <p role="alert">Your password changed, but this session is still open. Check your connection and sign out.</p>
-              <Button disabled={busy} onClick={cancelRecovery}>Retry sign out</Button>
+              <Button disabled={busy} onClick={cancelRecovery}>{busy ? 'Signing out…' : 'Retry sign out'}</Button>
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             </div>
           ) : result ? (
             <p role="status">{result === 'updated' ? 'Sign in with your new password.'

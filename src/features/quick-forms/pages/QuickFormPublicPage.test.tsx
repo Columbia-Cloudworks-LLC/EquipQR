@@ -47,6 +47,7 @@ describe('QuickFormPublicPage captcha wiring', () => {
     mockSubmitQuickForm.mockReset();
     vi.stubEnv('VITE_TURNSTILE_SITEKEY', '1x00000000000000000000AA');
     mockLoadQuickForm.mockResolvedValue({
+      revision: 'shown',
       form: {
         id: 'form-1',
         name: 'RT-03 Throttle Guard',
@@ -80,7 +81,7 @@ describe('QuickFormPublicPage captcha wiring', () => {
     await user.click(submit);
     await waitFor(() => {
       expect(mockSubmitQuickForm).toHaveBeenCalledWith(
-        expect.objectContaining({ captchaToken: 'mock-captcha-token' }),
+        expect.objectContaining({ revision: 'shown', captchaToken: 'mock-captcha-token' }),
       );
     });
     expect(screen.getByText(/submission received/i)).toBeInTheDocument();

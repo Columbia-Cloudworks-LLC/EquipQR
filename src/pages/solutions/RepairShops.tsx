@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { ShopLayout } from '@/components/landing/ShopLayout';
 import { FieldProof, StartFree } from '@/components/landing/ShopSections';
@@ -15,8 +16,11 @@ export default function RepairShops() {
         <div className="shop-wrap">
           <div className="shop-eyebrow">Repair shops</div>
           <h1 data-route-heading="true" tabIndex={-1}>Find the last repair before you open the hood.</h1>
-          <p>A loader hits the lot. Scan the sticker to see its last service, open issues and photos on your phone.</p>
-          <div className="shop-actions"><StartFree /></div>
+          <p>Scan the tag at drop-off to see the last service, open issues and photos on your phone.</p>
+          <div className="shop-actions">
+            <StartFree />
+            <Link className="shop-link" to="/how-it-works#how-it-works">Try a sample repair</Link>
+          </div>
         </div>
       </section>
       <section className="shop-block">

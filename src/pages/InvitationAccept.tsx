@@ -39,13 +39,78 @@ const acceptResponse = z.object({
 
 const InvitationAccept = () => {
   const { token } = useParams<{ token: string }>();
+  const { user } = useAuth();
+  const identityKey = `${user?.id ?? 'guest'}:${token}`;
   return (
     <>
       <PageSEO title="Organization invitation" noindex />
-      <Invitation key={token} token={token} />
+      {token === 'pending'
+        ? <PendingInvitation key={identityKey} />
+        : <Invitation key={identityKey} token={token} />}
     </>
   );
 };
+
+// The callback carries no invitation details. Metadata only narrows the lookup.
+// RLS, the signed-in email and the usual token RPC still govern access.
+function PendingInvitation() {
+  const { user, isLoading } = useAuth();
+  const email = user?.email?.trim().toLowerCase();
+  const organizationId = z.string().uuid().safeParse(user?.user_metadata?.invited_organization_id).data;
+  const [token, setToken] = useState<string | null>(null);
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (isLoading) return;
+    let cancelled = false;
+    async function resume() {
+      if (!email || !organizationId) return null;
+      const { data, error } = await supabase.from('organization_invitations')
+        .select('invitation_token')
+        .eq('organization_id', organizationId)
+        .eq('email', email)
+        .eq('status', 'pending')
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle();
+      if (error) throw error;
+      return data?.invitation_token ?? null;
+    }
+    void resume().then(
+      found => { if (!cancelled) setToken(found ?? ''); },
+      () => { if (!cancelled) setLookupFailed(true); },
+    );
+    return () => { cancelled = true; };
+  }, [email, organizationId, isLoading, attempt]);
+
+  if (lookupFailed) {
+    return (
+      <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center px-5">
+        <div className="max-w-md space-y-4">
+          <h1 className="text-2xl font-semibold">Couldn’t check your invitation</h1>
+          <p role="alert">Check your connection and try again. Your invitation may still be available.</p>
+          <Button onClick={() => { setLookupFailed(false); setAttempt(value => value + 1); }}>Try again</Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (isLoading || token === null) {
+    return <main id="main-content" className="grid min-h-screen place-items-center"><p role="status">Finding your invitation…</p></main>;
+  }
+  if (!token) {
+    return (
+      <main id="main-content" tabIndex={-1} className="grid min-h-screen place-items-center px-5">
+        <div className="max-w-md space-y-4">
+          <h1 className="text-2xl font-semibold">Reopen your invitation</h1>
+          <p>We could not find a pending invitation for this account. Open the original link and sign in with the invited email address.</p>
+          <Button asChild><a href={user ? '/dashboard' : '/auth'}>{user ? 'Go to dashboard' : 'Sign in'}</a></Button>
+        </div>
+      </main>
+    );
+  }
+  return <Invitation key={token} token={token} />;
+}
 
 function Invitation({ token }: { token: string | undefined }) {
   const navigate = useNavigate();
@@ -152,6 +217,23 @@ function Invitation({ token }: { token: string | undefined }) {
       const result = acceptResponse.parse(data);
       
       if (!result?.success) {
+        if (result?.error === 'User is already a member of this organization') {
+          // An inactive directory membership also occupies this unique key.
+          // An invitation cannot override suspension or restore old privileges.
+          const { data: member } = await supabase.from('organization_members')
+            .select('status, access_source')
+            .eq('organization_id', invitation.organization_id)
+            .eq('user_id', user.id)
+            .maybeSingle();
+          if (member?.status === 'active') {
+            setError('You already belong to this shop. Open your dashboard and select it from your organizations.');
+          } else if (member?.access_source === 'google_workspace') {
+            setError('Your Google Workspace membership is inactive. Ask the shop admin to confirm your directory access and import your account again.');
+          } else {
+            setError('This invitation could not activate your membership. Ask the shop admin to review your access.');
+          }
+          return;
+        }
         toast.error(result?.error || 'Failed to accept invitation');
         return;
       }
@@ -215,7 +297,7 @@ function Invitation({ token }: { token: string | undefined }) {
   if (loading || sessionLoading) {
     return (
       <div role="main" id="main-content" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4 [overflow-wrap:anywhere]">
-        <Card className="w-full max-w-md">
+        <Card className="w-full max-w-md rounded-lg border-t-4 border-t-primary">
           <CardContent className="p-6">
             <div className="flex items-center justify-center">
               <Clock className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -230,7 +312,7 @@ function Invitation({ token }: { token: string | undefined }) {
   if (error || !isActiveInvitation(invitation)) {
     return (
       <div role="main" id="main-content" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4 [overflow-wrap:anywhere]">
-        <Card className="w-full max-w-md">
+        <Card className="w-full max-w-md rounded-lg border-t-4 border-t-primary">
           <CardHeader className="text-center">
             <XCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
             <CardTitle as="h1">Can’t open invitation</CardTitle>
