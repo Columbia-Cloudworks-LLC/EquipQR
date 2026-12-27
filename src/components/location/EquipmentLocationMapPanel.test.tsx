@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
+import { act, render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { EquipmentLocationMapPanel } from '@/components/location/EquipmentLocationMapPanel';
 import type { useLatestScanCoordinateFromHistory } from '@/features/equipment/hooks/useEquipmentLocationHistory';
 
@@ -61,14 +62,23 @@ vi.mock('@/hooks/useThemeVersion', () => ({
   useThemeVersion: vi.fn(() => 0),
 }));
 
+const marker = { place: vi.fn(), remove: vi.fn() };
+
 vi.mock('@vis.gl/react-google-maps', () => ({
-  APIProvider: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid="api-provider">{children}</div>
+  APIProvider: ({ children, onError }: { children?: React.ReactNode; onError?: () => void }) => (
+    <div data-testid="api-provider">
+      <button type="button" onClick={onError}>Simulate script error</button>
+      {children}
+    </div>
   ),
   Map: ({ children }: { children?: React.ReactNode }) => (
     <div data-testid="google-map">{children}</div>
   ),
-  AdvancedMarker: () => <div data-testid="advanced-marker" />,
+  AdvancedMarker: function MockAdvancedMarker() {
+    React.useEffect(() => () => { marker.remove(); }, []);
+    React.useEffect(() => { marker.place(); }, []);
+    return <div data-testid="advanced-marker" />;
+  },
 }));
 
 vi.mock('@/components/ui/GooglePlacesAutocomplete', () => ({
@@ -163,6 +173,80 @@ describe('EquipmentLocationMapPanel', () => {
       '@/features/equipment/hooks/useEquipmentLocationHistory'
     );
     vi.mocked(useLatestScanCoordinateFromHistory).mockReturnValue(mockLatestScanResult(undefined));
+  });
+
+  function renderWorkOrderMap() {
+    return render(
+      <ErrorBoundary>
+        <EquipmentLocationMapPanel
+          equipment={{ id: 'eq-1', use_team_location: true }}
+          assignedTeam={team}
+          organizationId="org-1"
+        />
+      </ErrorBoundary>,
+    );
+  }
+
+  function expectDirectionsWithoutMap() {
+    expect(screen.getByText('Map unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('google-map')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Open in Google Maps')).toHaveAttribute(
+      'href', expect.stringContaining('google.com/maps/dir/'),
+    );
+    expect(screen.getByRole('combobox', { name: 'Location source' })).toBeEnabled();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+  }
+
+  it('keeps directions on a late auth failure and restores the prior Maps handler', () => {
+    const prior = vi.fn();
+    vi.stubGlobal('gm_authFailure', prior);
+    try {
+      const { unmount } = renderWorkOrderMap();
+      expect(screen.getByTestId('google-map')).toBeInTheDocument();
+      act(() => window.gm_authFailure?.());
+      expect(prior).toHaveBeenCalledOnce();
+      expectDirectionsWithoutMap();
+      unmount();
+      expect(window.gm_authFailure).toBe(prior);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('handles a Maps script failure without replacing a later auth handler', () => {
+    const later = vi.fn();
+    vi.stubGlobal('gm_authFailure', undefined);
+    try {
+      const { unmount } = renderWorkOrderMap();
+      fireEvent.click(screen.getByRole('button', { name: 'Simulate script error' }));
+      expectDirectionsWithoutMap();
+      window.gm_authFailure = later;
+      unmount();
+      expect(window.gm_authFailure).toBe(later);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('contains failures in both marker positioning and cleanup and can retry just the map', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    marker.place.mockImplementationOnce(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'get')");
+    });
+    marker.remove.mockImplementationOnce(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'getRootNode')");
+    });
+    try {
+      renderWorkOrderMap();
+      expect(marker.remove).toHaveBeenCalled();
+      expectDirectionsWithoutMap();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(screen.getByTestId('google-map')).toBeInTheDocument();
+    } finally {
+      marker.place.mockReset();
+      marker.remove.mockReset();
+      errors.mockRestore();
+    }
   });
 
   it('renders a visible map and location source header selector when assigned coords exist', () => {
