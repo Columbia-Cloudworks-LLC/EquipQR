@@ -1,73 +1,27 @@
-/**
- * DSR export artifact request and retry actions.
- */
-
-import { createErrorResponse } from "../_shared/supabase-clients.ts";
+import { createErrorResponse, createJsonResponse } from "../_shared/supabase-clients.ts";
 import type { DsrRequestRow } from "./dsr-action-types.ts";
 import type { AdminClient } from "./dsr-db-helpers.ts";
-import { logEvent, updateWithConcurrency } from "./dsr-db-helpers.ts";
+import { fetchRequest, logEvent, updateWithConcurrency } from "./dsr-db-helpers.ts";
 
-const EXPORT_RETRY_LIMIT = 3;
-
-export async function handleRequestExport(
-  admin: AdminClient,
-  dsr: DsrRequestRow,
-  dsrRequestId: string,
-  organizationId: string,
-  expectedUpdatedAt: string,
-  userId: string,
-  userEmail: string | null | undefined,
-  details?: Record<string, unknown>,
-): Promise<Response | null> {
-  const previous = (dsr.export_artifacts ?? {}) as Record<string, unknown>;
-  const previousVersion = typeof previous.version === "number" ? previous.version : 0;
-  const version = previousVersion + 1;
-  const nowIso = new Date().toISOString();
-  const simulateFailure = Boolean(details?.simulateFailure);
-  const keepPending = Boolean(details?.keepPending);
-  const retryCount = typeof previous.retry_count === "number" ? previous.retry_count : 0;
-
-  const metadata: Record<string, unknown> = {
-    version,
-    requested_by: userId,
-    requested_at: nowIso,
-    generated_at: keepPending || simulateFailure ? null : nowIso,
-    checksum_sha256: keepPending || simulateFailure ? null : crypto.randomUUID().replaceAll("-", ""),
-    status: keepPending ? "pending" : (simulateFailure ? "failed" : "ready"),
-    retry_count: simulateFailure ? retryCount + 1 : retryCount,
-    last_error: simulateFailure ? "Export generation failed" : null,
-  };
-
-  const result = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {
-    export_artifacts: metadata,
-  });
-  if (result.conflict) return createErrorResponse("Conflict", 409);
-  if (!result.ok) return createErrorResponse("Failed to request export", 500);
-
-  await logEvent(
-    admin,
-    dsrRequestId,
-    "export_requested",
-    userId,
-    userEmail,
-    `Export requested (v${version})`,
-    { version },
-  );
-
-  await logEvent(
-    admin,
-    dsrRequestId,
-    simulateFailure ? "export_failed" : (keepPending ? "export_requested" : "export_ready"),
-    userId,
-    userEmail,
-    simulateFailure ? `Export failed (v${version})` : `Export ${keepPending ? "pending" : "ready"} (v${version})`,
-    { version },
-  );
-
-  return null;
+export async function buildEvidence(dsr: DsrRequestRow, events: unknown[], generatedAt: string) {
+  // Allowlist case fields. Exclude private intake text and earlier export metadata.
+  const content = JSON.stringify({
+    generated_at: generatedAt,
+    request: {
+      id: dsr.id, organization_id: dsr.organization_id, status: dsr.status,
+      request_type: dsr.request_type, received_at: dsr.received_at,
+      due_at: dsr.extended_due_at ?? dsr.due_at, updated_at: dsr.updated_at,
+      verification_method: dsr.verification_method,
+      required_checklist_steps: dsr.required_checklist_steps, checklist_progress: dsr.checklist_progress,
+    },
+    events,
+  }, null, 2);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return { content, checksum };
 }
 
-export async function handleRetryExport(
+export async function handleEvidenceExport(
   admin: AdminClient,
   dsr: DsrRequestRow,
   dsrRequestId: string,
@@ -75,40 +29,53 @@ export async function handleRetryExport(
   expectedUpdatedAt: string,
   userId: string,
   userEmail: string | null | undefined,
-): Promise<Response | null> {
-  const current = (dsr.export_artifacts ?? {}) as Record<string, unknown>;
-  const retryCount = typeof current.retry_count === "number" ? current.retry_count : 0;
-  if (retryCount >= EXPORT_RETRY_LIMIT) {
-    return createErrorResponse("Export retry limit reached", 400);
+  retry: boolean,
+): Promise<Response> {
+  const previous = dsr.export_artifacts ?? {};
+  const attempts = retry ? Number(previous.retry_count ?? 0) + 1 : 0;
+  if (retry && (previous.status !== "failed" || attempts > 3)) {
+    return createErrorResponse("Start a new evidence export", 400);
   }
-
-  const version = typeof current.version === "number" ? current.version : 1;
-  const nowIso = new Date().toISOString();
-  const metadata: Record<string, unknown> = {
-    ...current,
-    version,
-    status: "ready",
-    generated_at: nowIso,
-    checksum_sha256: crypto.randomUUID().replaceAll("-", ""),
-    retry_count: retryCount + 1,
-    last_error: null,
+  const version = Number(previous.version ?? 0) + (retry ? 0 : 1);
+  const now = new Date().toISOString();
+  let artifact: Awaited<ReturnType<typeof buildEvidence>> | undefined;
+  try {
+    // fetchRequest has already checked that this case belongs to the authorized organization.
+    const events: unknown[] = [];
+    for (;;) {
+      const { data, error } = await admin.from("dsr_request_events")
+        .select("id, created_at, event_type, actor_id, summary")
+        .eq("dsr_request_id", dsrRequestId)
+        .order("created_at").order("id").range(events.length, events.length + 499);
+      if (error) throw error;
+      if (!data?.length) break;
+      events.push(...data);
+      if (data.length < 500) break;
+    }
+    artifact = await buildEvidence(dsr, events, now);
+  } catch {
+    // Retain a retryable failure without writing the request or provider errors into logs.
+    artifact = undefined;
+  }
+  const metadata = {
+    version, requested_by: userId, requested_at: now, retry_count: attempts,
+    generated_at: artifact ? now : null, checksum_sha256: artifact?.checksum ?? null,
+    status: artifact ? "ready" : "failed", last_error: artifact ? null : "Could not prepare evidence",
   };
-
   const result = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {
     export_artifacts: metadata,
   });
   if (result.conflict) return createErrorResponse("Conflict", 409);
-  if (!result.ok) return createErrorResponse("Failed to retry export", 500);
+  if (!result.ok) return createErrorResponse("Could not save export status", 500);
 
-  await logEvent(
-    admin,
-    dsrRequestId,
-    "export_ready",
-    userId,
-    userEmail,
-    `Export ready after retry (v${version})`,
-    { version, retry_count: retryCount + 1 },
-  );
-
-  return null;
+  await logEvent(admin, dsrRequestId, "export_requested", userId, userEmail,
+    `Evidence requested (v${version})`, { version });
+  await logEvent(admin, dsrRequestId, artifact ? "export_ready" : "export_failed", userId, userEmail,
+    `Evidence ${artifact ? "generated" : "failed"} (v${version})`, { version, checksum_sha256: metadata.checksum_sha256 });
+  if (!artifact) return createErrorResponse("Could not prepare evidence. Retry the export.", 500);
+  const response = createJsonResponse({
+    success: true, request: await fetchRequest(admin, dsrRequestId, organizationId), artifact,
+  });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }

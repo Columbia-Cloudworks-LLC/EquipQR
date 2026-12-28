@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
 import { handleKeyboardActivation } from '@/components/a11y/keyboard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -34,7 +35,7 @@ const Notifications: React.FC = () => {
   const [filterRead, setFilterRead] = useState<string>('all');
 
   // Set up real-time notifications
-  const { data: notificationRows = [], isLoading } = useRealTimeNotifications(organizationId || '');
+  const { data: notificationRows = [], isLoading, isError, refetch } = useRealTimeNotifications(organizationId || '');
   const notifications: Notification[] = notificationRows.map((row) => ({
     ...row,
     data: toNotificationData(row.data),
@@ -84,6 +85,13 @@ const Notifications: React.FC = () => {
     }
   };
 
+  if (isError) {
+    return <div className="space-y-4">
+      <h1 className="text-2xl font-semibold">Notifications</h1>
+      <LoadError label="notifications" retry={refetch} />
+    </div>;
+  }
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -104,9 +112,9 @@ const Notifications: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
+          <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2 sm:text-3xl">
             <Bell className="h-8 w-8" />
             Notifications
             {unreadCount > 0 && (
@@ -114,12 +122,12 @@ const Notifications: React.FC = () => {
             )}
           </h1>
           <p className="text-muted-foreground mt-2">
-            Your notification history • Notifications are kept for 30 days
+            Showing up to 100 recent notifications for this organization and 50 account-wide notifications.
           </p>
         </div>
         
         {unreadCount > 0 && (
-          <Button onClick={handleMarkAllAsRead} variant="outline">
+          <Button disabled={markAllAsReadMutation.isPending} onClick={handleMarkAllAsRead} variant="outline">
             <Check className="h-4 w-4 mr-2" />
             Mark All Read
           </Button>
@@ -145,7 +153,7 @@ const Notifications: React.FC = () => {
       {/* Notifications List */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
+          <CardTitle className="text-lg flex flex-wrap items-center gap-2">
             <Calendar className="h-5 w-5" />
             Notification History
             <Badge variant="secondary">{filteredNotifications.length} notifications</Badge>
@@ -195,8 +203,8 @@ const Notifications: React.FC = () => {
                     </div>
                     
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-3 mb-2">
-                        <div className="flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                        <div className="min-w-0 flex-auto wrap-anywhere">
                           <h3 className="font-medium text-sm sm:text-base flex items-center gap-2">
                             {notification.title}
                             {!notification.read && (
@@ -218,7 +226,7 @@ const Notifications: React.FC = () => {
                         </div>
                       </div>
                       
-                      <p className="text-sm text-muted-foreground mb-2">
+                      <p className="text-sm text-muted-foreground mb-2 wrap-anywhere">
                         {notification.message}
                       </p>
                       

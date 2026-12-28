@@ -277,7 +277,7 @@ export const useMarkAllNotificationsAsRead = () => {
         .from('notifications')
         .update({ read: true })
         .eq('user_id', claims.sub)
-        .eq('organization_id', organizationId)
+        .or(`organization_id.eq.${organizationId},is_global.eq.true`)
         .eq('read', false);
 
       if (error) throw error;

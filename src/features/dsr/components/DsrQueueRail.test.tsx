@@ -6,7 +6,7 @@ describe('DsrQueueRail', () => {
   it('links the empty queue state to the Do Not Sell page', () => {
     render(<DsrQueueRail requests={[]} />);
 
-    expect(screen.getByRole('link', { name: /no active requests/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /public privacy form/i })).toHaveAttribute(
       'href',
       '/do-not-sell-or-share',
     );
