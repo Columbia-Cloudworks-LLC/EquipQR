@@ -48,6 +48,7 @@ describe('AppSidebar', () => {
     expect(screen.getAllByRole('link').slice(0, 5).map(link => link.textContent)).toEqual([
       'Dashboard', 'Work Orders', 'Equipment', 'Inventory', 'Reports',
     ]);
+    expect(screen.getByRole('link', { name: 'Scan QR' })).toHaveAttribute('href', '/dashboard/scan');
     expect(screen.getByText('Fleet & parts')).toBeInTheDocument();
     expect(screen.getByText('Shop tools')).toBeInTheDocument();
     expect(screen.getByText('Manage')).toBeInTheDocument();

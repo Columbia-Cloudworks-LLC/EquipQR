@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Shop navigation** — Search for a job number from a worksheet, see more records linked to a customer and open the scanner from the sidebar. Long workspace menus now scroll on phones.
+
 - **Finished paperwork** — Reconfirm the payer after a rejected invoice without changing recorded visits or stock. Open the original work order from its receipt.
 
 - **Privacy requests** — Record required steps, download case evidence and see whether a status notice was accepted. Reports distinguish failed counts from empty results. Mark All Read includes account-wide notifications.

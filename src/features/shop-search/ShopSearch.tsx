@@ -31,7 +31,7 @@ function SearchButton({ org, name }: { org: string; name: string }) {
         <kbd aria-hidden className="ml-3 hidden text-xs text-muted-foreground xl:inline">Ctrl / ⌘ K</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="lg" className="w-[calc(100%-1.5rem)] min-w-0 gap-0 overflow-hidden p-0">
+        <DialogContent size="lg" className="w-[calc(100%-1.5rem)] min-w-0 gap-0 overflow-x-hidden overflow-y-auto p-0">
           <div className="min-w-0 space-y-1 px-4 pt-4 pr-12 pb-3">
             <DialogTitle className="break-words">Search {name}</DialogTitle>
             <DialogDescription>Search all teams you can access. Use * between fragments, like 1R*750.</DialogDescription>

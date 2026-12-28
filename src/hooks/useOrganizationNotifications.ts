@@ -14,9 +14,11 @@ export function toNotificationData(data: unknown): NotificationData {
 export function useOrganizationNotifications(organizationId: string | null | undefined): {
   notifications: Notification[];
   unreadCount: number;
+  isLoading: boolean;
+  isError: boolean;
 } {
   const orgId = organizationId ?? '';
-  const { data: rows = [] } = useRealTimeNotifications(orgId);
+  const { data: rows = [], isLoading, isError } = useRealTimeNotifications(orgId);
   useNotificationSubscription(orgId);
 
   const notifications: Notification[] = rows.map((row) => ({
@@ -28,5 +30,5 @@ export function useOrganizationNotifications(organizationId: string | null | und
     ? notifications.filter((notification) => !notification.read).length
     : 0;
 
-  return { notifications, unreadCount };
+  return { notifications, unreadCount, isLoading, isError };
 }

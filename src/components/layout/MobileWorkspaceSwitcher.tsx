@@ -1,3 +1,5 @@
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
+import { toast } from 'sonner';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -69,9 +71,10 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   }
 
   const handleOrganizationSwitch = async (organizationId: string) => {
-    if (organizationId === currentOrganization.id) return;
+    if (organizationId === currentOrganization.id || !confirmSettingsNavigation()) return;
     const switched = await switchOrganization(organizationId);
     if (switched === false) {
+      toast.error('Could not switch organizations. Please try again.');
       return;
     }
     setOpen(false);
@@ -114,7 +117,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
             />
           )}
         </span>
-        <span className="w-full text-center text-sm font-medium leading-snug line-clamp-2">
+        <span className="w-full text-center whitespace-normal [overflow-wrap:anywhere] text-sm font-medium leading-snug line-clamp-2">
           {currentOrganization.name}
         </span>
         {showTeamSegment && (
@@ -125,7 +128,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
         )}
       </Button>
 
-      <SheetContent side="top" className="max-h-[85vh] rounded-b-xl px-4 pb-8 pt-6">
+      <SheetContent side="top" className="flex max-h-[85dvh] flex-col rounded-b-xl px-4 pb-8 pt-6">
         <SheetHeader className="text-left">
           <SheetTitle>Workspace</SheetTitle>
           <SheetDescription>
@@ -133,7 +136,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="mt-6 space-y-6 overflow-y-auto">
+        <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain">
           <section aria-labelledby="mobile-workspace-org-heading">
             <h3
               id="mobile-workspace-org-heading"
@@ -161,7 +164,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium leading-snug">
+                          <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium leading-snug">
                             {organization.name}
                           </span>
                           {isCurrent && (
@@ -254,7 +257,7 @@ const TeamFilterOption: React.FC<{
         selected ? 'bg-accent font-medium' : 'hover:bg-accent/60',
       )}
     >
-      <span>{label}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
       {selected && <Check className="h-4 w-4 shrink-0 text-primary" />}
     </button>
   </li>

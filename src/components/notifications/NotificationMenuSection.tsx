@@ -1,3 +1,4 @@
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React from 'react';
 import { Bell, Check, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useNotificationMarkReadOnClick } from '@/hooks/useNotificationMarkReadOnClick';
 import { logger } from '@/utils/logger';
@@ -23,12 +24,16 @@ import {
 interface NotificationMenuSectionProps {
   organizationId: string;
   notifications: Notification[];
+  isError: boolean;
+  isLoading: boolean;
   onClose: () => void;
 }
 
 const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
   organizationId,
   notifications,
+  isLoading,
+  isError,
   onClose,
 }) => {
   const navigate = useNavigate();
@@ -44,6 +49,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
   const markReadIfNeeded = useNotificationMarkReadOnClick(markAsReadMutation);
 
   const handleNotificationClick = async (notification: Notification) => {
+    if (resolveNotificationDestination(notification).navigable && !confirmSettingsNavigation()) return;
     await markReadIfNeeded(notification);
     onClose();
     await navigateForNotification({
@@ -60,11 +66,6 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
     } catch (error) {
       logger.error('Error marking all notifications as read', error);
     }
-  };
-
-  const handleViewAllNotifications = () => {
-    navigate('/dashboard/notifications');
-    onClose();
   };
 
   return (
@@ -84,7 +85,11 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
         )}
       </DropdownMenuLabel>
 
-      {recentNotifications.length === 0 ? (
+      {isLoading ? (
+        <p role="status" className="p-3 text-center text-sm">Loading notifications…</p>
+      ) : isError ? (
+        <p role="alert" className="p-3 text-center text-sm">Could not load notifications. Open all notifications to retry.</p>
+      ) : recentNotifications.length === 0 ? (
         <div className="px-4 py-3 text-center text-muted-foreground">
           <Bell className="h-6 w-6 mx-auto mb-1.5 opacity-50" />
           <p className="text-sm">No notifications yet</p>
@@ -137,15 +142,13 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
         </ScrollArea>
       )}
 
-      {notifications.length > 5 && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleViewAllNotifications} className="justify-center">
-            <Eye className="h-4 w-4 mr-2" />
-            View All Notifications
-          </DropdownMenuItem>
-        </>
-      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem asChild className="justify-center">
+        <Link to="/dashboard/notifications" onClick={onClose}>
+          <Eye className="h-4 w-4 mr-2" />
+          View All Notifications
+        </Link>
+      </DropdownMenuItem>
 
       <DropdownMenuSeparator />
     </>

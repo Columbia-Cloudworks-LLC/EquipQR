@@ -38,41 +38,6 @@ export const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/support': 'Support & tickets',
 };
 
-/**
- * Routes where the page content already renders a prominent H1 title.
- * On mobile the top-bar label would duplicate that title, so consumers
- * may suppress the section label and show the compact brand mark instead.
- */
-export const ROUTES_WITH_PAGE_H1 = new Set([
-  '/dashboard',
-  '/dashboard/scan',
-  '/dashboard/equipment',
-  '/dashboard/work-orders',
-  '/dashboard/inventory',
-  '/dashboard/fleet-map',
-  '/dashboard/teams',
-  '/dashboard/reports',
-  '/dashboard/pm-templates',
-  '/dashboard/organization/audit-log',
-  '/dashboard/settings',
-  '/dashboard/support',
-  '/dashboard/organization',
-  '/dashboard/organization/settings',
-  '/dashboard/organization/members',
-  '/dashboard/organization/integrations',
-]);
-
-const MOBILE_DETAIL_PREFIXES = [
-  '/dashboard/equipment/',
-  '/dashboard/work-orders/',
-  '/dashboard/inventory/',
-];
-
-export function shouldSuppressLabelOnMobile(pathname: string): boolean {
-  if (ROUTES_WITH_PAGE_H1.has(pathname)) return true;
-  return MOBILE_DETAIL_PREFIXES.some((prefix) => pathname.startsWith(prefix));
-}
-
 export function getPageLabel(pathname: string): string {
   if (ROUTE_LABELS[pathname]) return ROUTE_LABELS[pathname];
   if (pathname.endsWith('/edit') && pathname.includes('/pm-templates/')) {

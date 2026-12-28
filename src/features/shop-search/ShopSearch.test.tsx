@@ -54,7 +54,7 @@ it('opens an unlinked customer and allows returning to search', async () => {
     data: [{ ...part, kind: 'customer', label: 'Quarry', detail: '555-0101' }],
   }) });
   api.from.mockImplementation(() => {
-    const chain = { select: () => chain, eq: () => chain, order: () => chain, limit: () => chain,
+    const chain = { select: () => chain, eq: () => chain, order: () => chain, range: () => chain,
       abortSignal: async () => ({ data: [], error: null }) };
     return chain;
   });
@@ -65,6 +65,39 @@ it('opens an unlinked customer and allows returning to search', async () => {
   expect(await screen.findByText('No linked teams or machines.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back to search' }));
   expect(await input()).toHaveValue('qua');
+});
+
+it.each([['WO-ABCD1234', 'ABCD1234'], ['abcd...5678', 'abcd*5678']])(
+  'accepts the job identifier %s and keeps literal part matches', async (value, normalized) => {
+    api.rpc.mockImplementation((_name, { p_query }) => ({
+      abortSignal: async () => ({ data: p_query === normalized
+        ? [{ kind: 'work_order', id: 'abcd1234-5678', label: 'Oil change', detail: '' }] : [part] }),
+    }));
+    show();
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    fireEvent.change(await input(), { target: { value } });
+    expect(await screen.findByText('WO-ABCD1234 · Oil change')).toBeInTheDocument();
+    expect(screen.getByText('Air filter')).toBeInTheDocument();
+  },
+);
+
+it('shows further equipment linked to a customer', async () => {
+  api.rpc.mockReturnValue({ abortSignal: async () => ({ data: [{ ...part, kind: 'customer' }] }) });
+  api.from.mockImplementation((table: string) => {
+    const machines = Array.from({ length: 13 }, (_, i) => ({ id: String(i), name: 'Unit ' + (i + 1) }));
+    const chain = { select: () => chain, eq: () => chain, order: () => chain,
+      range: (start: number, end: number) => ({
+        abortSignal: async () => ({ data: table === 'equipment' ? machines.slice(start, end + 1) : [], error: null }),
+      }) };
+    return chain;
+  });
+  show();
+  fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+  fireEvent.change(await input(), { target: { value: 'air' } });
+  fireEvent.click(await screen.findByRole('option'));
+  fireEvent.click(await screen.findByText('Show more linked records'));
+  expect(await screen.findByText('Unit 13')).toBeInTheDocument();
+  expect(screen.queryByText('Show more linked records')).not.toBeInTheDocument();
 });
 
 it('distinguishes a failed request from an empty result', async () => {
