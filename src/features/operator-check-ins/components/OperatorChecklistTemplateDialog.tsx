@@ -39,10 +39,12 @@ export function OperatorChecklistTemplateDialog({
   templateId,
 }: OperatorChecklistTemplateDialogProps) {
   const isEdit = Boolean(templateId);
-  const { data: existing } = useOperatorChecklistTemplate(templateId ?? undefined, organizationId);
+  const { data: existing, isError, isLoading, refetch } = useOperatorChecklistTemplate(templateId ?? undefined, organizationId);
   const createMutation = useCreateOperatorChecklistTemplate(organizationId);
   const updateMutation = useUpdateOperatorChecklistTemplate(organizationId);
 
+  const [loadedId, setLoadedId] = useState<string>();
+  const ready = !isEdit || (!isError && loadedId === templateId && existing?.id === templateId);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [dataFields, setDataFields] = useState<OperatorChecklistDataField[]>([]);
@@ -50,7 +52,8 @@ export function OperatorChecklistTemplateDialog({
 
   useEffect(() => {
     if (!open) return;
-    if (existing) {
+    if (existing && existing.id === templateId && loadedId !== templateId) {
+      setLoadedId(existing.id);
       setName(existing.name);
       setDescription(existing.description ?? '');
       setDataFields(existing.template_data.dataFields);
@@ -62,9 +65,10 @@ export function OperatorChecklistTemplateDialog({
       setDataFields(defaults.dataFields);
       setItems(defaults.checklistItems);
     }
-  }, [open, existing, isEdit]);
+  }, [open, existing, isEdit, templateId, loadedId]);
 
   async function handleSave() {
+    if (!ready || createMutation.isPending || updateMutation.isPending) return;
     if (!name.trim()) {
       toast.error('Template name is required.');
       return;
@@ -104,7 +108,16 @@ export function OperatorChecklistTemplateDialog({
           <DialogTitle>{isEdit ? 'Edit operator checklist' : 'New operator checklist'}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {!ready ? (
+          isLoading || (!isError && existing?.id === templateId) ? (
+            <p role="status">Loading checklist…</p>
+          ) : (
+            <div role="alert" className="space-y-3">
+              <p>Could not open this checklist. Retry before editing.</p>
+              <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
+            </div>
+          )
+        ) : <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Template details</CardTitle>
@@ -138,7 +151,7 @@ export function OperatorChecklistTemplateDialog({
           />
 
           <OperatorChecklistItemsEditor key={editorSessionKey} items={items} onChange={setItems} />
-        </div>
+        </div>}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -146,7 +159,7 @@ export function OperatorChecklistTemplateDialog({
           </Button>
           <Button
             onClick={() => void handleSave()}
-            disabled={createMutation.isPending || updateMutation.isPending}
+            disabled={!ready || createMutation.isPending || updateMutation.isPending}
           >
             Save
           </Button>

@@ -1,3 +1,6 @@
+import { EquipmentPhotoRetry, type PendingEquipmentPhotos } from './EquipmentPhotoRetry';
+import { LoadError } from '@/components/common/LoadError';
+import { isOfflineEquipmentId } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -17,7 +20,6 @@ import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { useOfflineMergedNotes } from '@/features/offline-queue/hooks/useOfflineMergedNotes';
 import NotesLoadingSkeleton from '@/components/common/NotesLoadingSkeleton';
-import { resolveNoteContentFromSubmit } from '@/components/common/noteContentHelpers';
 import type { NoteSubmitPayload } from '@/components/common/noteSubmitTypes';
 import {
   createNoteCreateMutationCallbacks,
@@ -43,12 +45,14 @@ interface EquipmentNotesTabProps {
   organizationId?: string;
   equipmentTeamId?: string;
   currentDisplayImage?: string | null;
+  noteRequest?: number;
 }
 
 const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
   equipmentId,
   organizationId,
   equipmentTeamId,
+  noteRequest = 0,
 }) => {
   const { user } = useAuth();
   const { currentOrganization } = useOrganization();
@@ -57,6 +61,12 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
   const queryClient = useQueryClient();
   const offlineCtx = useOfflineQueueOptional();
   const [showForm, setShowForm] = useState(false);
+  const [pending, setPending] = useState<PendingEquipmentPhotos | null>(null);
+  const [handledRequest, setHandledRequest] = useState(0);
+  if (noteRequest !== handledRequest) {
+    setHandledRequest(noteRequest);
+    if (noteRequest) setShowForm(true);
+  }
   const [noteContent, setNoteContent] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<NotesVisibilityFilterValue>('all');
   const [mutatingNoteId, setMutatingNoteId] = useState<string | null>(null);
@@ -65,13 +75,14 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
   const activeOrganizationId = organizationId ?? currentOrganization?.id;
   const { formatDate: formatNoteDate } = useFormatTimestamp();
 
-  const { data: serverNotes = [], isLoading: notesLoading } = useQuery({
+  const notesQuery = useQuery({
     queryKey: equipmentQueryKeys.notesWithImages(equipmentId),
     queryFn: () => getEquipmentNotesWithImages(equipmentId),
-    enabled: !!equipmentId,
+    enabled: !!equipmentId && !isOfflineEquipmentId(equipmentId),
   });
 
-  const notes = useOfflineMergedNotes(serverNotes, 'equipment', equipmentId);
+  const notesFailed = notesQuery.isError || (notesQuery.isPaused && !notesQuery.data);
+  const notes = useOfflineMergedNotes(notesQuery.data ?? [], 'equipment', equipmentId);
 
   const baseVisibleNotes = useMemo(
     () =>
@@ -95,9 +106,25 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
     }
   };
 
+  const callbacks = createNoteCreateMutationCallbacks({
+    onQueuedOffline: (hadImages) => {
+      showQueuedNoteCreateToasts(hadImages, { combinedOfflineMessage: true });
+      offlineCtx?.refresh();
+    },
+    onOnlineSuccess: () => {
+      invalidateNotes();
+      toast.success('Note created successfully');
+    },
+    resetForm: () => {
+      setShowForm(false);
+      setNoteContent('');
+      clearAttachedImages();
+    },
+  });
+
   const createNoteMutation = useMutation({
     mutationFn: (input: NoteCreateMutationInput) =>
-      runOfflineAwareNoteCreate<unknown>({
+      runOfflineAwareNoteCreate<(EquipmentNote & { pendingPhotos?: File[] }) | null>({
         input,
         organizationId: activeOrganizationId,
         userId: user?.id,
@@ -127,26 +154,23 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
             machineHours,
           ),
       }),
-    ...createNoteCreateMutationCallbacks({
-      onQueuedOffline: (hadImages) => {
-        showQueuedNoteCreateToasts(hadImages, { combinedOfflineMessage: true });
-        offlineCtx?.refresh();
-      },
-      onOnlineSuccess: () => {
+    ...callbacks,
+    onSuccess: result => {
+      if (!result.queuedOffline && result.data?.pendingPhotos?.length) {
+        setPending({ noteId: result.data.id, files: result.data.pendingPhotos });
         invalidateNotes();
-        toast.success('Note created successfully');
-      },
-      resetForm: () => {
         setShowForm(false);
         setNoteContent('');
         clearAttachedImages();
-      },
-    }),
+        return;
+      }
+      callbacks.onSuccess(result);
+    },
   });
 
   const handleNoteSubmit = async (data: NoteSubmitPayload) => {
     const userName = user?.email?.split('@')[0] || 'User';
-    const finalContent = resolveNoteContentFromSubmit(data, userName, 'count');
+    const finalContent = data.content.trim() || (data.images.length ? `Photo note by ${userName}` : '');
     await createNoteMutation.mutateAsync({
       content: finalContent,
       hoursWorked: 0,
@@ -181,14 +205,19 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
 
   const userDisplayName = user?.user_metadata?.name || user?.email?.split('@')[0] || 'User';
 
-  if (notesLoading) {
+  if (notesQuery.isLoading) {
     return <NotesLoadingSkeleton />;
   }
 
   return (
     <div className="space-y-6">
+      {notesFailed && <LoadError label="equipment notes" retry={notesQuery.refetch} />}
+      {pending && activeOrganizationId && (
+        <EquipmentPhotoRetry equipmentId={equipmentId} organizationId={activeOrganizationId}
+          pending={pending} onChange={setPending} refresh={invalidateNotes} />
+      )}
       <NotesTabAddNoteSection
-        noteCount={visibleNotes.length}
+        noteCount={notesFailed ? undefined : visibleNotes.length}
         showForm={showForm}
         onShowForm={() => setShowForm(true)}
         onCancelForm={() => {
@@ -203,7 +232,7 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
         onImagesAdd={handleImagesAdd}
         onImageRemove={handleImageRemove}
         showPrivateToggle
-        disabled={createNoteMutation.isPending}
+        disabled={createNoteMutation.isPending || !!pending}
         isSubmitting={createNoteMutation.isPending}
         userDisplayName={userDisplayName}
       />

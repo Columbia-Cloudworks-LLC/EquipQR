@@ -62,10 +62,10 @@ vi.mock('@/components/ui/resizable', () => ({
   ResizableHandle: () => <div data-testid="resizable-handle" />,
 }));
 
-// Stub the toolbar — the explorer commit ships against the legacy interface;
-// the toolbar refactor lands in a follow-up commit.
 vi.mock('@/components/audit/AuditLogToolbar', () => ({
-  default: () => <div data-testid="audit-log-toolbar" />,
+  default: ({ onTimeRangeChange }: { onTimeRangeChange: (value: string) => void }) => (
+    <button data-testid="audit-log-toolbar" onClick={() => onTimeRangeChange('last_24h')}>Last 24 hours</button>
+  ),
 }));
 
 // Import after mocks so the explorer pulls the mocked hooks.
@@ -140,6 +140,25 @@ describe('AuditExplorer', () => {
     expect(screen.queryByText(/no audit entries/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the full rolling 24 hours and advances both bounds on refresh', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-04-21T10:01:00Z'));
+      render(<AuditExplorer organizationId="org-1" />);
+      fireEvent.click(screen.getByText('Last 24 hours'));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1]).toMatchObject({
+        dateFrom: '2026-04-20T10:01:00.000Z', dateTo: '2026-04-21T10:01:00.000Z',
+      });
+      vi.setSystemTime(new Date('2026-04-21T10:09:00Z'));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1]).toMatchObject({
+        dateFrom: '2026-04-20T10:09:00.000Z', dateTo: '2026-04-21T10:09:00.000Z',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('uses last_30d as the default time range preset', () => {

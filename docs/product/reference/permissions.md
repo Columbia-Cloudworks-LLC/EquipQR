@@ -32,7 +32,7 @@ The following table lists the member actions for each role:
 | Invite members | Yes | Yes | No | No | No | No | No |
 | Remove members | Yes | Yes | No | No | No | No | No |
 | Change member roles | Yes | Yes, with a limit | No | No | No | No | No |
-| View the member list | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| View People & access in organization settings | Yes | Yes | No | No | No | No | No |
 | Resend invitations | Yes | Yes | No | No | No | No | No |
 
 An Admin cannot change the Owner's role and cannot promote a member to Owner.
@@ -44,8 +44,8 @@ The following table lists the team actions for each role. A Manager can perform 
 | Action | Owner | Admin | Member | Manager | Technician | Requestor | Viewer |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Create teams | Yes | Yes | No | No | No | No | No |
-| Delete teams | Yes | Yes | No | Own team only | No | No | No |
-| Update team settings | Yes | Yes | No | Own team only | No | No | No |
+| Delete teams | Yes | Yes | No | No | No | No | No |
+| Update team settings | Yes | Yes | No | No | No | No | No |
 | Add team members | Yes | Yes | No | Own team only | No | No | No |
 | Remove team members | Yes | Yes | No | Own team only | No | No | No |
 | View teams | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

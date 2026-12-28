@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ShopSearch } from './ShopSearch';
@@ -21,7 +21,11 @@ function show() {
   </QueryClientProvider></MemoryRouter>);
 }
 
-const input = () => screen.findByPlaceholderText(/Unit, serial/);
+const input = async () => {
+  // SearchResults is lazy. Wait for its import before querying the dialog controls.
+  await act(async () => { await vi.dynamicImportSettled(); });
+  return screen.findByPlaceholderText(/Unit, serial/);
+};
 const part = { id: 'filter', kind: 'part', label: 'Air filter', detail: '1R-0750' };
 beforeEach(() => {
   vi.clearAllMocks();

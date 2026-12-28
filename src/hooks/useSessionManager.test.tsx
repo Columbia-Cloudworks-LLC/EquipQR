@@ -185,11 +185,11 @@ describe('useSessionManager', () => {
   });
 
   describe('switchOrganization', () => {
-    it('no-ops when session data or user is missing', async () => {
+    it('rejects when session data or user is missing', async () => {
       const { result, onSessionUpdate } = createHook({ user: null });
 
       await act(async () => {
-        await result.current.switchOrganization('org-2', mockSessionData);
+        await expect(result.current.switchOrganization('org-2', mockSessionData)).rejects.toThrow('Sign in');
       });
 
       expect(onSessionUpdate).not.toHaveBeenCalled();
@@ -249,13 +249,13 @@ describe('useSessionManager', () => {
       );
     });
 
-    it('logs error when team membership fetch fails without throwing', async () => {
+    it('rejects when team membership loading fails', async () => {
       vi.mocked(SessionDataService.fetchTeamMemberships).mockRejectedValue(new Error('network'));
 
       const { result, onSessionUpdate } = createHook();
 
       await act(async () => {
-        await result.current.switchOrganization('org-2', mockSessionData);
+        await expect(result.current.switchOrganization('org-2', mockSessionData)).rejects.toThrow('network');
       });
 
       expect(logger.error).toHaveBeenCalledWith('Error switching organization', expect.any(Error));

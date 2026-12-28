@@ -1,3 +1,6 @@
+import { isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
+import { overdueDatePredicate } from '@/features/work-orders/utils/workOrderSupabaseFilters';
+import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
@@ -49,18 +52,17 @@ function aggregateEquipmentStats(
 const OPEN_STATUSES = ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'] as const;
 
 function aggregateWorkOrderStats(
-  workOrderData: { status: string; due_date: string | null }[] | null | undefined,
+  workOrderData: { status: WorkOrderStatus; due_date: string | null; due_date_has_time: boolean }[] | null | undefined,
 ): Pick<
   TeamBasedDashboardStats,
   'totalWorkOrders' | 'openWorkOrders' | 'overdueWorkOrders' | 'completedWorkOrders'
 > {
-  const now = new Date();
   const rows = workOrderData ?? [];
   const open = rows.filter(wo => OPEN_STATUSES.some(status => status === wo.status));
   return {
     totalWorkOrders: rows.length,
     openWorkOrders: open.length,
-    overdueWorkOrders: open.filter(wo => wo.due_date && new Date(wo.due_date) < now).length,
+    overdueWorkOrders: open.filter(wo => isOverdue(wo.due_date, wo.status, wo.due_date_has_time)).length,
     completedWorkOrders: rows.filter(wo => wo.status === 'completed').length,
   };
 }
@@ -112,8 +114,8 @@ async function fetchWorkOrderStatsForScope(
   const scopedQuery = (head: boolean) => {
     const orders = supabase.from('work_orders');
     const query = (restricted
-      ? orders.select('status, due_date, equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)', { count: 'exact', head })
-      : orders.select('status, due_date', { count: 'exact', head }))
+      ? orders.select('status, due_date, due_date_has_time, equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)', { count: 'exact', head })
+      : orders.select('status, due_date, due_date_has_time', { count: 'exact', head }))
       .eq('organization_id', organizationId)
       .not('equipment_id', 'is', null);
     return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id');
@@ -127,7 +129,7 @@ async function fetchWorkOrderStatsForScope(
   const openQuery = () => scopedQuery(true).in('status', OPEN_STATUSES);
   const [open, overdue, completed] = await Promise.all([
     openQuery(),
-    openQuery().lt('due_date', new Date().toISOString()),
+    openQuery().or(overdueDatePredicate(new Date())),
     scopedQuery(true).eq('status', 'completed'),
   ]);
   return {

@@ -21,7 +21,7 @@ import {
 } from '@/features/work-orders/hooks/workOrderFilterUtils'
 import {
   getAccessibleWorkOrderCount,
-  getUnassignedSubmittedCount,
+  getUnassignedSubmittedBatch,
 } from '@/features/work-orders/services/workOrderListService'
 import { useWorkOrderList } from '@/features/work-orders/hooks/useWorkOrderList'
 import { useApplyQueuedWorkOrderChanges } from '@/features/offline-queue/hooks/useQueuedWorkOrderChanges'
@@ -258,17 +258,17 @@ export function useWorkOrderFiltering() {
     refetchOnWindowFocus: false,
   })
 
+  const canBatchAssign = isOnline && rbacReady && contract?.access.kind === 'org_admin' &&
+    currentOrganization?.memberCount === 1 && !currentOrganization.isSupportAccess
   const unassignedQuery = useQuery({
     queryKey: contract
-      ? [...workOrders.pagedList(contract.organizationId), 'unassigned-submitted', contract.access]
+      ? [...workOrders.pagedList(contract.organizationId), 'unassigned-batch', contract.access]
       : workOrders.pagedList('unknown'),
     queryFn: () => {
-      if (!contract) {
-        return 0
-      }
-      return getUnassignedSubmittedCount(contract)
+      if (!contract) return { orders: [], total: 0 }
+      return getUnassignedSubmittedBatch(contract)
     },
-    enabled: isOnline && rbacReady && Boolean(contract),
+    enabled: canBatchAssign,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
   })
@@ -334,15 +334,15 @@ export function useWorkOrderFiltering() {
       localFilters,
       currentUser?.id,
     )
-    return sortWorkOrdersOffline(partial ? [...offlineRows, ...matching] : matching, sortField, sortDirection)
-  }, [applyQueuedChanges, availableRows, currentUser?.id, localFilters, offlineRows, partial, savedList, sortDirection, sortField, useSaved])
+    return sortWorkOrdersOffline([...offlineRows, ...matching], sortField, sortDirection)
+  }, [applyQueuedChanges, availableRows, currentUser?.id, localFilters, offlineRows, savedList, sortDirection, sortField, useSaved])
 
   const availableCount = (availableRows?.length ?? 0) + pendingRows.length
   const offlineCoverage: 'partial' | 'unavailable' | undefined = partial
     ? (availableCount ? 'partial' : 'unavailable')
     : undefined
   const placeholderPage = isOnline ? listQuery.data?.previousSearchPage : undefined
-  const displayedPage = partial && offlineList
+  const displayedPage = offlineList
     ? clampListPage(currentPage, offlineList.length, pageSize)
     : placeholderPage ?? currentPage
   const loadingSearch = listQuery.isLoading && Boolean(contract?.search)
@@ -354,11 +354,11 @@ export function useWorkOrderFiltering() {
     const serverRows = offlineList
       ? pageOf(offlineList, displayedPage, pageSize)
       : (listQuery.data?.data ?? []).map((row) => withQueuedChanges(row, applyQueuedChanges))
-    if (partial || displayedPage !== 1 || offlineRows.length === 0) {
+    if (offlineList || displayedPage !== 1 || offlineRows.length === 0) {
       return serverRows
     }
     return [...offlineRows, ...serverRows]
-  }, [applyQueuedChanges, displayedPage, listQuery.data?.data, offlineList, offlineRows, pageSize, partial])
+  }, [applyQueuedChanges, displayedPage, listQuery.data?.data, offlineList, offlineRows, pageSize])
 
   const updateFilter = useCallback(
     (key: keyof WorkOrderFilters, value: string) => {
@@ -445,7 +445,7 @@ export function useWorkOrderFiltering() {
   return {
     workOrders: workOrdersPage,
     totalFilteredCount: offlineList ? offlineList.length : listQuery.data?.count ?? 0,
-    totalAccessibleCount: partial ? availableCount : accessibleQuery.data ?? savedList?.rows.length ?? 0,
+    totalAccessibleCount: partial ? availableCount : useSaved ? (savedList?.rows.length ?? 0) + pendingRows.length : accessibleQuery.data ?? 0,
     offlineCoverage,
     currentPage: displayedPage,
     isSearchUpdating,
@@ -460,7 +460,9 @@ export function useWorkOrderFiltering() {
     activePresets,
     isLoading: offlineList ? false : !rbacReady || (listQuery.isLoading && !loadingSearch),
     hasActiveFilters,
-    unassignedSubmittedCount: unassignedQuery.data ?? 0,
+    assignmentBatch: canBatchAssign && !unassignedQuery.isError ? unassignedQuery.data : undefined,
+    assignmentFailed: canBatchAssign && unassignedQuery.isError,
+    retryAssignmentBatch: unassignedQuery.refetch,
     updateFilter,
     updateSort,
     toggleQuickFilter,

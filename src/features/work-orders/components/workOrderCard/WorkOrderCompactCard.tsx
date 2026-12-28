@@ -31,7 +31,7 @@ export const WorkOrderCompactCard: React.FC<WorkOrderCardProps> = memo(({
   const computedData = useMemo(() => {
     const fmtDate = (v?: string | null) => (v ? formatDate(v) : '—');
     const due = parseDue(workOrder);
-    const overdueStatus = isOverdue(workOrder.due_date, workOrder.status);
+    const overdueStatus = isOverdue(workOrder.due_date, workOrder.status, workOrder.due_date_has_time);
     return {
       isOverdue: overdueStatus,
       formattedDueDate: formatDueDisplay(due, {

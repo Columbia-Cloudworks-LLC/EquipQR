@@ -106,6 +106,17 @@ export const useEquipmentForm = (
         : buildEquipmentFormDefaultValues(initialData),
   });
 
+  const refreshEquipment = () => {
+    const org = currentOrganization?.id;
+    if (!org) return;
+    queryClient.invalidateQueries({ queryKey: equipment.list(org) });
+    for (const key of ['equipment-status-counts', 'team-based-equipment', 'team-based-dashboard-stats',
+      'team-based-recent-work-orders', 'dashboard-pm-compliance', 'first-job']) {
+      queryClient.invalidateQueries({ queryKey: [key, org] });
+    }
+    queryClient.invalidateQueries({ queryKey: ['pm-status', 'org', org] });
+  };
+
   const createMutation = useMutation({
     mutationFn: async (data: EquipmentFormData) => {
       if (!currentOrganization?.id || !user?.id) {
@@ -150,10 +161,7 @@ export const useEquipmentForm = (
       if (pending.files.length > 0) {
         try {
           const userName = user.email?.split('@')[0] || 'User';
-          const noteContent =
-            pending.files.length === 1
-              ? `${userName} uploaded a display image`
-              : `${userName} uploaded ${pending.files.length} images at creation`;
+          const noteContent = `Equipment photos from ${userName}`;
           const note = await createEquipmentNoteWithImages(
             result.data.id,
             noteContent,
@@ -200,9 +208,7 @@ export const useEquipmentForm = (
         toast.success('Saved offline — equipment will be created when you reconnect.');
         offlineCtx?.refresh();
       } else {
-        queryClient.invalidateQueries({ queryKey: equipment.list(currentOrganization?.id ?? '') });
-        queryClient.invalidateQueries({ queryKey: ['dashboard-stats', currentOrganization?.id] });
-        queryClient.invalidateQueries({ queryKey: ['equipment-status-counts', currentOrganization?.id] });
+        refreshEquipment();
         if (data && 'id' in data && typeof data.id === 'string') {
           queryClient.invalidateQueries({ queryKey: equipment.images(data.id) });
         }
@@ -288,7 +294,7 @@ export const useEquipmentForm = (
         toast.success('Saved offline — equipment will be updated when you reconnect.');
         offlineCtx?.refresh();
       } else {
-        queryClient.invalidateQueries({ queryKey: equipment.list(currentOrganization?.id ?? '') });
+        refreshEquipment();
         queryClient.invalidateQueries({
           queryKey: equipment.byId(currentOrganization?.id ?? '', initialData?.id ?? ''),
         });

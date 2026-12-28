@@ -1,3 +1,4 @@
+import { SettingsProvider } from '@/contexts/SettingsContext';
 import { Suspense } from 'react';
 import { Routes, useLocation } from 'react-router-dom';
 import { TeamProvider } from '@/contexts/TeamContext';
@@ -65,7 +66,7 @@ function DashboardMain() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 overflow-auto min-w-0 pb-16 md:pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="flex-1 overflow-auto min-w-0 pb-[var(--mobile-bottom-nav-height)] scroll-pb-[var(--mobile-bottom-nav-height)] md:pb-0 md:scroll-pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <Suspense fallback={<PageSkeleton />}>
           <Routes>
@@ -91,7 +92,7 @@ function DashboardChrome() {
     <>
       <Suspense
         fallback={
-          <div className="w-64 border-r bg-sidebar">
+          <div className="hidden w-64 border-r bg-sidebar md:block">
             <div className="animate-pulse h-full bg-sidebar-accent/20" />
           </div>
         }
@@ -116,6 +117,7 @@ function DashboardChrome() {
 
 export const DashboardRouteLayout = () => (
   <ProtectedRoute loadingFallback={authLoadingFallback}>
+    <SettingsProvider>
     <SimpleOrganizationProvider>
       <MFAEnforcementGuard loadingFallback={securityLoadingFallback}>
         <WorkspaceOnboardingGuard loadingFallback={workspaceLoadingFallback}>
@@ -144,5 +146,6 @@ export const DashboardRouteLayout = () => (
         </WorkspaceOnboardingGuard>
       </MFAEnforcementGuard>
     </SimpleOrganizationProvider>
+    </SettingsProvider>
   </ProtectedRoute>
 );

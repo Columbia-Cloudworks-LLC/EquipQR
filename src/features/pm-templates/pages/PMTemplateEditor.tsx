@@ -1,3 +1,4 @@
+import { useAuth } from '@/hooks/useAuth';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -21,6 +22,7 @@ const PMTemplateEditor: React.FC = () => {
   const editorRef = useRef<ChecklistTemplateEditorHandle>(null);
 
   const { currentOrganization } = useOrganization();
+  const { user } = useAuth();
   const { hasRole } = usePermissions();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
   const { data: template, isLoading, isError, refetch } = usePMTemplate(isNew ? '' : templateId);
@@ -125,6 +127,7 @@ const PMTemplateEditor: React.FC = () => {
         />
 
         <ChecklistTemplateEditor
+          key={`${user?.id}:${currentOrganization.id}:${templateId ?? 'new'}`}
           ref={editorRef}
           layoutMode="page"
           template={isNew ? undefined : template}

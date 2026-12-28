@@ -68,8 +68,8 @@ export const SessionStatus = () => {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7"
-                onClick={() => void refreshSession()}
+                className="h-10 w-10"
+                onClick={() => void refreshSession(true)}
                 disabled={isLoading}
                 aria-label="Refresh session"
               >
@@ -152,14 +152,14 @@ export const SessionStatus = () => {
 
       {error && (
         <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-md">
-          <p className="text-xs text-destructive">{error}</p>
+          <p className="text-xs text-destructive">Could not refresh your session. Check your connection and try again.</p>
         </div>
       )}
 
       {!error && sessionData && (
         <div className="p-3 bg-success/10 border border-success/30 rounded-md">
           <p className="text-xs text-success">
-            Session data loaded successfully. Using cached data for improved performance.
+            Session data is available. Refresh to check for changes to your access.
           </p>
         </div>
       )}

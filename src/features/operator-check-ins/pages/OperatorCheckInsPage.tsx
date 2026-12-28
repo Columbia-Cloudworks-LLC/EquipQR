@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMemo, useState } from 'react';
 import { ClipboardCheck, FileText, Plus, RotateCcw } from 'lucide-react';
 import Page from '@/components/layout/Page';
@@ -75,6 +76,7 @@ function OperatorChecklistTemplateSummaryHeader({
 }
 
 export default function OperatorCheckInsPage() {
+  useDocumentTitle('Daily Check-Ins');
   const { success: showSuccessToast, error: showErrorToast } = useAppToast();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
@@ -236,7 +238,7 @@ export default function OperatorCheckInsPage() {
   if (!isAdmin) {
     return (
       <Page maxWidth="7xl" padding="responsive">
-        <h1 className="mb-4 text-2xl font-semibold">Daily Check-Ins</h1>
+        <h1 data-route-heading="true" tabIndex={-1} className="mb-4 text-2xl font-semibold">Daily Check-Ins</h1>
         <Alert>
           <AlertDescription>Only organization owners and administrators can manage operator daily check-ins.</AlertDescription>
         </Alert>
@@ -248,7 +250,7 @@ export default function OperatorCheckInsPage() {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold">Daily Check-Ins</h1>
+          <h1 data-route-heading="true" tabIndex={-1} className="text-3xl font-bold">Daily Check-Ins</h1>
           <p className="text-muted-foreground mt-1">
             Define operator safety checklists, assign them on each equipment record, and review daily audit ledgers.
           </p>
@@ -464,6 +466,7 @@ export default function OperatorCheckInsPage() {
 
       {orgId && (
         <OperatorChecklistTemplateDialog
+          key={`${orgId}:${editingTemplateId ?? 'new'}:${templateDialogOpen}`}
           open={templateDialogOpen}
           onOpenChange={setTemplateDialogOpen}
           organizationId={orgId}

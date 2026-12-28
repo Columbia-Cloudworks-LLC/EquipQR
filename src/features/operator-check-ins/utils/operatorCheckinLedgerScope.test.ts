@@ -62,13 +62,13 @@ describe('operatorCheckinLedgerScope', () => {
     expect(historical[0].name).toBe('Truck 101');
   });
 
-  it('defaults the date range to the same local calendar day', () => {
-    const range = createDefaultLedgerDateRange(new Date(2026, 6, 4, 15, 30, 0));
+  it('defaults the date range to the UTC submission day', () => {
+    const range = createDefaultLedgerDateRange(new Date('2026-07-03T20:30:00-05:00'));
     expect(range).toEqual({ startDate: '2026-07-04', endDate: '2026-07-04' });
   });
 
   it('builds single-date shortcuts from today', () => {
-    const referenceDate = new Date(2026, 6, 4, 15, 30, 0);
+    const referenceDate = new Date('2026-07-03T20:30:00-05:00');
     expect(createLedgerShortcutDate(0, referenceDate)).toBe('2026-07-04');
     expect(createLedgerShortcutDate(7, referenceDate)).toBe('2026-06-27');
   });
@@ -91,8 +91,8 @@ describe('operatorCheckinLedgerScope', () => {
       templateId: 'template-odo',
       equipmentIds: ['eq-1', 'eq-2'],
     });
-    expect(filters?.from).toBeTruthy();
-    expect(filters?.to).toBeTruthy();
+    expect(filters?.from).toBe('2026-07-01T00:00:00.000Z');
+    expect(filters?.to).toBe('2026-07-04T23:59:59.999999Z');
     expect(new Date(filters!.from!).getTime()).toBeLessThan(new Date(filters!.to!).getTime());
   });
 

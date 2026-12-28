@@ -78,9 +78,10 @@ export const useEquipmentFiltering = (
   organizationId?: string,
   viewMode: EquipmentViewMode = 'grid',
   initialTeam = 'all',
+  listState?: { filters: EquipmentFilterState; sortConfig: SortConfig },
 ) => {
-  const [filters, setFilters] = useState<EquipmentFilterState>(() => ({ ...initialFilters, team: initialTeam }));
-  const [sortConfig, setSortConfig] = useState<SortConfig>(initialSort);
+  const [filters, setFilters] = useState<EquipmentFilterState>(() => ({ ...initialFilters, ...listState?.filters, team: initialTeam }));
+  const [sortConfig, setSortConfig] = useState<SortConfig>(listState?.sortConfig ?? initialSort);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [cardPage, setCardPage] = useState(1);
   const [tablePage, setTablePage] = useState(1);
@@ -311,7 +312,7 @@ export const useEquipmentFiltering = (
     sortConfig,
     showAdvancedFilters,
     serverFilters,
-    isPlaceholderData: listQuery.isPlaceholderData,
+    isPlaceholderData: !offlineEquipment && listQuery.isPlaceholderData,
     listError: !offlineEquipment && (listQuery.isError || (listQuery.isPaused && (!listQuery.data || listQuery.isPlaceholderData))),
     retryList: listQuery.refetch,
     filteredAndSortedEquipment,

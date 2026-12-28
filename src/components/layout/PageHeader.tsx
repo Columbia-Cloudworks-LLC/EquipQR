@@ -99,12 +99,12 @@ const PageHeader: React.FC<PageHeaderProps> = ({
       )}
 
       {/* Header content - responsive layout: stacks on mobile, side-by-side on larger screens */}
-      <div className={cn("flex gap-3 sm:flex-row sm:items-start sm:justify-between", inlineActions ? "flex-row flex-wrap items-center justify-between" : "flex-col")}>
-        <div className="min-w-0 flex-1 space-y-1">
+      <div className={cn("flex gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between", inlineActions ? "flex-row flex-wrap items-center justify-between" : "flex-col")}>
+        <div className="min-w-0 flex-1 space-y-1 sm:basis-52">
           {/* Title row with inline meta on desktop */}
           <div className="flex flex-wrap items-center gap-2">
             <h1
-              className="min-w-0 wrap-anywhere text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+              className="min-w-0 wrap-anywhere text-[1.375rem] leading-tight font-semibold tracking-tight text-foreground sm:text-[1.625rem]"
               data-route-heading="true"
               tabIndex={-1}
               style={titleStyle}
@@ -129,7 +129,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           {description && (
             <p
               className={cn(
-                "text-sm text-muted-foreground wrap-anywhere",
+                "max-w-prose text-sm leading-relaxed text-muted-foreground wrap-anywhere",
                 hideDescriptionOnMobile && "hidden md:block"
               )}
               style={descriptionStyle}

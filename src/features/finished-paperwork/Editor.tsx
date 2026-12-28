@@ -75,15 +75,24 @@ function HoldPanel({
   patch: (changes: Partial<Paper>) => void;
   owner: string;
 }) {
-  const [needNote, setNeedNote] = useState(false);
-  const evidence = useRef<HTMLTextAreaElement>(null);
+  // Keep release text separate from the autosaved price and review notes.
+  const [resolution, setResolution] = useState<Record<string, string>>({});
+  const resolutionId = (reason: string) => 'resolve-' + encodeURIComponent(reason);
+  const [needNote, setNeedNote] = useState('');
   function change(reason: string, checked: boolean) {
-    if (!checked && saved.holds.includes(reason) && !paper.reviewNote?.trim()) {
-      setNeedNote(true);
-      evidence.current?.focus();
+    const releasing = !checked && saved.holds.includes(reason);
+    const note = resolution[reason]?.trim();
+    if (releasing && !note) {
+      setNeedNote(reason);
+      document.getElementById(resolutionId(reason))?.focus();
       return;
     }
+    setNeedNote('');
+    setResolution(previous => ({ ...previous, [reason]: '' }));
     patch({
+      ...(releasing && {
+        reviewNote: [paper.reviewNote?.trim(), `Resolved ${reason} — ${note}`].filter(Boolean).join('\n'),
+      }),
       holds: checked ? [...paper.holds, reason] : paper.holds.filter((h) => h !== reason),
       ...(checked && !paper.holdDetails?.[reason]
         ? { holdDetails: { ...paper.holdDetails, [reason]: help[reason] ?? reason } }
@@ -110,6 +119,22 @@ function HoldPanel({
             placeholder="What is missing on this slip?"
             onChange={(e) => patch({ holdDetails: { ...paper.holdDetails, [h]: e.target.value } })}
           />
+          {saved.holds.includes(h) && (
+            <>
+              <label className="block pt-2 font-medium" htmlFor={resolutionId(h)}>What resolved {h}?</label>
+              <Textarea
+                id={resolutionId(h)}
+                value={resolution[h] ?? ''}
+                placeholder="Enter evidence, then uncheck the hold to save it."
+                onChange={(e) => setResolution({ ...resolution, [h]: e.target.value })}
+              />
+              {needNote === h && !resolution[h]?.trim() && (
+                <p role="alert" className="text-sm text-destructive">
+                  Enter what resolved this specific issue, then uncheck the hold.
+                </p>
+              )}
+            </>
+          )}
         </div>
       ))}
       <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-1">
@@ -125,25 +150,9 @@ function HoldPanel({
           </label>
         ))}
       </div>
-      <label htmlFor="hold-evidence" className="mt-2 block text-sm font-medium">
-        What needs checking or what resolved it?
-      </label>
-      <Textarea
-        ref={evidence}
-        className="mt-1"
-        id="hold-evidence"
-        value={paper.reviewNote ?? ''}
-        onChange={(e) => patch({ reviewNote: e.target.value })}
-      />
-      {needNote && !paper.reviewNote?.trim() ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          Enter what resolved the issue above, then uncheck the hold.
-        </p>
-      ) : (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Before clearing a hold, record the evidence. Each checked reason blocks invoicing.
-        </p>
-      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Each checked reason blocks invoicing. Enter evidence for each saved hold, then uncheck it to release it.
+      </p>
     </details>
   );
 }

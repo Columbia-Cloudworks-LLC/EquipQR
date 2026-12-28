@@ -28,12 +28,14 @@ const inventoryHookMocks = useInventoryModule as typeof useInventoryModule & {
 };
 
 const mockNavigate = vi.fn();
+const query = vi.hoisted(() => ({ value: '' }));
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
     useNavigate: () => mockNavigate,
+    useSearchParams: () => [new URLSearchParams(query.value), vi.fn()],
   };
 });
 
@@ -193,6 +195,28 @@ describe('InventoryList — mobile', () => {
     } as unknown as ReturnType<typeof useInventoryModule.useInventoryItems>));
   });
 
+  it('keeps a create deep link closed for a consumer', () => {
+    vi.mocked(usePermissionsModule.usePermissions, { partial: true }).mockReturnValue({
+      canManageInventory: () => false,
+      canManagePartsManagers: () => false,
+    });
+    query.value = 'create=true';
+    try {
+      renderUntilCatalogVisible();
+      expect(screen.queryByTestId('inventory-item-form')).toBeNull();
+    } finally {
+      query.value = '';
+    }
+  });
+
+  it('makes quick filters reachable from an unfiltered mobile list', async () => {
+    renderUntilCatalogVisible();
+    fireEvent.click(screen.getByRole('button', { name: /open filters/i }));
+    const chip = await screen.findByRole('button', { name: /^out of stock,/i });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('renders mobile search, personalization, and filter controls', () => {
     renderUntilCatalogVisible();
 
@@ -260,6 +284,26 @@ describe('InventoryList — mobile', () => {
 });
 
 describe('InventoryList — desktop table', () => {
+  it('shows a retry in place of zero totals when metadata fails', () => {
+    const retry = vi.fn();
+    vi.mocked(useInventoryModule.useInventoryListMetadata, { partial: true })
+      .mockReturnValue({ isError: true, refetch: retry });
+    renderUntilCatalogVisible();
+    expect(screen.queryByLabelText('Inventory health summary')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('keeps desktop quick filters visible and removable on a phone', () => {
+    const { rerender } = render(<InventoryList />);
+    fireEvent.click(screen.getByRole('button', { name: /^out of stock,/i }));
+    vi.mocked(useIsMobile).mockReturnValue(true);
+    rerender(<InventoryList />);
+    expect(screen.getByRole('button', { name: /^out of stock,/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /clear quick filters/i }));
+    expect(screen.getByText('Healthy Part')).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(usePermissionsModule.usePermissions).mockImplementation(() => ({

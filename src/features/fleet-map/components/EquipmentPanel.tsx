@@ -52,6 +52,7 @@ interface EquipmentPanelProps {
   isOpen: boolean;
   onClose: () => void;
   locatedEquipment: EquipmentLocation[];
+  source?: FleetMapSource | 'all';
   unlocatedEquipment: UnlocatedEquipment[];
   totalEquipmentCount: number;
   selectedEquipmentId?: string | null;
@@ -64,6 +65,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
   isOpen,
   onClose,
   locatedEquipment,
+  source = 'all',
   unlocatedEquipment,
   totalEquipmentCount,
   selectedEquipmentId,
@@ -75,8 +77,11 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
   const lowerSearch = search.toLowerCase();
 
   const filteredLocated = useMemo(
-    () => filterFleetEquipmentBySearch(locatedEquipment, lowerSearch),
-    [locatedEquipment, lowerSearch],
+    () => filterFleetEquipmentBySearch(
+      source === 'all' ? locatedEquipment : locatedEquipment.filter(location => location.source === source),
+      lowerSearch,
+    ),
+    [locatedEquipment, lowerSearch, source],
   );
 
   const filteredUnlocated = useMemo(
@@ -159,12 +164,16 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
             )}
           </div>
 
-          {/* Search */}
+          {source !== 'all' && (
+          <p className="text-xs text-muted-foreground">Showing {FLEET_MAP_SOURCE_LABELS[source]} markers</p>
+        )}
+        {/* Search */}
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search equipment on map"
               placeholder="Search equipment..."
               className="h-8 pl-8 text-xs"
             />
@@ -189,7 +198,8 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
               <div className="py-8 text-center">
                 <MapPin className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
                 <p className="text-xs text-muted-foreground">
-                  {search ? 'No equipment matches your search' : 'No equipment found'}
+                  {search ? 'No equipment matches your search' : source !== 'all'
+                  ? 'No markers from this source. Choose All sources on the map.' : 'No equipment found'}
                 </p>
               </div>
             ) : (

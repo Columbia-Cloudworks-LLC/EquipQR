@@ -6,14 +6,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent } from '@/components/ui/card';
 import { User, Users, UserCheck, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { useOrganizationMembers } from '@/features/organization/hooks/useOrganizationMembers';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { useOrganizationAdmins } from '@/features/organization/hooks/useOrganizationAdmins';
 import { useTeams } from '@/features/teams/hooks/useTeamManagement';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { useEquipmentById } from '@/features/equipment/hooks/useEquipment';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { toast } from 'sonner';
 
 import { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
 import { resolveWorkOrderAcceptanceAssigneeGate } from '@/features/work-orders/utils/workOrderAcceptanceAssigneeScope';
@@ -21,7 +20,7 @@ import { resolveWorkOrderAcceptanceAssigneeGate } from '@/features/work-orders/u
 interface WorkOrderAcceptanceModalProps {
   open: boolean;
   onClose: () => void;
-  workOrder: WorkOrderLike | null;
+  workOrder: (WorkOrderLike & { updated_at?: string | null }) | null;
   organizationId: string;
   onAccept: (assigneeId?: string) => Promise<void>;
 }
@@ -46,7 +45,9 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
   const { user: currentUser } = useAuth();
   
   // Get organization data
-  const { data: organizationMembers = [] } = useOrganizationMembers(organizationId);
+  const online = useBrowserOnline();
+  const [openedVersion, setOpenedVersion] = useState(workOrder?.updated_at);
+  const changed = workOrder?.updated_at !== openedVersion || workOrder?.status !== 'submitted';
   const { data: organizationAdmins = [] } = useOrganizationAdmins(organizationId);
   const { data: teams = [] } = useTeams(organizationId);
   const { currentOrganization } = useOrganization();
@@ -72,7 +73,8 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
   });
 
   // Get current user info
-  const isSingleUserOrg = organizationMembers.length === 1;
+  const isSingleUserOrg = currentOrganization?.memberCount === 1;
+  const sameOrganization = currentOrganization?.id === organizationId;
 
   // Build assignee options based on equipment team assignment
   const buildAssigneeOptions = (): AssigneeOption[] => {
@@ -143,32 +145,33 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
 
   const assigneeOptions = buildAssigneeOptions();
 
+  const canAccept = !isSubmitting && !changed && sameOrganization && !!currentUser &&
+    (isSingleUserOrg || (canSubmitAssignee && assigneeOptions.some(option => option.id === selectedAssignee)));
+
   const handleAccept = async () => {
+    if (!canAccept) return;
     setIsSubmitting(true);
     try {
-      const assigneeId = selectedAssignee === 'unassigned' ? undefined : selectedAssignee;
-      
+      const assigneeId = isSingleUserOrg ? currentUser.id :
+        selectedAssignee === 'unassigned' ? undefined : selectedAssignee;
       await onAccept(assigneeId);
       onClose();
-      
-      toast.success('Work order accepted successfully');
-    } catch (error) {
-      console.error('Error accepting work order:', error);
-      toast.error('Failed to accept work order');
+    } catch {
+      // The mutation owns the error message. Leave the selection available for retry.
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // For single-user organizations, auto-select current user
   React.useEffect(() => {
-    if (isSingleUserOrg && currentUser && open) {
-      setSelectedAssignee(currentUser.id);
+    if (!open) {
+      setOpenedVersion(workOrder?.updated_at);
+      setSelectedAssignee('');
     }
-  }, [isSingleUserOrg, currentUser, open]);
+  }, [open, workOrder?.updated_at]);
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !isSubmitting) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -189,11 +192,15 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
             </CardContent>
           </Card>
 
-          {isSingleUserOrg ? (
+          {changed || !sameOrganization ? (
+            <p role="alert">This work order changed. Close this dialog and reopen the current order.</p>
+          ) : isSingleUserOrg ? (
             <div className="flex items-center gap-2 rounded-lg bg-accent p-3 text-accent-foreground">
               <AlertCircle className="h-4 w-4 text-accent-foreground" />
               <p className="text-sm">
-                This work order will be automatically assigned to you and started.
+                {online
+                  ? 'Accept and start this order yourself. Queued changes require a separate start after sync.'
+                  : 'This assignment will sync when you reconnect. Start the order separately after sync.'}
               </p>
             </div>
           ) : (
@@ -202,7 +209,7 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
               <Select
                 value={selectedAssignee}
                 onValueChange={setSelectedAssignee}
-                disabled={!canSubmitAssignee}
+                disabled={isSubmitting || !canSubmitAssignee}
               >
                 <SelectTrigger id={assigneeSelectId} className="min-h-11">
                   <SelectValue placeholder={canSubmitAssignee ? 'Select assignee...' : 'Loading assignees...'} />
@@ -243,10 +250,10 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
             </Button>
             <Button
               onClick={handleAccept}
-              disabled={isSubmitting || (!isSingleUserOrg && (!selectedAssignee || !canSubmitAssignee))}
+              disabled={!canAccept}
               className="flex-1 min-h-11"
             >
-              {isSubmitting ? 'Accepting...' : 'Accept & Assign'}
+              {isSubmitting ? 'Accepting…' : !isSingleUserOrg && selectedAssignee === 'unassigned' ? 'Accept' : 'Accept & Assign'}
             </Button>
           </div>
         </div>

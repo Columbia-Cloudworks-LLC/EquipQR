@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { screen, fireEvent, within } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -53,6 +54,10 @@ vi.mock('@/integrations/supabase/client', () => {
     },
   };
 });
+
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'u-1' } }),
+}));
 
 // Hoisted mocks so they are available inside factory at mock time
 const { mockResend, mockCancel, mockUpdateRole, mockRemoveMember } = vi.hoisted(() => ({
@@ -207,6 +212,29 @@ describe('UnifiedMembersList', () => {
       avatar: undefined,
     },
   ];
+
+  it.each(['Alice Admin', 'Bob Member'])('prevents accidental removal of %s', async name => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      customRender(
+        <UnifiedMembersList members={baseMembers} organizationId="org-1" currentUserRole="admin"
+          isLoading={false} canInviteMembers={true} />
+      );
+      const row = screen.getByRole('row', { name: new RegExp(name) });
+      await user.click(within(row).getByRole('button', { name: 'Member options' }));
+      const remove = screen.getByRole('menuitem', { name: 'Remove Member' });
+      if (name === 'Alice Admin') {
+        expect(remove).toHaveAttribute('aria-disabled', 'true');
+      } else {
+        await user.click(remove);
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Bob Member'));
+      }
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 
   it('renders active members and pending invitations in a unified list', () => {
     customRender(

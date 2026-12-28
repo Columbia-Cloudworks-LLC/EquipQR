@@ -166,6 +166,15 @@ describe('EquipmentWorkOrdersTab', () => {
   });
 
   describe('Core Rendering', () => {
+    it('distinguishes a failed history request from an empty machine', () => {
+      const retry = vi.fn();
+      vi.mocked(useEquipmentModule.useEquipmentWorkOrders, { partial: true })
+        .mockReturnValue({ isError: true, refetch: retry });
+      render(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('work order history');
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    });
+
     it('renders work orders header', () => {
       render(
         <EquipmentWorkOrdersTab 

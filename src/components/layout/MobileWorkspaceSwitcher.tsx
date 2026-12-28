@@ -1,3 +1,4 @@
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import { toast } from 'sonner';
 import React, { useState } from 'react';
@@ -55,8 +56,8 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   const [open, setOpen] = useState(false);
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } =
     useOrganization();
-  const { teamMemberships } = useTeam();
-  const { selectedTeamId } = useSelectedTeam();
+  const { teamMemberships: memberships } = useTeam();
+  const { filterTeams: teamMemberships = memberships, selectedTeamId } = useSelectedTeam();
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { canCreateTeam } = usePermissions();
   const canCreateTeams = canCreateTeam();
@@ -134,7 +135,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
         <SheetHeader className="text-left">
           <SheetTitle>Workspace</SheetTitle>
           <SheetDescription>
-            Choose your organization and team filter for this session.
+            Choose your organization and team filter.
           </SheetDescription>
         </SheetHeader>
 
@@ -223,11 +224,11 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   selected={selectedTeamId === null}
                   onSelect={() => handleTeamSelect(null)}
                 />
-                <TeamFilterOption
+                {isOrgAdminRole(currentOrganization.userRole) && <TeamFilterOption
                   label="Unassigned"
                   selected={selectedTeamId === UNASSIGNED_TEAM_ID}
                   onSelect={() => handleTeamSelect(UNASSIGNED_TEAM_ID)}
-                />
+                />}
                 {teamMemberships.map((membership) => (
                   <TeamFilterOption
                     key={membership.team_id}

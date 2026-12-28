@@ -96,6 +96,19 @@ export const getTeamImageUrl = async (
   return data?.image_url ?? null;
 };
 
+export async function createTeamWithNewCustomer(
+  team: TeamInsert,
+  customerName: string,
+  creatorId: string,
+): Promise<TeamWithMembers> {
+  const { data, error } = await supabase.rpc('create_team_with_customer', {
+    p_team: { ...team },
+    p_customer_name: customerName,
+  });
+  if (error) throw error;
+  return teamWithCreator(data, creatorId);
+}
+
 // Create a team and automatically add creator as manager
 export const createTeamWithCreator = async (
   teamData: TeamInsert, 
@@ -125,7 +138,10 @@ export const createTeamWithCreator = async (
     throw memberError;
   }
 
-  // Return the team with the creator as a member
+  return teamWithCreator(team, creatorId);
+};
+
+function teamWithCreator(team: TeamRow, creatorId: string): TeamWithMembers {
   const teamWithMembers: TeamWithMembers = {
     ...team,
     members: [{
@@ -140,7 +156,7 @@ export const createTeamWithCreator = async (
   };
 
   return teamWithMembers;
-};
+}
 
 // Update an existing team
 export const updateTeam = async (

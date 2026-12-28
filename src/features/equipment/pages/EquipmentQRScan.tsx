@@ -138,13 +138,14 @@ const EquipmentQRScan = ({ resolved }: EquipmentQRScanProps): React.JSX.Element 
   const { user } = useAuth();
   const { equipmentId } = useParams();
   const [params] = useSearchParams();
-  const identity = [user?.id, resolved?.equipmentId ?? equipmentId, resolved?.organizationId ?? params.get('org')];
+  const identity = [user?.id, resolved?.equipmentId ?? equipmentId, resolved?.organizationId ?? params.get('org'), params.get('source')];
   return <EquipmentQRRecord key={JSON.stringify(identity)} resolved={resolved} />;
 };
 
 const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
   const { equipmentId: stickerId } = useParams<{ equipmentId: string }>();
   const [searchParams] = useSearchParams();
+  const photoLookup = searchParams.get('source') === 'upload';
   const equipmentId = resolved?.equipmentId ?? stickerId;
   const orgIdFromUrl = resolved?.organizationId ?? searchParams.get('org') ?? undefined;
   const { user, isLoading: authLoading } = useAuth();
@@ -265,10 +266,10 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
     if (user || !equipmentId) return;
 
     const orgParam = orgIdFromUrl ? `&org=${encodeURIComponent(orgIdFromUrl)}` : '';
-    const destination = `/qr/equipment/${equipmentId}?qr=true${orgParam}`;
+    const destination = `/qr/equipment/${equipmentId}?qr=true${orgParam}${photoLookup ? '&source=upload' : ''}`;
     const saved = savePendingRedirect(destination);
     window.location.replace(saved ? '/auth?tab=signin' : '/auth?tab=signin&next=' + encodeURIComponent(destination));
-  }, [authLoading, equipmentId, user, orgIdFromUrl]);
+  }, [authLoading, equipmentId, user, orgIdFromUrl, photoLookup]);
 
   useEffect(() => {
     if (authLoading || !user || !equipmentId) return;
@@ -424,7 +425,7 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
   // once per page load; with no connection it is kept on the device with the
   // time it happened and recorded when the connection returns.
   useEffect(() => {
-    if (!scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
+    if (photoLookup || !scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
 
     scanStartedRef.current = true;
     setScanStatus('logging');
@@ -494,7 +495,7 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
         }
         saveForLater().catch(() => setScanStatus('failed'));
       });
-  }, [scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
+  }, [photoLookup, scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
 
   const hasEquipmentToShow = !!activePayload;
   useEffect(() => {
@@ -707,7 +708,7 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
 
             <div className="text-sm" role="status">
               <p className="font-medium">
-                {scanStatus === 'logged'
+                {photoLookup ? 'Opened from a photo. No scan or location recorded.' : scanStatus === 'logged'
                   ? 'Scan recorded'
                   : scanStatus === 'saved-offline'
                     ? 'Scan saved on this device'

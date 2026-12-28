@@ -114,7 +114,11 @@ const accessItem = {
 };
 export function organizationItems(org: SessionOrganization | null): SettingsItem[] {
   if (!org) return [];
-  if (!isShopAdmin(org)) return [accessItem];
+  if (!isShopAdmin(org)) {
+    return org.userRole === 'member' && !org.isSupportAccess && org.userStatus === 'active'
+      ? [{ ...accessItem, keywords: accessItem.keywords + ' leave organization' }]
+      : [accessItem];
+  }
   const owner = org.userRole === 'owner';
   const items: SettingsItem[] = [
     {

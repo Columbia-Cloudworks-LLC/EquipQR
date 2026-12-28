@@ -13,8 +13,6 @@ export {
   getConnectionStatus,
   disconnectQuickBooks,
   getTeamCustomerMapping,
-  updateTeamCustomerMapping,
-  clearTeamCustomerMapping,
   searchCustomers,
   getExportLogs,
   getLastSuccessfulExport,

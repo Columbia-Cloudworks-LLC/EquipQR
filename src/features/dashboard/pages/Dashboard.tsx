@@ -38,16 +38,15 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWorkOrderPermissionLevels';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import MobileDashboardHero from '@/features/dashboard/components/MobileDashboardHero';
 import { useCanViewWorkOrderCosts } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import {
   filterWidgetsForCostVisibility,
+  mergeVisibleWidgetOrder,
 } from '@/features/dashboard/registry/widgetRegistry';
 import { prioritizeWorkOrdersForDashboard } from '@/features/dashboard/utils/prioritizeWorkOrdersForDashboard';
-import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 
 type DashboardRoleBucket = 'technician_requestor' | 'manager_admin' | 'viewer';
 
@@ -59,7 +58,7 @@ const Dashboard = () => {
   const { toast } = useToast();
   const organizationId = currentOrganization?.id;
   const { hasTeamAccess, isLoading: accessLoading } = useTeamBasedDashboardAccess();
-  const { selectedTeamId, selectedTeam } = useSelectedTeam();
+  const { selectedTeamId } = useSelectedTeam();
   const { isManager, isTechnician } = useWorkOrderPermissionLevels();
   const { teamMemberships } = useTeamMembership();
   const canViewWorkOrderCosts = useCanViewWorkOrderCosts();
@@ -75,10 +74,12 @@ const Dashboard = () => {
   const queryClient = useQueryClient();
   const equipmentQuery = useTeamBasedEquipment(organizationId);
   const scopedEquipment = equipmentQuery.data;
-  const { data: dashboardStats, dataUpdatedAt } = useTeamBasedDashboardStats(organizationId);
+  const statsQuery = useTeamBasedDashboardStats(organizationId);
+  const { data: dashboardStats, dataUpdatedAt } = statsQuery;
   const pmQuery = useOrgEquipmentPMStatuses(organizationId);
   const pmStatuses = pmQuery.data;
-  const { data: recentWorkOrders = [] } = useTeamBasedRecentWorkOrders(organizationId);
+  const ordersQuery = useTeamBasedRecentWorkOrders(organizationId, true);
+  const { data: recentWorkOrders = [] } = ordersQuery;
 
   const roleBucket: DashboardRoleBucket = useMemo(() => {
     if (isManager) return 'manager_admin';
@@ -87,15 +88,8 @@ const Dashboard = () => {
     const onlyViewer =
       teamMemberships.length > 0 && teamMemberships.every((m) => m.role === 'viewer');
     if (onlyViewer) return 'viewer';
-    if (isTechnician) return 'technician_requestor';
     return 'technician_requestor';
-  }, [isManager, isTechnician, teamMemberships]);
-
-  const selectedTeamLabel = useMemo(() => {
-    if (!selectedTeamId) return 'All teams';
-    if (selectedTeamId === UNASSIGNED_TEAM_ID) return 'Unassigned';
-    return selectedTeam?.team_name ?? 'Selected team';
-  }, [selectedTeamId, selectedTeam]);
+  }, [isManager, teamMemberships]);
 
   const overdueCount = dashboardStats?.overdueWorkOrders ?? 0;
   const overdueMachines = useMemo(() => {
@@ -106,8 +100,7 @@ const Dashboard = () => {
     (dashboardStats?.maintenanceEquipment ?? 0) + (dashboardStats?.inactiveEquipment ?? 0);
 
   const focus = useMemo(() => {
-    const rows = recentWorkOrders as WorkOrder[];
-    const open = rows.filter(order => order.status !== 'completed' && order.status !== 'cancelled');
+    const open = recentWorkOrders.filter(order => order.status !== 'completed' && order.status !== 'cancelled');
     const personal = roleBucket === 'technician_requestor' && user?.id
       ? open.filter(order => isTechnician
         ? resolveWorkOrderAssignment(order).id === user.id
@@ -192,7 +185,7 @@ const Dashboard = () => {
       await queryClient.refetchQueries({
         type: 'active',
         predicate: ({ queryKey }) =>
-          (queryKey[1] === organizationId && /^(dashboard-|team-based-|team-fleet-)/.test(String(queryKey[0]))) ||
+          (queryKey[1] === organizationId && /^(dashboard-|team-based-|team-fleet-|first-job$)/.test(String(queryKey[0]))) ||
           (queryKey[0] === 'pm-status' && queryKey[1] === 'org' && queryKey[2] === organizationId),
       });
     } finally {
@@ -202,9 +195,9 @@ const Dashboard = () => {
 
   const handleReorderSave = useCallback(
     (newOrder: string[]) => {
-      updateWidgetOrder(newOrder);
+      updateWidgetOrder(mergeVisibleWidgetOrder(activeWidgets, costSafeWidgets, newOrder));
     },
-    [updateWidgetOrder]
+    [activeWidgets, costSafeWidgets, updateWidgetOrder]
   );
 
   const isLoading = orgLoading || accessLoading || layoutLoading;
@@ -262,14 +255,14 @@ const Dashboard = () => {
   }
 
   const toolbar = (
-    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
       {lastUpdatedText && (
-        <span className="text-xs text-muted-foreground hidden md:inline mr-1">{lastUpdatedText}</span>
+        <span className="text-xs text-muted-foreground hidden lg:inline mr-1">{lastUpdatedText}</span>
       )}
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8"
+        className="size-11 md:size-9"
         onClick={handleRefresh}
         disabled={isRefreshing}
         title="Refresh dashboard data"
@@ -279,7 +272,7 @@ const Dashboard = () => {
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-8 w-8" title="Dashboard settings">
+          <Button variant="ghost" size="icon" className="size-11 md:size-9" title="Dashboard settings">
             <Settings2 className="h-4 w-4" />
             <span className="sr-only">Dashboard settings</span>
           </Button>
@@ -304,28 +297,8 @@ const Dashboard = () => {
       <div className="max-w-[1600px] mx-auto">
         <div className="flex flex-col space-y-4">
           <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 flex-1 space-y-3">
-              {isMobile ? (
-                <>
-                  <h1 className="sr-only">Dashboard</h1>
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Team scope</p>
-                    <p className="text-sm text-foreground">{selectedTeamLabel}</p>
-                    <p className="text-xs text-muted-foreground capitalize">
-                      View:&nbsp;
-                      {roleBucket === 'manager_admin'
-                        ? 'Manager / admin analytics'
-                        : roleBucket === 'viewer'
-                          ? 'Viewer'
-                          : 'Field / requestor'}
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <PageHeader title="Dashboard" />
-                </>
-              )}
+            <div className="min-w-0 flex-1">
+              <PageHeader title="Dashboard" />
             </div>
             {toolbar}
           </div>
@@ -345,6 +318,12 @@ const Dashboard = () => {
               void pmQuery.refetch();
             }} />
           )}
+          {statsQuery.isError && !costSafeWidgets.includes('stats-grid') && (
+            <LoadError label="dashboard totals" retry={statsQuery.refetch} />
+          )}
+          {ordersQuery.isError && (
+            <LoadError label="priority work orders" retry={ordersQuery.refetch} />
+          )}
           {alerts}
 
           {focus.orders.length > 0 && (
@@ -358,7 +337,7 @@ const Dashboard = () => {
               <ul className="divide-y">
                 {focus.orders.map(order => {
                   const assignment = resolveWorkOrderAssignment(order);
-                  const late = isOverdue(order.due_date, order.status);
+                  const late = isOverdue(order.due_date, order.status, order.due_date_has_time);
                   return (
                     <li key={order.id}>
                       <Link

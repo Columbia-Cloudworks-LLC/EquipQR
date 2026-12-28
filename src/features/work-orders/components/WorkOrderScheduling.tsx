@@ -44,6 +44,7 @@ interface WorkOrderSchedulingProps {
   setValue: <K extends keyof WorkOrderFormData>(field: K, value: WorkOrderFormData[K]) => void;
   /** Log Completed replaces the due date with the service date. */
   hideDueDate?: boolean;
+  hideEstimate?: boolean;
 }
 
 export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
@@ -51,6 +52,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
   errors,
   setValue,
   hideDueDate = false,
+  hideEstimate = false,
 }) => {
   const propDue = React.useMemo(
     () =>
@@ -168,7 +170,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
         </div>
         )}
 
-        <div className="space-y-2">
+        {!hideEstimate && <div className="space-y-2">
           <Label htmlFor="work-order-estimated-hours">Estimated time</Label>
           <div className="relative">
             <Input
@@ -193,7 +195,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
           {errors.estimatedHours && (
             <p className="text-sm text-destructive">{errors.estimatedHours}</p>
           )}
-        </div>
+        </div>}
     </div>
   );
 };

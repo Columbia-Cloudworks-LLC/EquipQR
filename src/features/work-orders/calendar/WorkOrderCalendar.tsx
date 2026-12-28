@@ -2,6 +2,7 @@ import { FullCalendarGrid } from '@/features/work-orders/calendar/adapter/FullCa
 import type { WorkOrderCalendarProps } from '@/features/work-orders/calendar/intent';
 
 export function WorkOrderCalendar({
+  canCreate,
   items,
   range,
   anchor,
@@ -12,6 +13,7 @@ export function WorkOrderCalendar({
   return (
     <div className="space-y-2" data-testid="work-order-calendar">
       <FullCalendarGrid
+        canCreate={canCreate}
         items={items}
         range={range}
         anchor={anchor}

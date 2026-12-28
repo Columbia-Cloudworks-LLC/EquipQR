@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react';
 import React from 'react';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -537,6 +538,22 @@ describe('Dashboard', () => {
         hasTeamAccess: true,
         isManager: true,
       });
+    });
+
+    it('reports a failed priority query even when Recent Work Orders is present', async () => {
+      const refetch = vi.fn();
+      const recent = vi.mocked(useTeamBasedDashboardModule.useTeamBasedRecentWorkOrders);
+      const original = recent.getMockImplementation();
+      recent.mockImplementation((org, open) => open ? ({
+        data: [], isLoading: false, isError: true, isPending: false, isSuccess: false,
+        error: new Error('unavailable'), refetch, fetchStatus: 'idle',
+      } as MockQueryResult) : original!(org, open));
+      render(<Dashboard />);
+      const alert = await screen.findByText(/couldn’t load priority work orders/i);
+      const panel = alert.closest<HTMLElement>('[role="alert"]');
+      expect(panel).not.toBeNull();
+      await userEvent.click(within(panel!).getByRole('button', { name: /try again/i }));
+      expect(refetch).toHaveBeenCalledOnce();
     });
 
     it('renders the static dashboard grid', async () => {

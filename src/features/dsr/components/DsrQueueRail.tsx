@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { DsrRequest } from '@/features/dsr/api/dsrApi';
+import type { DsrQueueItem } from '@/features/dsr/api/dsrApi';
 
 interface DsrQueueRailProps {
-  requests: DsrRequest[];
+  requests: DsrQueueItem[];
   selectedRequestId?: string;
 }
 
@@ -23,12 +23,13 @@ export function DsrQueueRail({ requests, selectedRequestId }: DsrQueueRailProps)
       <CardContent className="space-y-2">
         {requests.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No active requests.{' '}
+            No privacy requests.{' '}
             <Link className="text-primary underline" to="/do-not-sell-or-share">Open the public privacy form</Link>
           </p>
         )}
         {requests.map((request) => {
           const isSelected = request.id === selectedRequestId;
+          const closed = request.status === 'completed' || request.status === 'denied';
           const dueDate = request.extended_due_at ?? request.due_at;
           return (
             <Link
@@ -40,12 +41,12 @@ export function DsrQueueRail({ requests, selectedRequestId }: DsrQueueRailProps)
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium truncate">{request.requester_email}</span>
-                <Badge variant={getBadgeVariant(request.sla_bucket)}>{(request.sla_bucket ?? 'timing unavailable').replaceAll('_', ' ')}</Badge>
+                {closed ? <Badge variant="outline">Closed</Badge> : <Badge variant={getBadgeVariant(request.sla_bucket)}>{(request.sla_bucket ?? 'timing unavailable').replaceAll('_', ' ')}</Badge>}
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
                 <div>Type: {request.request_type.replaceAll('_', ' ')}</div>
                 <div>Status: {request.status.replaceAll('_', ' ')}</div>
-                <div>Due: {new Date(dueDate).toLocaleDateString()}</div>
+                {!closed && <div>Due: {new Date(dueDate).toLocaleDateString()}</div>}
               </div>
             </Link>
           );

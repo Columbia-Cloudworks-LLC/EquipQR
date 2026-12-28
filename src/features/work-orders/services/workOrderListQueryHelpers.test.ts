@@ -25,7 +25,7 @@ describe('workOrderListQueryHelpers', () => {
     expect(withWorkOrderEquipmentInnerJoin(WORK_ORDER_LIST_SELECT)).toBe(select);
   });
 
-  it('inner-joins equipment for contract access, TopBar team, or unassigned', () => {
+  it('inner-joins equipment only for contract access and team scope', () => {
     const base = parseWorkOrderListContract(parseInput());
     expect(requiresContractEquipmentInnerJoin(base)).toBe(false);
     expect(
@@ -36,7 +36,7 @@ describe('workOrderListQueryHelpers', () => {
     ).toBe(true);
     expect(
       requiresContractEquipmentInnerJoin({ ...base, assignee: { kind: 'unassigned' } }),
-    ).toBe(true);
+    ).toBe(false);
     expect(requiresContractEquipmentInnerJoin({ ...base, search: 'pump' })).toBe(false);
   });
 

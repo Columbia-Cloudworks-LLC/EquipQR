@@ -213,39 +213,26 @@ export const MobileEquipmentFilters: React.FC<MobileEquipmentFiltersProps> = ({
       {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">Active:</span>
-          {filters.status !== 'all' && (
-            <Badge variant="secondary" className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-              Status: {EQUIPMENT_STATUS_FILTER_LABELS[filters.status] ?? filters.status}
-              <button
-                type="button"
-                className="hover:text-foreground"
-                onClick={() => onFilterChange('status', 'all')}
-                aria-label="Clear status filter"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          )}
-          {filters.manufacturer !== 'all' && (
-            <Badge variant="secondary" className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-              Manufacturer: {filters.manufacturer}
-              <X
-                className="h-3 w-3 cursor-pointer hover:text-foreground"
-                onClick={() => onFilterChange('manufacturer', 'all')}
-                aria-label="Clear manufacturer filter"
-              />
-            </Badge>
-          )}
-          {filters.location !== 'all' && (
-            <Badge variant="secondary" className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-              Location: {filters.location}
-              <X
-                className="h-3 w-3 cursor-pointer hover:text-foreground"
-                onClick={() => onFilterChange('location', 'all')}
-                aria-label="Clear location filter"
-              />
-            </Badge>
-          )}
+          {(['status', 'manufacturer', 'location', 'warrantyExpiring'] as const).map(key => {
+            const warranty = key === 'warrantyExpiring';
+            if (warranty ? !filters.warrantyExpiring : filters[key] === 'all') return null;
+            const label = warranty ? 'Warranty Expiring'
+              : key === 'status' ? `Status: ${EQUIPMENT_STATUS_FILTER_LABELS[filters.status] ?? filters.status}`
+              : key === 'manufacturer' ? `Manufacturer: ${filters.manufacturer}` : `Location: ${filters.location}`;
+            return (
+              <Badge key={key} variant="secondary" className="flex min-w-0 max-w-full items-center gap-1 whitespace-normal pr-0">
+                <span className="min-w-0 wrap-anywhere">{label}</span>
+                <button
+                  type="button"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-muted"
+                  onClick={() => warranty ? onFilterChange('warrantyExpiring', false) : onFilterChange(key, 'all')}
+                  aria-label={`Clear ${warranty ? 'warranty' : key} filter`}
+                >
+                  <X className="size-4" aria-hidden />
+                </button>
+              </Badge>
+            );
+          })}
           <Button variant="ghost" size="sm" className="min-h-11 px-3 text-sm" onClick={onClearFilters}>
             Clear all
           </Button>

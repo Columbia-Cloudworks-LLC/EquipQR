@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { ApiResponse, PaginationParams, FilterParams } from '@/services/base/BaseService';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables, TablesInsert } from '@/integrations/supabase/types';
@@ -450,14 +451,8 @@ export class EquipmentService {
         query = query.in('team_id', teamIds);
       }
 
-      const { data, error } = await query;
-
-      if (error) {
-        logger.error('Error fetching equipment summaries:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      const flattened: EquipmentSummary[] = (data || []).map(row => ({
+      const data = await readPages(query.order('id'));
+      const flattened: EquipmentSummary[] = data.map(row => ({
         id: row.id,
         organization_id: row.organization_id,
         name: row.name,
@@ -647,7 +642,7 @@ export class EquipmentService {
         query = query.in('team_id', options.userTeamIds);
       }
 
-      const { data, error } = await query.single();
+      const { data, error } = await query.maybeSingle();
 
       if (error) {
         logger.error('Error fetching equipment by ID:', error);
@@ -743,7 +738,8 @@ export class EquipmentService {
    */
   static async create(
     organizationId: string,
-    data: EquipmentCreateData
+    data: EquipmentCreateData,
+    requestedId?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
       // Validate required fields
@@ -754,12 +750,19 @@ export class EquipmentService {
       const { data: newEquipment, error } = await supabase
         .from('equipment')
         .insert({
+          ...data,
           organization_id: organizationId,
-          ...data
+          ...(requestedId ? { id: requestedId } : {}),
         })
         .select()
         .single();
 
+      if (requestedId && error?.code === '23505') {
+        // The first response may have been lost. Recover only this exact shop and ID.
+        const existing = await supabase.from('equipment').select('*')
+          .eq('organization_id', organizationId).eq('id', requestedId).single();
+        if (existing.data && !existing.error) return createServiceSuccessResponse(existing.data);
+      }
       if (error) {
         logger.error('Error creating equipment:', error);
         return createServiceErrorResponse(error, 'EquipmentService error');

@@ -203,66 +203,6 @@ export async function getTeamCustomerMapping(
 }
 
 /**
- * Updates or creates the QuickBooks customer mapping for a team
- * 
- * @param organizationId - The organization ID
- * @param teamId - The team ID
- * @param quickbooksCustomerId - The QuickBooks customer ID
- * @param displayName - The customer display name
- */
-export async function updateTeamCustomerMapping(
-  organizationId: string,
-  teamId: string,
-  quickbooksCustomerId: string,
-  displayName: string
-): Promise<TeamCustomerMapping> {
-  // Use upsert to handle both insert and update
-  const { data, error } = await supabase
-    .from('quickbooks_team_customers')
-    .upsert(
-      {
-        organization_id: organizationId,
-        team_id: teamId,
-        quickbooks_customer_id: quickbooksCustomerId,
-        display_name: displayName,
-        updated_at: new Date().toISOString(),
-      },
-      {
-        onConflict: 'organization_id,team_id',
-      }
-    )
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error(`Failed to update team customer mapping: ${error.message}`);
-  }
-
-  return data as TeamCustomerMapping;
-}
-
-/**
- * Clears the QuickBooks customer mapping for a team
- * 
- * @param organizationId - The organization ID
- * @param teamId - The team ID
- */
-export async function clearTeamCustomerMapping(
-  organizationId: string,
-  teamId: string
-): Promise<void> {
-  const { error } = await supabase
-    .from('quickbooks_team_customers')
-    .delete()
-    .eq('organization_id', organizationId)
-    .eq('team_id', teamId);
-
-  if (error) {
-    throw new Error(`Failed to clear team customer mapping: ${error.message}`);
-  }
-}
-
-/**
  * Searches for QuickBooks customers
  * 
  * @param organizationId - The organization ID (to load credentials)

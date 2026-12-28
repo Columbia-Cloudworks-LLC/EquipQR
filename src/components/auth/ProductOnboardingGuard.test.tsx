@@ -85,6 +85,15 @@ describe('ProductOnboardingGuard', () => {
     mockQueryState.fetchStatus = 'idle';
   });
 
+  it.each(['/dashboard/support', '/dashboard/settings#security', '/dashboard/organization/settings'])(
+    'keeps %s reachable before the first machine is created',
+    path => {
+      mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true });
+      renderGuard(path);
+      expect(screen.getByText('Dashboard content')).toBeInTheDocument();
+    },
+  );
+
   it('keeps the intended dashboard view when setup is required', async () => {
     mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true });
     const address = '/dashboard/equipment?status=maintenance#filters';

@@ -16,8 +16,9 @@ vi.mock('react-router-dom', async () => {
 });
 
 // Organization context
+const org = vi.hoisted(() => ({ role: 'member' }));
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: vi.fn(() => ({ currentOrganization: { id: 'org-1' }, isLoading: false })),
+  useOrganization: vi.fn(() => ({ currentOrganization: { id: 'org-1', userRole: org.role }, isLoading: false })),
 }));
 
 // Team hooks
@@ -64,6 +65,7 @@ vi.mock('@/features/teams/components/QuickBooksCustomerMapping', () => ({
 describe('TeamDetails permissions gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    org.role = 'member';
     // default to cannot manage
     perms.canManageTeam = () => false;
   });
@@ -79,6 +81,8 @@ describe('TeamDetails permissions gating', () => {
     perms.canManageTeam = () => true;
     render(<TeamDetails />);
     expect(screen.getByText('Add Member')).toBeInTheDocument();
+    expect(screen.queryByText('Edit Team')).toBeNull();
+    expect(screen.queryByText('Delete Team')).toBeNull();
   });
 
   it('renders Team not found card without crashing when team is missing (#1076)', () => {
@@ -104,6 +108,7 @@ describe('TeamDetails permissions gating', () => {
 describe('TeamDetails dedicated views (#1132)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    org.role = 'member';
     perms.canManageTeam = () => false;
   });
 
@@ -124,7 +129,8 @@ describe('TeamDetails dedicated views (#1132)', () => {
     expect(screen.getByText('No customer account linked')).toBeInTheDocument();
   });
 
-  it('offers "Set as team default" to team managers after switching views', async () => {
+  it('offers "Set as team default" to admins after switching views', async () => {
+    org.role = 'admin';
     perms.canManageTeam = () => true;
     const user = userEvent.setup();
     render(<TeamDetails />);

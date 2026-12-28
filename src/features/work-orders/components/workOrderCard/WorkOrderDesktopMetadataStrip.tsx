@@ -1,3 +1,4 @@
+import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import React from 'react';
 import { AlertTriangle, Calendar, Clock, MapPin, User, Users, UserX } from 'lucide-react';
@@ -39,7 +40,8 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
     formatDay,
     formatTimed: formatDateTime,
   });
-  const estimatedHoursValue = workOrder.estimated_hours;
+  const canViewLabor = useCanViewWorkOrderCostsForWorkOrder(workOrder);
+  const estimatedHoursValue = canViewLabor ? workOrder.estimated_hours : null;
   const completedDateValue = workOrder.completed_date;
 
   const assigneeLabel = assignment.id ? (
@@ -110,7 +112,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
         </span>
       )}
 
-      {estimatedHoursValue && (
+      {estimatedHoursValue != null && (
         <span className="inline-flex items-center gap-1">
           <Clock className="h-3.5 w-3.5 shrink-0" />
           Est. {estimatedHoursValue}h
@@ -123,7 +125,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
         </span>
       )}
 
-      {canEdit && (
+      {canViewLabor && canEdit && (
         <WorkOrderCostSubtotal workOrderId={workOrder.id} className="text-sm" hideWhenEmpty />
       )}
     </div>

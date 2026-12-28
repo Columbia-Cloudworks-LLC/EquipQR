@@ -52,7 +52,7 @@ describe('resolveNotificationDestination', () => {
         data: { organization_id: 'org-2', workspace_org_id: 'ws-ignored' },
       },
       expected: navigable(
-        ORGANIZATION_SETTINGS_PATH,
+        `${ORGANIZATION_SETTINGS_PATH}#access`,
         'org-2',
         respond('Click to respond to transfer request'),
       ),
@@ -120,7 +120,7 @@ describe('resolveNotificationDestination', () => {
     {
       name: 'export_ready opens reports with no org switch',
       notification: { type: 'export_ready', data: { export_log_id: 'exp-1' } },
-      expected: navigable('/dashboard/reports', null, view('Click to view reports')),
+      expected: navigable('/dashboard/reports?export=exp-1', null, view('Open your completed export')),
     },
     {
       name: 'audit_export opens the audit log and switches when data org is present',

@@ -13,6 +13,7 @@ const mockQueryState = vi.hoisted(() => ({
   isError: false,
   isPending: false,
   isFetched: true,
+  fetchStatus: 'idle',
 }));
 const mockTeams = vi.hoisted(() => vi.fn(() => ({ teams: [] as Array<{ id: string; name: string }> })));
 const mockEquipmentList = vi.hoisted(() =>
@@ -36,6 +37,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 vi.mock('@/features/onboarding/hooks/useProductOnboarding', () => ({
   useProductOnboardingStatus: () => ({
     data: mockStatus(),
+    fetchStatus: mockQueryState.fetchStatus,
     isLoading: mockQueryState.isLoading,
     isError: mockQueryState.isError,
     isPending: mockQueryState.isPending,
@@ -108,6 +110,17 @@ describe('GettingStartedOnboarding', () => {
     mockQueryState.isError = false;
     mockQueryState.isPending = false;
     mockQueryState.isFetched = true;
+    mockQueryState.fetchStatus = 'idle';
+  });
+
+  it('offers recovery instead of a spinner while offline without a saved status', () => {
+    mockQueryState.isPending = true;
+    mockQueryState.isFetched = false;
+    mockQueryState.fetchStatus = 'paused';
+    renderWizard();
+    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Go to dashboard' })).toBeVisible();
+    expect(screen.queryByLabelText('Loading onboarding')).toBeNull();
   });
 
   it('redirects non-admin members to dashboard', async () => {

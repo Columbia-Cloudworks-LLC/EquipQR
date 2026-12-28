@@ -17,7 +17,7 @@ import { TransferOwnershipDialog } from './TransferOwnershipDialog';
 import { LeaveOrganizationDialog } from './LeaveOrganizationDialog';
 import { DeleteOrganizationDialog } from './DeleteOrganizationDialog';
 import { PendingTransferCard } from './PendingTransferCard';
-import { usePendingTransferForUser } from '@/features/organization/hooks/useOwnershipTransfer';
+import { useCancelTransfer, usePendingTransferForUser } from '@/features/organization/hooks/useOwnershipTransfer';
 import type { SimpleOrganization } from '@/contexts/SimpleOrganizationContext';
 
 interface DangerZoneSectionProps {
@@ -39,6 +39,8 @@ export const DangerZoneSection: React.FC<DangerZoneSectionProps> = ({
 
   const { data: pendingTransfer, isLoading: transferLoading } = usePendingTransferForUser(organization.id);
 
+  const cancelTransfer = useCancelTransfer();
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const transferableAdmins = admins;
 
   return (
@@ -55,6 +57,26 @@ export const DangerZoneSection: React.FC<DangerZoneSectionProps> = ({
             You have a pending ownership transfer request to{' '}
             <strong>{pendingTransfer.to_user_name}</strong>.
             Waiting for their response.
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={cancelTransfer.isPending}
+                onClick={() => {
+                  if (!confirmCancel) return setConfirmCancel(true);
+                  cancelTransfer.mutate({ transferId: pendingTransfer.id }, {
+                    onSettled: () => setConfirmCancel(false),
+                  });
+                }}
+              >
+                {confirmCancel ? 'Confirm cancellation' : 'Cancel transfer'}
+              </Button>
+              {confirmCancel && (
+                <Button size="sm" variant="ghost" disabled={cancelTransfer.isPending} onClick={() => setConfirmCancel(false)}>
+                  Keep request
+                </Button>
+              )}
+            </div>
           </AlertDescription>
         </Alert>
       )}

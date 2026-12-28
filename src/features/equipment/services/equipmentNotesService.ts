@@ -172,7 +172,7 @@ export const createEquipmentNoteWithImages = async (
   images: File[] = [],
   organizationId: string,
   machineHours?: number | null,
-): Promise<EquipmentNote> => {
+): Promise<EquipmentNote & { pendingPhotos?: File[] }> => {
   const userId = await requireAuthUserIdFromClaims();
 
   if (!organizationId) {
@@ -198,7 +198,18 @@ export const createEquipmentNoteWithImages = async (
 
   if (noteError) throw noteError;
 
-  const uploadedImages = await uploadEquipmentNoteImages(equipmentId, note.id, images, userId);
+  // The note now exists. Retry failed photos against that ID, never by resubmitting the note.
+  const uploadedImages: EquipmentNoteImage[] = [];
+  const pendingPhotos: File[] = [];
+  for (const file of images) {
+    try {
+      const [saved] = await uploadEquipmentNoteImages(equipmentId, note.id, [file], userId, true);
+      if (saved) uploadedImages.push(saved);
+      else pendingPhotos.push(file);
+    } catch {
+      pendingPhotos.push(file);
+    }
+  }
 
   return {
     ...note,
@@ -208,6 +219,7 @@ export const createEquipmentNoteWithImages = async (
     last_modified_at: note.last_modified_at ?? undefined,
     hours_worked: Number(note.hours_worked) || 0,
     images: uploadedImages,
+    ...(pendingPhotos.length ? { pendingPhotos } : {}),
   };
 };
 
@@ -301,7 +313,7 @@ export const addImagesToEquipmentNote = async (
 
   await validateEquipmentNoteImageQuota(equipmentId, organizationId, images);
 
-  return uploadEquipmentNoteImages(equipmentId, noteId, images, userId);
+  return uploadEquipmentNoteImages(equipmentId, noteId, images, userId, true);
 };
 
 // Update equipment display image

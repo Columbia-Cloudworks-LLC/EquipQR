@@ -6,19 +6,13 @@ import { getPMActionLabel, getPMChecklistStats } from '../utils/pmChecklistStats
 import { buildWorkOrderStatusActions } from '@/features/work-orders/utils/buildWorkOrderStatusActions';
 import { useId } from 'react';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
-import { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
+import { WorkOrderCompleteConfirmDialog } from './WorkOrderCompleteConfirmDialog';
+import type { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
 import { useWorkOrderStatusChangeHandlers } from '@/features/work-orders/hooks/useWorkOrderStatusChangeHandlers';
 import WorkOrderAcceptanceModal from './WorkOrderAcceptanceModal';
 
 interface WorkOrderPrimaryActionButtonProps {
-  workOrder: {
-    id: string;
-    status: 'submitted' | 'accepted' | 'assigned' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled';
-    has_pm?: boolean;
-    assignee_id?: string | null;
-    created_by?: string;
-    updated_at?: string | null;
-  };
+  workOrder: WorkOrderLike & { title: string; description: string; equipment_id: string; updated_at?: string | null };
   organizationId?: string; // Optional for backward compatibility, but will use context if not provided
 }
 
@@ -31,6 +25,7 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
   const contextOrganizationId = context?.organizationId ?? null;
   const organizationId = propOrganizationId || contextOrganizationId || '';
   const [showAcceptanceModal, setShowAcceptanceModal] = useState(false);
+  const [showCompleteDialog, setShowCompleteDialog] = useState(false);
 
   const {
     updateStatusMutation,
@@ -46,6 +41,8 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
     workOrder,
     organizationId,
     () => setShowAcceptanceModal(true),
+    undefined,
+    () => setShowCompleteDialog(true),
   );
   
   if (!organizationId) {
@@ -105,16 +102,27 @@ export const WorkOrderPrimaryActionButton: React.FC<WorkOrderPrimaryActionButton
         )}
       </div>
 
-      <WorkOrderAcceptanceModal
-        open={showAcceptanceModal}
-        onClose={() => setShowAcceptanceModal(false)}
-        workOrder={workOrder as WorkOrderLike}
-        organizationId={organizationId}
-        onAccept={async (assigneeId) => {
-          await handleAcceptanceComplete(assigneeId);
-          setShowAcceptanceModal(false);
-        }}
-      />
+      {showAcceptanceModal && (
+        <WorkOrderAcceptanceModal
+          open
+          onClose={() => setShowAcceptanceModal(false)}
+          workOrder={workOrder}
+          organizationId={organizationId}
+          onAccept={handleAcceptanceComplete}
+        />
+      )}
+      {showCompleteDialog && (
+        <WorkOrderCompleteConfirmDialog
+          open
+          onOpenChange={setShowCompleteDialog}
+          isPending={updateStatusMutation.isPending}
+          onConfirm={() => updateStatusMutation.mutate({
+            workOrderId: workOrder.id,
+            newStatus: 'completed',
+            serverUpdatedAt: workOrder.updated_at ?? undefined,
+          })}
+        />
+      )}
     </>
   );
 };

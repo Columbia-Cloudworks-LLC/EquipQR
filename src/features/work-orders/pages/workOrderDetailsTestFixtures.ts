@@ -58,6 +58,7 @@ export const defaultWorkOrderDetailsDataMock = {
   equipment: defaultEquipment,
   pmData: undefined,
   workOrderLoading: false,
+  retryWorkOrder: undefined,
   pmLoading: false,
   pmError: false,
   permissionLevels: defaultPermissionLevels,

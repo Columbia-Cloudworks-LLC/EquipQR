@@ -85,7 +85,7 @@ export function UnifiedMemberRowActions({
             <DropdownMenuItem
               className="text-destructive"
               onClick={() => onRemoveMember(member.id, member.name)}
-              disabled={removePending}
+              disabled={removePending || !currentUserId || member.userId === currentUserId}
             >
               <UserMinus className="mr-2 h-4 w-4" />
               Remove Member

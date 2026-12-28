@@ -564,12 +564,16 @@ export function Charges({
       ))}
       <div>
         <h3 className="mb-2 text-sm font-medium">Add a line</h3>
+        {p.lines.length >= 250 && (
+          <p role="status" className="mb-2 text-sm">This slip holds 250 lines. Remove a line or start another slip to add more.</p>
+        )}
         <div className="flex flex-wrap gap-2">
           {(Object.keys(kinds) as ChargeKind[]).map((k) => (
             <Button
               key={k}
               size="sm"
               variant="outline"
+              disabled={p.lines.length >= 250}
               onClick={() => {
                 const row = addLine(k, desk);
                 if (row.kind === 'credit') row.description = 'Core return';

@@ -7,6 +7,8 @@ import SubmitTicketDialog from './SubmitTicketDialog';
 const state = vi.hoisted(() => ({
   role: 'owner' as 'owner' | 'admin' | 'member',
   submit: vi.fn(),
+  operatorsFailed: false,
+  retry: vi.fn(),
   grant: vi.fn(),
 }));
 
@@ -28,7 +30,7 @@ vi.mock('../utils/sessionDiagnostics', () => ({
 vi.mock('@/features/organization/hooks/useSupportAccess', () => ({
   DEFAULT_SUPPORT_ACCESS_HOURS: 24,
   grantSupportAccess: state.grant,
-  useSupportOperators: () => ({ data: ['ops@example.test'] }),
+  useSupportOperators: () => ({ data: ['ops@example.test'], isError: state.operatorsFailed, refetch: state.retry }),
 }));
 
 function renderDialog(image?: Promise<string | null>) {
@@ -49,6 +51,7 @@ function fillAndSubmit() {
 describe('SubmitTicketDialog support access', () => {
   beforeEach(() => {
     state.role = 'owner';
+    state.operatorsFailed = false;
     state.submit.mockReset();
     state.grant.mockReset();
     state.submit.mockImplementation((_payload, opts: { onSuccess: (r: { ticketId: string }) => void }) =>
@@ -65,6 +68,17 @@ describe('SubmitTicketDialog support access', () => {
     renderDialog();
     fillAndSubmit();
     expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.grant).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry without granting stale operator access', async () => {
+    state.operatorsFailed = true;
+    renderDialog();
+    fireEvent.click(screen.getByText('What else is included?'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(state.retry).toHaveBeenCalled();
+    fillAndSubmit();
+    await waitFor(() => expect(state.submit).toHaveBeenCalled());
     expect(state.grant).not.toHaveBeenCalled();
   });
 

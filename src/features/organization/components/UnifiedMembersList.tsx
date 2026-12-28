@@ -108,12 +108,10 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
   };
 
   const handleRemoveMember = async (memberId: string, memberName: string) => {
-    try {
-      await removeMember.mutateAsync(memberId);
-      toast.success(`${memberName} has been removed from the organization`);
-    } catch {
-      toast.error('Failed to remove member');
-    }
+    if (!user || memberId === user.id || removeMember.isPending) return;
+    if (!window.confirm(`Remove ${memberName} from this organization? They will lose access. Teams they manage may transfer to the organization owner.`)) return;
+    // The mutation reports the outcome, including any team transfers.
+    await removeMember.mutateAsync(memberId).catch(() => undefined);
   };
 
   const handleResendInvitation = async (invitationId: string) => {

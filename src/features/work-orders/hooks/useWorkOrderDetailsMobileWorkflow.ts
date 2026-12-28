@@ -9,7 +9,7 @@ import type { useWorkTimer } from '@/features/work-orders/hooks/useWorkTimer';
 type WorkTimer = ReturnType<typeof useWorkTimer>;
 
 type UseWorkOrderDetailsMobileWorkflowParams = {
-  workOrder: Pick<WorkOrder, 'id' | 'status' | 'updated_at'> | null | undefined;
+  workOrder: Pick<WorkOrder, 'id' | 'status' | 'updated_at' | 'assignee_id'> | null | undefined;
   organizationId?: string;
   workTimer: WorkTimer;
 };
@@ -107,6 +107,8 @@ export function useWorkOrderDetailsMobileWorkflow({
         workOrderId: workOrder.id,
         organizationId,
         assigneeId,
+        expectedAssigneeId: workOrder.assignee_id,
+        serverUpdatedAt: workOrder.updated_at ?? undefined,
       });
       setShowFieldAcceptDialog(false);
     },

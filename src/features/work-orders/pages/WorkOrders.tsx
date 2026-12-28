@@ -6,16 +6,13 @@ import { Plus, ShieldCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedWorkOrders, useTeamBasedAccess } from '@/features/teams/hooks/useTeamBasedWorkOrders';
-import { useWorkOrderStatusUpdate } from '@/features/work-orders/hooks/useWorkOrderStatusUpdate';
-import { Constants } from '@/integrations/supabase/types';
-import { useWorkOrderAcceptance } from '@/features/work-orders/hooks/useWorkOrderAcceptance';
 import { useBatchAssignUnassignedWorkOrders } from '@/features/work-orders/hooks/useBatchAssignUnassignedWorkOrders';
 import { useWorkOrderFiltering } from '@/features/work-orders/hooks/useWorkOrderFiltering';
 import ListPaginationFooter from '@/components/common/ListPaginationFooter';
 import { useUser } from '@/contexts/useUser';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
-import type { WorkOrder, WorkOrderAcceptanceModalState } from '@/features/work-orders/types/workOrder';
+import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { SortDirection, SortField } from '@/features/work-orders/hooks/useWorkOrderFilters';
@@ -23,7 +20,6 @@ import Page from '@/components/layout/Page';
 import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
 import WorkOrderForm from '@/features/work-orders/components/WorkOrderForm';
-import WorkOrderAcceptanceModal from '@/features/work-orders/components/WorkOrderAcceptanceModal';
 import { AutoAssignmentBanner } from '@/features/work-orders/components/AutoAssignmentBanner';
 import { WorkOrderFilters } from '@/features/work-orders/components/WorkOrderFilters';
 import { WorkOrdersList } from '@/features/work-orders/components/WorkOrdersList';
@@ -33,10 +29,8 @@ import { useDeleteWorkOrder } from '@/features/work-orders/hooks/useDeleteWorkOr
 import { useWorkOrderImageCount } from '@/features/work-orders/hooks/useWorkOrderImageCount';
 import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
 import type { MergedWorkOrder } from '@/features/work-orders/hooks/useOfflineMergedWorkOrders';
-import { useEquipmentSummaries } from '@/features/equipment/hooks/useEquipment';
 import { useOfflineMergedWorkOrders } from '@/features/work-orders/hooks/useOfflineMergedWorkOrders';
 import { usePMTemplates } from '@/features/pm-templates/hooks/usePMTemplates';
-import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { DraftInbox } from '@/features/pm-templates/automation/PMAutomation';
@@ -81,14 +75,10 @@ const WorkOrders = () => {
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [qrWorkOrder, setQrWorkOrder] = useState<WorkOrder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkOrder | null>(null);
-  const [acceptanceModal, setAcceptanceModal] = useState<WorkOrderAcceptanceModalState>({
-    open: false,
-    workOrder: null
-  });
-
   const { currentOrganization } = useOrganization();
   const { currentUser } = useUser();
   const permissions = useUnifiedPermissions();
+  const canCreateWorkOrders = permissions.workOrders.canCreateAny;
   const canDeleteWorkOrders = permissions.hasRole(['owner', 'admin']);
   const deleteWorkOrderMutation = useDeleteWorkOrder();
   const { data: deleteTargetImageData } = useWorkOrderImageCount(deleteTarget?.id ?? '');
@@ -117,7 +107,9 @@ const WorkOrders = () => {
     listError,
     retryList,
     hasActiveFilters,
-    unassignedSubmittedCount,
+    assignmentBatch,
+    assignmentFailed,
+    retryAssignmentBatch,
     updateFilter,
     updateSort,
     toggleQuickFilter,
@@ -127,22 +119,14 @@ const WorkOrders = () => {
     getActiveFilterCount,
   } = useWorkOrderFiltering();
 
-  const updateStatusMutation = useWorkOrderStatusUpdate();
-  const acceptanceMutation = useWorkOrderAcceptance();
   const batchAssignMutation = useBatchAssignUnassignedWorkOrders();
 
-  // Pre-warm caches so the Create Work Order dialog works offline.
-  // Equipment selector and PM template selector both need warm caches.
-  // We use the lightweight summaries projection here — the selector only needs
-  // id/name/manufacturer/model/serial/team/working_hours, NOT the full row.
-  // The full row is fetched on-demand by `useEquipmentById` when a specific
-  // work order is opened. This keeps the work-orders list initial payload
-  // small on Slow 4G for large fleets.
-  useEquipmentSummaries(currentOrganization?.id);
+  // The scoped picker supplies equipment. Keep PM templates available offline too.
   usePMTemplates();
 
   const updateWorkOrder = useUpdateWorkOrder();
-  const { timeZone } = useFormatTimestamp();
+  // Desktop FullCalendar and mobile Agenda both display the device's calendar.
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const chrome = useMemo(() => resolveWorkOrdersChrome({
     urlDate: parseUrlDate(searchParams.get('date')),
@@ -204,12 +188,13 @@ const WorkOrders = () => {
   }, [chrome, searchParams, setSearchParams]);
 
   const openCreate = useCallback((prefill: CreateDuePrefill | null = null) => {
+    if (!canCreateWorkOrders) return;
     setCreatePrefill(prefill);
     setShowForm(true);
     if (chrome.surface === 'calendar') {
       writeChrome({ selectedWorkOrderId: null });
     }
-  }, [chrome.surface, writeChrome]);
+  }, [canCreateWorkOrders, chrome.surface, writeChrome]);
 
   const persistCalendarDue = useCallback((workOrder: MergedWorkOrder, write: Parameters<typeof applyCalendarDrag>[2]) => {
     const editability = calendarEditability({
@@ -258,7 +243,7 @@ const WorkOrders = () => {
       didApply = true;
     }
     if (status) {
-      const validStatuses = ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold', 'completed', 'cancelled'];
+      const validStatuses = ['active', 'submitted', 'accepted', 'assigned', 'in_progress', 'on_hold', 'completed', 'cancelled'];
       if (validStatuses.includes(status)) {
         updateFilter('statusFilter', status);
         didApply = true;
@@ -298,51 +283,29 @@ const WorkOrders = () => {
     setSearchParams(nextSearchParams, { replace: true });
   }, [searchParams, setSearchParams, sortDirection, sortField]);
 
-  // Check for unassigned work orders in single-user organization
-  const isSingleUserOrg = currentOrganization?.memberCount === 1;
-
-  const handleStatusUpdate = async (workOrderId: string, newStatus: string) => {
-    if (!currentOrganization) return;
-    const status = Constants.public.Enums.work_order_status.find(value => value === newStatus);
-    if (!status) return;
-
-    try {
-      await updateStatusMutation.mutateAsync({
-        workOrderId,
-        newStatus: status,
-        serverUpdatedAt: workOrders.find(wo => wo.id === workOrderId)?.updated_at ?? undefined,
-      });
-    } catch (error) {
-      console.error('Error updating status:', error);
-    }
-  };
-
-  const handleAcceptClick = (workOrder: WorkOrder) => {
-    setAcceptanceModal({ open: true, workOrder });
-  };
-
-  const handleAcceptance = async (assigneeId?: string) => {
-    if (!currentOrganization || !acceptanceModal.workOrder) return;
-    
-    await acceptanceMutation.mutateAsync({
-      workOrderId: acceptanceModal.workOrder.id,
-      organizationId: currentOrganization.id,
-      assigneeId
-    });
-
-    setAcceptanceModal({ open: false, workOrder: null });
+  const handleFilterChange: typeof updateFilter = (key, value) => {
+    updateFilter(key, value);
+    const next = new URLSearchParams(searchParams);
+    if (key === 'statusFilter' && next.has('status')) {
+      if (value === 'all') next.delete('status');
+      else next.set('status', value);
+    } else if (key === 'dueDateFilter' && value !== 'overdue' && next.get('date') === 'overdue') {
+      next.delete('date');
+    } else return;
+    setSearchParams(next, { replace: true });
   };
 
   const handleQuickFilter = (preset: string) => {
+    if (searchParams.get('date') === 'overdue' && (preset !== 'overdue' || activePresets.has('overdue'))) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('date');
+      setSearchParams(next, { replace: true });
+    }
     toggleQuickFilter(preset as import('@/features/work-orders/hooks/useWorkOrderFilters').QuickFilterPreset);
     setShowMobileFilters(false);
   };
 
 
-  const handleAssignClick = () => {
-    // For now, we'll focus on the assignment hover functionality
-    // In the future, this could open a dedicated assignment modal
-  };
 
   const handleShowQR = useCallback((workOrder: WorkOrder) => {
     setQrWorkOrder(workOrder);
@@ -397,10 +360,17 @@ const WorkOrders = () => {
   }
 
 
-  const accessDescription =
-    !isManager && userTeamIds.length === 0
-      ? 'No team assignments - contact your administrator for access'
-      : undefined;
+  if (!isManager && userTeamIds.length === 0) {
+    return (
+      <Page maxWidth="7xl" padding="responsive">
+        <PageHeader
+          title="Work Orders"
+          description="Ask an organization admin to add you to a team to see its work orders."
+          actions={<Button variant="outline" onClick={() => navigate('/dashboard/organization/settings#access')}>View my access</Button>}
+        />
+      </Page>
+    );
+  }
 
   // Generate meta badge based on access level
   const getAccessBadge = () => {
@@ -434,9 +404,7 @@ const WorkOrders = () => {
       <div className="space-y-4">
         <PageHeader 
           title="Work Orders" 
-          description={accessDescription}
           meta={isMobile ? undefined : getAccessBadge()}
-          hideDescriptionOnMobile={Boolean(accessDescription)}
           inlineMetaOnMobile
           inlineActions
           actions={
@@ -444,7 +412,7 @@ const WorkOrders = () => {
               {!isMobile && canDeleteWorkOrders && currentOrganization && (
                 <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />
               )}
-              <Button
+              {canCreateWorkOrders && <Button
                 type="button"
                 data-testid="create-work-order-button"
                 onClick={() => openCreate(null)}
@@ -452,7 +420,7 @@ const WorkOrders = () => {
               >
                 <Plus aria-hidden />
                 {isMobile ? 'New order' : 'Create Work Order'}
-              </Button>
+              </Button>}
             </>
           }
         />
@@ -461,10 +429,21 @@ const WorkOrders = () => {
         {isMobile && canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
         {canDeleteWorkOrders && currentOrganization && <DraftInbox key={currentOrganization.id} org={currentOrganization.id} />}
 
-        {isSingleUserOrg && (
+        {assignmentFailed && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            Couldn’t check for unassigned work orders.
+            <Button variant="outline" size="sm" onClick={() => void retryAssignmentBatch()}>Retry assignment check</Button>
+          </div>
+        )}
+
+        {currentOrganization && assignmentBatch && (
           <AutoAssignmentBanner
-            unassignedCount={unassignedSubmittedCount}
-            onAssignAll={() => currentOrganization && batchAssignMutation.mutate(currentOrganization.id)}
+            unassignedCount={assignmentBatch.total}
+            key={currentOrganization.id + assignmentBatch.orders.map(order => order.id).join(',')}
+            orders={assignmentBatch.orders}
+            onAssignAll={() => batchAssignMutation.mutate({
+              organizationId: currentOrganization.id, ids: assignmentBatch.orders.map(order => order.id),
+            })}
             isAssigning={batchAssignMutation.isPending}
           />
         )}
@@ -496,14 +475,20 @@ const WorkOrders = () => {
             )}
             <WorkOrderFilters
               filters={filters}
-              activeFilterCount={getActiveFilterCount()}
+              activeFilterCount={getActiveFilterCount() - (chrome.surface === 'calendar' && filters.dueDateFilter !== 'all' ? 1 : 0)}
               activePresets={activePresets}
               showMobileFilters={showMobileFilters}
               onShowMobileFiltersChange={setShowMobileFilters}
-              onFilterChange={updateFilter}
+              onFilterChange={handleFilterChange}
               onSearchSubmit={submitSearch}
               isSearchUpdating={isSearchUpdating}
-              onClearFilters={clearAllFilters}
+              onClearFilters={() => {
+                clearAllFilters();
+                const next = new URLSearchParams(searchParams);
+                next.delete('status');
+                if (next.get('date') === 'overdue') next.delete('date');
+                setSearchParams(next, { replace: true });
+              }}
               onQuickFilter={handleQuickFilter}
               sortField={sortField}
               sortDirection={sortDirection}
@@ -555,15 +540,9 @@ const WorkOrders = () => {
               <WorkOrdersList
                 showCards={showCards}
                 workOrders={workOrders}
-                onAcceptClick={handleAcceptClick}
-                onStatusUpdate={handleStatusUpdate}
-                isUpdating={updateStatusMutation.isPending}
-                isAccepting={acceptanceMutation.isPending}
                 hasActiveFilters={hasActiveFilters}
                 activePresets={activePresets}
-                onCreateClick={() => openCreate(null)}
-                onAssignClick={handleAssignClick}
-                onReopenClick={() => undefined}
+                onCreateClick={canCreateWorkOrders ? () => openCreate(null) : undefined}
                 onShowQR={handleShowQR}
                 canDelete={canDeleteWorkOrders}
                 onDeleteClick={handleDeleteClick}
@@ -607,6 +586,7 @@ const WorkOrders = () => {
                 <Suspense fallback={<div className="min-h-[24rem]" aria-busy="true" />}>
               <WorkOrderCalendar
                 key={calendarEpoch}
+                canCreate={canCreateWorkOrders}
                 items={calendarItems}
                 range={chrome.range}
                 anchor={chrome.anchor}
@@ -676,16 +656,6 @@ const WorkOrders = () => {
         }}
       />
 
-      {/* Work Order Acceptance Modal */}
-      {currentOrganization && (
-        <WorkOrderAcceptanceModal
-          open={acceptanceModal.open}
-          onClose={() => setAcceptanceModal({ open: false, workOrder: null })}
-          workOrder={acceptanceModal.workOrder}
-          organizationId={currentOrganization.id}
-          onAccept={handleAcceptance}
-        />
-      )}
 
       <WorkOrderQRCodeDisplay
         open={qrWorkOrder !== null}

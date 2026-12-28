@@ -213,6 +213,7 @@ interface MapViewProps {
   /** When set, the map centers on this equipment and opens its info window */
   focusEquipmentId?: string | null;
   onMarkerClick?: (id: string) => void;
+  sourceControl?: { value: SourceType | 'all'; onChange: (value: SourceType | 'all') => void };
 }
 
 interface EquipmentMarkerProps {
@@ -474,16 +475,20 @@ const MapContent: React.FC<{
   teamHQLocations: TeamHQLocation[];
   focusEquipmentId?: string | null;
   onMarkerClick?: (id: string) => void;
+  sourceControl?: MapViewProps['sourceControl'];
 }> = ({
   filteredLocations,
   teamHQLocations,
   focusEquipmentId,
   onMarkerClick,
+  sourceControl,
 }) => {
   const map = useMap();
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
   const [selectedHQId, setSelectedHQId] = useState<string | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<SourceType | 'all'>('all');
+  const [localSource, setLocalSource] = useState<SourceType | 'all'>('all');
+  const sourceFilter = sourceControl?.value ?? localSource;
+  const setSourceFilter = sourceControl?.onChange ?? setLocalSource;
   const [resolvedImageUrlsById, setResolvedImageUrlsById] = useState<Record<string, string | null>>(
     () => buildResolvedImageUrlById(filteredLocations),
   );
@@ -746,6 +751,7 @@ export const MapView: React.FC<MapViewProps> = ({
   teamHQLocations = [],
   focusEquipmentId,
   onMarkerClick,
+  sourceControl,
 }) => {
   const totalMarkerCount = filteredLocations.length + teamHQLocations.length;
   const [mapsAuthError, setMapsAuthError] = useState<MapsAuthFailure | null>(null);
@@ -847,6 +853,7 @@ export const MapView: React.FC<MapViewProps> = ({
         >
           <MapContent
             filteredLocations={filteredLocations}
+            sourceControl={sourceControl}
             teamHQLocations={teamHQLocations}
             focusEquipmentId={focusEquipmentId}
             onMarkerClick={onMarkerClick}

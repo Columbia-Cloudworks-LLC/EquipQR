@@ -1,3 +1,5 @@
+import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -131,9 +133,10 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 }) => {
   const { currentOrganization } = useOrganization();
   const { getUserTeamIds } = useSession();
-  const { equipment: equipmentPerms } = useUnifiedPermissions();
+  const { equipment: equipmentPerms, workOrders: orderPerms } = useUnifiedPermissions();
   const { canManageOrganization } = usePermissions();
   // Logging completed work writes historical records, which the database limits to admins.
+  const canViewLabor = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const canLogCompleted = canManageOrganization();
 
   const [creationImages, setCreationImages] = useState<File[]>([]);
@@ -151,7 +154,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   // Get user's teams and filter to those they can create equipment for
   const userTeamIds = getUserTeamIds();
   const canCreateEquipment = useMemo(() => {
-    return userTeamIds.some(teamId => equipmentPerms.canCreateForTeam(teamId));
+    return equipmentPerms.canCreateAny || userTeamIds.some(teamId => equipmentPerms.canCreateForTeam(teamId));
   }, [userTeamIds, equipmentPerms]);
 
   const { form, isEditMode, checkForUnsavedChanges, resetForNext } = useWorkOrderForm({
@@ -265,11 +268,18 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   const isSubmitting = isLoading || isUpdating;
   // A logged PM is saved as completed with this checklist, so hold the save
   // (button and Ctrl/Cmd+Enter) until the selected template's items are in hand.
+  const isOnline = useBrowserOnline();
   const missingPerformer = isLogMode && !form.values.assigneeId;
   const isChecklistPending = isLogMode && Boolean(form.values.hasPM) && !logChecklist.isReady;
 
+  const chosenMachine = preSelectedEquipment?.id === form.values.equipmentId
+    ? preSelectedEquipment : allEquipment.find(machine => machine.id === form.values.equipmentId);
+  const cannotCreate = !isEditMode && (!orderPerms.canCreateAny ||
+    (!!form.values.equipmentId && !orderPerms.canCreateForTeam(chosenMachine?.team_id)));
+  const saveDisabled = cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
+
   const handleSubmit = async () => {
-    if (isSubmitting || missingPerformer || isChecklistPending) return;
+    if (saveDisabled) return;
     await form.handleSubmit(async (values) => {
       lastSubmittedRef.current = values;
       await submitForm(values);
@@ -277,7 +287,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   };
 
   const handleClose = () => {
-    if (checkForUnsavedChanges()) {
+    if (creationImages.length > 0 || checkForUnsavedChanges()) {
       const confirmClose = window.confirm('You have unsaved changes. Are you sure you want to close?');
       if (!confirmClose) return;
     }
@@ -533,6 +543,11 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 
             {/* Right column: which machine, who, when */}
             <div className="space-y-4 border-t bg-muted/30 px-4 py-4 md:border-l md:border-t-0">
+              {cannotCreate && (
+                <p className="text-sm text-destructive" role="alert">
+                  You need permission to create work orders for this machine. Select an eligible machine or ask your team manager.
+                </p>
+              )}
               <WorkOrderEquipmentSelector
                 values={form.values}
                 errors={form.errors}
@@ -542,7 +557,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                     ? toEquipmentSelectorItem(preSelectedEquipment)
                     : undefined
                 }
-                allEquipment={allEquipment}
+                allEquipment={isEditMode ? allEquipment : allEquipment.filter(machine =>
+                  orderPerms.canCreateForTeam(machine.team_id))}
                 isEditMode={isEditMode}
                 isEquipmentPreSelected={isEquipmentPreSelected}
                 canCreateEquipment={canCreateEquipment}
@@ -694,6 +710,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 </>
               ) : (
                 <WorkOrderScheduling
+                  hideEstimate={!!workOrder && !canViewLabor}
                   values={{
                     dueDate: form.values.dueDate,
                     dueDateHasTime: form.values.dueDateHasTime ?? false,
@@ -768,7 +785,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
               type="button"
               onClick={() => void handleSubmit()}
               data-testid="submit-button"
-              disabled={isSubmitting || missingPerformer || isChecklistPending || !form.isValid}
+              disabled={saveDisabled || !form.isValid}
             >
               {submitLabel}
             </Button>

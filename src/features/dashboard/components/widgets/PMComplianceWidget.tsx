@@ -26,10 +26,10 @@ import {
 interface CenterLabelProps {
   cx: number;
   cy: number;
-  pct: number;
+  count: number;
 }
 
-const CenterLabel: React.FC<CenterLabelProps> = ({ cx, cy, pct }) => (
+const CenterLabel: React.FC<CenterLabelProps> = ({ cx, cy, count }) => (
   <>
     <text
       x={cx}
@@ -38,7 +38,7 @@ const CenterLabel: React.FC<CenterLabelProps> = ({ cx, cy, pct }) => (
       dominantBaseline="middle"
       style={{ fontSize: '1.25rem', fontWeight: 700, fill: 'hsl(var(--foreground))' }}
     >
-      {pct}%
+      {count}
     </text>
     <text
       x={cx}
@@ -47,7 +47,7 @@ const CenterLabel: React.FC<CenterLabelProps> = ({ cx, cy, pct }) => (
       dominantBaseline="middle"
       style={{ fontSize: '0.65rem', fill: 'hsl(var(--muted-foreground))', textTransform: 'uppercase', letterSpacing: '0.05em' }}
     >
-      Compliant
+      {count === 1 ? 'Checklist' : 'Checklists'}
     </text>
   </>
 );
@@ -70,12 +70,6 @@ const PMComplianceWidget: React.FC = () => {
     [pmStatusesRaw, scopedEquipmentIds],
   );
   const totalCount = useDonutStatusCountTotal(data);
-
-  const compliancePct = React.useMemo(() => {
-    if (!data || totalCount === 0) return 0;
-    const compliant = data.find((d) => d.status === 'completed' || d.label?.toLowerCase().includes('compli'))?.count ?? 0;
-    return Math.round((compliant / totalCount) * 100);
-  }, [data, totalCount]);
 
   const intervalSummary = React.useMemo(() => {
     if (!pmStatuses || pmStatuses.length === 0) return null;
@@ -112,14 +106,15 @@ const PMComplianceWidget: React.FC = () => {
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
           <ClipboardCheck className="h-4 w-4" />
-          PM Compliance
+          Maintenance checklists
         </CardTitle>
+        <p className="text-xs text-muted-foreground">Template checklists created in the last two years</p>
       </CardHeader>
       <CardContent className="pb-4">
         {isLoading || statuses.isLoading || equipment.isLoading ? (
           <DonutWidgetChartSkeleton />
         ) : chartData && chartData.length > 0 ? (
-          <div aria-label="Preventive maintenance compliance distribution chart">
+          <div aria-label="Preventive maintenance checklists by status">
             <DonutWidgetMobileBreakdown
               data={chartData}
               totalCount={totalCount}
@@ -128,7 +123,7 @@ const PMComplianceWidget: React.FC = () => {
               labelClassName="text-foreground"
               mobileSummary={
                 <p className="text-sm text-muted-foreground">
-                  <span className="font-semibold text-foreground">{compliancePct}%</span> compliant
+                  <span className="font-semibold text-foreground">{totalCount}</span> {totalCount === 1 ? 'checklist' : 'checklists'}
                 </p>
               }
             />
@@ -139,7 +134,7 @@ const PMComplianceWidget: React.FC = () => {
               onSliceClick={setSelection}
               legendLabelClassName="truncate text-muted-foreground"
               cellStrokeDasharray={(index) => (index % 2 === 0 ? '0' : '3 2')}
-              centerLabel={<CenterLabel cx={80} cy={80} pct={compliancePct} />}
+              centerLabel={<CenterLabel cx={80} cy={80} count={totalCount} />}
             />
             <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelection(undefined); }}>
               <DialogContent>
@@ -162,14 +157,14 @@ const PMComplianceWidget: React.FC = () => {
               </DialogContent>
             </Dialog>
             <p className="sr-only">
-              PM compliance summary: {chartData.map((entry) => `${entry.label} ${entry.count}`).join(', ')}.
+              Checklist totals by status {chartData.map((entry) => `${entry.label} ${entry.count}`).join(', ')}.
             </p>
           </div>
         ) : (
           <EmptyState
             icon={ClipboardCheck}
-            title="No PM data"
-            description="Create PM templates or work orders to track compliance trends."
+            title="No maintenance checklists"
+            description="Checklists appear here when a work order uses a maintenance template."
             className="py-6"
           />
         )}

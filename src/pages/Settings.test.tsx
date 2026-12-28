@@ -1,3 +1,4 @@
+import { timezoneOptionsFor } from '@/types/settings';
 import React from 'react';
 import { fireEvent, renderAsPersona, screen } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -99,10 +100,16 @@ describe('Settings Page', () => {
     expect(screen.queryByTestId('session-status')).not.toBeInTheDocument();
   });
 
+  it('keeps a device time zone available after changing it', () => {
+    const zones = timezoneOptionsFor('Asia/Kathmandu', 'America/Toronto').map(option => option.value);
+    expect(zones).toEqual(expect.arrayContaining(['America/Toronto', 'Asia/Kathmandu']));
+    expect(new Set(zones).size).toBe(zones.length);
+  });
+
   it('reviews a reset without changing settings on cancel', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Reset all settings?');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Reset date and time preferences?');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
@@ -115,6 +122,7 @@ describe('Settings Page', () => {
 
   it('opens the session and security status from a bookmark', () => {
     open('#security');
+    expect(screen.getByRole('link', { name: 'Reset password' })).toHaveAttribute('href', '/auth/reset-password');
     expect(screen.getByTestId('session-status')).toBeInTheDocument();
     expect(screen.getByTestId('security-status')).toBeInTheDocument();
   });

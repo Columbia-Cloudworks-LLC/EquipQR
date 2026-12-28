@@ -22,7 +22,8 @@ import { organizationFormSchema, OrganizationFormData } from './organizationSett
 import { DangerZoneSection } from './DangerZoneSection';
 import { useSettingsDraft } from '@/components/settings/useSettingsDraft';
 import type { OrganizationSection } from '@/components/settings/settingsRoutes';
-import { sidebarColors } from '@/lib/sidebarColor';
+import { resolveSidebarColor, sidebarColors } from '@/lib/sidebarColor';
+import { LoadError } from '@/components/common/LoadError';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,19 +51,19 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
 }) => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [currentLogo, setCurrentLogo] = useState<string | null>(organization.logo || null);
-  const [privacyEnabled, setPrivacyEnabled] = useState(organization.scanLocationCollectionEnabled ?? false);
+  const privacyEnabled = organization.scanLocationCollectionEnabled ?? false;
   const [proposed, setProposed] = useState<boolean | null>(null);
   const [isTogglingPrivacy, setIsTogglingPrivacy] = useState(false);
   const queryClient = useQueryClient();
   const { refetch } = useOrganization();
   const { refreshSession } = useSession();
 
-  const { data: members = [] } = useOrganizationMembersQuery(
+  const roster = useOrganizationMembersQuery(
     section === '#ownership' && currentUserRole === 'owner' ? organization.id : '',
   );
 
   const admins = useMemo(() => {
-    return members
+    return (roster.data ?? [])
       .filter(m => m.role === 'admin' && m.status === 'active')
       .map(m => ({
         id: m.id,
@@ -70,13 +71,14 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
         name: m.name,
         email: m.email,
       }));
-  }, [members]);
+  }, [roster.data]);
 
   const form = useForm<OrganizationFormData>({
     resolver: zodResolver(organizationFormSchema),
     defaultValues: {
       name: organization.name,
-      backgroundColor: organization.backgroundColor || '',
+      backgroundColor: section === '#color' && organization.backgroundColor &&
+        !/^#(?:fff|ffffff)$/i.test(organization.backgroundColor.trim()) ? organization.backgroundColor : '',
       scan_location_collection_enabled: organization.scanLocationCollectionEnabled ?? false,
     },
   });
@@ -122,8 +124,6 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
 
   const handlePrivacyToggle = useCallback(
     async (checked: boolean) => {
-      const previous = privacyEnabled;
-      setPrivacyEnabled(checked);
       setIsTogglingPrivacy(true);
       try {
         const success = await updateOrganization(organization.id, {
@@ -133,13 +133,12 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
         await invalidateOrgCache();
         toast.success(checked ? 'Location collection enabled' : 'Location collection disabled');
       } catch {
-        setPrivacyEnabled(previous);
         toast.error('Failed to update privacy setting');
       } finally {
         setIsTogglingPrivacy(false);
       }
     },
-    [privacyEnabled, organization.id, invalidateOrgCache],
+    [organization.id, invalidateOrgCache],
   );
 
   const canEdit =
@@ -157,14 +156,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
     );
   }
 
-  const isValidHexColor = (color: string | undefined): boolean => {
-    if (!color || color.trim() === '') return false;
-    return /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(color.trim());
-  };
-
-  const watchedBackgroundColor = form.watch('backgroundColor');
-  const backgroundColorValue = watchedBackgroundColor || '#ffffff';
-  const showColorSwatch = isValidHexColor(watchedBackgroundColor) || backgroundColorValue === '#ffffff';
+  const backgroundColorValue = resolveSidebarColor(null, form.watch('backgroundColor'));
 
   const handleLogoUpload = async (file: File) => {
     const publicUrl = await uploadOrganizationLogo(organization.id, file);
@@ -238,26 +230,24 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                           <FormLabel className="text-sm font-medium">Default sidebar color</FormLabel>
                           <FormControl>
                             <div className="flex flex-wrap items-center gap-2 max-w-md">
-                              {showColorSwatch && (
-                                <div
-                                  className="w-9 h-9 rounded border border-input shrink-0"
-                                  style={{ backgroundColor: backgroundColorValue }}
-                                />
-                              )}
+                              <div
+                                className="w-9 h-9 rounded border border-input shrink-0"
+                                style={{ backgroundColor: backgroundColorValue }}
+                              />
                               <Input
                                 {...field}
                                 disabled={isUpdating}
-                                placeholder="#ffffff"
+                                placeholder={sidebarColors[0].hex}
                                 type="text"
                                 className="w-full min-w-0 flex-1 sm:w-32 font-mono text-sm"
                               />
                               <input
                                 type="color"
-                                value={field.value || '#ffffff'}
+                                value={backgroundColorValue}
                                 onChange={e => field.onChange(e.target.value)}
                                 disabled={isUpdating}
                                 className="w-9 h-9 rounded border border-input cursor-pointer disabled:cursor-not-allowed shrink-0 p-0.5"
-                                title="Pick a color"
+                                aria-label="Pick a sidebar color"
                               />
                             </div>
                           </FormControl>
@@ -288,7 +278,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                           <FormMessage />
                           <p className="text-xs text-muted-foreground">
                             Choose a color for the sidebar header and active menu item. Members can override
-                            it in Personalization.
+                            it in Personalization. White is reserved for the default yellow.
                           </p>
                         </FormItem>
                       )}
@@ -385,7 +375,13 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
         />
       )}
       {(section === '#ownership' || section === '#access') && (
-        <DangerZoneSection organization={organization} currentUserRole={currentUserRole} admins={admins} />
+        section === '#ownership' && (roster.isError || roster.isPaused) ? (
+          <LoadError label="eligible administrators" retry={roster.refetch} />
+        ) : section === '#ownership' && roster.isPending ? (
+          <p role="status">Loading eligible administrators…</p>
+        ) : (
+          <DangerZoneSection organization={organization} currentUserRole={currentUserRole} admins={admins} />
+        )
       )}
     </div>
   );

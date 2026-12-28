@@ -1,3 +1,4 @@
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React, { useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -40,19 +41,20 @@ import { getPageLabel } from './topBarRouteLabels';
 const ContextBreadcrumb: React.FC = () => {
   const location = useLocation();
   const isMobile = useIsMobile();
-  const { teamMemberships } = useTeam();
-  const { selectedTeamId, selectedTeam, setSelectedTeamId } = useSelectedTeam();
+  const { teamMemberships: memberships } = useTeam();
+  const { filterTeams: teamMemberships = memberships, selectedTeamId, selectedTeam, setSelectedTeamId } = useSelectedTeam();
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { currentOrganization } = useOrganization();
   const { canCreateTeam } = usePermissions();
   const [showCreateTeamDialog, setShowCreateTeamDialog] = useState(false);
 
   const sectionLabel = getPageLabel(location.pathname);
+  const isAdmin = isOrgAdminRole(currentOrganization?.userRole);
   const canCreateTeams = canCreateTeam();
   // Render the team switcher whenever the user has team memberships OR has
   // permission to create teams. This lets org admins/owners with zero teams
   // still reach the topbar quick-create flow (the green + button below).
-  const showTeamSegment = teamMemberships.length > 0 || canCreateTeams || selectedTeamId === UNASSIGNED_TEAM_ID;
+  const showTeamSegment = teamMemberships.length > 0 || canCreateTeams || isAdmin;
   const teamLabel =
     selectedTeam?.team_name ??
     (selectedTeamId === UNASSIGNED_TEAM_ID ? 'Unassigned' : 'All teams');
@@ -143,7 +145,7 @@ const ContextBreadcrumb: React.FC = () => {
                         <Check className="h-4 w-4 text-primary" />
                       )}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
+                    {isAdmin && <DropdownMenuItem
                       onClick={() => selectTeam(UNASSIGNED_TEAM_ID)}
                       className="text-sm cursor-pointer flex items-center justify-between"
                     >
@@ -151,7 +153,7 @@ const ContextBreadcrumb: React.FC = () => {
                       {selectedTeamId === UNASSIGNED_TEAM_ID && (
                         <Check className="h-4 w-4 text-primary" />
                       )}
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     {teamMemberships.length > 0 && <DropdownMenuSeparator />}
                     {teamMemberships.map((m) => (
                       <DropdownMenuItem

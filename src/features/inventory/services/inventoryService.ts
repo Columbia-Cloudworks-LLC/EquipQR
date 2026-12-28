@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { beginSubmission } from '@/utils/replayKey';
 import { filterValidCompatibilityRules, mapCompatibilityRulesToJsonb } from '@/services/compatibilityRulesJsonb';
 import { logger } from '@/utils/logger';
@@ -93,7 +94,7 @@ function applyInventoryListFilters(
   }
 
   if (filters.location) {
-    nextQuery = nextQuery.ilike('location', `%${filters.location}%`);
+    nextQuery = nextQuery.eq('location', filters.location);
   }
 
   return nextQuery;
@@ -362,22 +363,30 @@ export const updateInventoryItem = async (
 
     // Update compatible equipment if provided
     if (formData.compatibleEquipmentIds !== undefined) {
-      // Delete existing links
-      await supabase
-        .from('equipment_part_compatibility')
-        .delete()
-        .eq('inventory_item_id', itemId);
-
-      // Insert new links
-      if (formData.compatibleEquipmentIds.length > 0) {
-        await supabase
-          .from('equipment_part_compatibility')
-          .insert(
-            formData.compatibleEquipmentIds.map(equipmentId => ({
-              equipment_id: equipmentId,
-              inventory_item_id: itemId
-            }))
-          );
+      const existing = await readPages(supabase.from('equipment_part_compatibility')
+        .select('equipment_id, inventory_items!inner(organization_id)')
+        .eq('inventory_item_id', itemId)
+        .eq('inventory_items.organization_id', organizationId)
+        .order('equipment_id'));
+      const current = new Set(existing.map(link => link.equipment_id));
+      const desired = new Set(formData.compatibleEquipmentIds);
+      const additions = [...desired].filter(id => !current.has(id));
+      // Keep existing links intact if adding a replacement fails. Retries reconcile the delta.
+      if (additions.length) {
+        const { error: linkError } = await supabase.from('equipment_part_compatibility')
+          .upsert(additions.map(equipment_id => ({ equipment_id, inventory_item_id: itemId })),
+            { onConflict: 'equipment_id,inventory_item_id', ignoreDuplicates: true });
+        if (linkError) throw linkError;
+      }
+      const removals = [...current].filter(id => !desired.has(id));
+      for (let i = 0; i < removals.length; i += 100) {
+        const batch = removals.slice(i, i + 100);
+        const { error: unlinkError, count } = await supabase.from('equipment_part_compatibility')
+          .delete({ count: 'exact' })
+          .eq('inventory_item_id', itemId)
+          .in('equipment_id', batch);
+        if (unlinkError) throw unlinkError;
+        if (count !== batch.length) throw new Error('Equipment links changed. Reload the item and try again.');
       }
     }
 
@@ -401,7 +410,7 @@ export const deleteInventoryItem = async (
   itemId: string
 ): Promise<void> => {
   try {
-    // Clean up storage files for images before deleting the item
+    // Capture storage paths before the database cascades the image metadata.
     // (DB rows are deleted via ON DELETE CASCADE, but storage files need manual cleanup)
     const { data: images, error: imagesError } = await supabase
       .from('inventory_item_images')
@@ -416,7 +425,18 @@ export const deleteInventoryItem = async (
         itemId,
       });
       // Continue with DB delete even if image metadata fetch fails
-    } else if (images && images.length > 0) {
+    }
+
+    const { error, count } = await supabase
+      .from('inventory_items')
+      .delete({ count: 'exact' })
+      .eq('id', itemId)
+      .eq('organization_id', organizationId);
+
+    if (error) throw error;
+    if (count !== 1) throw new Error('Could not confirm that this item was deleted.');
+
+    if (!imagesError && images && images.length > 0) {
       const urls = images.map(img => img.file_url);
       try {
         await deleteImagesFromStorage('inventory-item-images', urls);
@@ -426,17 +446,8 @@ export const deleteInventoryItem = async (
           organizationId,
           itemId,
         });
-        // Best-effort cleanup: log and continue to delete DB row
       }
     }
-
-    const { error } = await supabase
-      .from('inventory_items')
-      .delete()
-      .eq('id', itemId)
-      .eq('organization_id', organizationId);
-
-    if (error) throw error;
   } catch (error) {
     logger.error('Error deleting inventory item:', error);
     throw error;
@@ -502,6 +513,7 @@ export const getInventoryTransactions = async (
       `, { count: 'exact' })
       .eq('organization_id', organizationId)
       .order('created_at', { ascending: false })
+      .order('id')
       .range(startIndex, startIndex + limit - 1);
 
     if (itemId) {

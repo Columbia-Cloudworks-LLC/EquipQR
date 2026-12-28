@@ -7,6 +7,8 @@ import type { Prediction } from '@/services/placesAutocompleteService';
 type GooglePlacesEdgeAutocompleteProps = {
   className?: string;
   inputValue: string;
+  inputId?: string;
+  ariaLabel?: string;
   placeholder: string;
   disabled: boolean;
   fetchingDetails: boolean;
@@ -24,6 +26,8 @@ type GooglePlacesEdgeAutocompleteProps = {
 export function GooglePlacesEdgeAutocomplete({
   className,
   inputValue,
+  inputId,
+  ariaLabel,
   placeholder,
   disabled,
   fetchingDetails,
@@ -63,6 +67,8 @@ export function GooglePlacesEdgeAutocomplete({
         <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground animate-spin" />
       )}
       <Input
+        id={inputId}
+        aria-label={ariaLabel}
         ref={inputRef}
         value={inputValue}
         onChange={onInputChange}

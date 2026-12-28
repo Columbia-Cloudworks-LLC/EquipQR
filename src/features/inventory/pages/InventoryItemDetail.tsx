@@ -46,6 +46,12 @@ import { InventoryItemDetailDialogs } from '@/features/inventory/pages/component
 
 const InventoryItemDetail = () => {
   const { itemId } = useParams<{ itemId: string }>();
+  const { currentOrganization } = useOrganization();
+  return <InventoryItemContent key={`${currentOrganization?.id}:${itemId}`} />;
+};
+
+const InventoryItemContent = () => {
+  const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { currentOrganization } = useOrganization();
@@ -60,7 +66,7 @@ const InventoryItemDetail = () => {
     currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin';
 
   const [activeTab, setActiveTab] = useState('overview');
-  const [showEditForm, setShowEditForm] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
@@ -87,29 +93,29 @@ const InventoryItemDetail = () => {
     enabled: !!itemId && !!currentOrganization?.id,
   });
 
-  const { data: transactionsData } = useInventoryTransactions(
-    currentOrganization?.id,
-    itemId
-  );
-  const transactions = transactionsData?.transactions ?? [];
+  const history = useInventoryTransactions(currentOrganization?.id, itemId, {
+    pagination: { page: historyPage },
+  });
+  const historyFailed = history.isError || (history.isPaused && !history.data);
+  const transactionCount = historyFailed || history.isFetching ? undefined : history.data?.totalCount;
 
-  const { data: compatibleEquipment = [] } = useCompatibleEquipmentForItem(
+  const { data: compatibleEquipment = [], isLoading: linksLoading, isPaused: linksPaused, isError: linksError, refetch: retryLinks } = useCompatibleEquipmentForItem(
     currentOrganization?.id,
     itemId
   );
-  const { data: compatibilityRules = [], isLoading: rulesLoading } = useCompatibilityRulesForItem(
+  const { data: compatibilityRules = [], isLoading: rulesLoading, isPaused: rulesPaused, isError: rulesError, refetch: retryRules } = useCompatibilityRulesForItem(
     currentOrganization?.id,
     itemId
   );
   
   // Query for equipment that matches this item's compatibility rules
-  const { data: equipmentMatchedByRules = [], isLoading: matchedEquipmentLoading } = useEquipmentMatchingItemRules(
+  const { data: equipmentMatchedByRules = [], isLoading: matchedEquipmentLoading, isError: matchesError, refetch: retryMatches } = useEquipmentMatchingItemRules(
     currentOrganization?.id,
     itemId
   );
   
   // Query for alternate parts (part-number based interchangeability)
-  const { data: alternates = [], isLoading: alternatesLoading, refetch: refetchAlternates } = useQuery({
+  const { data: alternates = [], isLoading: alternatesLoading, isError: alternatesError, refetch: refetchAlternates } = useQuery({
     queryKey: inventoryQueryKeys.itemAlternates(currentOrganization?.id ?? '', itemId ?? ''),
     queryFn: () => getAlternatesForInventoryItem(currentOrganization!.id, itemId!),
     enabled: !!currentOrganization?.id && !!itemId
@@ -136,11 +142,11 @@ const InventoryItemDetail = () => {
     adjustMutation,
   });
 
-  const { data: allEquipment = [] } = useEquipmentSummaries(currentOrganization?.id, {
+  const { data: allEquipment = [], isPending: equipmentPending, isError: equipmentError, refetch: retryEquipment } = useEquipmentSummaries(currentOrganization?.id, {
     enabled: showAddEquipmentDialog,
   });
 
-  const { data: allGroups = [] } = useAlternateGroups(currentOrganization?.id, {
+  const { data: allGroups = [], isPending: groupsPending, isError: groupsError, refetch: retryGroups } = useAlternateGroups(currentOrganization?.id, {
     enabled: showAddToGroupDialog,
   });
 
@@ -166,7 +172,7 @@ const InventoryItemDetail = () => {
   });
 
   const handleDelete = async () => {
-    if (!currentOrganization || !itemId) return;
+    if (!currentOrganization || !itemId || transactionCount == null || deleteMutation.isPending) return;
     try {
       await deleteMutation.mutateAsync({
         organizationId: currentOrganization.id,
@@ -430,7 +436,26 @@ const InventoryItemDetail = () => {
             value="transactions"
             className="space-y-4 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:duration-150 motion-reduce:data-[state=active]:animate-none"
           >
-            <InventoryItemTransactionsTab transactions={transactions} />
+            {historyFailed ? (
+              <LoadError label="transaction history" retry={history.refetch} />
+            ) : !history.data ? (
+              <p role="status">Loading transactions…</p>
+            ) : (
+              <>
+                <InventoryItemTransactionsTab transactions={history.data.transactions} />
+                {(historyPage > 1 || history.data.hasMore) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button variant="outline" disabled={historyPage <= 1} onClick={() => setHistoryPage(historyPage - 1)}>
+                      Previous
+                    </Button>
+                    <span role="status">Page {historyPage} · {history.data.totalCount} transactions</span>
+                    <Button variant="outline" disabled={!history.data.hasMore} onClick={() => setHistoryPage(historyPage + 1)}>
+                      Next
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
           </TabsContent>
 
           <TabsContent
@@ -442,13 +467,17 @@ const InventoryItemDetail = () => {
               canEdit={canEdit}
               compatibilityRules={compatibilityRules}
               rulesLoading={rulesLoading}
+              retryRules={rulesError || rulesPaused ? retryRules : undefined}
+              linksLoading={linksLoading}
+              retryLinks={linksError || linksPaused ? retryLinks : undefined}
+              retryMatches={matchesError ? retryMatches : undefined}
+              alternatesError={alternatesError}
               equipmentMatchedByRules={equipmentMatchedByRules}
               matchedEquipmentLoading={matchedEquipmentLoading}
               compatibleEquipment={compatibleEquipment}
               unlinkEquipmentPending={unlinkEquipmentMutation.isPending}
               groupedAlternates={groupedAlternates}
               alternatesLoading={alternatesLoading}
-              availableGroupsCount={alternateGroups.availableGroups.length}
               onEditRules={() => {
                 setEditingRules(
                   compatibilityRules.map((r) => ({
@@ -504,10 +533,14 @@ const InventoryItemDetail = () => {
           <InventoryItemDetailDialogs
             item={item}
             itemId={itemId}
-            transactionCount={transactions.length}
+            transactionCount={transactionCount}
+            retryHistory={historyFailed ? history.refetch : undefined}
+            deleting={deleteMutation.isPending}
             isMobile={isMobile}
-            showEditForm={showEditForm}
-            setShowEditForm={setShowEditForm}
+            equipmentPending={equipmentPending}
+            retryEquipment={equipmentError ? retryEquipment : undefined}
+            groupsPending={groupsPending || alternatesLoading}
+            retryGroups={groupsError ? retryGroups : alternatesError ? refetchAlternates : undefined}
             showDeleteConfirmation={showDeleteConfirmation}
             setShowDeleteConfirmation={setShowDeleteConfirmation}
             showDeleteDialog={showDeleteDialog}

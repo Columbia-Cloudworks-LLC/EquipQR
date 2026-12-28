@@ -31,7 +31,7 @@ const { supabase } = await import('@/integrations/supabase/client')
 const { resolveWorkOrderListSearchOr } = await import(
   '@/features/work-orders/utils/workOrderListSearch'
 )
-const { getAccessibleWorkOrderCount, getFilteredList, getUnassignedSubmittedCount } = await import(
+const { getAccessibleWorkOrderCount, getFilteredList, getUnassignedSubmittedBatch } = await import(
   './workOrderListService'
 )
 
@@ -131,16 +131,14 @@ describe('work order list head counts', () => {
     expect(supabase.from).not.toHaveBeenCalled()
   })
 
-  it('requests an exact head count for unassigned submitted rows', async () => {
-    const query = createFilterChain({ data: null, count: 4, error: null })
+  it('offers a deterministic set of submitted IDs with no person across all teams', async () => {
+    const query = createFilterChain({ data: [{ id: 'one', title: 'Brake check' }, { id: 'two', title: 'Tires' }], count: 2, error: null })
     ;(supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(query)
-
-    const count = await getUnassignedSubmittedCount(parseWorkOrderListContract(parseInput()))
-
-    expect(count).toBe(4)
-    expect(query.select).toHaveBeenCalledWith(expect.any(String), {
-      count: 'exact',
-      head: true,
-    })
+    const batch = await getUnassignedSubmittedBatch(parseWorkOrderListContract(parseInput()))
+    expect(batch).toEqual({ orders: [{ id: 'one', title: 'Brake check' }, { id: 'two', title: 'Tires' }], total: 2 })
+    expect(query.eq).toHaveBeenCalledWith('status', 'submitted')
+    expect(query.is).toHaveBeenCalledWith('assignee_id', null)
+    expect(query.is).not.toHaveBeenCalledWith('equipment.team_id', null)
+    expect(query.range).toHaveBeenCalledWith(0, 99)
   })
 })

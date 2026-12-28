@@ -17,14 +17,17 @@ export function TeamLocationFormFields({
   isLoaded,
   locationLabel = 'Location',
 }: TeamLocationFormFieldsProps) {
+  const inputId = React.useId();
   return (
     <div className="space-y-2">
-      <Label>{locationLabel}</Label>
+      <Label htmlFor={inputId}>{locationLabel}</Label>
       <GooglePlacesAutocomplete
+        inputId={inputId}
+        ariaLabel={locationLabel}
         value={locationAddress}
         onPlaceSelect={onPlaceSelect}
         onClear={onClear}
-        placeholder="Search for a team address..."
+        placeholder="Search for an address"
         isLoaded={isLoaded}
       />
     </div>

@@ -1,3 +1,4 @@
+import { isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
 import { supabase } from '@/integrations/supabase/client';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
 import { readPages } from '@/features/dashboard/utils/readPages';
@@ -11,6 +12,45 @@ import {
  * Dashboard widget service layer.
  * Centralises Supabase queries so widgets stay focused on presentation.
  */
+
+export const RECENT_ORDER_LIMIT = 5;
+
+/** Both priority views share the open orders. Recent work needs just one extra row for View all. */
+export async function fetchDashboardOrders(
+  organizationId: string,
+  selectedTeamId: SelectedTeamId | undefined,
+  userTeamIds: string[],
+  isOrgAdmin: boolean,
+  openOnly: boolean,
+) {
+  if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
+  const query = supabase.from('work_orders')
+    .select(`
+      id, title, priority, status, created_date, due_date, due_date_has_time, created_by, assignee_id,
+      assignee:profiles!work_orders_assignee_id_fkey(id,name),
+      equipment:equipment!work_orders_equipment_id_fkey!inner(name)
+    `)
+    .eq('organization_id', organizationId)
+    .eq('equipment.organization_id', organizationId)
+    .order('created_date', { ascending: false })
+    .order('id');
+  const scoped = applySelectedTeamFilter(
+    query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id',
+  );
+  if (openOnly) scoped.not('status', 'in', '(completed,cancelled)');
+  else scoped.limit(RECENT_ORDER_LIMIT + 1);
+  const rows = openOnly ? await readPages(scoped) : await scoped.then(({ data, error }) => {
+    if (error) throw error;
+    return data ?? [];
+  });
+  return rows.map(row => ({
+    ...row,
+    createdDate: row.created_date,
+    dueDate: row.due_date,
+    equipmentName: row.equipment?.name,
+    assigneeName: row.assignee_id ? row.assignee?.name || 'Assigned user' : null,
+  }));
+}
 
 // ─── PM Compliance ──────────────────────────────────────────────────────────
 
@@ -35,7 +75,7 @@ export async function fetchPMComplianceData(
 
   if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return { rows: [], overdueRows: [] };
   const pmQuery = supabase.from('preventative_maintenance')
-    .select('id, status, work_order_id, equipment_id, equipment!fk_pm_equipment!inner(team_id), work_orders!fk_pm_work_order(due_date)')
+    .select('id, status, work_order_id, equipment_id, equipment!fk_pm_equipment!inner(team_id), work_orders!fk_pm_work_order(due_date,due_date_has_time,status)')
     .eq('organization_id', organizationId)
     .not('template_id', 'is', null)
     .gte('created_at', cutoff)
@@ -43,10 +83,9 @@ export async function fetchPMComplianceData(
   const allRows = await readPages(applySelectedTeamFilter(
     pmQuery, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id',
   ));
-  const now = Date.now();
   const overdueRows: PMOverdueRow[] = allRows.filter(row =>
     (row.status === 'pending' || row.status === 'in_progress') &&
-    row.work_orders?.due_date && Date.parse(row.work_orders.due_date) < now,
+    row.work_orders && isOverdue(row.work_orders.due_date, row.work_orders.status, row.work_orders.due_date_has_time),
   ).map(row => ({ id: row.id }));
 
   return {

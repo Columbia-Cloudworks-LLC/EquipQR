@@ -96,7 +96,7 @@ describe('offline equipment download', () => {
     ).toEqual(records);
   });
 
-  it('saves the list the work order form and other pickers read, which has no team scope', async () => {
+  it('never downloads or caches an unrestricted picker list for members', async () => {
     const everyMachine = [...records, { id: 'eq-3', name: 'Genie Lift' }];
     mockGetSummaries.mockImplementation((_org: string, scope?: { userTeamIds?: string[] }) =>
       Promise.resolve({ success: true, data: scope?.userTeamIds ? records : everyMachine }),
@@ -105,9 +105,8 @@ describe('offline equipment download', () => {
 
     await downloadEquipmentForOffline(queryClient, ORG_ID, { userTeamIds: ['team-a'], isOrgAdmin: false });
 
-    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toEqual(
-      everyMachine,
-    );
+    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toBeUndefined();
+    expect(mockGetSummaries).toHaveBeenCalledTimes(1);
   });
 
   it('reuses the admin list for the pickers instead of asking twice', async () => {
@@ -116,7 +115,7 @@ describe('offline equipment download', () => {
     await downloadEquipmentForOffline(queryClient, ORG_ID, { isOrgAdmin: true });
 
     expect(mockGetSummaries).toHaveBeenCalledTimes(1);
-    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toEqual(records);
+    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, true])).toEqual(records);
   });
 
   it('saves admin records under the admin scope', async () => {

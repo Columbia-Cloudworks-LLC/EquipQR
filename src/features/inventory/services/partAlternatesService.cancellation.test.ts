@@ -106,17 +106,13 @@ describe('getAlternatesForPartNumber cancellation behavior', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it('silently handles exception with abort in message', async () => {
-    const abortController = new AbortController();
-    const { signal } = abortController;
-    const error = new Error('Network request aborted due to timeout');
-    vi.mocked(supabase.rpc).mockRejectedValue(error);
-
-    const result = await getAlternatesForPartNumber('org-1', 'TEST', signal);
-
-    expect(result).toEqual([]);
-    expect(logger.error).not.toHaveBeenCalled();
-  });
+  it.each(['Network request aborted due to timeout', 'canceling statement due to statement timeout'])(
+    'surfaces a real failure with a live signal (%s)', async message => {
+      const error = new Error(message);
+      vi.mocked(supabase.rpc).mockRejectedValue(error);
+      await expect(getAlternatesForPartNumber('org-1', 'TEST', new AbortController().signal)).rejects.toBe(error);
+    },
+  );
 
   it('silently handles exception with cancel in message', async () => {
     const abortController = new AbortController();

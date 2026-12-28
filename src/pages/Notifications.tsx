@@ -1,3 +1,5 @@
+import { toast } from 'sonner';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
 import { handleKeyboardActivation } from '@/components/a11y/keyboard';
@@ -6,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Bell, Check, Calendar, ArrowRight } from 'lucide-react';
 import NotificationsToolbar from './notifications/NotificationsToolbar';
-import { format } from 'date-fns';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { 
@@ -28,8 +30,10 @@ import {
 } from '@/utils/notifications/notificationDestination';
 
 const Notifications: React.FC = () => {
+  useDocumentTitle('Notifications');
   const { organizationId, switchOrganization } = useOrganization();
   const navigate = useNavigate();
+  const { formatDate, formatTime } = useFormatTimestamp();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
   const [filterRead, setFilterRead] = useState<string>('all');
@@ -60,26 +64,30 @@ const Notifications: React.FC = () => {
     return matchesSearch && matchesType && matchesRead;
   });
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadIds = filteredNotifications.filter(n => !n.read).map(n => n.id);
+  const unreadCount = unreadIds.length;
 
   const markReadIfNeeded = useNotificationMarkReadOnClick(markAsReadMutation);
 
   const handleNotificationClick = async (notification: Notification) => {
-    await markReadIfNeeded(notification);
-
-    await navigateForNotification({
+    const navigated = await navigateForNotification({
       notification,
       organizationId: organizationId ?? undefined,
       navigate,
       switchOrganization,
     });
+    if (!navigated && resolveNotificationDestination(notification).navigable) {
+      toast.error('Could not switch organizations. Try opening this notification again.');
+      return;
+    }
+    await markReadIfNeeded(notification);
   };
 
   const handleMarkAllAsRead = async () => {
     if (!organizationId) return;
     
     try {
-      await markAllAsReadMutation.mutateAsync(organizationId);
+      await markAllAsReadMutation.mutateAsync({ organizationId, ids: unreadIds });
     } catch (error) {
       logger.error('Error marking all notifications as read', error);
     }
@@ -87,7 +95,7 @@ const Notifications: React.FC = () => {
 
   if (isError) {
     return <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Notifications</h1>
+      <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-semibold">Notifications</h1>
       <LoadError label="notifications" retry={refetch} />
     </div>;
   }
@@ -96,7 +104,7 @@ const Notifications: React.FC = () => {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold">Notifications</h1>
+          <h1 data-route-heading="true" tabIndex={-1} className="text-3xl font-bold">Notifications</h1>
           <p className="text-muted-foreground mt-2">
             Your notification history
           </p>
@@ -114,7 +122,7 @@ const Notifications: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2 sm:text-3xl">
+          <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-bold flex flex-wrap items-center gap-2 sm:text-3xl">
             <Bell className="h-8 w-8" />
             Notifications
             {unreadCount > 0 && (
@@ -122,14 +130,14 @@ const Notifications: React.FC = () => {
             )}
           </h1>
           <p className="text-muted-foreground mt-2">
-            Showing up to 100 recent notifications for this organization and 50 account-wide notifications.
+            Unread first. Showing up to 100 organization and 50 account-wide notifications.
           </p>
         </div>
         
         {unreadCount > 0 && (
           <Button disabled={markAllAsReadMutation.isPending} onClick={handleMarkAllAsRead} variant="outline">
             <Check className="h-4 w-4 mr-2" />
-            Mark All Read
+            Mark visible as read
           </Button>
         )}
       </div>
@@ -218,10 +226,10 @@ const Notifications: React.FC = () => {
                         
                         <div className="text-right shrink-0">
                           <p className="text-xs text-muted-foreground">
-                            {format(new Date(notification.created_at), 'MMM d, yyyy')}
+                            {formatDate(notification.created_at)}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {format(new Date(notification.created_at), 'h:mm a')}
+                            {formatTime(notification.created_at)}
                           </p>
                         </div>
                       </div>

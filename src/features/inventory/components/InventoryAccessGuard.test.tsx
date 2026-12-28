@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { InventoryAccessGuard } from './InventoryAccessGuard';
 
@@ -27,6 +27,18 @@ describe('InventoryAccessGuard', () => {
 
     expect(screen.getByLabelText(/checking inventory access/i)).toBeInTheDocument();
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
+  });
+
+  it('offers retry and keeps inventory private when a grant cannot be checked', () => {
+    const retryAccess = vi.fn();
+    vi.mocked(useInventoryAccess).mockReturnValue({
+      canView: false, canEdit: false, isPartsManager: false, isPartsConsumer: false,
+      currentOrganization: null, isLoading: false, retryAccess,
+    });
+    render(<InventoryAccessGuard>Protected content</InventoryAccessGuard>);
+    expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retryAccess).toHaveBeenCalledOnce();
   });
 
   it('renders access denied when user cannot view inventory', () => {

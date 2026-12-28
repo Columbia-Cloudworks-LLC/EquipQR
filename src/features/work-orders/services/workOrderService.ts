@@ -135,7 +135,7 @@ export class WorkOrderService extends BaseService {
         query = query.in('equipment.team_id', teamScope.userTeams);
       }
 
-      const { data, error } = await query.single();
+      const { data, error } = await query.maybeSingle();
 
       if (error) {
         logger.error('Error fetching work order by ID:', error);

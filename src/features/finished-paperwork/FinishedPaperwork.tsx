@@ -1,7 +1,7 @@
 import { type ComponentProps, useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -314,6 +314,8 @@ function Stack({
 function Workspace({ org, user }: { org: string; user: string }) {
   const filters = useStackFilters();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [selected, setSelected] = useState<Slip>();
   const [setup, setSetup] = useState(false);
   const [queryKey] = useState(() => ['finished-paperwork', org, user] as const);
@@ -326,7 +328,7 @@ function Workspace({ org, user }: { org: string; user: string }) {
     // Read saved results only. Never trigger an export or poll while editing a draft.
     refetchInterval: ({ state: { data } }) => {
       if (setup || !data?.settings.enabled || !(data.admin || data.grant)) return false;
-      const id = params.get('slip') ?? selected?.id;
+      const id = params.get('slip');
       // The last receipt can arrive before the shop-wide check closes. Poll
       // only the visible stack notice, even if this filter is already verified.
       if (!id && batchInProgress(data.sync)) return 15_000;
@@ -359,7 +361,16 @@ function Workspace({ org, user }: { org: string; user: string }) {
   function open(to: Destination) {
     const next = to === 'new' ? newSlip() : to === 'stack' ? undefined : to;
     setSelected(next);
-    setParams(next ? { slip: next.id } : {}, { replace: true });
+    // Preserve the stack for browser Back. Moving between slips replaces the editor entry.
+    const fromStack = location.state?.paperworkStack === org;
+    if (!next && fromStack) {
+      navigate(-1);
+    } else {
+      setParams(next ? { slip: next.id } : {}, {
+        replace: !next || params.has('slip'),
+        state: next && (!params.has('slip') || fromStack) ? { paperworkStack: org } : null,
+      });
+    }
     setSetup(false);
   }
 

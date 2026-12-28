@@ -7,7 +7,7 @@ import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrde
 interface WorkOrdersEmptyStateProps {
   hasActiveFilters: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick: () => void;
+  onCreateClick?: () => void;
 }
 
 export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
@@ -27,9 +27,10 @@ export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
             ? isMyWorkActive
               ? 'No work orders are currently assigned to you.'
               : 'No work orders match your current filters.'
-            : 'Get started by creating your first work order.'}
+            : onCreateClick ? 'Get started by creating your first work order.'
+              : 'Work orders will appear here when your team creates them.'}
         </p>
-        {!hasActiveFilters && (
+        {!hasActiveFilters && onCreateClick && (
           <Button onClick={onCreateClick}>
             <Plus className="h-4 w-4 mr-2" />
             Create Work Order

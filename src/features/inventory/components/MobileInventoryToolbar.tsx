@@ -37,6 +37,8 @@ export interface MobileInventoryToolbarProps {
   onFilterChange: (patch: Partial<InventoryFilters>) => void;
   onClearFilters: () => void;
   uniqueLocations: string[];
+  activeFilterCount?: number;
+  quickFilterChips?: React.ReactNode;
 }
 
 const DEFAULT_SORT_BY: NonNullable<InventoryFilters['sortBy']> = 'name';
@@ -47,6 +49,8 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
   onFilterChange,
   onClearFilters,
   uniqueLocations,
+  activeFilterCount,
+  quickFilterChips,
 }) => {
   const [isPersonalizationOpen, setIsPersonalizationOpen] = React.useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = React.useState(false);
@@ -54,7 +58,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
   const sortBy = filters.sortBy ?? DEFAULT_SORT_BY;
   const sortOrder = filters.sortOrder ?? DEFAULT_SORT_ORDER;
   const hasNonDefaultSort = sortBy !== DEFAULT_SORT_BY || sortOrder !== DEFAULT_SORT_ORDER;
-  const sheetFilterCount = (filters.lowStockOnly ? 1 : 0) + (filters.location ? 1 : 0);
+  const sheetFilterCount = activeFilterCount ?? (Number(!!filters.lowStockOnly) + Number(!!filters.location));
 
   const toggleSortOrder = () => {
     onFilterChange({
@@ -70,7 +74,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
     });
   };
 
-  const canClearFilters = !!filters.location || filters.lowStockOnly;
+  const canClearFilters = sheetFilterCount > 0 || !!filters.search?.trim();
 
   return (
     <div className="space-y-3">
@@ -134,7 +138,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
             <SheetHeader className="pb-2 text-left">
               <SheetTitle>Filter inventory</SheetTitle>
               <SheetDescription>
-                Narrow the list by location name or stock level.
+                Narrow the list by location, stock level or part details.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-6 pb-8 pt-2">
@@ -170,6 +174,12 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
                 />
               </div>
 
+              {quickFilterChips && (
+                <section className="space-y-2">
+                  <h3 className="font-medium">Quick filters</h3>
+                  {quickFilterChips}
+                </section>
+              )}
               <Button
                 variant="outline"
                 className="h-12 w-full touch-manipulation"

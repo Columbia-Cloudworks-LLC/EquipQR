@@ -56,6 +56,11 @@ vi.mock('../PMProgressIndicator', () => ({
   default: () => null,
 }));
 
+const laborAccess = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
+  useCanViewWorkOrderCostsForWorkOrder: laborAccess,
+}));
+
 vi.mock('../WorkOrderCostSubtotal', () => ({
   default: () => null,
 }));
@@ -115,6 +120,12 @@ describe('WorkOrderDesktopCard assignee chip (#1731)', () => {
     vi.clearAllMocks();
     mockMutateAsync.mockResolvedValue({});
     mockGetDetailedPermissions.mockReturnValue({ canEdit: true, canEditAssignment: true });
+  });
+
+  it.each([false, true])('uses the work order labor grant for estimates (%s)', allowed => {
+    laborAccess.mockReturnValueOnce(allowed);
+    render(<WorkOrderDesktopCard workOrder={{ ...workOrder, estimated_hours: 4 }} />);
+    expect(Boolean(screen.queryByText('Est. 4h'))).toBe(allowed);
   });
 
   it('opens Quick Assignment on click without navigating', async () => {

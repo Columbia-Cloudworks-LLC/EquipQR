@@ -487,6 +487,21 @@ describe('InventoryItemDetail - Tab Navigation', () => {
     setupMocks();
   });
 
+  it('blocks replacement editors until their inputs are available', async () => {
+    vi.mocked(useInventoryModule.useCompatibilityRulesForItem, { partial: true })
+      .mockReturnValue({ isLoading: true });
+    const retry = vi.fn();
+    vi.mocked(useInventoryModule.useCompatibleEquipmentForItem, { partial: true })
+      .mockReturnValue({ isError: true, refetch: retry });
+    renderDetail();
+    await activateTab(/compatibility/i);
+    expect(screen.getByRole('button', { name: /edit rules/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^manage$/i })).toBeDisabled();
+    expect(screen.queryByText(/no equipment directly linked/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('switches tabs and opens the compatibility rules editor', async () => {
     renderDetail();
     expectItemHeading();
@@ -515,6 +530,16 @@ describe('InventoryItemDetail - Delete Functionality', () => {
       mutateAsync: mockDeleteMutateAsync,
       isPending: false,
     } as unknown as ReturnType<typeof useInventoryModule.useDeleteInventoryItem>);
+  });
+
+  it('warns about every transaction, including other pages', async () => {
+    vi.mocked(useInventoryModule.useInventoryTransactions, { partial: true }).mockReturnValue({
+      data: { transactions: [], totalCount: 136, page: 1, limit: 50, hasMore: true },
+    });
+    renderDetail();
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/all 136 transaction records/i)).toBeInTheDocument();
   });
 
   it('shows delete confirmation dialog when delete button is clicked', async () => {

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Circle, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -25,26 +26,32 @@ async function firstMachine(org: string, signal: AbortSignal) {
 /** Only rendered for shop administrators before the first completed order. */
 export function FirstJob({ org, equipmentCount, order }: Props) {
   const online = useBrowserOnline();
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['first-job', org, equipmentCount],
     queryFn: ({ signal }) => firstMachine(org, signal),
     enabled: online && equipmentCount > 0,
     staleTime: 0,
   });
+  if (online && equipmentCount > 0 && isError) return <LoadError label="shop setup" retry={refetch} />;
   if (!online || (equipmentCount > 0 && !data?.id)) return null;
   const machine = data?.id && '/dashboard/equipment/' + data.id;
   const steps = [
     { label: 'Add your first machine', done: equipmentCount > 0, href: '/dashboard/equipment?create=true' },
-    { label: 'Print and scan a QR label', done: !!data?.scanned, href: machine && machine + '?showQR=true' },
+    { label: 'Scan a machine’s QR label', done: !!data?.scanned, href: machine && machine + '?showQR=true' },
     { label: 'Close your first work order', done: false,
       href: order ? '/dashboard/work-orders/' + order : machine && machine + '?createWorkOrder=true' },
   ];
   const complete = steps.filter(step => step.done).length;
   return (
-    <section aria-label="Shop setup" className="space-y-3 border border-border bg-card p-4">
+    <section aria-label="Shop setup" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-semibold">Get your shop started</h2>
-        <span className="text-sm tabular-nums text-muted-foreground">{complete} of 3</span>
+        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{complete} of 3</span>
+      </div>
+      <div className="flex gap-1" aria-hidden>
+        {steps.map(step => (
+          <div key={step.label} className={step.done ? 'h-1 flex-1 rounded bg-primary' : 'h-1 flex-1 rounded bg-muted'} />
+        ))}
       </div>
       <ol className="grid gap-2 lg:grid-cols-3">
         {steps.map(step => (
@@ -56,7 +63,7 @@ export function FirstJob({ org, equipmentCount, order }: Props) {
                 {step.label}
               </span>
             ) : (
-              <Link className="flex min-h-11 items-center gap-2 border px-3 py-2 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              <Link className="flex min-h-11 items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-medium hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
                 to={step.href}>
                 <Circle className="size-4" aria-hidden />
                 {step.label}

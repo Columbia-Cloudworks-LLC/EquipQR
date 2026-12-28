@@ -65,6 +65,7 @@ export function WorkOrderStatusFilterSelect({
       placeholder={placeholder}
       allLabel={allLabel}
     >
+      <SelectItem value="active">Active work orders</SelectItem>
       <SelectItem value="submitted">Submitted</SelectItem>
       <SelectItem value="accepted">Accepted</SelectItem>
       <SelectItem value="assigned">Assigned</SelectItem>

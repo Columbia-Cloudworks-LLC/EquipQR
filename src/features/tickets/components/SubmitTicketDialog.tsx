@@ -108,7 +108,7 @@ export default function SubmitTicketDialog({
   const org = useSimpleOrganizationSafe()?.currentOrganization;
   const isOwner = org?.userRole === 'owner';
   const [reviewAccess, setReviewAccess] = useState(false);
-  const { data: operators } = useSupportOperators(open && reviewAccess && isOwner ? org?.id : undefined);
+  const { data: operators, isError: operatorsFailed, refetch: retryOperators } = useSupportOperators(open && reviewAccess && isOwner ? org?.id : undefined);
   const [description, setDescription] = useState('');
   const [diagnostics, setDiagnostics] = useState(false);
   const [grant, setGrant] = useState(false);
@@ -158,7 +158,7 @@ export default function SubmitTicketDialog({
           toast.success('Report received · ' + ticketId.slice(0, 8), {
             description: 'Track this report and replies in Support.',
           });
-          if (grant && isOwner && org && operators?.length) {
+          if (grant && !operatorsFailed && isOwner && org && operators?.length) {
             void grantSupportAccess({
               organizationId: org.id,
               durationHours: DEFAULT_SUPPORT_ACCESS_HOURS,
@@ -315,7 +315,12 @@ export default function SubmitTicketDialog({
                 the private GitHub issue.
               </p>
               {org &&
-                (isOwner ? (
+                (isOwner && operatorsFailed ? (
+                  <div role="alert" className="mt-3 space-y-2">
+                    <p>Could not load support staff. You can still send your report without granting access.</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void retryOperators()}>Retry</Button>
+                  </div>
+                ) : isOwner ? (
                   <label htmlFor="ticket-support" className="mt-3 flex items-start gap-2">
                     <Checkbox
                       id="ticket-support"
@@ -326,7 +331,7 @@ export default function SubmitTicketDialog({
                     <span>
                       Let EquipQR Support access my organization for 24 hours to look into this.
                       {operators
-                        ? ' Operators — ' + operators.join(', ')
+                        ? operators.length ? ' Operators — ' + operators.join(', ') : ' No operators are available.'
                         : ' Waiting for operator identities.'}
                     </span>
                   </label>

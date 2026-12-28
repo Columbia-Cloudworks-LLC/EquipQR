@@ -37,7 +37,7 @@ import {
   DEFAULT_AUDIT_TIME_PRESET,
   FormattedAuditEntry,
 } from '@/types/audit';
-import { BUCKET_MS, startOfBucketUtc } from './aggregate-bucket';
+import { BUCKET_MS } from './aggregate-bucket';
 import { runAuditExport } from './runAuditExport';
 import { AuditTimelineHistogram } from './AuditTimelineHistogram';
 import { AuditLogList } from './AuditLogList';
@@ -66,12 +66,7 @@ const NOOP_LAYOUT_STORAGE: LayoutStorage = {
   setItem: () => {},
 };
 
-/**
- * Bar count + bucket size for each rolling-window preset. Drives both the
- * range that gets queried and the number of bars the histogram renders, so
- * `last_30d` lands at exactly 30 day bars (today + 29 prior), `last_24h` at
- * 24 hour bars, `last_7d` at 7 day bars, etc.
- */
+// Rolling durations are exact. The first and last UTC chart buckets may be partial.
 const PRESET_CONFIG: Record<
   Exclude<AuditLogTimePreset, 'custom' | 'all'>,
   { count: number; bucket: AuditLogTimelineBucket }
@@ -96,16 +91,9 @@ function presetToRange(preset: Exclude<AuditLogTimePreset, 'custom'>): {
   }
   const { count, bucket } = PRESET_CONFIG[preset];
   const span = BUCKET_MS[bucket];
-  // Anchor at the start of the current bucket so every preset produces
-  // exactly `count` bars, with the trailing bar covering the in-progress
-  // bucket. dateTo is exclusive (end of current bucket) so the SQL filter
-  // `created_at < dateTo` includes everything in the current bucket.
-  const startOfCurrent = startOfBucketUtc(bucket, now).getTime();
-  const dateFromMs = startOfCurrent - (count - 1) * span;
-  const dateToMs = startOfCurrent + span;
   return {
-    dateFrom: new Date(dateFromMs).toISOString(),
-    dateTo: new Date(dateToMs).toISOString(),
+    dateFrom: new Date(now.getTime() - count * span).toISOString(),
+    dateTo: now.toISOString(),
   };
 }
 
@@ -253,10 +241,23 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     clearSelection();
   };
 
+  const refreshRange = () => {
+    if (preset === 'custom') {
+      void listQuery.refetch();
+      void timelineQuery.refetch();
+    } else {
+      handlePresetChange(preset);
+    }
+  };
+
+  const exportFilters = () => preset === 'custom'
+    ? filtersForQuery
+    : { ...otherFilters, ...presetToRange(preset) };
+
   const handleExportCsv = async () => {
     if (!canExport) return;
     await runAuditExport(
-      (onProgress) => exportToCsv(filtersForQuery, onProgress),
+      (onProgress) => exportToCsv(exportFilters(), onProgress),
       setExportProgressLabel,
       setIsExporting,
     );
@@ -265,7 +266,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
   const handleExportJson = async () => {
     if (!canExport) return;
     await runAuditExport(
-      (onProgress) => exportToJson(filtersForQuery, onProgress),
+      (onProgress) => exportToJson(exportFilters(), onProgress),
       setExportProgressLabel,
       setIsExporting,
     );
@@ -400,7 +401,6 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
       ) : incomplete ? (
         <div className="flex flex-wrap items-center gap-2 p-3 text-sm" role="status">
           Timeline counts differ from the event total. Refresh or narrow the date range.
-          <Button variant="outline" onClick={() => { void listQuery.refetch(); void timelineQuery.refetch(); }}>Refresh</Button>
         </div>
       ) : (
         <AuditTimelineHistogram
@@ -444,6 +444,12 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
         onTimeRangeChange={handlePresetChange}
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>Events through {new Date(range.dateTo).toLocaleString()}</span>
+        <Button variant="outline" onClick={refreshRange} disabled={listQuery.isFetching || timelineQuery.isFetching}>
+          Refresh
+        </Button>
+      </div>
       <AuditDashboardGrid widgets={widgets} />
     </div>
   );

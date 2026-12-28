@@ -34,6 +34,12 @@ describe('Settings navigation and search', () => {
     },
   );
 
+  it('finds Leave Organization for members but not temporary support access', () => {
+    const member = { ...shop, userRole: 'member' as const };
+    expect(searchItems(member).find(item => item.to === orgLinks.access)?.keywords).toContain('leave');
+    expect(searchItems({ ...member, isSupportAccess: true })[0].keywords).not.toContain('leave');
+  });
+
   it('never suggests shop settings without a shop', () => {
     expect(searchItems(null)).toEqual([]);
   });

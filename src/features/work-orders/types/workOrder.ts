@@ -273,12 +273,3 @@ export interface WorkOrderCreateData {
   historical_notes?: string;
   has_pm?: boolean;
 }
-
-// ============================================
-// UI State Types
-// ============================================
-
-export interface WorkOrderAcceptanceModalState {
-  open: boolean;
-  workOrder: WorkOrder | null;
-}

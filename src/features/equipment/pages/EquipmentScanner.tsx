@@ -45,8 +45,9 @@ const EquipmentScanner: React.FC = () => {
   const handledDecodeRef = useRef(false);
 
   const [phase, setPhase] = useState<Phase>('ready');
+  const [scanSource, setScanSource] = useState<DecodeSource>('camera');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const uploadRef = useRef<File | null>(null);
   /** Increment to begin or restart the live camera session (0 = user has not opted in). */
   const [cameraRunId, setCameraRunId] = useState(0);
   const [cameras, setCameras] = useState<QrScanner.Camera[]>([]);
@@ -92,7 +93,8 @@ const EquipmentScanner: React.FC = () => {
       if (source === 'camera') {
         markPendingFeedback();
       }
-      navigate(parsed.path);
+      const photoLookup = source === 'upload' && parsed.kind === 'equipment';
+      navigate(photoLookup ? parsed.path + (parsed.path.includes('?') ? '&' : '?') + 'source=upload' : parsed.path);
     },
     [navigate, stopScannerSafe, markPendingFeedback]
   );
@@ -104,7 +106,7 @@ const EquipmentScanner: React.FC = () => {
     let cancelled = false;
 
     if (cameraRunId === 0) {
-      setPhase('ready');
+      if (!uploadRef.current) setPhase('ready');
       return () => {
         cancelled = true;
       };
@@ -132,7 +134,7 @@ const EquipmentScanner: React.FC = () => {
         const scanner = new QrScanner(
           video,
           (result) => {
-            handleDecodedPayload(result.data, 'camera');
+            if (!cancelled && scannerRef.current === scanner) handleDecodedPayload(result.data, 'camera');
           },
           {
             onDecodeError: () => {
@@ -147,9 +149,8 @@ const EquipmentScanner: React.FC = () => {
         scannerRef.current = scanner;
 
         await scanner.start();
-        if (cancelled) {
+        if (cancelled || scannerRef.current !== scanner) {
           scanner.destroy();
-          scannerRef.current = null;
           return;
         }
 
@@ -164,7 +165,8 @@ const EquipmentScanner: React.FC = () => {
         const hf = await scanner.hasFlash();
         if (!cancelled) setHasFlash(hf);
       } catch (e) {
-        if (!cancelled) {
+        if (!cancelled && !uploadRef.current) {
+          destroyScannerSafe();
           setPhase('error');
           setErrorMessage(getCameraAccessErrorMessage(e));
         }
@@ -177,7 +179,9 @@ const EquipmentScanner: React.FC = () => {
       cancelled = true;
       destroyScannerSafe();
     };
-  }, [cameraRunId, retryKey, destroyScannerSafe, handleDecodedPayload]);
+  }, [cameraRunId, destroyScannerSafe, handleDecodedPayload]);
+
+  useEffect(() => () => { uploadRef.current = null; }, []);
 
   const handleCameraChange = async (cameraId: string) => {
     const scanner = scannerRef.current;
@@ -187,9 +191,12 @@ const EquipmentScanner: React.FC = () => {
     setFlashOn(false);
     try {
       await scanner.setCamera(cameraId);
+      if (scannerRef.current !== scanner || handledDecodeRef.current) return;
       const hf = await scanner.hasFlash();
-      setHasFlash(hf);
+      if (scannerRef.current === scanner) setHasFlash(hf);
     } catch (e) {
+      if (scannerRef.current !== scanner || handledDecodeRef.current) return;
+      destroyScannerSafe();
       setHasFlash(false);
       setPhase('error');
       setErrorMessage(getCameraAccessErrorMessage(e));
@@ -212,27 +219,29 @@ const EquipmentScanner: React.FC = () => {
     event.target.value = '';
     if (!file) return;
 
-    if (phase === 'error') handledDecodeRef.current = false;
+    setScanSource('upload');
+    uploadRef.current = file;
+    destroyScannerSafe();
+    setCameraRunId(0);
+    setPhase('ready');
+    handledDecodeRef.current = false;
     setIsImageScanning(true);
     setErrorMessage(null);
     try {
       const result = await QrScanner.scanImage(file, { returnDetailedScanResult: true });
-      handleDecodedPayload(result.data, 'upload');
+      if (uploadRef.current === file) handleDecodedPayload(result.data, 'upload');
     } catch {
+      if (uploadRef.current !== file) return;
       setPhase('error');
       setErrorMessage('No QR code found in this image. Try another photo or use the camera.');
     } finally {
-      setIsImageScanning(false);
+      if (uploadRef.current === file) setIsImageScanning(false);
     }
   };
 
-  const handleRetry = () => {
-    handledDecodeRef.current = false;
-    setErrorMessage(null);
-    setRetryKey((k) => k + 1);
-  };
-
   const handleStartCameraScan = () => {
+    setScanSource('camera');
+    uploadRef.current = null;
     setErrorMessage(null);
     prepareFeedback();
     setCameraRunId((n) => n + 1);
@@ -242,6 +251,7 @@ const EquipmentScanner: React.FC = () => {
     phase === 'checking' || phase === 'starting' || phase === 'scanning';
 
   const placeholderMessage = (() => {
+    if (isImageScanning) return 'Reading image…';
     if (phase === 'ready') {
       return 'Tap Start camera scan below. Your browser may ask for camera permission.';
     }
@@ -269,9 +279,9 @@ const EquipmentScanner: React.FC = () => {
               <AlertCircle className="h-4 w-4" />
               <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span>{errorMessage}</span>
-                <Button type="button" variant="outline" size="sm" onClick={handleRetry} className="shrink-0">
+                <Button type="button" variant="outline" size="sm" onClick={scanSource === 'upload' ? () => fileInputRef.current?.click() : handleStartCameraScan} className="shrink-0">
                   <RotateCcw className="mr-2 h-4 w-4" aria-hidden />
-                  Retry scan
+                  {scanSource === 'upload' ? 'Choose another photo' : 'Retry scan'}
                 </Button>
               </AlertDescription>
             </Alert>
@@ -304,7 +314,7 @@ const EquipmentScanner: React.FC = () => {
               aria-label="Camera preview for QR scanning"
             />
             {!showCameraPreview && phase !== 'decoded' && (
-              <div className="flex h-full min-h-[200px] items-center justify-center px-4 text-center text-sm text-muted-foreground">
+              <div className="flex h-full items-center justify-center px-4 text-center text-sm text-white">
                 {placeholderMessage}
               </div>
             )}
@@ -329,7 +339,7 @@ const EquipmentScanner: React.FC = () => {
           )}
 
           <div className="flex flex-wrap gap-2 [&>button]:min-h-[44px]">
-            {phase === 'ready' && (
+            {phase === 'ready' && !isImageScanning && (
               <Button
                 type="button"
                 variant="default"
@@ -385,10 +395,10 @@ const EquipmentScanner: React.FC = () => {
               aria-label="Upload an image containing a QR code"
             />
 
-            {(phase === 'error' || phase === 'no-camera') && (
-              <Button type="button" variant="default" size="sm" onClick={handleRetry}>
+            {((phase === 'error' && scanSource === 'upload') || (phase === 'no-camera' && !errorMessage)) && (
+              <Button type="button" variant="default" size="sm" onClick={handleStartCameraScan}>
                 <Camera className="mr-2 h-4 w-4" aria-hidden />
-                Retry camera
+                {scanSource === 'upload' ? 'Use camera' : 'Retry camera'}
               </Button>
             )}
           </div>

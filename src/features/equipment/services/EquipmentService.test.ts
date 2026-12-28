@@ -133,7 +133,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -149,7 +149,7 @@ describe('EquipmentService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -178,7 +178,7 @@ describe('EquipmentService', () => {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockEquipment, error: null }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockEquipment, error: null }),
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -194,6 +194,23 @@ describe('EquipmentService', () => {
   });
 
   describe('create', () => {
+    it('recovers a previously saved setup machine by organization and request ID after a lost response', async () => {
+      const data = { name: 'Loader', manufacturer: 'Shop', model: 'L', serial_number: 'SN',
+        location: 'Yard', installation_date: '2024-01-01', status: 'active' as const };
+      const chain = {
+        insert: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        single: vi.fn()
+          .mockResolvedValueOnce({ error: { code: '23505' } })
+          .mockResolvedValueOnce({ data: { ...data, id: 'same-machine' }, error: null }),
+      };
+      vi.mocked(supabase.from, { partial: true }).mockReturnValue(chain);
+      const result = await EquipmentService.create(organizationId, data, 'same-machine');
+      expect(chain.insert).toHaveBeenCalledWith(expect.objectContaining({ id: 'same-machine' }));
+      expect(chain.eq).toHaveBeenCalledWith('organization_id', organizationId);
+      expect(chain.eq).toHaveBeenCalledWith('id', 'same-machine');
+      expect(result.data?.id).toBe('same-machine');
+    });
+
     it('should create equipment successfully', async () => {
       const equipmentData = {
         name: 'Test Equipment',

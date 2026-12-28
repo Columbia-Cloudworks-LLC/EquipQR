@@ -110,14 +110,21 @@ export function buildWorkOrderPermissions(
   isTeamManager: TeamCheck,
   userContext: UserContext | null,
 ) {
+  const orgAdmin = hasRole(['owner', 'admin']);
+  const writableTeams = new Set((userContext?.teamMemberships ?? [])
+    .filter(({ role }) => OPERATIONAL_TEAM_ROLES.has(role) || role === 'requestor')
+    .map(({ teamId }) => teamId));
+  const canCreateAny = orgAdmin || writableTeams.size > 0;
+  const canCreateForTeam = (teamId?: string | null) => orgAdmin || (!!teamId && writableTeams.has(teamId));
   return {
+    canCreateForTeam,
     getPermissions: (workOrder?: WorkOrderData): EntityPermissions => {
       const entityContext = getWorkOrderEntityContext(workOrder);
       const notePermissionInput = buildWorkOrderNotePermissionInput(workOrder, userContext);
 
       return {
         canView: hasPermission('workorder.view', entityContext),
-        canCreate: hasRole(['owner', 'admin', 'member']),
+        canCreate: workOrder ? canCreateForTeam(workOrder.teamId) : canCreateAny,
         canEdit: hasPermission('workorder.edit', entityContext),
         canDelete: hasRole(['owner', 'admin']),
         canAssign: hasPermission('workorder.assign', entityContext),
@@ -154,7 +161,7 @@ export function buildWorkOrderPermissions(
       };
     },
     canViewAll: hasRole(['owner', 'admin']),
-    canCreateAny: hasRole(['owner', 'admin', 'member']),
+    canCreateAny,
     canAssignAny: hasRole(['owner', 'admin']),
   };
 }

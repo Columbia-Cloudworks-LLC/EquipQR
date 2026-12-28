@@ -145,9 +145,12 @@ describe('ContextBreadcrumb', () => {
     expect(screen.getByText('Equipment')).toBeInTheDocument();
   });
 
-  it('omits the team segment when the user has no team memberships', () => {
+  it('omits the team segment for a member without team memberships', () => {
     renderWithTeamContext({
       teamMemberships: [],
+      orgValue: createMockSimpleOrgValue({
+        currentOrganization: { ...apexOrgWithLogo, userRole: 'member' },
+      }),
       initialEntries: ['/dashboard/work-orders'],
     });
 

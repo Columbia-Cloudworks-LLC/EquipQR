@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useMemo, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -42,8 +43,9 @@ const WorkspaceOnboarding = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data: onboardingState, isLoading, refetch } = useWorkspaceOnboardingState();
+  const { data: onboardingState, isLoading, isError: setupFailed, refetch } = useWorkspaceOnboardingState();
 
+  const [isAdding, setIsAdding] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
@@ -58,27 +60,27 @@ const WorkspaceOnboarding = () => {
   const gwError = searchParams.get('gw_error');
   const gwSupportRef = searchParams.get('gw_ref');
   const gwConnected = searchParams.get('gw_connected');
-  const gwErrorMessage = gwError
-    ? getGoogleWorkspaceOAuthErrorMessage(gwError, gwSupportRef)
-    : null;
+  const [gwErrorMessage, setGwErrorMessage] = useState<string | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState(false);
 
   // Clear query params after displaying them
   useEffect(() => {
     if (gwError || gwConnected) {
-      // Show toast for success
+      setGwErrorMessage(gwError ? getGoogleWorkspaceOAuthErrorMessage(gwError, gwSupportRef) : null);
       if (gwConnected === 'true' && !gwError) {
         toast({
           title: 'Google Workspace connected',
           description: 'Your organization is now connected to Google Workspace.',
         });
         // Refresh data after successful connection
-        refetch();
-        refreshSession();
+        setPendingSwitch(true);
+        void refetch();
+        void refreshSession(true);
       }
       // Clear the query params
       setSearchParams(withoutGoogleWorkspaceOAuthParams(searchParams), { replace: true });
     }
-  }, [gwError, gwConnected, searchParams, setSearchParams, toast, refetch, refreshSession]);
+  }, [gwError, gwSupportRef, gwConnected, searchParams, setSearchParams, toast, refetch, refreshSession]);
 
   const isGoogleUser = useMemo(() => {
     const provider = (user?.app_metadata as { provider?: string })?.provider;
@@ -94,28 +96,38 @@ const WorkspaceOnboarding = () => {
   const { canManage: canManageWorkspaceDisconnect } = useGoogleWorkspaceManageAccess(workspaceOrgId);
   const disconnectMutation = useGoogleWorkspaceDisconnect(workspaceOrgId ?? undefined);
 
-  const { data: connectionStatus } = useQuery({
+  const connection = useQuery({
     queryKey: googleWorkspace.connection(workspaceOrgId ?? ''),
     queryFn: () => getGoogleWorkspaceConnectionStatus(workspaceOrgId!),
     enabled: !!workspaceOrgId,
     staleTime: 60 * 1000,
   });
 
-  const { data: directoryUsers = [] } = useQuery({
+  const connectionStatus = connection.data;
+  const directory = useQuery({
     queryKey: googleWorkspace.directoryUsers(workspaceOrgId ?? ''),
     queryFn: () => listWorkspaceDirectoryUsers(workspaceOrgId!),
     enabled: !!workspaceOrgId && connectionStatus?.is_connected,
     staleTime: 60 * 1000,
   });
 
+  const directoryUsers = directory.data ?? [];
+
   // Only auto-switch to workspace org after OAuth callback
   // Otherwise, let users freely choose their organization
   useEffect(() => {
     // After OAuth callback, switch to workspace org
-    if (gwConnected === 'true' && workspaceOrgId) {
-      switchOrganization(workspaceOrgId);
+    if (pendingSwitch && workspaceOrgId) {
+      setPendingSwitch(false);
+      void Promise.resolve(switchOrganization(workspaceOrgId)).then(switched => {
+        if (switched === false) toast({
+          title: 'Could not switch organizations',
+          description: 'Select the connected organization from the workspace menu before continuing.',
+          variant: 'error',
+        });
+      });
     }
-  }, [gwConnected, workspaceOrgId, switchOrganization]);
+  }, [pendingSwitch, workspaceOrgId, switchOrganization, toast]);
 
   const handleConnectWorkspace = async () => {
     setIsConnecting(true);
@@ -174,7 +186,8 @@ const WorkspaceOnboarding = () => {
   };
 
   const handleAddMembers = async () => {
-    if (!workspaceOrgId || selectedEmails.size === 0) return;
+    if (!workspaceOrgId || !selectedEmails.size || isAdding || directory.isError) return;
+    setIsAdding(true);
     try {
       const result = await selectGoogleWorkspaceMembers(
         workspaceOrgId,
@@ -193,9 +206,14 @@ const WorkspaceOnboarding = () => {
         description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'error',
       });
+    } finally {
+      setIsAdding(false);
     }
   };
 
+  if (setupFailed) {
+    return <Page><PageHeader title="Workspace Onboarding" /><LoadError label="Workspace setup" retry={refetch} /></Page>;
+  }
   if (isLoading) {
     return (
       <Page maxWidth="7xl" padding="responsive">
@@ -223,8 +241,9 @@ const WorkspaceOnboarding = () => {
     );
   }
 
-  const isConnected = connectionStatus?.is_connected;
-  const showConnectButton = !isConnected;
+  const showConnection = !workspaceOrgId || (!connection.isLoading && !connection.isError);
+  const isConnected = showConnection && connectionStatus?.is_connected;
+  const showConnectButton = showConnection && !isConnected;
 
   return (
     <Page maxWidth="7xl" padding="responsive">
@@ -242,6 +261,9 @@ const WorkspaceOnboarding = () => {
             <AlertDescription>{gwErrorMessage}</AlertDescription>
           </Alert>
         )}
+
+        {workspaceOrgId && connection.isError && <LoadError label="Workspace connection status" retry={connection.refetch} />}
+        {workspaceOrgId && connection.isLoading && <p role="status">Checking Workspace connection…</p>}
 
         {/* Connect Workspace Card */}
         {showConnectButton && (
@@ -344,7 +366,7 @@ const WorkspaceOnboarding = () => {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <Button onClick={handleSyncUsers} disabled={isSyncing}>
+                <Button onClick={handleSyncUsers} disabled={isSyncing || isAdding}>
                   {isSyncing ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -355,7 +377,13 @@ const WorkspaceOnboarding = () => {
                   )}
                 </Button>
 
-                {directoryUsers.length > 0 && (
+                {directory.isError ? (
+                  <LoadError label="Workspace directory users" retry={directory.refetch} />
+                ) : directory.isLoading ? (
+                  <p role="status">Loading directory users…</p>
+                ) : directoryUsers.length === 0 ? (
+                  <p>No users are listed yet. Sync the directory to check for new members.</p>
+                ) : (
                   <>
                     <Table>
                       <TableHeader>
@@ -378,6 +406,7 @@ const WorkspaceOnboarding = () => {
                               isSelected={isSelected}
                               isAdmin={isAdmin}
                               onToggleSelected={toggleEmail}
+                              disabled={isAdding || isSyncing}
                               onToggleAdmin={toggleAdmin}
                               adminAriaLabel={`Make admin ${email}`}
                             >
@@ -391,9 +420,9 @@ const WorkspaceOnboarding = () => {
 
                     <Button
                       onClick={handleAddMembers}
-                      disabled={selectedEmails.size === 0}
+                      disabled={isAdding || isSyncing || selectedEmails.size === 0}
                     >
-                      Add Selected Members
+                      {isAdding ? 'Adding members…' : 'Add Selected Members'}
                     </Button>
                   </>
                 )}

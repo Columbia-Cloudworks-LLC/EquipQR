@@ -413,7 +413,7 @@ export function WorkOrderDetailsMobileContent({
             ...workOrder,
             created_at: workOrder.created_date,
             due_date: workOrder.due_date ?? undefined,
-            estimated_hours: workOrder.estimated_hours ?? undefined,
+            estimated_hours: canViewWorkOrderCosts ? workOrder.estimated_hours ?? undefined : undefined,
             equipment_working_hours_at_creation:
               workOrder.equipment_working_hours_at_creation ?? undefined,
             has_pm: workOrder.has_pm ?? undefined,
@@ -448,7 +448,7 @@ export function WorkOrderDetailsMobileContent({
               <PMChecklistComponent
                 pm={pmData}
                 onUpdate={onPMUpdate ?? (() => undefined)}
-                readOnly={isWorkOrderLocked || (!permissionLevels.isManager && !permissionLevels.isTechnician)}
+                readOnly={isWorkOrderLocked || !canManagePM}
                 isAdmin={permissionLevels.isManager}
                 workOrder={workOrder}
                 equipment={equipment}

@@ -57,7 +57,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
   const initials = useMemo(() => getAssigneeInitials(assigneeName), [assigneeName]);
 
   const isInteractive = Boolean(onNavigate);
-  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status);
+  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status, workOrder.due_date_has_time);
   const statusBorderClass = getWorkOrderStatusBorderWithOverdue(workOrder.status, isWorkOrderOverdue);
   const statusTintClass = getStatusBackgroundTint(workOrder.status, isWorkOrderOverdue);
 

@@ -2,7 +2,7 @@ import { downloadBlob } from '@/utils/exportUtils';
 import { supabase } from '@/integrations/supabase/client';
 
 export type DsrStatus = 'received' | 'verifying' | 'processing' | 'completed' | 'denied';
-export type DsrSlaBucket = 'overdue' | 'due_soon' | 'on_track';
+export type DsrSlaBucket = 'overdue' | 'due_soon' | 'on_track' | 'closed';
 
 export interface DsrRequest {
   id: string;
@@ -10,6 +10,7 @@ export interface DsrRequest {
   request_type: string;
   requester_email: string;
   requester_name: string;
+  details?: string | null;
   organization_id: string | null;
   due_at: string;
   extended_due_at: string | null;
@@ -20,6 +21,10 @@ export interface DsrRequest {
   export_artifacts: Record<string, unknown> | null;
   sla_bucket?: DsrSlaBucket;
 }
+
+export type DsrQueueItem = Pick<DsrRequest,
+  'id' | 'status' | 'organization_id' | 'request_type' | 'requester_email' | 'due_at' | 'extended_due_at' | 'sla_bucket'
+>;
 
 export interface DsrRequestEvent {
   id: string;
@@ -51,13 +56,13 @@ async function invokeManageDsr(body: Record<string, unknown>) {
   return data as Record<string, unknown>;
 }
 
-export async function fetchDsrQueue(organizationId: string): Promise<DsrRequest[]> {
+export async function fetchDsrQueue(organizationId: string): Promise<DsrQueueItem[]> {
   const data = await invokeManageDsr({
     action: 'list_queue',
     organizationId,
   });
 
-  return (data.requests ?? []) as DsrRequest[];
+  return (data.requests ?? []) as DsrQueueItem[];
 }
 
 export async function fetchDsrCase(organizationId: string, dsrRequestId: string): Promise<{ request: DsrRequest; events: DsrRequestEvent[] }> {

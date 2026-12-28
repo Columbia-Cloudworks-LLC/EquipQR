@@ -129,5 +129,4 @@
 @media (max-width: 639px) {
   .settings-hero { padding-bottom: 8rem; background-size: auto 8.5rem; }
   .settings-header { gap: .3rem; }
-  .settings-surface #main-content { padding-bottom: 4rem; }
 }

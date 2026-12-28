@@ -36,7 +36,7 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
   const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
 
   const teamsReady = isOrgAdmin || !teamsLoading;
-  const { data: serverWorkOrder, isLoading: workOrderLoading } = useWorkOrderById(
+  const { data: serverWorkOrder, isLoading: workOrderLoading, isError, refetch } = useWorkOrderById(
     currentOrganization?.id || '',
     viewingOfflinePlaceholder ? '' : workOrderId || '',
     {
@@ -119,6 +119,7 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     workOrder,
     equipment,
     pmData,
+    retryWorkOrder: isError ? () => { void refetch(); } : undefined,
     workOrderLoading: workOrderLoading || (!isOrgAdmin && teamsLoading),
     pmLoading,
     pmError, // Expose PM query error state

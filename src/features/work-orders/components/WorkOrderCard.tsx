@@ -30,18 +30,6 @@ export interface WorkOrderCardProps {
   variant?: WorkOrderCardVariant;
   /** Navigation handler */
   onNavigate?: (id: string) => void;
-  /** Accept button click handler (mobile) */
-  onAcceptClick?: (workOrder: WorkOrder) => void;
-  /** Status update handler */
-  onStatusUpdate?: (workOrderId: string, newStatus: string) => void;
-  /** Assign button click handler */
-  onAssignClick?: () => void;
-  /** Reopen button click handler */
-  onReopenClick?: () => void;
-  /** Is the card in updating state */
-  isUpdating?: boolean;
-  /** Is the accept action in progress */
-  isAccepting?: boolean;
   /** Opens QR + print dialog (mobile list cards) */
   onShowQR?: (workOrder: WorkOrder) => void;
   canDelete?: boolean;

@@ -31,7 +31,7 @@ vi.mock('@/features/work-orders/components/WorkOrderDetailsMobile', () => ({
 }));
 
 vi.mock('@/features/work-orders/components/PMChecklistComponent', () => ({
-  default: () => null,
+  default: ({ readOnly }: { readOnly: boolean }) => <button disabled={readOnly}>Edit checklist</button>,
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderImagesSection', () => ({
@@ -144,6 +144,15 @@ function renderMobileContent(
 }
 
 describe('WorkOrderDetailsMobileContent', () => {
+  it('keeps a technician on another team read-only for this checklist', () => {
+    renderMobileContent({
+      permissionLevels: { isManager: false, isTechnician: true },
+      canManagePM: false,
+    });
+
+    expect(screen.getByRole('button', { name: 'Edit checklist' })).toBeDisabled();
+  });
+
   it('enables mobile Start work when the accepted work order has an assignee', () => {
     renderMobileContent({
       workOrder: { ...workOrder, status: 'accepted', assignee_id: 'user-1' },

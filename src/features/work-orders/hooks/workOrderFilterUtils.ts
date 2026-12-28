@@ -61,6 +61,7 @@ export interface FilterableWorkOrder {
   equipmentTeamId?: string | null;
   equipmentName?: string | null;
   dueDate?: string | null;
+  due_date_has_time?: boolean;
   invoiceStatus?: string | null;
   invoice_status?: string | null;
   quickbooksInvoiceId?: string | null;
@@ -80,11 +81,10 @@ function matchesSearch(order: FilterableWorkOrder, searchQuery: string): boolean
 }
 
 function matchesAssignee(order: FilterableWorkOrder, assigneeFilter: string, currentUserId?: string): boolean {
-  const teamId = order.teamId ?? order.equipmentTeamId ?? null;
   return (
     assigneeFilter === 'all' ||
     (assigneeFilter === 'mine' && order.assigneeId === currentUserId) ||
-    (assigneeFilter === 'unassigned' && !order.assigneeId && !teamId) ||
+    (assigneeFilter === 'unassigned' && !order.assigneeId) ||
     order.assigneeId === assigneeFilter
   );
 }
@@ -101,7 +101,7 @@ function matchesTeam(order: FilterableWorkOrder, teamFilter: string): boolean {
 function matchesDueDate(order: FilterableWorkOrder, dueDateFilter: string): boolean {
   return (
     dueDateFilter === 'all' ||
-    (dueDateFilter === 'overdue' && isOverdue(order.dueDate, order.status)) ||
+    (dueDateFilter === 'overdue' && isOverdue(order.dueDate, order.status, order.due_date_has_time)) ||
     (dueDateFilter === 'today' && Boolean(order.dueDate && isToday(new Date(order.dueDate)))) ||
     (dueDateFilter === 'this_week' &&
       Boolean(order.dueDate && isThisWeek(new Date(order.dueDate), { weekStartsOn: 0 })))
@@ -130,7 +130,8 @@ function matchesWorkOrderFilters(
 ): boolean {
   return (
     matchesSearch(order, filters.searchQuery) &&
-    (filters.statusFilter === 'all' || order.status === filters.statusFilter) &&
+    (filters.statusFilter === 'all' || order.status === filters.statusFilter ||
+      (filters.statusFilter === 'active' && !['completed', 'cancelled'].includes(order.status))) &&
     matchesAssignee(order, filters.assigneeFilter, currentUserId) &&
     matchesTeam(order, filters.teamFilter) &&
     (filters.priorityFilter === 'all' || order.priority === filters.priorityFilter) &&

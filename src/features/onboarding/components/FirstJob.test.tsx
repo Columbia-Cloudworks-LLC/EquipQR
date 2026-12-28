@@ -34,7 +34,7 @@ it('starts an empty shop at equipment creation', () => {
 it.each(['active', 'maintenance', 'inactive'])('offers the label and first job for a machine with status %s', async status => {
   show(1, false, undefined, status);
   expect(await screen.findByText('1 of 3')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /Print and scan/ })).toHaveAttribute('href', '/dashboard/equipment/loader?showQR=true');
+  expect(screen.getByRole('link', { name: /Scan a machine/ })).toHaveAttribute('href', '/dashboard/equipment/loader?showQR=true');
   expect(screen.getByRole('link', { name: /Close your first/ })).toHaveAttribute('href', '/dashboard/equipment/loader?createWorkOrder=true');
 });
 

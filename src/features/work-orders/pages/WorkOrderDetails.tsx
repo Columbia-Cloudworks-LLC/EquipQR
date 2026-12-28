@@ -1,3 +1,6 @@
+import { LoadError } from '@/components/common/LoadError';
+import Page from '@/components/layout/Page';
+import PageHeader from '@/components/layout/PageHeader';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useRef, useMemo } from 'react';
 import { useParams, useSearchParams, Navigate } from 'react-router-dom';
@@ -83,6 +86,7 @@ const WorkOrderDetails = () => {
     equipment,
     pmData,
     workOrderLoading,
+    retryWorkOrder,
     pmLoading,
     pmError,
     permissionLevels,
@@ -331,8 +335,16 @@ const WorkOrderDetails = () => {
   }
 
   if (!workOrder) {
-    logNavigationEvent('REDIRECT_NO_WORK_ORDER_DATA', { workOrderId });
-    return <Navigate to="/dashboard/work-orders" replace />;
+    return (
+      <Page maxWidth="2xl" className="space-y-4">
+        <PageHeader
+          title={retryWorkOrder ? 'Work order details' : 'Work order unavailable'}
+          backLink={{ label: 'Back to work orders', href: '/dashboard/work-orders' }}
+          description={retryWorkOrder ? undefined : 'Check the link and your selected organization, or ask your team about access.'}
+        />
+        {retryWorkOrder && <LoadError label="this work order" retry={retryWorkOrder} />}
+      </Page>
+    );
   }
 
   logNavigationEvent('SUCCESSFUL_RENDER', {
@@ -471,7 +483,7 @@ const WorkOrderDetails = () => {
                   <p className="break-words font-medium">{equipment?.name ?? workOrder.equipmentName}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {resolveWorkOrderAssignment(workOrder).name}
-                    {isOverdue(workOrder.due_date, workOrder.status) && (
+                    {isOverdue(workOrder.due_date, workOrder.status, workOrder.due_date_has_time) && (
                       <span className="font-medium text-destructive"> · Overdue</span>
                     )}
                   </p>

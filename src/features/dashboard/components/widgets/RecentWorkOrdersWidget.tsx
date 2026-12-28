@@ -4,7 +4,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedRecentWorkOrders } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { DashboardRecentWorkOrdersCard } from '@/features/dashboard/components/DashboardRecentWorkOrdersCard';
 
-const PREVIEW_LIMIT = 5;
+import { RECENT_ORDER_LIMIT } from '@/features/dashboard/services/dashboardWidgetService';
 
 /**
  * Self-contained recent work orders widget that fetches its own data.
@@ -16,8 +16,8 @@ const RecentWorkOrdersWidget: React.FC = () => {
 
   if (isError) return <LoadError label="recent work orders" retry={refetch} />;
 
-  const recentWorkOrders = workOrders?.slice(0, PREVIEW_LIMIT) || [];
-  const hasMore = (workOrders?.length ?? 0) > PREVIEW_LIMIT;
+  const recentWorkOrders = workOrders?.slice(0, RECENT_ORDER_LIMIT) || [];
+  const hasMore = (workOrders?.length ?? 0) > RECENT_ORDER_LIMIT;
 
   return (
     <DashboardRecentWorkOrdersCard

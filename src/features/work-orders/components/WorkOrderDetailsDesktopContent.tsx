@@ -134,7 +134,7 @@ export function WorkOrderDetailsDesktopContent({
                 key={selectedEquipmentId}
                 pm={pmData}
                 onUpdate={onPMUpdate}
-                readOnly={isWorkOrderLocked || (!permissionLevels.isManager && !permissionLevels.isTechnician)}
+                readOnly={isWorkOrderLocked || !canManagePM}
                 isAdmin={permissionLevels.isManager}
                 workOrder={workOrder}
                 equipment={equipment}

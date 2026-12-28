@@ -1,3 +1,7 @@
+import { useSearchParams } from 'react-router-dom';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { downloadExportJobResult, getExportJobStatus } from '@/features/reports/utils/exportJobClient';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -26,14 +30,55 @@ import type { WorkOrderExcelFilters, WorksheetKey } from '@/features/work-orders
 /**
  * Reports Page - Fleet Export Console (admin) or scoped work-order export (requestor/viewer)
  */
+function CompletedExport({ jobId }: { jobId: string }) {
+  const [state, setState] = useState<'ready' | 'loading' | 'failed' | 'done'>('ready');
+  const download = async () => {
+    setState('loading');
+    try {
+      const job = await getExportJobStatus(jobId);
+      if (!job.success || job.jobId !== jobId || job.status !== 'completed') throw new Error('Unavailable');
+      await downloadExportJobResult(job, 'EquipQR-report.csv');
+      setState('done');
+    } catch {
+      setState('failed');
+    }
+  };
+
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+      <div className="space-y-1">
+        <h2 className="font-semibold">Export from notifications</h2>
+        <p role="status" className="text-sm text-muted-foreground">
+          {state === 'failed' ? 'Could not download the file. Check your connection or create a new export if the file has expired.'
+            : state === 'done' ? 'Download started.' : 'Download the requested file without starting a new export.'}
+        </p>
+      </div>
+      <Button disabled={state === 'loading'} onClick={() => void download()}>
+        {state === 'loading' ? 'Downloading…' : state === 'failed' ? 'Retry download' : 'Download CSV'}
+      </Button>
+    </section>
+  );
+}
+
 const Reports: React.FC = () => {
+  const [params] = useSearchParams();
+  const jobId = params.get('export');
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
   const { teamMemberships, isLoading: teamsLoading } = useTeamMembership();
 
   const [exportingReportType, setExportingReportType] = useState<ReportType | null>(null);
   const [filters] = useState<ExportFilters>({});
-  const [excelFilters] = useState<WorkOrderExcelFilters>({ dateField: 'created_date' });
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const invalidRange = Boolean(start && end && start > end);
+  const excelFilters = useMemo<WorkOrderExcelFilters>(() => ({
+    dateField: 'created_date',
+    dateRange: start || end ? {
+      from: start ? `${start}T00:00:00Z` : undefined,
+      to: end ? `${end}T23:59:59.999999Z` : undefined,
+    } : undefined,
+  }), [start, end]);
   const isOrgAdmin = hasRole(['owner', 'admin']);
   const { teamIds: scopedTeamIds, isLoading: scopedTeamsLoading } = useScopedExportTeamIds(isOrgAdmin);
   const scopeReady = isOrgAdmin || !scopedTeamsLoading;
@@ -56,14 +101,14 @@ const Reports: React.FC = () => {
     scopedTeamFilter,
     { scopeReady: scopeReady && canAccessReports },
   );
-  const workOrdersDetailedCount = useWorkOrderExcelCount(adminOrgId, excelFilters);
+  const workOrdersDetailedCount = useWorkOrderExcelCount(invalidRange ? undefined : adminOrgId, excelFilters);
 
   const { bulkExport, isBulkExporting } = useWorkOrderExcelExport(
     currentOrganization?.id,
     currentOrganization?.name ?? '',
   );
 
-  const { isConnected: isGoogleWorkspaceConnected } = useGoogleWorkspaceConnectionStatus({
+  const workspace = useGoogleWorkspaceConnectionStatus({
     organizationId: currentOrganization?.id,
   });
 
@@ -92,11 +137,11 @@ const Reports: React.FC = () => {
   const handleFeaturedExcelExport = useCallback(
     (worksheets: WorksheetKey[]) => {
       bulkExport({
-        dateField: 'created_date',
+        ...excelFilters,
         worksheets,
       });
     },
-    [bulkExport],
+    [bulkExport, excelFilters],
   );
 
   const handleCsvExport = useCallback(
@@ -181,10 +226,12 @@ const Reports: React.FC = () => {
           }
         />
 
+        {jobId && canAccessReports && <CompletedExport key={jobId} jobId={jobId} />}
+
         <ReportsStatusStrip
           organizationName={currentOrganization.name}
-          canExport={canAccessReports}
-          isGoogleWorkspaceConnected={isGoogleWorkspaceConnected}
+          audience={reportAudience}
+          workspace={isScopedConsole || currentOrganization.isSupportAccess ? undefined : workspace}
         />
 
         {!isScopedConsole && FEATURED_REPORT_CARD && (
@@ -196,7 +243,21 @@ const Reports: React.FC = () => {
               Primary Export
             </h2>
             <div className="grid gap-4">
-              {renderExportModule(FEATURED_REPORT_CARD, true)}
+              <fieldset className="flex flex-wrap items-end gap-3 text-sm" disabled={isBulkExporting}>
+                <legend className="mb-2">Work order creation dates (UTC) · up to 5,000 per workbook</legend>
+                <label htmlFor="packet-start">From
+                  <Input id="packet-start" type="date" value={start} max={end || undefined} onChange={e => setStart(e.target.value)} />
+                </label>
+                <label htmlFor="packet-end">Through
+                  <Input id="packet-end" type="date" value={end} min={start || undefined} onChange={e => setEnd(e.target.value)} />
+                </label>
+                {(start || end) && (
+                  <Button variant="outline" onClick={() => { setStart(''); setEnd(''); }}>Clear dates</Button>
+                )}
+              </fieldset>
+              {invalidRange
+                ? <p role="alert">Choose an end date on or after the start date.</p>
+                : renderExportModule(FEATURED_REPORT_CARD, true)}
             </div>
           </section>
         )}

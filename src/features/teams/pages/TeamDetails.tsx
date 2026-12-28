@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -85,6 +86,7 @@ const TeamDetails = () => {
 
   // Use team hook for data
   const { data: team, isLoading: teamLoading } = useTeamById(teamId);
+  useDocumentTitle(team?.organization_id === currentOrganization?.id && team?.name ? team.name : 'Team details');
   const { deleteTeam } = useTeamMutations();
   const permissions = usePermissions();
 
@@ -122,6 +124,7 @@ const TeamDetails = () => {
     isLoadingWorkOrderStats,
     isLoadingRecentEquipment,
     isLoadingRecentWorkOrders,
+    hasError, retryFailed, recentEquipmentFailed, recentWorkOrdersFailed,
   } = useTeamStats(teamId, currentOrganization?.id);
 
   if (isLoading || teamLoading || !currentOrganization || !teamId) {
@@ -166,13 +169,14 @@ const TeamDetails = () => {
   }
 
   // Permissions
-  const canEdit = permissions.canManageTeam(team.id);
-  const canDelete = permissions.canManageTeam(team.id);
+  const canEdit = !currentOrganization.isSupportAccess &&
+    (currentOrganization.userRole === 'admin' || currentOrganization.userRole === 'owner');
+  const canDelete = canEdit;
   const canManageMembers = permissions.canManageTeam(team.id);
   // Team managers may CRUD manual external contacts via 20260707125008 RPCs + manager RLS
   // (20260707160000 supersedes admin-only policies from 20260406000003).
   const canManageExternalContacts =
-    canEdit && team.organization_id === currentOrganization.id;
+    canManageMembers && team.organization_id === currentOrganization.id;
 
   const preferredView: TeamView = isTeamView(team.preferred_view) ? team.preferred_view : 'internal';
   const activeView = viewOverride ?? preferredView;
@@ -204,6 +208,13 @@ const TeamDetails = () => {
           <p className="text-sm">{team.description || 'No description provided'}</p>
         </div>
 
+        {hasError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+            Some team activity could not be loaded. Counts may be out of date.
+            <Button type="button" variant="outline" size="sm" onClick={retryFailed}>Retry</Button>
+          </div>
+        )}
+
         {/* Stats grid - responsive: 2 cols on mobile, 3 on tablet, 5 on desktop */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           <div className="p-3 rounded-lg bg-muted/30">
@@ -221,22 +232,22 @@ const TeamDetails = () => {
             {isLoadingEquipmentStats ? (
               <Skeleton className="h-7 w-10 mt-1" />
             ) : (
-              <p className="text-xl sm:text-2xl font-bold text-primary mt-1">{equipmentStats?.totalEquipment ?? 0}</p>
+              <p className="text-xl sm:text-2xl font-bold text-primary mt-1">{equipmentStats?.totalEquipment ?? '—'}</p>
             )}
             <ChevronRight className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50 opacity-0 group-hover:opacity-100 transition-opacity" />
           </Link>
           <Link 
-            to={`/dashboard/work-orders?team=${team.id}`}
+            to={`/dashboard/work-orders?team=${team.id}&status=active`}
             className="p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors group relative"
           >
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide flex items-center gap-1 group-hover:text-primary transition-colors">
               <ClipboardList className="h-3 w-3" />
-              Active WOs
+              Active work orders
             </span>
             {isLoadingWorkOrderStats ? (
               <Skeleton className="h-7 w-10 mt-1" />
             ) : (
-              <p className="text-xl sm:text-2xl font-bold text-primary mt-1">{workOrderStats?.activeWorkOrders ?? 0}</p>
+              <p className="text-xl sm:text-2xl font-bold text-primary mt-1">{workOrderStats?.activeWorkOrders ?? '—'}</p>
             )}
             <ChevronRight className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50 opacity-0 group-hover:opacity-100 transition-opacity" />
           </Link>
@@ -358,7 +369,7 @@ const TeamDetails = () => {
                 <Users className="h-6 w-6 sm:h-7 sm:w-7 text-primary" />
               </div>
             )}
-            <h1 className="min-w-0 wrap-anywhere font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+            <h1 data-route-heading="true" tabIndex={-1} className="min-w-0 wrap-anywhere font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
               {team.name}
             </h1>
           </div>
@@ -405,6 +416,7 @@ const TeamDetails = () => {
               />
             );
           case 'recent-equipment':
+            if (recentEquipmentFailed) return null;
             return (
               <TeamRecentEquipment
                 key={sectionKey}
@@ -414,6 +426,7 @@ const TeamDetails = () => {
               />
             );
           case 'recent-work-orders':
+            if (recentWorkOrdersFailed) return null;
             return (
               <TeamRecentWorkOrders
                 key={sectionKey}

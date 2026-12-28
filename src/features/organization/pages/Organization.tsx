@@ -1,3 +1,4 @@
+import { DangerZoneSection } from '../components/DangerZoneSection';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ClipboardList } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -56,6 +57,9 @@ function ShopSettings({ section }: { section: OrganizationSection }) {
               >
                 View teams <ArrowRight size={15} aria-hidden />
               </Link>
+              {!organization.isSupportAccess && organization.userRole === 'member' && (
+                <DangerZoneSection key={organization.id} organization={organization} currentUserRole="member" admins={[]} />
+              )}
             </section>
           );
         if (section === '#support') return <SupportAccessCard organizationId={organization.id} />;
@@ -70,7 +74,7 @@ function ShopSettings({ section }: { section: OrganizationSection }) {
                 <div className="flex-1">
                   <h2 className="font-semibold">Privacy requests</h2>
                   <p className="text-sm text-muted-foreground">
-                    Open the DSR cockpit to review identities, deadlines and evidence.
+                    Review requests for personal data, verify identities and track deadlines.
                   </p>
                 </div>
                 <ArrowRight size={18} aria-hidden />

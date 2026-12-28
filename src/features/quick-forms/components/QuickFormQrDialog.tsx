@@ -29,7 +29,8 @@ import { logger } from '@/utils/logger';
 
 const QUICK_FORM_QR_INSTRUCTIONS = [
   'Print this QR code or share the link with people on site',
-  'Anyone can open the form and submit — no EquipQR sign-in required',
+  'Anyone with the link can respond without signing in',
+  'All users share a limit of five submissions per hour per form, at least 10 minutes apart',
   'Submissions appear in the Quick Forms ledger for owners and admins',
   'Rotate the link to revoke previously printed or shared copies',
 ];

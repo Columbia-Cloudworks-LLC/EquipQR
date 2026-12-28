@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SelectedEquipmentBadgeList } from '@/components/common/SelectedEquipmentBadgeList';
 import { InventoryEquipmentPickerRow } from '@/features/inventory/components/InventoryEquipmentPickerRow';
 import InventoryQRCodeDisplay from '@/features/inventory/components/InventoryQRCodeDisplay';
-import { InventoryItemForm } from '@/features/inventory/components/InventoryItemForm';
+import { LoadError } from '@/components/common/LoadError';
 import { InventoryItemAdjustQuantityDialog } from '@/features/inventory/pages/components/InventoryItemAdjustQuantityDialog';
 import type { PartAlternateGroup, PartCompatibilityRuleFormData } from '@/features/inventory/types/inventory';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
@@ -30,10 +30,14 @@ type EquipmentSummary = {
 type InventoryItemDetailDialogsProps = {
   item: InventoryItem;
   itemId: string;
-  transactionCount: number;
+  transactionCount?: number;
+  retryHistory?: () => void;
+  deleting: boolean;
   isMobile: boolean;
-  showEditForm: boolean;
-  setShowEditForm: (open: boolean) => void;
+  equipmentPending: boolean;
+  retryEquipment?: () => void;
+  groupsPending: boolean;
+  retryGroups?: () => void;
   showDeleteConfirmation: boolean;
   setShowDeleteConfirmation: (open: boolean) => void;
   showDeleteDialog: boolean;
@@ -100,8 +104,12 @@ export function InventoryItemDetailDialogs({
   itemId,
   transactionCount,
   isMobile,
-  showEditForm,
-  setShowEditForm,
+  retryHistory,
+  deleting,
+  equipmentPending,
+  retryEquipment,
+  groupsPending,
+  retryGroups,
   showDeleteConfirmation,
   setShowDeleteConfirmation,
   showDeleteDialog,
@@ -130,14 +138,6 @@ export function InventoryItemDetailDialogs({
 
   return (
     <>
-      {showEditForm && (
-        <InventoryItemForm
-          open={showEditForm}
-          onClose={() => setShowEditForm(false)}
-          editingItem={item}
-        />
-      )}
-
       <Dialog open={showDeleteConfirmation} onOpenChange={setShowDeleteConfirmation}>
         <DialogContent>
           <DialogHeader>
@@ -168,9 +168,11 @@ export function InventoryItemDetailDialogs({
           <DialogHeader>
             <DialogTitle>Final Confirmation</DialogTitle>
             <DialogDescription>
-              This will permanently delete "{item.name}" and all {transactionCount} transaction record{transactionCount !== 1 ? 's' : ''}. This action cannot be undone.
+              This will permanently delete "{item.name}" and {transactionCount == null ? 'its entire transaction history' : `all ${transactionCount} transaction record${transactionCount !== 1 ? 's' : ''}`}. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          {retryHistory ? <LoadError label="transaction history" retry={retryHistory} /> :
+            transactionCount == null && <p role="status">Checking transaction count…</p>}
           <div className="flex justify-end gap-2">
             <Button
               variant="outline"
@@ -181,7 +183,7 @@ export function InventoryItemDetailDialogs({
             >
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => void onDelete()}>
+            <Button variant="destructive" disabled={transactionCount == null || deleting} onClick={() => void onDelete()}>
               Delete Permanently
             </Button>
           </div>
@@ -235,7 +237,9 @@ export function InventoryItemDetailDialogs({
               />
             </div>
             <div className="border rounded-md p-2 space-y-2 max-h-96 overflow-y-auto">
-              {filteredEquipment.length === 0 ? (
+              {retryEquipment ? <LoadError label="equipment" retry={retryEquipment} /> : equipmentPending ? (
+                <p role="status">Loading equipment…</p>
+              ) : filteredEquipment.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-8">
                   {allEquipment.length === 0
                     ? 'No equipment available'
@@ -265,7 +269,7 @@ export function InventoryItemDetailDialogs({
               </Button>
               <Button
                 onClick={() => void equipmentDialog.handleSaveEquipmentCompatibility()}
-                disabled={equipmentDialog.bulkLinkPending}
+                disabled={equipmentDialog.bulkLinkPending || equipmentPending || !!retryEquipment}
               >
                 {equipmentDialog.bulkLinkPending ? 'Saving...' : 'Save Changes'}
               </Button>
@@ -375,7 +379,9 @@ export function InventoryItemDetailDialogs({
               />
             </div>
             <div className="max-h-60 overflow-y-auto border rounded-md p-2 space-y-1">
-              {alternateGroups.filteredGroups.length === 0 ? (
+              {retryGroups ? <LoadError label="alternate groups" retry={retryGroups} /> : groupsPending ? (
+                <p role="status">Loading groups…</p>
+              ) : alternateGroups.filteredGroups.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-4">
                   {alternateGroups.availableGroupsCount === 0
                     ? 'No available groups. Create a new one instead.'
@@ -429,7 +435,7 @@ export function InventoryItemDetailDialogs({
               </Button>
               <Button
                 onClick={() => void alternateGroups.handleAddToGroup()}
-                disabled={!alternateGroups.selectedGroupId || alternateGroups.addToGroupPending}
+                disabled={groupsPending || !!retryGroups || !alternateGroups.selectedGroupId || alternateGroups.addToGroupPending}
               >
                 {alternateGroups.addToGroupPending ? 'Adding...' : 'Add to Group'}
               </Button>

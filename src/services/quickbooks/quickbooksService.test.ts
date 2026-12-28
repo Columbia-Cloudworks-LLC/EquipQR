@@ -24,8 +24,6 @@ import {
   getConnectionStatus,
   disconnectQuickBooks,
   getTeamCustomerMapping,
-  updateTeamCustomerMapping,
-  clearTeamCustomerMapping,
   searchCustomers,
   getExportLogs,
   getLastSuccessfulExport,
@@ -241,59 +239,6 @@ describe('QuickBooks Service', () => {
       expect(result).toBeNull();
       expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
       expect(mockChain.maybeSingle).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('updateTeamCustomerMapping', () => {
-    it('should create or update mapping', async () => {
-      const mockMapping = {
-        id: 'mapping-123',
-        organization_id: mockOrganizationId,
-        team_id: mockTeamId,
-        quickbooks_customer_id: 'qb-cust-456',
-        display_name: 'Test Customer',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-
-      const mockChain = {
-        upsert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockMapping, error: null }),
-      };
-
-      vi.mocked(supabase.from).mockReturnValue(mockChain as unknown as ReturnType<typeof supabase.from>);
-
-      const result = await updateTeamCustomerMapping(
-        mockOrganizationId,
-        mockTeamId,
-        'qb-cust-456',
-        'Test Customer'
-      );
-
-      expect(result).toEqual(mockMapping);
-      expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
-    });
-  });
-
-  describe('clearTeamCustomerMapping', () => {
-    it('should delete mapping successfully', async () => {
-      const mockChain = {
-        delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-      };
-
-      // Make the second eq call resolve with the result
-      mockChain.eq.mockReturnValueOnce(mockChain).mockResolvedValueOnce({ error: null });
-
-      vi.mocked(supabase.from).mockReturnValue(mockChain as unknown as ReturnType<typeof supabase.from>);
-
-      await expect(clearTeamCustomerMapping(mockOrganizationId, mockTeamId)).resolves.toBeUndefined();
-
-      expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
-      expect(mockChain.delete).toHaveBeenCalledTimes(1);
-      expect(mockChain.eq).toHaveBeenNthCalledWith(1, 'organization_id', mockOrganizationId);
-      expect(mockChain.eq).toHaveBeenNthCalledWith(2, 'team_id', mockTeamId);
     });
   });
 

@@ -1,9 +1,5 @@
 import type { EquipmentOperatorCheckinAssignment } from '@/features/operator-check-ins/services/operatorCheckinSettingsService';
 import type { OperatorCheckinSubmissionFilters } from '@/features/operator-check-ins/services/operatorCheckinSubmissionsService';
-import {
-  dateInputToLocalEndIso,
-  dateInputToLocalStartIso,
-} from '@/utils/localDateInputIso';
 
 export interface LedgerAssignedEquipmentOption {
   equipmentId: string;
@@ -29,18 +25,15 @@ export function getLocalDateInputValue(date = new Date()): string {
 }
 
 export function createDefaultLedgerDateRange(date = new Date()): LedgerDateRange {
-  const today = getLocalDateInputValue(date);
+  // The submission limit and the public form both reset at midnight UTC.
+  const today = date.toISOString().slice(0, 10);
   return { startDate: today, endDate: today };
 }
 
-export function subtractLocalCalendarDays(referenceDate: Date, daysToSubtract: number): string {
-  const date = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
-  date.setDate(date.getDate() - daysToSubtract);
-  return getLocalDateInputValue(date);
-}
-
 export function createLedgerShortcutDate(daysAgo: number, referenceDate = new Date()): string {
-  return subtractLocalCalendarDays(referenceDate, daysAgo);
+  const date = new Date(referenceDate);
+  date.setUTCDate(date.getUTCDate() - daysAgo);
+  return date.toISOString().slice(0, 10);
 }
 
 export interface LedgerSingleDateShortcut {
@@ -168,9 +161,9 @@ export function buildLedgerSubmissionFilters(
     startDate,
     endDate,
   );
-  const from = dateInputToLocalStartIso(normalizedStart);
-  const to = dateInputToLocalEndIso(normalizedEnd);
-  if (!from || !to) return null;
+  const from = `${normalizedStart}T00:00:00.000Z`;
+  const to = `${normalizedEnd}T23:59:59.999999Z`;
+  if (!Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to))) return null;
 
   return {
     from,

@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { BulkSaveErrors } from '@/components/bulk-edit/BulkSaveErrors';
 import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import React from 'react';
@@ -30,6 +31,9 @@ const BulkEquipment: React.FC = () => {
 
 function EquipmentEditor({ team }: { team: string }) {
   const { currentOrganization } = useOrganization();
+  const { state } = useLocation();
+  const listState = state?.organizationId === currentOrganization?.id && state?.filters?.team === team
+    ? state : undefined;
   const { canCreateEquipment, canCreateEquipmentForAnyTeam } = usePermissions();
   const isOnline = useBrowserOnline();
   const isMobile = useIsMobile();
@@ -37,7 +41,7 @@ function EquipmentEditor({ team }: { team: string }) {
   const {
     sortConfig, updateSort, filteredAndSortedEquipment, isLoading, listError, retryList, currentPage,
     pageSize, pageSizeOptions, totalFilteredCount, setCurrentPage, setPageSize, isPlaceholderData,
-  } = useEquipmentFiltering(currentOrganization?.id, 'table', team);
+  } = useEquipmentFiltering(currentOrganization?.id, 'table', team, listState);
 
   const {
     dirtyRows,
@@ -136,7 +140,7 @@ function EquipmentEditor({ team }: { team: string }) {
       <div className="space-y-4 pb-4">
         <PageHeader
           title="Bulk Edit Equipment"
-          description={`Edit equipment for ${currentOrganization.name}. Single-click to select, double-click to edit.`}
+          description={`Edit equipment for ${currentOrganization.name}. ${listState ? 'Equipment list filters applied. ' : ''}Click to select, double-click to edit.`}
           hideDescriptionOnMobile
           actions={<BulkEditBackButton to="/dashboard/equipment" />}
         />

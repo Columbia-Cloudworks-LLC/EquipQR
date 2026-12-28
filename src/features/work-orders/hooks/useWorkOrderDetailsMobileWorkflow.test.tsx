@@ -25,7 +25,7 @@ function pauseOrder(refresh = true) {
   const hook = renderHook(({ id, status }: { id: string; status: WorkOrderStatus }) => {
     const workTimer = useWorkTimer(id, 'org', 'user');
     const workflow = useWorkOrderDetailsMobileWorkflow({
-      workOrder: { id, status, updated_at: status }, organizationId: 'org', workTimer,
+      workOrder: { id, status, updated_at: status, assignee_id: null }, organizationId: 'org', workTimer,
     });
     return { ...workflow, workTimer };
   }, { initialProps: { id: 'wo', status: 'assigned' as WorkOrderStatus } });

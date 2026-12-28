@@ -11,6 +11,14 @@ const request: DsrRequest = {
   checklist_progress: { verify_identity: { completed_at: '2026-10-02' } },
 };
 
+it('shows the intake text as plain text only to case managers', () => {
+  const props = { request: { ...request, details: 'Please correct <name>' }, events: [], pending: false, onMutate: vi.fn() };
+  const { rerender } = render(<DsrCaseWorkspace {...props} canManageDsr />);
+  expect(screen.getByText('Please correct <name>')).toBeVisible();
+  rerender(<DsrCaseWorkspace {...props} canManageDsr={false} />);
+  expect(screen.queryByText('Please correct <name>')).toBeNull();
+});
+
 it('requires a summary and waits for confirmed completion of every required step', () => {
   const onMutate = vi.fn().mockResolvedValue(undefined);
   const props = { request, events: [], pending: false, canManageDsr: true, onMutate };

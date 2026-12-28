@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,7 +40,8 @@ const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const [showWorkOrderForm, setShowWorkOrderForm] = useState(false);
-  const { data: workOrders = [], isLoading } = useEquipmentWorkOrders(organizationId, equipmentId);
+  const { data, isLoading, isError, isPaused, refetch } = useEquipmentWorkOrders(organizationId, equipmentId);
+  const workOrders = data ?? [];
   const isMobile = useIsMobile();
   const permissions = useUnifiedPermissions();
   const canEdit = equipment
@@ -63,6 +65,8 @@ const EquipmentWorkOrdersTab: React.FC<EquipmentWorkOrdersTabProps> = ({
       setShowWorkOrderForm(true);
     }
   };
+
+  if (isError || (isPaused && !data)) return <LoadError label="work order history" retry={refetch} />;
 
   if (isLoading) {
     return (

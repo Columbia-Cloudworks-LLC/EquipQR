@@ -5927,6 +5927,10 @@ export type Database = {
           session_token: string
         }[]
       }
+      create_team_with_customer: {
+        Args: { p_team: Json; p_customer_name: string }
+        Returns: Database["public"]["Tables"]["teams"]["Row"]
+      }
       create_work_order_notifications: {
         Args: {
           changed_by_user_id: string

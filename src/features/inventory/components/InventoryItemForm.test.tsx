@@ -329,18 +329,19 @@ describe('InventoryItemForm editing an item whose compatibility data could not b
     expect(formData).not.toHaveProperty('compatibilityRules');
   });
 
-  it('saves them as loaded when they could be read', async () => {
+  it('leaves loaded relationships untouched and preserves a zero cost on rename', async () => {
     await answerRelationshipQueriesWith({
       data: [{ equipment_id: '11111111-1111-4111-8111-111111111111', manufacturer: 'Caterpillar', model: '320' }],
       error: null,
     });
 
-    const formData = await saveWithNewName();
+    const formData = await saveWithNewName({ ...editingItem, default_unit_cost: 0 });
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add Rule' })).toBeInTheDocument();
-    expect(formData.compatibleEquipmentIds).toEqual(['11111111-1111-4111-8111-111111111111']);
-    expect(formData.compatibilityRules).toHaveLength(1);
+    expect(formData).not.toHaveProperty('compatibleEquipmentIds');
+    expect(formData).not.toHaveProperty('compatibilityRules');
+    expect(formData.default_unit_cost).toBe(0);
   });
 });
 

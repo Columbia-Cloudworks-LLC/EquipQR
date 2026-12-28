@@ -102,15 +102,16 @@ const InventoryList = () => {
   const adjustMutation = useAdjustInventoryQuantity();
   const { data: groupMembershipCounts = {} } = useInventoryGroupMembershipCounts(currentOrganization?.id);
   const { data: recentAdjustments = {} } = useRecentlyAdjustedInventoryItemIds(currentOrganization?.id);
+  const canCreate = canManageInventory(isPartsManager);
   const initializedFromUrl = useRef(false);
 
   useEffect(() => {
     if (initializedFromUrl.current) return;
-    if (searchParams.get('create') === 'true') {
+    if (canCreate && searchParams.get('create') === 'true') {
       setShowForm(true);
       initializedFromUrl.current = true;
     }
-  }, [searchParams]);
+  }, [searchParams, canCreate]);
 
   useEffect(() => {
     setDesktopPage(1);
@@ -122,7 +123,7 @@ const InventoryList = () => {
     filters,
   );
 
-  const { data: inventoryListMetadata } = useInventoryListMetadata(
+  const { data: inventoryListMetadata, isError: metadataFailed, refetch: retryMetadata } = useInventoryListMetadata(
     currentOrganization?.id,
   );
 
@@ -190,14 +191,13 @@ const InventoryList = () => {
   }, [items, groupMembershipCounts, recentlyAdjustedIds]);
 
   const activeFilterCount = useMemo(() => {
-    let n = 0;
+    let n = quickFilters.length;
     if (filters.search?.trim()) n += 1;
     if (filters.lowStockOnly) n += 1;
     if (filters.location) n += 1;
     return n;
-  }, [filters.search, filters.lowStockOnly, filters.location]);
+  }, [filters.search, filters.lowStockOnly, filters.location, quickFilters.length]);
 
-  const lowStockOrgWide = metadata.lowStockCount;
 
   const handleAddItem = () => {
     setEditingItem(null);
@@ -297,8 +297,13 @@ const InventoryList = () => {
     });
   };
 
-  const canCreate = canManageInventory(isPartsManager);
   const canManage = canManagePartsManagers();
+  const chipProps = {
+    activeQuickFilters: quickFilters,
+    counts: quickFilterCounts,
+    onToggle: handleToggleQuickFilter,
+    onClear: () => setQuickFilters([]),
+  };
 
   const hasActiveFilters =
     !!filters.search?.trim() || filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
@@ -395,28 +400,24 @@ const InventoryList = () => {
           </Button>
         </nav>
 
+        {metadataFailed && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            Inventory totals and locations could not be loaded.
+            <Button variant="outline" size="sm" onClick={() => void retryMetadata()}>Retry</Button>
+          </div>
+        )}
         <InventoryListFilterToolbar
           isMobile={isMobile}
           filters={filters}
           uniqueLocations={uniqueLocations}
-          lowStockOrgWide={lowStockOrgWide}
           activeFilterCount={activeFilterCount}
           canExport={canCreate}
           items={viewModels.map(row => row.item)}
           toolbarControls={!isMobile ? desktopToolbarControls : undefined}
           density={!isMobile ? tablePrefs.density : undefined}
           onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
-          healthSummary={!isMobile ? <InventoryHealthSummary metadata={metadata} /> : undefined}
-          quickFilterChips={
-            !isMobile ? (
-              <InventoryQuickFilterChips
-                activeQuickFilters={quickFilters}
-                counts={quickFilterCounts}
-                onToggle={handleToggleQuickFilter}
-                onClear={() => setQuickFilters([])}
-              />
-            ) : undefined
-          }
+          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} /> : undefined}
+          quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
           onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
           onClearFilters={() => {
             setFilters((prev) => ({
@@ -429,6 +430,10 @@ const InventoryList = () => {
           }}
         />
 
+        {isMobile && quickFilters.length > 0 && (
+          <InventoryQuickFilterChips {...chipProps} activeOnly />
+        )}
+
         {viewModels.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center">
@@ -437,7 +442,9 @@ const InventoryList = () => {
               <p className="mb-4 text-muted-foreground">
                 {hasActiveFilters
                   ? 'No items match your filters.'
-                  : 'Get started by adding your first inventory item.'}
+                  : canCreate
+                    ? 'Get started by adding your first inventory item.'
+                    : 'A parts manager or administrator can add items to this inventory.'}
               </p>
               {canCreate && (
                 <Button onClick={handleAddItem}>
@@ -515,7 +522,7 @@ const InventoryList = () => {
         )}
 
         <InventoryListDialogs
-          showForm={showForm}
+          showForm={showForm && canCreate}
           showManagersSheet={showManagersSheet}
           showQRCode={showQRCode}
           selectedQRCodeItem={selectedQRCodeItem}

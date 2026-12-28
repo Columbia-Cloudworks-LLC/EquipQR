@@ -36,7 +36,7 @@ export const RouteAnnouncer: FC = () => {
       return () => cancelAnimationFrame(frame);
     }
     const observer = new MutationObserver(() => {
-      if (pending.isConnected) return;
+      if (document.querySelector('[data-route-loading]')) return;
       observer.disconnect();
       frame = requestAnimationFrame(announce);
     });

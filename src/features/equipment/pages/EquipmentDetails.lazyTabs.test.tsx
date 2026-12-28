@@ -59,7 +59,7 @@ vi.mock('@/features/equipment/components/EquipmentServiceSummaryBadge', () => ({
   EquipmentServiceSummaryBadge: () => null,
 }));
 vi.mock('@/features/equipment/components/EquipmentDetailsModals', () => ({
-  EquipmentDetailsModals: () => null,
+  EquipmentDetailsModals: ({ isQRCodeOpen }: { isQRCodeOpen: boolean }) => isQRCodeOpen ? <div>QR preview</div> : null,
 }));
 vi.mock('@/features/equipment/components/EquipmentForm', () => ({ default: () => null }));
 vi.mock('@/features/equipment/components/MobileEquipmentHeader', () => ({ default: () => null }));
@@ -86,10 +86,11 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
   useTeamMembership: () => ({ getUserTeamIds: () => [], isLoading: false }),
 }));
+const machine = vi.hoisted(() => ({ id: 'eq-1' }));
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentById: () => ({
     data: {
-      id: 'eq-1',
+      id: machine.id,
       name: 'Forklift A1',
       manufacturer: 'Toyota',
       model: '8FGU25',
@@ -133,7 +134,7 @@ vi.mock('@/hooks/usePermissions', () => ({
 
 const renderPage = (search = '') =>
   render(
-    <MemoryRouter initialEntries={[`/dashboard/equipment/eq-1${search}`]}>
+    <MemoryRouter initialEntries={[`/dashboard/equipment/${machine.id}${search}`]}>
       <Routes>
         <Route path="/dashboard/equipment/:equipmentId" element={<EquipmentDetails />} />
       </Routes>
@@ -157,6 +158,17 @@ const expectOnlyLazyTabMounted = (mounted: (typeof LAZY_TAB_TEST_IDS)[number] | 
 };
 
 describe('EquipmentDetails lazy-tab gating (issue #694)', () => {
+  it('blocks a QR deep link until a queued machine has a permanent ID', async () => {
+    machine.id = 'offline-equip-123';
+    try {
+      renderPage('?showQR=true');
+      expect(await screen.findByText(/print its QR label after it syncs/)).toBeInTheDocument();
+      expect(screen.queryByText('QR preview')).not.toBeInTheDocument();
+    } finally {
+      machine.id = 'eq-1';
+    }
+  });
+
   it('mounts only the details tab on initial load', async () => {
     renderPage();
 

@@ -21,7 +21,7 @@ function OrderRow({ order, selected, onSelect }: {
 }) {
   const { formatDate, formatDateTime } = useFormatTimestamp();
   const due = formatDueDisplay(parseDue(order), { formatDay: formatDate, formatTimed: formatDateTime });
-  const late = isOverdue(order.due_date, order.status);
+  const late = isOverdue(order.due_date, order.status, order.due_date_has_time);
   const assignment = resolveWorkOrderAssignment(order);
   const pending = '_isPendingSync' in order && Boolean(order._isPendingSync);
 

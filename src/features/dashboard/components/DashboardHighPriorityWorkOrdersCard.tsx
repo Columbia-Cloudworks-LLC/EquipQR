@@ -13,6 +13,7 @@ interface HighPriorityWorkOrder {
   title: string;
   createdDate?: string;
   dueDate?: string | null;
+  due_date_has_time?: boolean;
   status: string;
   equipmentName?: string;
 }
@@ -21,16 +22,16 @@ interface DashboardHighPriorityWorkOrdersCardProps {
   workOrders: HighPriorityWorkOrder[];
 }
 
-function getOverdueLabel(dueDate: string | null | undefined, status: string): string | null {
-  if (!dueDate || !isOverdue(dueDate, status as WorkOrderStatus)) return null;
+function getOverdueLabel(dueDate: string | null | undefined, status: string, hasTime?: boolean): string | null {
+  if (!dueDate || !isOverdue(dueDate, status as WorkOrderStatus, hasTime)) return null;
   const now = new Date();
   const due = new Date(dueDate);
   const days = Math.floor((now.getTime() - due.getTime()) / (24 * 60 * 60 * 1000));
   return days <= 0 ? "Overdue" : `Overdue by ${days} day${days === 1 ? "" : "s"}`;
 }
 
-function getOverdueDays(dueDate: string | null | undefined, status: string): number {
-  if (!dueDate || !isOverdue(dueDate, status as WorkOrderStatus)) return 0;
+function getOverdueDays(dueDate: string | null | undefined, status: string, hasTime?: boolean): number {
+  if (!dueDate || !isOverdue(dueDate, status as WorkOrderStatus, hasTime)) return 0;
   const now = new Date();
   const due = new Date(dueDate);
   return Math.floor((now.getTime() - due.getTime()) / (24 * 60 * 60 * 1000));
@@ -38,7 +39,7 @@ function getOverdueDays(dueDate: string | null | undefined, status: string): num
 
 /** Compact inline alert strip used when only a single high-priority item exists. */
 const SingleItemAlertStrip: React.FC<{ order: HighPriorityWorkOrder }> = ({ order }) => {
-  const overdueLabel = getOverdueLabel(order.dueDate ?? null, order.status);
+  const overdueLabel = getOverdueLabel(order.dueDate, order.status, order.due_date_has_time);
   return (
     <Link
       to={`/dashboard/work-orders/${order.id}`}
@@ -91,8 +92,8 @@ export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriority
         <CardContent className="pt-0 px-0">
           <div className="divide-y divide-border/50">
             {workOrders.map((order) => {
-              const overdueLabel = getOverdueLabel(order.dueDate ?? null, order.status);
-              const overdueDays = getOverdueDays(order.dueDate ?? null, order.status);
+              const overdueLabel = getOverdueLabel(order.dueDate, order.status, order.due_date_has_time);
+              const overdueDays = getOverdueDays(order.dueDate, order.status, order.due_date_has_time);
               const isCriticalOverdue = overdueDays > 30;
               return (
                 <Link

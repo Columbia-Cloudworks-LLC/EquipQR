@@ -96,6 +96,8 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     toast,
   });
 
+  const changedLinks = useRef(false);
+  const changedRules = useRef(false);
   useEffect(() => {
     if (!open) {
       lastInitKeyRef.current = null;
@@ -107,6 +109,8 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
       return;
     }
     lastInitKeyRef.current = initKey;
+    changedLinks.current = false;
+    changedRules.current = false;
 
     if (editingItem) {
       form.reset({
@@ -123,7 +127,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         location_country: editingItem.location_country ?? null,
         location_lat: editingItem.location_lat ?? null,
         location_lng: editingItem.location_lng ?? null,
-        default_unit_cost: editingItem.default_unit_cost
+        default_unit_cost: editingItem.default_unit_cost != null
           ? Number(editingItem.default_unit_cost)
           : null,
         compatibleEquipmentIds: [],
@@ -155,9 +159,11 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         await updateMutation.mutateAsync({
           organizationId: currentOrganization.id,
           itemId: editingItem.id,
-          formData: relationshipsLoaded
-            ? { ...otherFields, compatibleEquipmentIds, compatibilityRules }
-            : otherFields,
+          formData: {
+            ...otherFields,
+            ...(relationshipsLoaded && changedLinks.current ? { compatibleEquipmentIds } : {}),
+            ...(relationshipsLoaded && changedRules.current ? { compatibilityRules } : {}),
+          },
         });
         createdItemId = editingItem.id;
       } else {
@@ -210,6 +216,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   const selectedEquipmentIds = form.watch('compatibleEquipmentIds') || [];
 
   const handleEquipmentToggle = (equipmentId: string, checked: boolean) => {
+    changedLinks.current = true;
     const current = form.getValues('compatibleEquipmentIds') || [];
     if (checked) {
       form.setValue('compatibleEquipmentIds', [...current, equipmentId]);
@@ -266,7 +273,10 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
                     <FormControl>
                       <CompatibilityRulesEditor
                         rules={(field.value || []) as PartCompatibilityRuleFormData[]}
-                        onChange={field.onChange}
+                        onChange={rules => {
+                          changedRules.current = true;
+                          field.onChange(rules);
+                        }}
                         disabled={isFormDisabled}
                       />
                     </FormControl>

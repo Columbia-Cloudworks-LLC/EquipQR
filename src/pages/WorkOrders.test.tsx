@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import React from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react';
 import { render } from '@vitest-harness/utils/test-utils';
@@ -17,6 +18,14 @@ import * as useMobileModule from '@/hooks/use-mobile';
 // ============================================
 // Mocks
 // ============================================
+
+const access = vi.hoisted(() => ({ canCreate: true }));
+vi.mock('@/hooks/useUnifiedPermissions', () => ({
+  useUnifiedPermissions: () => ({
+    hasRole: () => false,
+    workOrders: { canCreateAny: access.canCreate, getPermissions: () => ({ canEdit: false }) },
+  }),
+}));
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: vi.fn(() => ({
@@ -138,7 +147,9 @@ const { createWorkOrderFilteringMock } = vi.hoisted(() => ({
     listError: false,
     retryList: vi.fn(),
     hasActiveFilters: false,
-    unassignedSubmittedCount: 0,
+    assignmentBatch: undefined,
+    assignmentFailed: false,
+    retryAssignmentBatch: vi.fn(),
     updateFilter,
     updateSort: vi.fn(),
     toggleQuickFilter: vi.fn(),
@@ -184,7 +195,10 @@ vi.mock('@/features/work-orders/components/WorkOrderFilters', () => ({
         />
       ) : null}
       {!hideDueDateFilter && (
-        <div data-testid="due-date-filter">Due date filter</div>
+        <div data-testid="due-date-filter">
+          <button onClick={() => onFilterChange('statusFilter', 'all')}>All statuses</button>
+          <button onClick={() => onFilterChange('dueDateFilter', 'all')}>All dates</button>
+        </div>
       )}
       {rangeToggle}
       {viewToggle}
@@ -193,7 +207,8 @@ vi.mock('@/features/work-orders/components/WorkOrderFilters', () => ({
 }));
 
 vi.mock('@/features/work-orders/calendar/WorkOrderCalendar', () => ({
-  WorkOrderCalendar: () => <div data-testid="work-order-calendar">Calendar</div>,
+  WorkOrderCalendar: ({ canCreate }: { canCreate: boolean }) =>
+    <div data-testid="work-order-calendar" data-can-create={canCreate}>Calendar</div>,
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrdersList', () => ({
@@ -245,10 +260,14 @@ function configureAccess(options: {
   });
 }
 
+function CurrentSearch() {
+  return <output data-testid="current-search">{useLocation().search}</output>;
+}
+
 function renderAt(path: string) {
   return rtlRender(<WorkOrders />, {
     wrapper: ({ children }) => (
-      <TestProviders initialEntries={[path]}>{children}</TestProviders>
+      <TestProviders initialEntries={[path]}>{children}<CurrentSearch /></TestProviders>
     ),
   });
 }
@@ -343,6 +362,16 @@ describe('WorkOrders Page', () => {
       });
     });
 
+    it('omits the create button for a viewer', () => {
+      access.canCreate = false;
+      try {
+        render(<WorkOrders />);
+        expect(screen.queryByTestId('create-work-order-button')).toBeNull();
+      } finally {
+        access.canCreate = true;
+      }
+    });
+
     it('shows a one-team access badge', () => {
       render(<WorkOrders />);
       expect(screen.getByText(/1 team$/i)).toBeInTheDocument();
@@ -409,6 +438,15 @@ describe('WorkOrders Page', () => {
       expect(screen.getByText('No work orders found')).toBeInTheDocument();
     });
 
+    it('retries an assignment count failure independently of list results', () => {
+      const filters = createWorkOrderFilteringMock();
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue({ ...filters, assignmentFailed: true });
+      render(<WorkOrders />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry assignment check' }));
+      expect(filters.retryAssignmentBatch).toHaveBeenCalledOnce();
+      expect(filters.retryList).not.toHaveBeenCalled();
+    });
+
     it('suppresses empty results during a search and offers retry on failure', () => {
       const filters = createWorkOrderFilteringMock();
       const filtering = vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering);
@@ -466,7 +504,9 @@ describe('WorkOrders Page', () => {
 
     it('shows "no team assignments" message', () => {
       render(<WorkOrders />);
-      expect(screen.getByText(/no team assignments - contact your administrator/i)).toBeInTheDocument();
+      expect(screen.getByText(/ask an organization admin to add you to a team/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('create-work-order-button')).toBeNull();
+      expect(screen.getByRole('button', { name: 'View my access' })).toBeInTheDocument();
     });
   });
 
@@ -519,6 +559,26 @@ describe('WorkOrders Page', () => {
       // let's just find the Agenda text or class since we didn't add a test id
       expect(screen.getByText('Today')).toBeInTheDocument();
       expect(screen.queryByTestId('work-orders-list')).not.toBeInTheDocument();
+    });
+
+    it('keeps the calendar read-only for a viewer', async () => {
+      access.canCreate = false;
+      try {
+        renderAt('/dashboard/work-orders?view=calendar');
+        expect(await screen.findByTestId('work-order-calendar')).toHaveAttribute('data-can-create', 'false');
+      } finally {
+        access.canCreate = true;
+      }
+    });
+
+    it('does not restore cleared deep-link filters on refresh', () => {
+      renderAt('/dashboard/work-orders?date=overdue&status=submitted&team=all');
+      fireEvent.click(screen.getByText('All statuses'));
+      fireEvent.click(screen.getByText('All dates'));
+      const params = new URLSearchParams(screen.getByTestId('current-search').textContent ?? '');
+      expect(params.has('status')).toBe(false);
+      expect(params.has('date')).toBe(false);
+      expect(params.get('team')).toBe('all');
     });
 
     it('hides the due-date bucket in calendar mode', async () => {

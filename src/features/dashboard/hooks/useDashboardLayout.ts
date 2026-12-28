@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -8,7 +9,6 @@ import { dashboardPreferences } from '@/lib/queryKeys';
 import { generateDefaultLayout, WIDGET_REGISTRY } from '@/features/dashboard/registry/widgetRegistry';
 import {
   getPreferenceLocalStorage,
-  isPreferenceStorageAllowed,
   setPreferenceLocalStorage,
 } from '@/lib/cookieConsent';
 
@@ -62,7 +62,7 @@ interface UseDashboardLayoutResult {
 /**
  * Hook managing dashboard widget list with two-tier persistence:
  * 1. localStorage for instant load (keyed to user+org)
- * 2. Supabase for cross-device durability (debounce-synced)
+ * 2. Supabase for cross-device durability, serialized per user and organization
  *
  * Layout is now purely an ordered list of widget IDs — no per-breakpoint
  * position/size data. CSS grid column spans are derived from the widget
@@ -77,21 +77,13 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   const [initialized, setInitialized] = useState(false);
   const activeWidgetsRef = useRef(activeWidgets);
   activeWidgetsRef.current = activeWidgets;
-  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (debounceTimer.current) {
-        clearTimeout(debounceTimer.current);
-        debounceTimer.current = null;
-      }
-    };
-  }, [userId, organizationId]);
+  const lastEdit = useRef(0);
 
   // Initialize from localStorage or defaults when org/user changes
   useEffect(() => {
     if (!userId || !organizationId) return;
 
+    lastEdit.current = 0;
     const stored = readFromLocalStorage(userId, organizationId);
     if (stored) {
       setActiveWidgets(stored.activeWidgets);
@@ -109,24 +101,14 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
       setActiveWidgets(stored.activeWidgets);
       return;
     }
-    // Persist current layout including an intentional empty widget list.
+    // Defaults are not edits. Never timestamp them ahead of a saved layout.
+    if (!lastEdit.current) return;
     writeToLocalStorage(userId, organizationId, {
       activeWidgets: activeWidgetsRef.current,
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(lastEdit.current).toISOString(),
     });
   }, [userId, organizationId, initialized]);
   useWhenPreferenceStorageAllowed(rehydrateOrFlushLocalLayout);
-
-  // Accept can fire before org/user init finishes; flush once initialized.
-  useEffect(() => {
-    if (!initialized || !userId || !organizationId) return;
-    if (!isPreferenceStorageAllowed()) return;
-    if (readFromLocalStorage(userId, organizationId)) return;
-    writeToLocalStorage(userId, organizationId, {
-      activeWidgets: activeWidgetsRef.current,
-      updatedAt: new Date().toISOString(),
-    });
-  }, [initialized, userId, organizationId]);
 
   // Background fetch from Supabase to sync across devices
   const { data: supabasePrefs } = useQuery({
@@ -159,11 +141,11 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
     const supaUpdatedAt = new Date(supabasePrefs.updated_at).getTime();
     const localUpdatedAt = localPrefs ? new Date(localPrefs.updatedAt).getTime() : 0;
 
-    if (supaUpdatedAt > localUpdatedAt) {
-      const supaWidgets = supabasePrefs.active_widgets as string[];
-      const validWidgets = supaWidgets.filter((id) => WIDGET_REGISTRY.has(id));
+    if (supaUpdatedAt > Math.max(localUpdatedAt, lastEdit.current) && Array.isArray(supabasePrefs.active_widgets)) {
+      const supaWidgets = supabasePrefs.active_widgets;
+      const validWidgets = supaWidgets.filter((id): id is string => typeof id === 'string' && WIDGET_REGISTRY.has(id));
 
-      if (validWidgets.length > 0) {
+      if (validWidgets.length > 0 || supaWidgets.length === 0) {
         setActiveWidgets(validWidgets);
         writeToLocalStorage(userId, organizationId, {
           activeWidgets: validWidgets,
@@ -174,11 +156,13 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   }, [supabasePrefs, userId, organizationId, initialized]);
 
   // Supabase upsert mutation
-  const upsertMutation = useMutation({
+  const { mutate: saveLayout } = useMutation({
+    scope: { id: `dashboard-layout-${userId}-${organizationId}` },
     mutationFn: async (prefs: {
       activeWidgets: string[];
       targetUserId: string;
       targetOrgId: string;
+      updatedAt: string;
     }) => {
       const { error } = await supabase
         .from('user_dashboard_preferences')
@@ -187,7 +171,7 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
             user_id: prefs.targetUserId,
             organization_id: prefs.targetOrgId,
             active_widgets: prefs.activeWidgets,
-            updated_at: new Date().toISOString(),
+            updated_at: prefs.updatedAt,
           },
           { onConflict: 'user_id,organization_id' }
         );
@@ -199,6 +183,7 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
 
       return { targetUserId: prefs.targetUserId, targetOrgId: prefs.targetOrgId };
     },
+    onError: () => toast.error('Dashboard layout could not be saved to your account. Try again.'),
     onSuccess: (result) => {
       if (result) {
         queryClient.invalidateQueries({
@@ -208,33 +193,16 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
     },
   });
 
-  // Debounced sync to Supabase
-  const debounceSyncToSupabase = useCallback(
-    (widgets: string[]) => {
-      if (!userId || !organizationId) return;
-
-      const targetUserId = userId;
-      const targetOrgId = organizationId;
-
-      if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      debounceTimer.current = setTimeout(() => {
-        upsertMutation.mutate({ activeWidgets: widgets, targetUserId, targetOrgId });
-      }, 2000);
-    },
-    [userId, organizationId, upsertMutation]
-  );
-
-  // Persist: write to localStorage immediately, debounce to Supabase
+  // Queue the write when the user saves so navigation cannot cancel it.
   const persist = useCallback(
     (widgets: string[]) => {
       if (!userId || !organizationId) return;
-      writeToLocalStorage(userId, organizationId, {
-        activeWidgets: widgets,
-        updatedAt: new Date().toISOString(),
-      });
-      debounceSyncToSupabase(widgets);
+      lastEdit.current = Date.now();
+      const updatedAt = new Date(lastEdit.current).toISOString();
+      writeToLocalStorage(userId, organizationId, { activeWidgets: widgets, updatedAt });
+      saveLayout({ activeWidgets: widgets, targetUserId: userId, targetOrgId: organizationId, updatedAt });
     },
-    [userId, organizationId, debounceSyncToSupabase]
+    [userId, organizationId, saveLayout]
   );
 
   const updateWidgetOrder = useCallback(

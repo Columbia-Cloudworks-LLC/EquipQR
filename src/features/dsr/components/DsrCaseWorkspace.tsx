@@ -73,6 +73,12 @@ export function DsrCaseWorkspace({ request, events, canManageDsr, pending, onMut
         <p className="text-sm text-muted-foreground mt-1">Requester: {request.requester_email}</p>
         <p className="text-sm text-muted-foreground">Type: {request.request_type}</p>
         <p className="text-sm text-muted-foreground">Status: {request.status}</p>
+        {canManageDsr && request.details?.trim() && (
+          <div className="mt-3">
+            <h3 className="text-sm font-medium">Requester’s instructions</h3>
+            <p className="mt-1 whitespace-pre-wrap text-sm">{request.details}</p>
+          </div>
+        )}
       </div>
 
       {notice?.event_type === 'notice_failed' && (

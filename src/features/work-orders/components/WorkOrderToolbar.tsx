@@ -37,7 +37,7 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
       <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
-        {showSearchAndSort ? (
+        {showSearchAndSort || filters.searchQuery ? (
           <>
             <div className="relative min-w-48 flex-1 max-w-96">
               <WorkOrderSearchInput

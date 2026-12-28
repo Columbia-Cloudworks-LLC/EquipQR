@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -282,6 +283,7 @@ const CollapsibleTemplateSection: React.FC<CollapsibleTemplateSectionProps> = ({
 };
 
 const PMTemplates = () => {
+  useDocumentTitle('PM Templates');
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
@@ -306,7 +308,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               Please select an organization to manage PM templates.
             </p>
@@ -321,7 +323,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               You need administrator permissions to access this page.
             </p>
@@ -396,12 +398,12 @@ const PMTemplates = () => {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               <span className="hidden sm:inline">
-                Manage PM checklist templates and assign them as the default on equipment in bulk.
+                Choose a preventive maintenance checklist and assign it to one or more machines.
               </span>
-              <span className="sm:hidden">Manage PM templates and assign them to equipment.</span>
+              <span className="sm:hidden">Choose a preventive maintenance checklist for your equipment.</span>
             </p>
           </div>
           {isAdmin && (
@@ -435,6 +437,7 @@ const PMTemplates = () => {
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search PM templates"
             placeholder="Search templates..."
             className="pl-9"
           />
@@ -465,7 +468,7 @@ const PMTemplates = () => {
           {globalTemplates.length > 0 && (
             <CollapsibleTemplateSection
               title="EquipQR Templates"
-              description="Best-in-class PM checklists included with EquipQR for heavy equipment, machinery, and vehicles. Assign them to equipment directly — clone only when you want to customize."
+              description="Use these checklists as they are, or clone one to customize it for your shop."
               icon={<Globe className="h-5 w-5" aria-hidden />}
               count={globalTemplates.length}
               defaultOpen={!hasVisibleOrgTemplates}

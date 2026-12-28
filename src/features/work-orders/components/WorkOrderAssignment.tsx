@@ -7,7 +7,6 @@ import { Users, AlertTriangle, Info } from "lucide-react";
 import { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { useWorkOrderAssignmentOptions } from '@/features/work-orders/hooks/useWorkOrderAssignment';
 import { WorkOrderAssigneeSelectItems } from '@/features/work-orders/components/WorkOrderAssigneeSelectItems';
-import { logger } from '@/utils/logger';
 
 interface WorkOrderAssignmentProps {
   values: Pick<WorkOrderFormData, 'assigneeId'>;
@@ -35,19 +34,6 @@ export const WorkOrderAssignment: React.FC<WorkOrderAssignmentProps> = ({
 }) => {
   const { assignmentOptions, isLoading: isLoadingMembers, error: assignmentError, equipmentHasNoTeam, teamName } = useWorkOrderAssignmentOptions(organizationId, equipmentId);
   
-  // Debug logging
-  React.useEffect(() => {
-    logger.debug('[WorkOrderAssignment] Component state:', {
-      organizationId,
-      equipmentId,
-      assignmentOptionsCount: assignmentOptions.length,
-      isLoading: isLoadingMembers,
-      error: assignmentError,
-      equipmentHasNoTeam,
-      assignmentOptions: assignmentOptions.slice(0, 3) // First 3 for debugging
-    });
-  }, [organizationId, equipmentId, assignmentOptions, isLoadingMembers, assignmentError, equipmentHasNoTeam]);
-
   // A carried-over (pinned) assignee may not belong to the newly selected
   // equipment's team. Clear it instead of letting the save fail validation.
   const { assigneeId } = values;
@@ -68,8 +54,7 @@ export const WorkOrderAssignment: React.FC<WorkOrderAssignmentProps> = ({
   const teamOptions = assignmentOptions.filter((option) => option.role !== 'owner' && option.role !== 'admin');
   const needsEquipment = !equipmentId;
 
-  // If equipment has no team, show a warning and disable assignment
-  const isAssignmentBlocked = equipmentHasNoTeam && equipmentId;
+  const isAssignmentBlocked = equipmentHasNoTeam && equipmentId && adminOptions.length === 0;
 
   return (
     <div className="space-y-3">
@@ -95,7 +80,7 @@ export const WorkOrderAssignment: React.FC<WorkOrderAssignmentProps> = ({
           <Alert variant="default" className="border-warning/30 bg-warning/10 dark:border-warning/50 dark:bg-warning/15">
             <AlertTriangle className="h-4 w-4 text-warning" />
             <AlertDescription className="text-warning dark:text-warning">
-              This equipment has no team assigned. Assign a team to the equipment to enable work order assignments.
+              This equipment has no team. No owners or admins are available to select. Check your connection or assign a team to the equipment.
             </AlertDescription>
           </Alert>
         ) : (
@@ -105,7 +90,7 @@ export const WorkOrderAssignment: React.FC<WorkOrderAssignmentProps> = ({
               {labelAction}
             </div>
             {assignmentError && (
-              <p className="text-sm text-destructive">Error loading assignees: {assignmentError.message}</p>
+              <p className="text-sm text-destructive">Couldn’t load people for this equipment. Check your connection and select the equipment again.</p>
             )}
             <Select
               value={needsEquipment ? '' : values.assigneeId || 'unassigned'}
@@ -143,6 +128,7 @@ export const WorkOrderAssignment: React.FC<WorkOrderAssignmentProps> = ({
             {errors.assigneeId && (
               <p className="text-sm text-destructive">{errors.assigneeId}</p>
             )}
+            {equipmentHasNoTeam && <p className="text-xs text-muted-foreground">Only owners and admins can be selected for equipment without a team.</p>}
             {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
           </div>
         )}

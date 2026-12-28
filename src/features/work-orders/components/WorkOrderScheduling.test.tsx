@@ -5,6 +5,13 @@ import { persistDue } from '@/features/work-orders/calendar';
 import { WorkOrderScheduling } from './WorkOrderScheduling';
 
 describe('WorkOrderScheduling', () => {
+  it('keeps a restricted labor estimate out of the edit form', () => {
+    render(<WorkOrderScheduling hideEstimate values={{ dueDate: '', dueDateHasTime: false, estimatedHours: 7 }}
+      errors={{}} setValue={vi.fn()} />);
+    expect(screen.queryByLabelText('Estimated time')).toBeNull();
+    expect(screen.queryByDisplayValue('7')).toBeNull();
+  });
+
   it('keeps the clock when the date changes on a timed due', () => {
     const setValue = vi.fn();
     const persisted = persistDue({

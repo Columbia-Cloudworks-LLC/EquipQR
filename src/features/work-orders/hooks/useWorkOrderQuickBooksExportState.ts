@@ -46,8 +46,7 @@ export function useWorkOrderQuickBooksExportState({
     staleTime: 60 * 1000,
   });
 
-  // Same resolution as the export backend: team customer account first, then
-  // the legacy quickbooks_team_customers mapping.
+  // Only a current customer link authorizes invoice export.
   const { data: resolvedCustomerId, isLoading: mappingLoading } = useQuery({
     queryKey: quickBooks.resolvedMapping(organizationId ?? '', teamId ?? ''),
     queryFn: () => {

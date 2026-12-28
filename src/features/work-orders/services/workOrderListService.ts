@@ -165,21 +165,26 @@ export async function getAccessibleWorkOrderCount(
   )
 }
 
-export async function getUnassignedSubmittedCount(
+// Bound the ID list in the conditional write and give the user an exact snapshot.
+const ASSIGNMENT_BATCH_SIZE = 100
+
+export async function getUnassignedSubmittedBatch(
   contract: Pick<WorkOrderListContract, 'organizationId' | 'access'>,
-): Promise<number> {
-  return countMatchingContract(
-    {
-      organizationId: contract.organizationId,
-      search: undefined,
-      status: 'submitted',
-      priority: undefined,
-      assignee: { kind: 'unassigned' },
-      team: { kind: 'all' },
-      dueDate: { kind: 'all' },
-      invoice: { kind: 'all' },
-      access: contract.access,
-    },
-    'Error counting unassigned submitted work orders:',
-  )
+) {
+  if (contract.access.kind !== 'org_admin') return { orders: [], total: 0 }
+
+  const { data, count, error } = await supabase
+    .from('work_orders')
+    .select('id, title', { count: 'exact' })
+    .eq('organization_id', contract.organizationId)
+    .eq('status', 'submitted')
+    .is('assignee_id', null)
+    .not('equipment_id', 'is', null)
+    .order('created_date')
+    .order('id')
+    .range(0, ASSIGNMENT_BATCH_SIZE - 1)
+
+  if (error) throw error
+  if (count == null) throw new Error("Unable to verify the assignment count")
+  return { orders: data ?? [], total: count }
 }

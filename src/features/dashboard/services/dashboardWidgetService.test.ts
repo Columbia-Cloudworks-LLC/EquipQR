@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchDashboardEquipment } from '@/features/dashboard/services/dashboardWidgetService';
+import { fetchDashboardEquipment, fetchDashboardOrders, fetchPMComplianceData } from '@/features/dashboard/services/dashboardWidgetService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -10,6 +10,9 @@ function createQueryChain(resolved: { data: unknown; error: null }) {
     is: ReturnType<typeof vi.fn>;
     in: ReturnType<typeof vi.fn>;
     order: ReturnType<typeof vi.fn>;
+    limit: ReturnType<typeof vi.fn>;
+    not: ReturnType<typeof vi.fn>;
+    gte: ReturnType<typeof vi.fn>;
     range: ReturnType<typeof vi.fn>;
     then: Promise<{ data: unknown; error: null }>['then'];
   } = {
@@ -18,6 +21,9 @@ function createQueryChain(resolved: { data: unknown; error: null }) {
     is: vi.fn(),
     in: vi.fn(),
     order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    gte: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue(resolved),
     then(onFulfilled, onRejected) {
       return Promise.resolve(resolved).then(onFulfilled, onRejected);
@@ -43,6 +49,31 @@ describe('fetchDashboardEquipment team scope (#1075)', () => {
     equipmentChain = createQueryChain({ data: [{ status: 'active' }], error: null });
     vi.mocked(supabase.from).mockClear();
     vi.mocked(supabase.from).mockReturnValue(equipmentChain as never);
+  });
+
+  it('distinguishes all-day and timed checklist deadlines today', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 2, 20, 12));
+      const order = { due_date: new Date(2026, 2, 20, 0).toISOString(), status: 'in_progress' };
+      equipmentChain.range.mockResolvedValueOnce({ data: [
+        { id: 'all-day', status: 'pending', work_orders: { ...order, due_date_has_time: false } },
+        { id: 'timed', status: 'pending', work_orders: { ...order, due_date_has_time: true } },
+      ], error: null });
+      const { overdueRows } = await fetchPMComplianceData('org-1', null, [], true);
+      expect(overdueRows).toEqual([{ id: 'timed' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds recent work and scopes the open-order projection without image paths', async () => {
+    await fetchDashboardOrders('org-1', null, [], true, false);
+    expect(equipmentChain.limit).toHaveBeenCalledWith(6);
+    await fetchDashboardOrders('org-1', 'east', ['east'], false, true);
+    expect(equipmentChain.eq).toHaveBeenCalledWith('equipment.team_id', 'east');
+    expect(equipmentChain.not).toHaveBeenCalledWith('status', 'in', '(completed,cancelled)');
+    expect(equipmentChain.select.mock.calls[1][0]).not.toMatch(/image_url|avatar_url|estimated_hours|\*/);
   });
 
   it('includes the 1,001st machine and rejects a failed second page', async () => {

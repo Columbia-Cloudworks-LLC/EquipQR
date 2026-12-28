@@ -24,7 +24,7 @@ export function InventoryHealthSummary({
     { label: 'Out of stock', value: metadata.outOfStockCount, tone: 'text-destructive' },
     { label: 'Negative', value: metadata.negativeStockCount, tone: 'text-destructive' },
     {
-      label: 'Missing data',
+      label: 'Missing fields',
       value:
         metadata.missingLocationCount +
         metadata.missingUnitCostCount +
@@ -35,7 +35,6 @@ export function InventoryHealthSummary({
       label: 'Est. value',
       value: formatCurrency(metadata.estimatedInventoryValue),
       tone: 'text-foreground',
-      isText: true,
     },
   ];
 
@@ -54,7 +53,7 @@ export function InventoryHealthSummary({
         >
           <p className="text-xs text-muted-foreground">{stat.label}</p>
           <p className={cn('text-sm font-semibold tabular-nums', stat.tone)}>
-            {stat.isText ? stat.value : stat.value}
+            {stat.value}
           </p>
         </div>
       ))}

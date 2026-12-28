@@ -6,7 +6,7 @@ import { InlineNoteComposerCard } from '@/components/common/InlineNoteComposerCa
 import type { NoteSubmitPayload } from '@/components/common/noteSubmitTypes';
 
 type NotesTabAddNoteSectionProps = {
-  noteCount: number;
+  noteCount: number | undefined;
   showForm: boolean;
   canAddNotes?: boolean;
   onShowForm: () => void;
@@ -68,7 +68,7 @@ export function NotesTabAddNoteSection({
       {(noteCount === 0 || showForm) && (
         <InlineNoteComposerCard
           title={noteCount === 0 ? 'Add Your First Note' : 'Add Note'}
-          showCancel={noteCount > 0}
+          showCancel={noteCount !== 0}
           onCancel={onCancelForm}
           cardClassName={cardClassName}
           value={noteContent}
@@ -86,7 +86,7 @@ export function NotesTabAddNoteSection({
         />
       )}
 
-      {noteCount > 0 && !showForm && !hideInlineAddButton && (
+      {noteCount !== 0 && !showForm && !hideInlineAddButton && (
         <div className="flex justify-center">
           <Button variant="outline" onClick={onShowForm}>
             <Plus className="h-4 w-4 mr-2" />

@@ -1,3 +1,7 @@
+vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
+  useCanViewWorkOrderCostsForWorkOrder: () => true,
+}));
+
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -32,7 +36,10 @@ vi.mock('@/hooks/usePermissions', () => ({
 }));
 
 vi.mock('@/hooks/useUnifiedPermissions', () => ({
-  useUnifiedPermissions: () => ({ equipment: { canCreateForTeam: () => false } }),
+  useUnifiedPermissions: () => ({
+    equipment: { canCreateForTeam: () => false },
+    workOrders: { canCreateAny: true, canCreateForTeam: () => true },
+  }),
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -66,9 +73,7 @@ vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
   }),
 }));
 
-vi.mock('@/features/offline-queue/components/OfflineFormBanner', () => ({
-  OfflineFormBanner: () => null,
-}));
+
 
 // Lightweight stand-ins for the data-heavy side-panel controls.
 vi.mock('./WorkOrderEquipmentSelector', () => ({
@@ -193,6 +198,23 @@ describe('WorkOrderForm', () => {
   });
 
   describe('New Work Order mode', () => {
+    it('asks before discarding a photo even when no fields have changed', () => {
+      const { onClose } = renderForm();
+      const file = new File(['picture'], 'repair.jpg', { type: 'image/jpeg' });
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error('Missing photo upload input');
+      fireEvent.change(input, { target: { files: [file] } });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: /remove repair.jpg/i })).toBeVisible();
+      } finally {
+        confirm.mockRestore();
+      }
+    });
+
     it('focuses the title on open and only needs a title and equipment to submit', async () => {
       renderForm();
 
@@ -309,6 +331,21 @@ describe('WorkOrderForm', () => {
   });
 
   describe('Log Completed mode', () => {
+    it('keeps a completed entry open and blocks both save paths until reconnected', async () => {
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      await fillCompletedFields('Hydraulic line');
+      fireEvent(window, new Event('offline'));
+      expect(screen.getByText(/keep this form open and reconnect/i)).toBeVisible();
+      expect(screen.queryByText(/saved locally/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+      fireEvent(window, new Event('online'));
+      expect(screen.getByTestId('submit-button')).toBeEnabled();
+      expect(titleInput().value).toBe('Hydraulic line');
+    });
+
     it('blocks saving and Ctrl+Enter until the actual performer has been selected', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));

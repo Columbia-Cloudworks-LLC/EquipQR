@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { toast } from 'sonner';
-import { showErrorToast, getErrorMessage } from '@/utils/errorHandling';
+import { getErrorMessage } from '@/utils/errorHandling';
 import { logger } from '@/utils/logger';
 import { useAuth } from '@/hooks/useAuth';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
@@ -15,6 +15,8 @@ interface AcceptWorkOrderParams {
   workOrderId: string;
   organizationId: string;
   assigneeId?: string;
+  expectedAssigneeId?: string | null;
+  serverUpdatedAt?: string;
 }
 
 export const useWorkOrderAcceptance = () => {
@@ -23,72 +25,57 @@ export const useWorkOrderAcceptance = () => {
   const offlineCtx = useOfflineQueueOptional();
 
   return useMutation({
-    mutationFn: async ({ workOrderId, organizationId, assigneeId }: AcceptWorkOrderParams) => {
+    mutationFn: async ({ workOrderId, organizationId, assigneeId, serverUpdatedAt, expectedAssigneeId }: AcceptWorkOrderParams) => {
+      if (!user?.id) throw new Error('Sign in to accept this work order.');
       // No connection (or earlier changes still waiting to sync): queue the
       // acceptance. The organization's size cannot
       // be checked, so a one-person organization lands on accepted/assigned
       // here and starts the work as a separate step.
-      const service = user?.id ? new OfflineAwareWorkOrderService(organizationId, user.id) : null;
-      if (service?.shouldQueue(workOrderId)) {
+      const service = new OfflineAwareWorkOrderService(organizationId, user.id);
+      if (service.shouldQueue(workOrderId)) {
         await service.updateStatus(
           workOrderId,
           assigneeId ? 'assigned' : 'accepted',
-          // Version unknown: sync checks the current state before applying.
-          UNKNOWN_SERVER_VERSION,
+          serverUpdatedAt ?? UNKNOWN_SERVER_VERSION,
           assigneeId,
         );
         offlineCtx?.refresh();
         return null;
       }
 
-      // Get organization member count to determine if single-user org
-      const { data: orgMembers } = await supabase
-        .from('organization_members')
-        .select('id')
-        .eq('organization_id', organizationId)
-        .eq('status', 'active');
+      const { data: organization, error: membershipError } = await supabase
+        .from('organizations')
+        .select('member_count')
+        .eq('id', organizationId)
+        .single();
+      if (membershipError) throw membershipError;
+      if (!organization?.member_count) throw new Error('Unable to confirm membership.');
 
-      const isSingleUserOrg = (orgMembers?.length || 0) === 1;
-
-      // Determine the target status based on assignment and org size
-      let targetStatus: Database["public"]["Enums"]["work_order_status"] = 'accepted';
-      
-      if (isSingleUserOrg) {
-        // Single user org: go directly to in_progress with auto-assignment
-        targetStatus = 'in_progress';
-      } else if (assigneeId) {
-        // Multi-user org with assignment: go to assigned
-        targetStatus = 'assigned';
-      }
-      // Multi-user org without assignment: stay at accepted
-
-      // Build update object
-      const updateData: Database["public"]["Tables"]["work_orders"]["Update"] = {
-        status: targetStatus,
-        acceptance_date: new Date().toISOString()
+      const solo = organization.member_count === 1;
+      const updateData: Database['public']['Tables']['work_orders']['Update'] = {
+        status: solo ? 'in_progress' : assigneeId ? 'assigned' : 'accepted',
+        acceptance_date: new Date().toISOString(),
+        assignee_id: solo ? user.id : assigneeId ?? null,
       };
 
-      // Add assignment if provided or if single-user org
-      if (assigneeId || isSingleUserOrg) {
-        updateData.assignee_id = assigneeId;
-      }
-
-      // Update the work order (org-scoped for multi-tenancy defense in depth)
-      const { data, error } = await supabase
-        .from('work_orders')
+      let update = supabase.from('work_orders')
         .update(updateData)
         .eq('id', workOrderId)
         .eq('organization_id', organizationId)
-        .select()
-        .single();
-
+        .eq('status', 'submitted');
+      update = expectedAssigneeId
+        ? update.eq('assignee_id', expectedAssigneeId)
+        : update.is('assignee_id', null);
+      if (serverUpdatedAt) update = update.eq('updated_at', serverUpdatedAt);
+      const { data, error } = await update.select('id, status').maybeSingle();
       if (error) throw error;
+      if (!data) throw new Error('Work order already changed');
       return data;
     },
     onSuccess: (data, { workOrderId, organizationId }) => {
       if (data === null) {
         toast.success('Saved offline', {
-          description: 'The work order will be accepted when your connection returns.',
+          description: 'Acceptance is queued. Start the work separately after it syncs.',
         });
         return;
       }
@@ -107,9 +94,15 @@ export const useWorkOrderAcceptance = () => {
       queryClient.invalidateQueries({ queryKey: workOrderQueryKeys.byId(organizationId, workOrderId) });
       queryClient.invalidateQueries({ queryKey: notificationQueryKeys.byOrg(organizationId) });
       queryClient.invalidateQueries({ queryKey: ['dashboardStats', organizationId] });
-      toast.success('Work order accepted successfully');
+      toast.success(data.status === 'in_progress' ? 'Work order assigned to you and started' : 'Work order accepted');
     },
-    onError: (error) => {
+    onSettled: (_data, _error, { organizationId }) => {
+      void queryClient.invalidateQueries({ queryKey: workOrderQueryKeys.teamBasedList(organizationId) });
+      void queryClient.invalidateQueries({ queryKey: ['team-based-recent-work-orders', organizationId] });
+    },
+    onError: (error, { organizationId, workOrderId }) => {
+      void queryClient.invalidateQueries({ queryKey: workOrderKeys.detail(organizationId, workOrderId) });
+      void queryClient.invalidateQueries({ queryKey: workOrderQueryKeys.pagedList(organizationId) });
       logger.error('Error accepting work order', error);
       const errorMessage = getErrorMessage(error);
       const specificMessage = errorMessage.includes('permission')
@@ -117,11 +110,10 @@ export const useWorkOrderAcceptance = () => {
         : errorMessage.includes('not found')
         ? "Work order not found. It may have been deleted or reassigned."
         : errorMessage.includes('already')
-        ? "This work order has already been accepted by someone else."
+        ? "This order changed. Reopen it to check the current assignment."
         : "Failed to accept work order. Please check your connection and try again.";
       
       toast.error('Work Order Acceptance Failed', { description: specificMessage });
-      showErrorToast(error, 'Work Order Acceptance');
     }
   });
 };

@@ -377,8 +377,7 @@ export async function deleteExternalContact(organizationId: string, contactId: s
 
 /**
  * Resolve the QuickBooks customer ID for a team.
- * Primary path: team → customer account → quickbooks_customer_id.
- * Fallback: legacy quickbooks_team_customers mapping table.
+ * Legacy rows are suggestions for explicit import only.
  */
 export async function resolveQuickBooksCustomerId(
   organizationId: string,
@@ -404,13 +403,17 @@ export async function resolveQuickBooksCustomerId(
     }
   }
 
-  // Fallback: legacy mapping table
-  const { data: mapping } = await supabase
-    .from('quickbooks_team_customers')
-    .select('quickbooks_customer_id')
-    .eq('organization_id', organizationId)
-    .eq('team_id', teamId)
-    .maybeSingle();
+  return null;
+}
 
-  return mapping?.quickbooks_customer_id ?? null;
+export async function listAccountTeams(organizationId: string, accountId: string) {
+  const { data, error, count } = await supabase
+    .from('teams')
+    .select('id, name', { count: 'exact' })
+    .eq('organization_id', organizationId)
+    .eq('customer_id', accountId);
+  if (error || !data || data.length !== count) {
+    throw new Error('Could not verify the teams using this customer.');
+  }
+  return data;
 }

@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/select';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
-import { useToast } from '@/hooks/use-toast';
+import { EquipmentService } from '@/features/equipment/services/EquipmentService';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import {
   buildEquipmentFormDefaultValues,
   toEquipmentCreateData,
@@ -31,9 +31,13 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
 }) => {
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
-  const { toast } = useToast();
+  // Reuse the same primary key after a lost response for this organization’s setup step.
+  const [machineId] = useState(() => crypto.randomUUID());
+  const [saveFailed, setSaveFailed] = useState(false);
   const queryClient = useQueryClient();
 
+  const isOnline = useBrowserOnline();
+  const [installationDate, setInstallationDate] = useState('');
   const [chosenTeam, setTeamId] = useState<string>();
   const [creatingTeam, setCreatingTeam] = useState(false);
   const teamId = chosenTeam ?? defaultTeamId;
@@ -58,17 +62,16 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (creatingTeam || isSubmitting || !validate() || !currentOrganization?.id || !user?.id) {
+    if (!isOnline || !installationDate || creatingTeam || isSubmitting || !validate() || !currentOrganization?.id || !user?.id) {
       return;
     }
 
+    setSaveFailed(false);
     setIsSubmitting(true);
     try {
       const name = `${manufacturer.trim()} ${model.trim()}`.trim();
-      const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
-      const today = new Date().toISOString().slice(0, 10);
-
-      const result = await service.createEquipmentFull(
+      // This step needs a persisted ID to generate the next screen's QR label.
+      const result = await EquipmentService.create(currentOrganization.id,
         toEquipmentCreateData({
           ...buildEquipmentFormDefaultValues(),
           name,
@@ -77,36 +80,25 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           serial_number: serialNumber.trim(),
           status,
           location: location.trim(),
-          installation_date: today,
+          installation_date: installationDate,
           notes: '',
           team_id: teamId,
         }),
+        machineId,
       );
 
-      if (result.queuedOffline) {
-        toast({
-          title: 'Saved offline',
-          description: 'Equipment will be created when you reconnect.',
-          variant: 'destructive',
-        });
-        return;
-      }
-
-      if (!result.data?.id) {
+      if (!result.success || !result.data?.id) {
         throw new Error('Failed to create equipment');
       }
 
       queryClient.invalidateQueries({ queryKey: ['equipment', currentOrganization.id] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats', currentOrganization.id] });
+      for (const key of ['team-based-dashboard-stats', 'team-based-equipment', 'first-job']) {
+        queryClient.invalidateQueries({ queryKey: [key, currentOrganization.id] });
+      }
 
-      onEquipmentCreated(result.data.id, name);
-    } catch (error) {
-      console.error('Create first equipment failed:', error);
-      toast({
-        title: 'Could not create equipment',
-        description: 'Please try again.',
-        variant: 'destructive',
-      });
+      onEquipmentCreated(result.data.id, result.data.name);
+    } catch {
+      setSaveFailed(true);
     } finally {
       setIsSubmitting(false);
     }
@@ -168,6 +160,11 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           {errors.location && <p className="text-sm text-destructive">{errors.location}</p>}
         </div>
         <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="onboarding-installation">Installation date *</Label>
+          <Input id="onboarding-installation" type="date" required value={installationDate}
+            onChange={event => setInstallationDate(event.target.value)} />
+        </div>
+        <div className="space-y-2">
           <Label htmlFor="onboarding-status">Status</Label>
           <Select value={status} onValueChange={(v: 'active' | 'maintenance' | 'inactive') => setStatus(v)}>
             <SelectTrigger id="onboarding-status">
@@ -186,7 +183,13 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
         <p className="max-w-sm text-sm text-muted-foreground">
           {creatingTeam ? 'Create and select the team or cancel before continuing.' : 'You can change the team above without losing these details.'}
         </p>
-        <Button type="submit" disabled={isSubmitting || creatingTeam}>
+        {saveFailed && isOnline && (
+          <p role="alert" className="text-sm text-destructive">
+            We couldn’t confirm the save. Your entries are still here. Check your connection and try again.
+          </p>
+        )}
+        {!isOnline && <p role="status" className="text-sm">Reconnect to save this machine and create its QR label. Keep this page open to retain your entries.</p>}
+        <Button type="submit" disabled={!isOnline || isSubmitting || creatingTeam}>
           {isSubmitting ? 'Saving…' : 'Save machine'}
         </Button>
       </div>

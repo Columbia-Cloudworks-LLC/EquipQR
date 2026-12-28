@@ -106,7 +106,9 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [networkUnavailable, setNetworkUnavailable] = useState(false);
-  const path = '/qr/equipment/' + encodeURIComponent(tag) + (history ? '?history=1' : '');
+  const [params] = useSearchParams();
+  const path = '/qr/equipment/' + encodeURIComponent(tag) +
+    (history ? '?history=1' : params.get('source') === 'upload' ? '?source=upload' : '');
 
   useEffect(() => {
     let active = true;
@@ -142,7 +144,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
               {signedIn ? <RequestAccess tag={tag} /> : (
                 <div className="space-y-3">
                   <Button className="w-full" onClick={() => signIn(path)}>Sign in <ArrowRight className="ml-2 h-4 w-4" /></Button>
-                  <Button className="w-full" variant="outline" onClick={() => signIn(path + (history ? '&' : '?') + 'request=1')}>
+                  <Button className="w-full" variant="outline" onClick={() => signIn(path + (path.includes('?') ? '&' : '?') + 'request=1')}>
                     Request access
                   </Button>
                   <p className="text-xs text-muted-foreground">Sign in or create an account to send a request to the shop.</p>

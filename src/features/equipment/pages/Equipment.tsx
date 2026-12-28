@@ -61,8 +61,7 @@ const Equipment = () => {
   const { currentOrganization } = useOrganization();
   const { canCreateEquipment, canCreateEquipmentForAnyTeam, hasRole } = usePermissions();
   const isMobile = useIsMobile();
-  const useSingleAdd = useIsMobile(640);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const initializedFromUrl = useRef(false);
   const { selectedTeamId, setSelectedTeamId } = useSelectedTeam();
@@ -89,6 +88,7 @@ const Equipment = () => {
     filters,
     sortConfig,
     paginatedEquipment,
+    isPlaceholderData,
     listError,
     retryList,
     serverFilters,
@@ -172,14 +172,19 @@ const Equipment = () => {
         didApply = true;
       }
     }
-    if (searchParams.get('create') === 'true') {
-      setShowForm(true);
-      didApply = true;
-    }
     if (didApply) {
       initializedFromUrl.current = true;
     }
   }, [searchParams, updateFilter, setSelectedTeamId]);
+
+  // A create link is a one-time action. Back and reload should show the list.
+  useEffect(() => {
+    if (searchParams.get('create') !== 'true') return;
+    setShowForm(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('create');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Mirror the global TopBar team selection onto the page-local filter.
   // `null` (= "All teams") and `UNASSIGNED_TEAM_ID` are translated to the
@@ -248,7 +253,7 @@ const Equipment = () => {
             inlineActions
             hideDescriptionOnMobile
             actions={
-              canCreate && (useSingleAdd ? (
+              canCreate && (isMobile ? (
                 <Button data-equipment-list-chrome="" onClick={handleAddEquipment} aria-label="Add equipment">
                   <Plus aria-hidden /> Add equipment
                 </Button>
@@ -265,7 +270,9 @@ const Equipment = () => {
                     <DropdownMenuItem onSelect={handleAddEquipment}>
                       Add Single Equipment
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => navigate('/dashboard/equipment/bulk')}>
+                    <DropdownMenuItem onSelect={() => navigate('/dashboard/equipment/bulk', {
+                      state: { organizationId: currentOrganization.id, filters, sortConfig },
+                    })}>
                       Bulk Edit (Grid)
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -321,7 +328,10 @@ const Equipment = () => {
             <Button variant="outline" onClick={() => void retryList()}>Retry loading equipment</Button>
           </div>
         )}
-        {(!listError || pendingCount > 0) && (
+        {isPlaceholderData && !listError && (
+          <p role="status" className="p-5 text-center text-muted-foreground">Updating equipment…</p>
+        )}
+        {!isPlaceholderData && (!listError || pendingCount > 0) && (
         <EquipmentGrid
           hasLocalFilters={hasActiveFilters}
           teamScoped={filters.team !== 'all'}
@@ -343,7 +353,7 @@ const Equipment = () => {
 
         <div data-equipment-list-chrome="">
           <EquipmentPaginationFooter
-            totalItems={listError ? 0 : totalFilteredCount}
+            totalItems={listError || isPlaceholderData ? 0 : totalFilteredCount}
             page={currentPage}
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}

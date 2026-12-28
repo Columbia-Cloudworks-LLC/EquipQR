@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import Page from '@/components/layout/Page';
@@ -13,7 +14,7 @@ export function InventoryAccessGuard({
   children,
   title = 'Inventory access required',
 }: InventoryAccessGuardProps) {
-  const { canView, isLoading } = useInventoryAccess();
+  const { canView, isLoading, retryAccess } = useInventoryAccess();
 
   if (isLoading) {
     return (
@@ -21,6 +22,14 @@ export function InventoryAccessGuard({
         <div className="flex min-h-[40vh] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Checking inventory access" />
         </div>
+      </Page>
+    );
+  }
+
+  if (retryAccess) {
+    return (
+      <Page maxWidth="7xl" padding="responsive">
+        <LoadError label="inventory permissions" retry={retryAccess} />
       </Page>
     );
   }

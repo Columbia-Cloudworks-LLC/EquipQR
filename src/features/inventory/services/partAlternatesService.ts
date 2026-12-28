@@ -16,49 +16,13 @@ import type {
 // Lookup Alternates by Part Number
 // ============================================
 
-/**
- * Determines if an error represents a request cancellation/abort.
- * Only treats errors as cancellations when a signal was provided (to avoid false positives).
- * 
- * @param error - The error to check (Error instance or plain object)
- * @param signal - Optional AbortSignal that was used for the request
- * @returns true if the error represents a cancellation
- */
+/** Never turn a database statement timeout into a successful empty result. */
 function isCancellation(error: unknown, signal?: AbortSignal): boolean {
-  // If no signal was provided, don't treat any error as a cancellation
-  // (to avoid silently swallowing real errors that happen to contain "abort" or "cancel")
-  if (!signal) {
-    return false;
-  }
-
-  // If signal was aborted, it's definitely a cancellation
-  if (signal.aborted) {
-    return true;
-  }
-
-  // Only check error message content when signal exists (to avoid false positives)
-  // Extract error name and message
-  const name = typeof error === 'object' && error !== null && 'name' in error
-    ? (error as { name?: unknown }).name
-    : error instanceof Error
-      ? error.name
-      : undefined;
-
-  const msg = typeof error === 'object' && error !== null && 'message' in error
-    ? String((error as { message?: unknown }).message ?? '')
-    : error instanceof Error
-      ? (error.message ?? '')
-      : '';
-
-  const lower = msg.toLowerCase();
-
-  // Check for well-known cancellation types
-  // These checks only run when signal is present, preventing false positives
-  return (
-    name === 'AbortError' ||
-    lower.includes('abort') ||
-    lower.includes('cancel')
-  );
+  if (!signal) return false;
+  if (signal.aborted) return true;
+  if (!error || typeof error !== 'object') return false;
+  if ('name' in error && error.name === 'AbortError') return true;
+  return 'message' in error && /^(request aborted|request cancelled|operation cancelled by user)$/i.test(String(error.message));
 }
 
 /**
@@ -86,10 +50,13 @@ export const getAlternatesForPartNumber = async (
       return [];
     }
 
-    const { data, error } = await supabase.rpc('get_alternates_for_part_number', {
+    const request = supabase.rpc('get_alternates_for_part_number', {
       p_organization_id: organizationId,
       p_part_number: partNumber.trim()
     });
+
+    if (signal) request.abortSignal?.(signal);
+    const { data, error } = await request;
 
     // If request was aborted, return empty result silently
     if (signal?.aborted) {

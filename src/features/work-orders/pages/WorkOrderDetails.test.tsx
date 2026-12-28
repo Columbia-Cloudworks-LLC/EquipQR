@@ -291,6 +291,17 @@ describe('WorkOrderDetails', () => {
     } as unknown as ReturnType<typeof useUnifiedPermissionsModule.useUnifiedPermissions>);
   });
 
+  it('keeps a failed work order link open with a retry and a route back', async () => {
+    const retryWorkOrder = vi.fn();
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue({
+      ...createWorkOrderDetailsDataMock(), workOrder: undefined, retryWorkOrder,
+    });
+    render(<WorkOrderDetails />);
+    expect(screen.getByRole('link', { name: /back to work orders/i })).toHaveAttribute('href', '/dashboard/work-orders');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retryWorkOrder).toHaveBeenCalledOnce();
+  });
+
   it('shows mobile action footer with onAddNote for submitted work orders created by current user and keeps Next action', async () => {
     vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue({
       workOrder: {

@@ -14,8 +14,12 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderList', () => ({
 
 vi.mock('@/features/work-orders/services/workOrderListService', () => ({
   getAccessibleWorkOrderCount: vi.fn(async () => 20),
-  getUnassignedSubmittedCount: vi.fn(async () => 1),
+  getUnassignedSubmittedBatch: vi.fn(async () => ({ ids: ['order'], total: 1 })),
 }))
+
+vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
+  useTeamMembership: () => ({ isLoading: false, getUserTeamIds: () => ['team-warehouse'] }),
+}));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner' } }),
@@ -41,8 +45,23 @@ vi.mock('@/features/teams/hooks/useTeamBasedWorkOrders', () => ({
   }),
 }))
 
+const savedMode = vi.hoisted(() => ({
+  active: false,
+  pending: {
+    id: 'queued', type: 'work_order_create', organizationId: 'org-1', status: 'pending',
+    userId: 'user-1', timestamp: Date.now(), payload: { title: 'Queued work', priority: 'medium' },
+  },
+  saved: { savedAt: Date.now(), rows: [{ id: 'saved', title: 'Saved work', status: 'submitted' }] },
+}))
+
+vi.mock('@/hooks/useBrowserOnline', () => ({ useBrowserOnline: () => !savedMode.active }))
+vi.mock('@/features/offline-queue/utils/offlineSavedData', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/offline-queue/utils/offlineSavedData')>(),
+  useOfflineSavedList: () => savedMode.active ? savedMode.saved : undefined,
+}))
+
 vi.mock('@/contexts/OfflineQueueContext', () => ({
-  useOfflineQueueOptional: () => null,
+  useOfflineQueueOptional: () => savedMode.active ? { queuedItems: [savedMode.pending] } : null,
 }))
 
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
@@ -61,11 +80,26 @@ const wrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 describe('useWorkOrderFiltering', () => {
   beforeEach(() => {
+    savedMode.active = false
     selectedTeam.selectedTeamId = null
     ;(useWorkOrderList as Mock).mockReturnValue({
       data: { data: [], count: 0 },
       isLoading: false,
     })
+  })
+
+  it('counts and paginates queued orders together with the saved list', () => {
+    savedMode.active = true
+    ;(useWorkOrderList as Mock).mockReturnValue({ data: undefined, isLoading: false })
+    const { result } = renderHook(() => useWorkOrderFiltering(), { wrapper })
+    act(() => result.current.setPageSize(1))
+    expect(result.current.totalFilteredCount).toBe(2)
+    expect(result.current.totalAccessibleCount).toBe(2)
+    expect(result.current.workOrders).toHaveLength(1)
+    const first = result.current.workOrders[0].title
+    act(() => result.current.setCurrentPage(2))
+    expect(result.current.workOrders).toHaveLength(1)
+    expect([first, result.current.workOrders[0].title].sort()).toEqual(['Queued work', 'Saved work'])
   })
 
   it('resets to page 1 when a filter changes', () => {

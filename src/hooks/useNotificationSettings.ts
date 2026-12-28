@@ -126,6 +126,7 @@ export const useRealTimeNotifications = (organizationId: string) => {
         .eq('organization_id', organizationId)
         .eq('user_id', claims.sub)
         .eq('is_global', false)
+        .order('read', { ascending: true })
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -137,6 +138,7 @@ export const useRealTimeNotifications = (organizationId: string) => {
         .select('*')
         .eq('user_id', claims.sub)
         .eq('is_global', true)
+        .order('read', { ascending: true })
         .order('created_at', { ascending: false })
         .limit(50);
 
@@ -156,7 +158,7 @@ export const useRealTimeNotifications = (organizationId: string) => {
       allNotifications.sort((a, b) => {
         const aTs = createdAtTimestamps.get(a.id) ?? 0;
         const bTs = createdAtTimestamps.get(b.id) ?? 0;
-        return bTs - aTs;
+        return Number(a.read) - Number(b.read) || bTs - aTs;
       });
 
       return allNotifications;
@@ -264,12 +266,13 @@ export const useNotificationSubscription = (organizationId: string) => {
   };
 };
 
-// Hook to mark all notifications as read
+// Mark the unread IDs displayed by the caller, excluding other pages and filters.
 export const useMarkAllNotificationsAsRead = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (organizationId: string) => {
+    mutationFn: async ({ organizationId, ids }: { organizationId: string; ids: string[] }) => {
+      if (!ids.length) return;
       const claims = await getAuthClaims();
       if (!claims) throw new Error('User not authenticated');
 
@@ -277,15 +280,16 @@ export const useMarkAllNotificationsAsRead = () => {
         .from('notifications')
         .update({ read: true })
         .eq('user_id', claims.sub)
+        .in('id', ids)
         .or(`organization_id.eq.${organizationId},is_global.eq.true`)
         .eq('read', false);
 
       if (error) throw error;
     },
-    onSuccess: (_, organizationId) => {
+    onSuccess: (_, { organizationId }) => {
       queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success('All notifications marked as read');
+      toast.success('Visible notifications marked as read');
     },
     onError: (error) => {
       console.error('Error marking notifications as read:', error);

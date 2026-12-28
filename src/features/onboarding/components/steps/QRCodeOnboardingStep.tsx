@@ -34,7 +34,7 @@ export const QRCodeOnboardingStep: React.FC<QRCodeOnboardingStepProps> = ({
         <QrCode className="h-4 w-4" />
         <AlertTitle>Affix the QR code to your equipment</AlertTitle>
         <AlertDescription>
-          Technicians can scan the label to open the machine record, log work and create work orders.
+          Print the label now or later from the machine record. Technicians can scan it to open the record and log work.
         </AlertDescription>
       </Alert>
 

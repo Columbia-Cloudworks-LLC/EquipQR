@@ -202,7 +202,7 @@ describe('WorkOrderService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -218,7 +218,7 @@ describe('WorkOrderService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -253,7 +253,7 @@ describe('WorkOrderService', () => {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null }),
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -293,7 +293,7 @@ describe('WorkOrderService', () => {
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ 
+        maybeSingle: vi.fn().mockResolvedValue({
           data: { 
             ...mockCreatedWorkOrder, 
             equipment: null, 
@@ -336,7 +336,7 @@ describe('WorkOrderService', () => {
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({
+        maybeSingle: vi.fn().mockResolvedValue({
           data: {
             ...mockCreatedWorkOrder,
             equipment: null,
@@ -405,7 +405,7 @@ describe('WorkOrderService', () => {
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockUpdatedWorkOrder, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockUpdatedWorkOrder, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>)

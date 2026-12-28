@@ -24,6 +24,7 @@ import {
 } from '@/features/work-orders/calendar/adapter/toFullCalendar';
 
 export type FullCalendarGridProps = {
+  canCreate: boolean;
   items: readonly CalendarItem[];
   range: CalendarRange;
   anchor: CalendarDay;
@@ -57,6 +58,7 @@ function jumpLabel(range: CalendarRange, direction: 'previous' | 'next'): string
 }
 
 export function FullCalendarGrid({
+  canCreate,
   items,
   range,
   anchor,
@@ -85,9 +87,9 @@ export function FullCalendarGrid({
   useEffect(() => {
     const root = rootRef.current;
     const cue = cueRef.current;
-    if (!root || !cue) return;
+    if (!canCreate || !root || !cue) return;
     return bindCalendarHover(root, cue);
-  }, []);
+  }, [canCreate]);
 
   useEffect(() => {
     const api = calendarRef.current?.getApi();
@@ -183,7 +185,7 @@ export function FullCalendarGrid({
         eventDurationEditable={false}
         eventDragMinDistance={1}
         editable
-        selectable
+        selectable={canCreate}
         selectMinDistance={4}
         selectMirror
         dayMaxEvents
@@ -203,9 +205,11 @@ export function FullCalendarGrid({
           return 'timeGridDay';
         }}
         dateClick={(info) => {
+          if (!canCreate) return;
           applyCalendarPointerIntent(info.view.calendar, info, onIntent);
         }}
         select={(info) => {
+          if (!canCreate) return;
           applyCalendarPointerIntent(info.view.calendar, info, onIntent);
         }}
         eventClick={(info) => {
@@ -231,7 +235,7 @@ export function FullCalendarGrid({
           }
         }}
       />
-      <div
+      {canCreate && <div
         ref={cueRef}
         className="eq-cal-create-cue"
         data-testid="calendar-create-cue"
@@ -239,7 +243,7 @@ export function FullCalendarGrid({
         aria-hidden
       >
         <Plus className="h-4 w-4 text-muted-foreground" />
-      </div>
+      </div>}
     </div>
   );
 }

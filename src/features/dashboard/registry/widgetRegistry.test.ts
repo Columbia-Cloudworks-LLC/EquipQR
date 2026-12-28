@@ -4,6 +4,7 @@ import {
   getAllWidgets,
   generateDefaultLayout,
   filterWidgetsForCostVisibility,
+  mergeVisibleWidgetOrder,
   COST_RESTRICTED_WIDGET_IDS,
   WIDGET_REGISTRY,
   DEFAULT_WIDGET_IDS,
@@ -80,6 +81,16 @@ describe('widgetRegistry', () => {
 
       expect(activeWidgets).toEqual([]);
     });
+  });
+
+  it('preserves hidden cost widgets when reordering or removing visible cards on another team', () => {
+    const full = ['stats-grid', 'cost-trend', 'recent-work-orders'];
+    const visible = filterWidgetsForCostVisibility(full, false);
+    expect(mergeVisibleWidgetOrder(full, visible, visible)).toEqual(full);
+    expect(mergeVisibleWidgetOrder(full, visible, ['recent-work-orders', 'stats-grid']))
+      .toEqual(['recent-work-orders', 'cost-trend', 'stats-grid']);
+    expect(mergeVisibleWidgetOrder(full, visible, [])).toEqual(['cost-trend']);
+    expect(mergeVisibleWidgetOrder(full, full, visible)).toEqual(visible);
   });
 
   describe('filterWidgetsForCostVisibility', () => {

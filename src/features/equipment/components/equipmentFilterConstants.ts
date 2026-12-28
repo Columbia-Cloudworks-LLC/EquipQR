@@ -19,7 +19,7 @@ export const EQUIPMENT_STATUS_FILTER_LABELS: Record<(typeof EQUIPMENT_STATUS_FIL
 };
 
 export const EQUIPMENT_QUICK_FILTERS = [
-  { label: 'Maintenance Due', value: 'maintenance-due' },
+  { label: 'In Maintenance', value: 'maintenance-due' },
   { label: 'Warranty Expiring', value: 'warranty-expiring' },
   { label: 'Recently Added', value: 'recently-added' },
   { label: 'Active Only', value: 'active-only' },

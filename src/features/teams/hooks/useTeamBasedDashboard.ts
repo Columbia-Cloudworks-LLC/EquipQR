@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getTeamBasedDashboardStats } from '@/features/teams/services/teamBasedDashboardService';
 import { getFleetEfficiency } from '@/features/teams/services/teamFleetEfficiencyService';
-import { fetchDashboardEquipment } from '@/features/dashboard/services/dashboardWidgetService';
-import { getTeamBasedWorkOrders } from '@/features/teams/services/teamBasedWorkOrderService';
+import { fetchDashboardEquipment, fetchDashboardOrders } from '@/features/dashboard/services/dashboardWidgetService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { dashboard as dashboardKeys } from '@/lib/queryKeys/dashboard';
 import { useDashboardTeamQueryContext } from '@/features/dashboard/hooks/useDashboardTeamQueryContext';
@@ -57,19 +56,19 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
   });
 };
 
-export const useTeamBasedRecentWorkOrders = (organizationId?: string, highPriority = false) => {
+export const useTeamBasedRecentWorkOrders = (organizationId?: string, openOnly = false) => {
   const { userTeamIds, isManager, selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
 
   return useQuery({
     queryKey: organizationId
       ? [...dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager),
-          ...(highPriority ? ['open-high-priority'] : [])]
+          openOnly ? 'open-priority' : 'recent']
       : ['team-based-recent-work-orders', organizationId],
     queryFn: () => {
       if (!organizationId) {
         return [];
       }
-      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, highPriority ? { priority: 'high', openOnly: true } : {}, selectedTeamId);
+      return fetchDashboardOrders(organizationId, selectedTeamId, userTeamIds, isManager, openOnly);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,

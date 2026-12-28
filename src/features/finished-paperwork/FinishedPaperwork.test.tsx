@@ -259,12 +259,13 @@ describe('Finished paperwork desk', () => {
     const s = fixture();
     s.paper.holds = ['Missing PO'];
     s.state = 'held';
+    s.paper.reviewNote = 'Still waiting for details';
     open(s);
     const hold = await screen.findByLabelText('Missing PO');
     fireEvent.click(hold);
     expect(hold).toBeChecked();
     expect(screen.getByText(/Enter what resolved/)).toBeInTheDocument();
-    change('What needs checking or what resolved it?', 'PO 515 supplied');
+    change('What resolved Missing PO?', 'PO 515 supplied');
     fireEvent.click(hold);
     expect(hold).not.toBeChecked();
     await click('Save & next');
@@ -272,7 +273,7 @@ describe('Finished paperwork desk', () => {
       'org',
       s.id,
       1,
-      expect.objectContaining({ holds: [], reviewNote: 'PO 515 supplied' }),
+      expect.objectContaining({ holds: [], reviewNote: 'Still waiting for details\nResolved Missing PO — PO 515 supplied' }),
     );
   });
   it('can enter a missing machine without inventing a serial, performer or service checklist', async () => {

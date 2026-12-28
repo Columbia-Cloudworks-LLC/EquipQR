@@ -136,9 +136,9 @@ describe('EquipmentQRScan (#1074)', () => {
     expect(replaceMock).toHaveBeenCalledWith('/auth?tab=signin');
   });
   describe('with a signed-in user', () => {
-    const renderScan = () =>
+    const renderScan = (suffix = '') =>
       render(
-        <MemoryRouter initialEntries={[`/qr/equipment/${EQUIPMENT_ID}?org=${ORG_ID}`]}>
+        <MemoryRouter initialEntries={[`/qr/equipment/${EQUIPMENT_ID}?org=${ORG_ID}${suffix}`]}>
           <Routes>
             <Route path="/qr/equipment/:equipmentId" element={<EquipmentQRScan />} />
           </Routes>
@@ -324,6 +324,14 @@ describe('EquipmentQRScan (#1074)', () => {
         ORG_ID,
         expect.objectContaining({ enabled: false }),
       );
+    });
+
+    it('opens an uploaded label without logging a visit or queuing an offline scan', async () => {
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      renderScan('&source=upload');
+      expect(await screen.findByText(/Opened from a photo/)).toBeInTheDocument();
+      expect(queueOfflineScan).not.toHaveBeenCalled();
+      expect(insertScan).not.toHaveBeenCalled();
     });
 
     it('shows an hours reading saved earlier and not synced yet when the page is reopened', async () => {

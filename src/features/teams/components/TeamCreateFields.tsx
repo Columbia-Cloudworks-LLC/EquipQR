@@ -88,7 +88,9 @@ export const TeamCreateFields: React.FC<TeamCreateFieldsProps> = ({
           {value.showNewAccount ? (
             <div className="space-y-2">
               <Input
-                value={value.newAccountName}
+                id={`${idPrefix}-customer-account`}
+            required
+            value={value.newAccountName}
                 onChange={(e) => patch({ newAccountName: e.target.value })}
                 placeholder="New account name"
               />

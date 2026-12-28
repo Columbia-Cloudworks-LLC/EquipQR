@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -14,7 +15,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { SettingsProvider } from '@/contexts/SettingsContext';
 import { useSettings } from '@/contexts/useSettings';
 import PersonalizationSettings from '@/components/settings/PersonalizationSettings';
 import ProfileSettings from '@/components/settings/ProfileSettings';
@@ -51,8 +51,8 @@ function AccountActions() {
     <section className="settings-card divide-y" id="danger-zone">
       <div className="flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
-          <h2 className="font-semibold">Reset preferences</h2>
-          <p className="text-sm text-muted-foreground">Restore default preferences on this browser.</p>
+          <h2 className="font-semibold">Reset date and time preferences</h2>
+          <p className="text-sm text-muted-foreground">Restore the browser time zone and default date format.</p>
         </div>
         <AlertDialog>
           <AlertDialogTrigger asChild>
@@ -62,9 +62,9 @@ function AccountActions() {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
+              <AlertDialogTitle>Reset date and time preferences?</AlertDialogTitle>
               <AlertDialogDescription>
-                Reset your preferences to their default values. This cannot be undone.
+                Use the browser time zone and MM/DD/YYYY date format. Your sidebar color and other settings stay the same.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -72,10 +72,10 @@ function AccountActions() {
               <AlertDialogAction
                 onClick={() => {
                   resetSettings();
-                  appToast.success({ description: 'Settings have been reset to default values' });
+                  appToast.success({ description: 'Time zone and date format reset' });
                 }}
               >
-                Reset settings
+                Reset date and time
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -205,12 +205,12 @@ export default function Settings() {
   const { hash } = useLocation();
   const section = accountSection(hash);
   const [title, description] = sections[section];
+  useDocumentTitle(title);
   return (
-    <SettingsProvider>
       <Page maxWidth="4xl" padding="responsive" className="space-y-5">
         <div>
           <span className="settings-eyebrow text-muted-foreground">My account</span>
-          <h1 className="text-2xl font-bold sm:text-3xl">{title}</h1>
+          <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-bold sm:text-3xl">{title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         </div>
         {section === 'profile' && <Profile />}
@@ -222,12 +222,16 @@ export default function Settings() {
         )}
         {section === 'security' && (
           <section id="security" className="space-y-4">
+            <div className="settings-card space-y-2 p-5">
+              <h2 className="font-semibold">Password</h2>
+              <p className="text-sm text-muted-foreground">Use your account email to request a password reset link.</p>
+              <Button asChild variant="outline"><Link to="/auth/reset-password">Reset password</Link></Button>
+            </div>
             {isMFAEnabled() && <MFASettings />}
             <SessionStatus />
             <SecurityStatus />
           </section>
         )}
       </Page>
-    </SettingsProvider>
   );
 }

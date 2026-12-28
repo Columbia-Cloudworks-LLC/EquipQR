@@ -4853,6 +4853,105 @@ COMMENT ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_i
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."teams" (
+    "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "name" "text" NOT NULL,
+    "description" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "team_lead_id" "uuid",
+    "location_address" "text",
+    "location_city" "text",
+    "location_state" "text",
+    "location_country" "text",
+    "location_lat" double precision,
+    "location_lng" double precision,
+    "override_equipment_location" boolean DEFAULT false NOT NULL,
+    "image_url" "text",
+    "customer_id" "uuid",
+    "preferred_view" "text" DEFAULT 'internal'::"text" NOT NULL,
+    CONSTRAINT "teams_preferred_view_check" CHECK (("preferred_view" = ANY (ARRAY['internal'::"text", 'department'::"text", 'customer'::"text"])))
+);
+
+
+ALTER TABLE "public"."teams" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."teams"."team_lead_id" IS 'Reference to the team lead user profile. Can be null if no team lead is assigned.';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_address" IS 'Street address for the team location';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_city" IS 'City for the team location';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_state" IS 'State/province for the team location';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_country" IS 'Country for the team location';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_lat" IS 'Latitude coordinate for the team location (from geocoding or manual entry)';
+
+
+
+COMMENT ON COLUMN "public"."teams"."location_lng" IS 'Longitude coordinate for the team location (from geocoding or manual entry)';
+
+
+
+COMMENT ON COLUMN "public"."teams"."override_equipment_location" IS 'When true, all equipment assigned to this team uses the team location as its effective location';
+
+
+
+COMMENT ON COLUMN "public"."teams"."image_url" IS 'Supabase Storage public URL for team image';
+
+
+
+COMMENT ON COLUMN "public"."teams"."preferred_view" IS 'Team-level default view for the team details page: internal (expert group), department, or customer (external serviced account). Issue #1132.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") RETURNS "public"."teams"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  requested public.teams := jsonb_populate_record(null::public.teams, p_team);
+  created public.teams;
+  account_id uuid;
+begin
+  if auth.uid() is null or nullif(btrim(p_customer_name), '') is null
+     or nullif(btrim(requested.name), '') is null then
+    raise exception 'A signed-in user, team name and customer name are required';
+  end if;
+  insert into public.customers (organization_id, name, status)
+  values (requested.organization_id, btrim(p_customer_name), 'active') returning id into account_id;
+
+  insert into public.teams (id, name, description, organization_id, customer_id,
+    location_address, location_city, location_state, location_country, location_lat, location_lng)
+  values (coalesce(requested.id, gen_random_uuid()), btrim(requested.name),
+    requested.description, requested.organization_id, account_id, requested.location_address,
+    requested.location_city, requested.location_state, requested.location_country,
+    requested.location_lat, requested.location_lng)
+  returning * into created;
+
+  insert into public.team_members (team_id, user_id, role)
+  values (created.id, auth.uid(), 'manager');
+  return created;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -15394,7 +15493,7 @@ ALTER FUNCTION "public"."resolve_effective_pm_interval_policy"("p_equipment_id" 
 
 CREATE OR REPLACE FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
+    SET "search_path" TO ''
     AS $$
 DECLARE
   v_row record;
@@ -15430,7 +15529,6 @@ BEGIN
     jsonb_build_object(
       'id', tpl.id,
       'name', tpl.name,
-      'description', tpl.description,
       'template_data', tpl.template_data,
       'is_active', tpl.is_active
     ) AS template
@@ -15940,6 +16038,21 @@ $$;
 
 
 ALTER FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."retire_legacy_team_customer"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  delete from public.quickbooks_team_customers
+  where team_id = old.id and organization_id = old.organization_id;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."retire_legacy_team_customer"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."retire_quickbooks_pair"() RETURNS "trigger"
@@ -19965,7 +20078,10 @@ begin
       raise exception 'Stock already recorded. Keep the original job and stock lines.';
     end if;
     changed_hold:=not (doc->'holds' @> (prior.paper->'holds'));
-    if changed_hold and nullif(btrim(doc->>'reviewNote'),'') is null then
+    if changed_hold and (
+      nullif(btrim(doc->>'reviewNote'),'') is null or
+      btrim(doc->>'reviewNote') is not distinct from btrim(prior.paper->>'reviewNote')
+    ) then
       raise exception 'Record the evidence for releasing the hold.';
     end if;
   end if;
@@ -23583,71 +23699,6 @@ CREATE TABLE IF NOT EXISTS "public"."team_members" (
 ALTER TABLE "public"."team_members" OWNER TO "postgres";
 
 
-CREATE TABLE IF NOT EXISTS "public"."teams" (
-    "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
-    "organization_id" "uuid" NOT NULL,
-    "name" "text" NOT NULL,
-    "description" "text",
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "team_lead_id" "uuid",
-    "location_address" "text",
-    "location_city" "text",
-    "location_state" "text",
-    "location_country" "text",
-    "location_lat" double precision,
-    "location_lng" double precision,
-    "override_equipment_location" boolean DEFAULT false NOT NULL,
-    "image_url" "text",
-    "customer_id" "uuid",
-    "preferred_view" "text" DEFAULT 'internal'::"text" NOT NULL,
-    CONSTRAINT "teams_preferred_view_check" CHECK (("preferred_view" = ANY (ARRAY['internal'::"text", 'department'::"text", 'customer'::"text"])))
-);
-
-
-ALTER TABLE "public"."teams" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."teams"."team_lead_id" IS 'Reference to the team lead user profile. Can be null if no team lead is assigned.';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_address" IS 'Street address for the team location';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_city" IS 'City for the team location';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_state" IS 'State/province for the team location';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_country" IS 'Country for the team location';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_lat" IS 'Latitude coordinate for the team location (from geocoding or manual entry)';
-
-
-
-COMMENT ON COLUMN "public"."teams"."location_lng" IS 'Longitude coordinate for the team location (from geocoding or manual entry)';
-
-
-
-COMMENT ON COLUMN "public"."teams"."override_equipment_location" IS 'When true, all equipment assigned to this team uses the team location as its effective location';
-
-
-
-COMMENT ON COLUMN "public"."teams"."image_url" IS 'Supabase Storage public URL for team image';
-
-
-
-COMMENT ON COLUMN "public"."teams"."preferred_view" IS 'Team-level default view for the team details page: internal (expert group), department, or customer (external serviced account). Issue #1132.';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."terms_acceptances" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "user_id" "uuid",
@@ -26194,6 +26245,10 @@ CREATE OR REPLACE TRIGGER "release_cancelled_pm_cycle" AFTER UPDATE OF "status" 
 
 
 CREATE OR REPLACE TRIGGER "remember_work_order_id" AFTER INSERT ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."remember_work_order_id"();
+
+
+
+CREATE OR REPLACE TRIGGER "retire_legacy_team_customer" AFTER UPDATE OF "customer_id" ON "public"."teams" FOR EACH ROW WHEN (("old"."customer_id" IS DISTINCT FROM "new"."customer_id")) EXECUTE FUNCTION "public"."retire_legacy_team_customer"();
 
 
 
@@ -30078,6 +30133,18 @@ GRANT ALL ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization
 
 
 
+GRANT ALL ON TABLE "public"."teams" TO "anon";
+GRANT ALL ON TABLE "public"."teams" TO "authenticated";
+GRANT ALL ON TABLE "public"."teams" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") TO "service_role";
+GRANT ALL ON FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") TO "service_role";
 
@@ -31082,6 +31149,11 @@ GRANT ALL ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_requ
 REVOKE ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."retire_legacy_team_customer"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."retire_legacy_team_customer"() TO "service_role";
 
 
 
@@ -32105,12 +32177,6 @@ GRANT ALL ON TABLE "public"."support_access_events" TO "service_role";
 GRANT ALL ON TABLE "public"."team_members" TO "anon";
 GRANT ALL ON TABLE "public"."team_members" TO "authenticated";
 GRANT ALL ON TABLE "public"."team_members" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."teams" TO "anon";
-GRANT ALL ON TABLE "public"."teams" TO "authenticated";
-GRANT ALL ON TABLE "public"."teams" TO "service_role";
 
 
 

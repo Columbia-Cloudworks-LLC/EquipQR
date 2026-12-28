@@ -128,7 +128,7 @@ describe('getInventoryItems list pagination', () => {
     expect(mockQuery.or).toHaveBeenCalledWith(
       'name.ilike.%hydraulic%,sku.ilike.%hydraulic%,external_id.ilike.%hydraulic%',
     );
-    expect(mockQuery.ilike).toHaveBeenCalledWith('location', '%Warehouse A%');
+    expect(mockQuery.eq).toHaveBeenCalledWith('location', 'Warehouse A');
   });
 
   it('sanitizes search terms before building the PostgREST filter', async () => {

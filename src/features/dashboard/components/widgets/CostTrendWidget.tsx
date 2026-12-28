@@ -1,3 +1,5 @@
+import { format, startOfWeek } from 'date-fns';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { DollarSign } from 'lucide-react';
@@ -28,7 +30,7 @@ const CostTrendWidget: React.FC = () => {
   const organizationId = currentOrganization?.id;
   const [period, setPeriod] = useState<Period>('monthly');
 
-  const { data: rawData, isLoading } = useCostTrend(organizationId);
+  const { data: rawData, isLoading, isError, refetch } = useCostTrend(organizationId);
 
   const chartData = useMemo((): CostDataPoint[] => {
     if (!rawData || rawData.length === 0) return [];
@@ -37,18 +39,10 @@ const CostTrendWidget: React.FC = () => {
 
     for (const row of rawData) {
       const date = new Date(row.createdAt);
-      let key: string;
-
-      if (period === 'weekly') {
-        // ISO week: find Monday of the week
-        const d = new Date(date);
-        const day = d.getDay();
-        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-        d.setDate(diff);
-        key = d.toISOString().slice(0, 10);
-      } else {
-        key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      }
+      // Keep the grouping key on the same local calendar as the month view.
+      const key = period === 'weekly'
+        ? format(startOfWeek(date, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+        : format(date, 'yyyy-MM');
 
       buckets.set(key, (buckets.get(key) ?? 0) + row.totalPriceCents);
     }
@@ -91,7 +85,9 @@ const CostTrendWidget: React.FC = () => {
         </div>
       </CardHeader>
       <CardContent className="pb-4">
-        {isLoading ? (
+        {isError ? (
+          <LoadError label="work order costs" retry={refetch} />
+        ) : isLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-40 w-full" />
           </div>

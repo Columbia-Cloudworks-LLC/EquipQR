@@ -32,6 +32,8 @@ const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
   value = '',
   onPlaceSelect,
   onClear,
+  inputId,
+  ariaLabel,
   placeholder = 'Search for an address...',
   disabled = false,
   className = '',
@@ -47,6 +49,8 @@ const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
   const { webContainerRef, handleClearCheck } = useGooglePlacesWebComponent({
     isLoaded,
     mode,
+    inputId,
+    ariaLabel,
     placeholder,
     inputValue,
     onPlaceSelect,
@@ -84,7 +88,7 @@ const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
       <GooglePlacesLoadingInput
         className={className}
         inputValue={inputValue}
-        placeholder={placeholder}
+        inputId={inputId} ariaLabel={ariaLabel} placeholder={placeholder}
       />
     );
   }
@@ -106,7 +110,7 @@ const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
       <GooglePlacesEdgeAutocomplete
         className={className}
         inputValue={inputValue}
-        placeholder={placeholder}
+        inputId={inputId} ariaLabel={ariaLabel} placeholder={placeholder}
         disabled={disabled}
         fetchingDetails={edgeAutocomplete.fetchingDetails}
         predictions={edgeAutocomplete.predictions}
@@ -128,7 +132,7 @@ const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
     <GooglePlacesPlaintextInput
       className={className}
       inputValue={inputValue}
-      placeholder={placeholder}
+      inputId={inputId} ariaLabel={ariaLabel} placeholder={placeholder}
       disabled={disabled}
       onChange={handlePlaintextChange}
       onBlur={handlePlaintextSubmit}

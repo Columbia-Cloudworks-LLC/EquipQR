@@ -48,7 +48,8 @@ describe('filterInventoryOffline', () => {
   it('searches name, SKU and external id, and filters by location and low stock', () => {
     expect(names(filterInventoryOffline(items, { search: 'ext-9' }))).toEqual(['Belt']);
     expect(names(filterInventoryOffline(items, { search: 'filter' }))).toEqual(['Air filter', 'Oil filter']);
-    expect(names(filterInventoryOffline(items, { location: 'shelf a' }))).toEqual(['Air filter']);
+    expect(names(filterInventoryOffline(items, { location: 'Shelf A' }))).toEqual(['Air filter']);
+    expect(names(filterInventoryOffline(items, { location: 'Shelf' }))).toEqual([]);
     expect(names(filterInventoryOffline(items, { lowStockOnly: true }))).toEqual(['Oil filter']);
   });
 

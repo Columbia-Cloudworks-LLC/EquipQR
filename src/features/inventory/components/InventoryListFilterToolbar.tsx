@@ -6,7 +6,6 @@ type InventoryListFilterToolbarProps = {
   isMobile: boolean;
   filters: InventoryFilters;
   uniqueLocations: string[];
-  lowStockOrgWide: number;
   activeFilterCount: number;
   canExport: boolean;
   items: InventoryItem[];
@@ -24,7 +23,6 @@ export function InventoryListFilterToolbar({
   isMobile,
   filters,
   uniqueLocations,
-  lowStockOrgWide,
   activeFilterCount,
   canExport,
   items,
@@ -40,10 +38,12 @@ export function InventoryListFilterToolbar({
   if (isMobile) {
     return (
       <MobileInventoryToolbar
+        activeFilterCount={activeFilterCount}
         filters={filters}
         onFilterChange={onFilterChange}
         onClearFilters={onClearFilters}
         uniqueLocations={uniqueLocations}
+        quickFilterChips={quickFilterChips}
       />
     );
   }

@@ -11,15 +11,9 @@ import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrde
 interface WorkOrdersListProps {
   workOrders: WorkOrder[];
   showCards?: boolean;
-  onAcceptClick: (workOrder: WorkOrder) => void;
-  onStatusUpdate: (workOrderId: string, newStatus: string) => void;
-  isUpdating: boolean;
-  isAccepting: boolean;
   hasActiveFilters: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick: () => void;
-  onAssignClick?: () => void;
-  onReopenClick?: () => void;
+  onCreateClick?: () => void;
   onShowQR?: (workOrder: WorkOrder) => void;
   canDelete?: boolean;
   onDeleteClick?: (workOrder: WorkOrder) => void;
@@ -28,15 +22,9 @@ interface WorkOrdersListProps {
 export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
   workOrders,
   showCards = false,
-  onAcceptClick,
-  onStatusUpdate,
-  isUpdating,
-  isAccepting,
   hasActiveFilters,
   activePresets,
   onCreateClick,
-  onAssignClick,
-  onReopenClick,
   onShowQR,
   canDelete = false,
   onDeleteClick,
@@ -86,12 +74,6 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
             workOrder={order}
             variant={isMobile ? 'mobile' : 'desktop'}
             onNavigate={handleNavigate}
-            onAcceptClick={onAcceptClick}
-            onStatusUpdate={onStatusUpdate}
-            isUpdating={isUpdating}
-            isAccepting={isAccepting}
-            onAssignClick={onAssignClick}
-            onReopenClick={onReopenClick}
             onShowQR={isMobile ? onShowQR : undefined}
             canDelete={canDelete}
             onDeleteClick={onDeleteClick}

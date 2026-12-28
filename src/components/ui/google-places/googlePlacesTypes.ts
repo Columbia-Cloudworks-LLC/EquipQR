@@ -17,6 +17,8 @@ export interface GooglePlacesAutocompleteProps {
   onPlaceSelect: (data: PlaceLocationData) => void;
   /** Called when the user clears the input */
   onClear?: () => void;
+  inputId?: string;
+  ariaLabel?: string;
   placeholder?: string;
   disabled?: boolean;
   className?: string;

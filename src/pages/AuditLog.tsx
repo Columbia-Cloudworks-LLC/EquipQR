@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 /**
  * Audit Log Page
  *
@@ -23,6 +24,7 @@ import { AUDIT_ENTITY_TYPES, type AuditEntityType, type AuditLogFilters } from '
  * Audit Log Page Component
  */
 function AuditLog() {
+  useDocumentTitle('Audit Log');
   const { currentOrganization } = useOrganization();
   const [searchParams] = useSearchParams();
 
@@ -43,7 +45,7 @@ function AuditLog() {
       <Page maxWidth="7xl" padding="responsive">
         <Alert>
           <AlertCircle className="h-4 w-4" />
-          <h1 className="font-semibold">No Organization Selected</h1>
+          <h1 data-route-heading="true" tabIndex={-1} className="font-semibold">No Organization Selected</h1>
           <AlertDescription>
             Please select an organization to view the audit log.
           </AlertDescription>
@@ -60,7 +62,7 @@ function AuditLog() {
       <Page maxWidth="7xl" padding="responsive">
         <Alert variant="destructive">
           <ShieldAlert className="h-4 w-4" />
-          <h1 className="font-semibold">Access Denied</h1>
+          <h1 data-route-heading="true" tabIndex={-1} className="font-semibold">Access Denied</h1>
           <AlertDescription>
             The audit log contains sensitive, high-privilege information and is only available to
             organization owners and administrators.
@@ -77,7 +79,7 @@ function AuditLog() {
         <div className="flex items-center gap-2">
           <History className="h-7 w-7 text-primary shrink-0" />
           <div>
-            <h1 className="text-2xl font-bold leading-tight">Audit Log</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-bold leading-tight">Audit Log</h1>
             <p className="text-sm text-muted-foreground">
               Review recorded activity in this organization. Filter by date, person or action and select an event to see its details.
             </p>

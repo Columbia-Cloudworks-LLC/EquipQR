@@ -19,7 +19,7 @@ interface WorkOrderAgendaProps {
 }
 
 export function WorkOrderAgenda({ items, range, anchor, onDateChange, onRangeChange, onSelect }: WorkOrderAgendaProps) {
-  const { formatTime, timeZone } = useFormatTimestamp();
+  const { formatTime, timeZone } = useFormatTimestamp(Intl.DateTimeFormat().resolvedOptions().timeZone);
   // A shared month link opens the week containing its anchor; its URL stays intact.
   const grain = range === 'day' ? 'day' : 'week';
   const anchorDate = new Date(anchor.y, anchor.m - 1, anchor.d);

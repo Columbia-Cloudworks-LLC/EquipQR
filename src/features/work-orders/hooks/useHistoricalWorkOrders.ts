@@ -7,7 +7,7 @@ import {
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { Json } from '@/integrations/supabase/types';
 import { workOrders } from '@/lib/queryKeys/workOrders';
-import { invalidateWorkOrderCaches } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
+import { invalidateWorkOrderCaches, invalidateWorkOrderLists } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
 import { historicalTimelineService } from '@/features/work-orders/services/historicalTimelineService';
 import {
   eventsToRpcPayload,
@@ -317,9 +317,7 @@ export const useCreateHistoricalWorkOrder = (options?: {
       return resultData;
     },
     onSuccess: (result: HistoricalWorkOrderMutationResult) => {
-      queryClient.invalidateQueries({ queryKey: ['workOrders'] });
-      queryClient.invalidateQueries({ queryKey: ['teamBasedWorkOrders'] });
-      queryClient.invalidateQueries({ queryKey: ['workOrder'] });
+      if (currentOrganization?.id) invalidateWorkOrderLists(queryClient, currentOrganization.id);
 
       if (result.has_pm && result.pm_id) {
         queryClient.invalidateQueries({ queryKey: ['preventativeMaintenance'] });

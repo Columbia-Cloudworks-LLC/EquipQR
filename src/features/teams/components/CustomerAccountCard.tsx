@@ -14,9 +14,15 @@ const CustomerAccountCard: React.FC<CustomerAccountCardProps> = ({
   teamId,
   teamName,
 }) => {
-  const { data: customer, isLoading } = useCustomer(customerId);
+  const { data: customer, isLoading, isError, refetch } = useCustomer(customerId);
 
-  if (isLoading || !customer) return null;
+  if (isLoading) return <p role="status">Loading customer…</p>;
+  if (isError || !customer) return (
+    <div role="alert" className="space-y-2 rounded-lg border p-4">
+      <p>Customer details couldn’t load.</p>
+      <button className="text-sm underline" onClick={() => void refetch()}>Retry loading customer</button>
+    </div>
+  );
 
   return (
     <CustomerAccountSummary customer={customer}>

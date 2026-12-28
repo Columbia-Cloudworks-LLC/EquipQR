@@ -1,0 +1,84 @@
+import React from 'react';
+import { act, renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useWorkOrderAcceptance } from './useWorkOrderAcceptance';
+
+const mocks = vi.hoisted(() => ({
+  select: vi.fn(), update: vi.fn(), eq: vi.fn(), is: vi.fn(), single: vi.fn(), maybeSingle: vi.fn(),
+  success: vi.fn(), error: vi.fn(), queued: false, queueStatus: vi.fn(),
+}));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => mocks } }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
+vi.mock('@/contexts/OfflineQueueContext', () => ({ useOfflineQueueOptional: () => null }));
+vi.mock('@/services/offlineAwareService', () => ({
+  UNKNOWN_SERVER_VERSION: 'unknown',
+  OfflineAwareWorkOrderService: class {
+    shouldQueue() { return mocks.queued; }
+    updateStatus = mocks.queueStatus;
+  },
+}));
+vi.mock('./useWorkOrders', () => ({ workOrderKeys: {
+  all: ['work-orders'], lists: () => ['work-orders', 'list'],
+  detail: (org: string, id: string) => ['work-orders', 'detail', org, id],
+} }));
+vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error } }));
+
+const input = { organizationId: 'shop', workOrderId: 'order', serverUpdatedAt: 'seen', assigneeId: 'me' };
+
+function renderMutation() {
+  const client = new QueryClient();
+  return renderHook(useWorkOrderAcceptance, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  }).result;
+}
+
+describe('accepting a submitted order', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const fn of [mocks.select, mocks.update, mocks.eq, mocks.is]) fn.mockReturnThis();
+    mocks.single.mockResolvedValue({ data: { member_count: 1 } });
+    mocks.queued = false;
+  });
+
+  it('rejects a stale acceptance without announcing success', async () => {
+    mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
+    const result = renderMutation();
+    await act(async () => {
+      await expect(result.current.mutateAsync(input)).rejects.toThrow(/already changed/);
+    });
+    expect(mocks.eq).toHaveBeenCalledWith('status', 'submitted');
+    expect(mocks.eq).toHaveBeenCalledWith('organization_id', 'shop');
+    expect(mocks.eq).toHaveBeenCalledWith('updated_at', 'seen');
+    expect(mocks.is).toHaveBeenCalledWith('assignee_id', null);
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.error).toHaveBeenCalledOnce();
+  });
+
+  it('stops when membership cannot be checked', async () => {
+    mocks.single.mockResolvedValue({ error: new Error('offline') });
+    const result = renderMutation();
+    await act(async () => {
+      await expect(result.current.mutateAsync(input)).rejects.toThrow('offline');
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('confirms the solo start once', async () => {
+    mocks.maybeSingle.mockResolvedValue({ data: { id: 'order', status: 'in_progress' } });
+    const result = renderMutation();
+    await act(async () => { await result.current.mutateAsync(input); });
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'in_progress', assignee_id: 'me' }));
+    expect(mocks.success).toHaveBeenCalledOnce();
+  });
+
+  it('queues with the last version and only reports the offline outcome', async () => {
+    mocks.queued = true;
+    const result = renderMutation();
+    await act(async () => { await result.current.mutateAsync(input); });
+    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'assigned', 'seen', 'me');
+    expect(mocks.success).toHaveBeenCalledOnce();
+    expect(mocks.success).toHaveBeenCalledWith('Saved offline', expect.anything());
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+});

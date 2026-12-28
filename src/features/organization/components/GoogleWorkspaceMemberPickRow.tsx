@@ -8,6 +8,7 @@ interface GoogleWorkspaceMemberPickRowProps {
   isAdmin: boolean;
   onToggleSelected: (email: string, checked: boolean) => void;
   onToggleAdmin: (email: string, checked: boolean) => void;
+  disabled?: boolean;
   adminAriaLabel: string;
   /** Cells shown between the select checkbox and the admin checkbox (name, email, …). */
   children: React.ReactNode;
@@ -24,12 +25,14 @@ export function GoogleWorkspaceMemberPickRow({
   onToggleSelected,
   onToggleAdmin,
   adminAriaLabel,
+  disabled,
   children,
 }: GoogleWorkspaceMemberPickRowProps) {
   return (
     <TableRow>
       <TableCell>
         <Checkbox
+          disabled={disabled}
           checked={isSelected}
           onCheckedChange={(checked) => onToggleSelected(email, Boolean(checked))}
           aria-label={`Select ${email}`}
@@ -39,7 +42,7 @@ export function GoogleWorkspaceMemberPickRow({
       <TableCell>
         <Checkbox
           checked={isAdmin}
-          disabled={!isSelected}
+          disabled={disabled || !isSelected}
           onCheckedChange={(checked) => onToggleAdmin(email, Boolean(checked))}
           aria-label={adminAriaLabel}
         />

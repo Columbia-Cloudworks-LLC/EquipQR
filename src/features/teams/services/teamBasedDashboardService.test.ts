@@ -8,7 +8,7 @@ type DashboardQueryChain = {
   eq: ReturnType<typeof vi.fn>;
   in: ReturnType<typeof vi.fn>;
   is: ReturnType<typeof vi.fn>;
-  lt: ReturnType<typeof vi.fn>;
+  or: ReturnType<typeof vi.fn>;
   not: ReturnType<typeof vi.fn>;
   then: Promise<{ data: unknown; error: null }>['then'];
 };
@@ -19,7 +19,7 @@ function createQueryChain(resolved: { data: unknown; error: null; count?: number
     eq: vi.fn(),
     in: vi.fn(),
     is: vi.fn(),
-    lt: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
     not: vi.fn(),
     then(onFulfilled, onRejected) {
       return Promise.resolve(resolved).then(onFulfilled, onRejected);
@@ -58,6 +58,21 @@ describe('dashboard team scope (#1075)', () => {
     teamChain = createQueryChain({ data: [{ id: 'team-a' }], error: null });
   });
 
+  it('counts a past time today but gives all-day work through tonight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 3, 5, 12));
+      const morning = new Date(2026, 3, 5, 8).toISOString();
+      workOrderChain = createQueryChain({ data: [
+        { status: 'submitted', due_date: morning, due_date_has_time: true },
+        { status: 'submitted', due_date: morning, due_date_has_time: false },
+      ], count: 2, error: null });
+      expect((await getTeamBasedDashboardStats('org-1', [], true)).overdueWorkOrders).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('counts a complete response locally without additional requests', async () => {
     const rows = ['submitted', 'assigned', 'accepted', 'in_progress', 'on_hold', 'cancelled', 'completed']
       .map(status => ({ status, due_date: '2000-01-01T00:00:00Z' }));
@@ -67,7 +82,7 @@ describe('dashboard team scope (#1075)', () => {
       totalWorkOrders: 7, openWorkOrders: 5, overdueWorkOrders: 5, completedWorkOrders: 1,
     });
     expect(workOrderChain.select).toHaveBeenCalledTimes(1);
-    expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: false });
+    expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date, due_date_has_time', { count: 'exact', head: false });
   });
 
   it('keeps archived machines out of exact counts when the equipment response is capped', async () => {
@@ -100,7 +115,7 @@ describe('dashboard team scope (#1075)', () => {
     for (const query of [open, overdue]) {
       expect(query.in).toHaveBeenCalledWith('status', ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold']);
     }
-    expect(overdue.lt).toHaveBeenCalledWith('due_date', expect.any(String));
+    expect(overdue.or).toHaveBeenCalledWith(expect.stringContaining('due_date_has_time.eq.true'));
     expect(completed.eq).toHaveBeenCalledWith('status', 'completed');
   });
 

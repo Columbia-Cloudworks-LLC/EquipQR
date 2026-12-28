@@ -1,3 +1,4 @@
+import type { FleetMapSource } from '@/utils/effectiveLocation';
 
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -40,6 +41,7 @@ const FleetMap: React.FC = () => {
   const isMobile = useIsMobile();
   const { selectedTeamId } = useSelectedTeam();
 
+  const [source, setSource] = useState<FleetMapSource | 'all'>('all');
   const [panelOpen, setPanelOpen] = useState(false);
   const [focusEquipmentId, setFocusEquipmentId] = useState<string | null>(null);
 
@@ -255,6 +257,7 @@ const FleetMap: React.FC = () => {
           isOpen={panelOpen}
           onClose={() => setPanelOpen(false)}
           locatedEquipment={equipmentLocations}
+          source={source}
           unlocatedEquipment={unlocatedEquipment}
           totalEquipmentCount={totalEquipmentCount}
           selectedEquipmentId={focusEquipmentId}
@@ -277,6 +280,10 @@ const FleetMap: React.FC = () => {
                 mapId={googleMapsMapId}
                 equipmentLocations={equipmentLocations}
                 filteredLocations={equipmentLocations}
+                sourceControl={{ value: source, onChange: value => {
+                  setSource(value);
+                  setFocusEquipmentId(null);
+                } }}
                 teamHQLocations={teamHQLocations}
                 focusEquipmentId={focusEquipmentId}
                 onMarkerClick={(id) => setFocusEquipmentId(id)}

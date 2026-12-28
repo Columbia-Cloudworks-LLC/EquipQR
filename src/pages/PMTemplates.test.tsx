@@ -274,7 +274,7 @@ describe('PMTemplates Page', () => {
       );
 
       expect(screen.getByText('PM Templates')).toBeInTheDocument();
-      expect(screen.getByText(/Manage PM checklist templates and assign them as the default on equipment in bulk/)).toBeInTheDocument();
+      expect(screen.getByText(/Choose a preventive maintenance checklist and assign it to one or more machines/)).toBeInTheDocument();
     });
   });
 

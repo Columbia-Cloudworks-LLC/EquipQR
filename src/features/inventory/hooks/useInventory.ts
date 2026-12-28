@@ -126,7 +126,7 @@ function isServerSortedField(field: string): field is ServerSortedField {
  */
 export function filterInventoryOffline(items: readonly InventoryItem[], filters: InventoryFilters): InventoryItem[] {
   const search = filters.search?.trim().toLowerCase();
-  const location = filters.location?.trim().toLowerCase();
+  const location = filters.location;
   const has = (value: string | null | undefined, needle: string) =>
     !!value && value.toLowerCase().includes(needle);
 
@@ -134,7 +134,7 @@ export function filterInventoryOffline(items: readonly InventoryItem[], filters:
     if (search && !has(item.name, search) && !has(item.sku, search) && !has(item.external_id, search)) {
       return false;
     }
-    if (location && !has(item.location, location)) return false;
+    if (location && item.location !== location) return false;
     if (filters.lowStockOnly && !item.isLowStock) return false;
     return true;
   });
@@ -701,18 +701,18 @@ export const useBulkLinkEquipmentToItem = () => {
     mutationFn: async ({
       organizationId,
       itemId,
-      equipmentIds
+      equipmentIds,
+      originalIds,
     }: {
       organizationId: string;
       itemId: string;
       equipmentIds: string[];
+      originalIds: string[];
     }) => {
-      return await bulkLinkEquipmentToItem(organizationId, itemId, equipmentIds);
+      return await bulkLinkEquipmentToItem(organizationId, itemId, equipmentIds, originalIds);
     },
-    onSuccess: (result, variables) => {
-      // Invalidate queries to refetch compatible equipment
-      invalidateEquipmentLinkQueries(queryClient, variables);
-      
+    onSettled: (_result, _error, variables) => invalidateEquipmentLinkQueries(queryClient, variables),
+    onSuccess: (result) => {
       // Show summary toast with counts
       const { added, removed } = result;
       const messages: string[] = [];
@@ -798,6 +798,9 @@ export const useBulkSetCompatibilityRules = () => {
       // Invalidate rules query
       queryClient.invalidateQueries({
         queryKey: ['compatibility-rules', variables.organizationId, variables.itemId]
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['equipment-matching-rules', variables.organizationId, variables.itemId]
       });
       // Invalidate compatible items queries
       queryClient.invalidateQueries({

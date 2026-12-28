@@ -31,11 +31,12 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
 
   interface MockMapViewProps {
     filteredLocations: EquipmentLocation[];
+    sourceControl: { onChange: (source: string) => void };
     teamHQLocations?: TeamHQLocation[];
     onMarkerClick?: (id: string) => void;
   }
 
-  const MapView = ({ filteredLocations, teamHQLocations = [], onMarkerClick }: MockMapViewProps) => {
+  const MapView = ({ sourceControl, filteredLocations, teamHQLocations = [], onMarkerClick }: MockMapViewProps) => {
     const [selectedEquipmentId, setSelectedEquipmentId] = React.useState<string | null>(null);
     const [selectedHQId, setSelectedHQId] = React.useState<string | null>(null);
 
@@ -51,6 +52,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
 
     return (
       <div data-testid="map-view">
+        <button onClick={() => sourceControl.onChange('scan')}>Scan only</button>
         {filteredLocations.map((location) => (
           <button
             key={location.id}
@@ -95,10 +97,6 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
 
   return { MapView };
 });
-
-vi.mock('@/features/fleet-map/components/EquipmentPanel', () => ({
-  default: () => <div data-testid="equipment-panel" />,
-}));
 
 vi.mock('@/components/layout/Page', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div data-testid="page">{children}</div>,
@@ -186,6 +184,15 @@ describe('FleetMap page', () => {
       isLoading: false,
       error: null,
     });
+  });
+
+  it('filters the equipment panel when the map source changes', async () => {
+    mockUseGoogleMapsKey.mockReturnValue({ googleMapsKey: 'test', isLoading: false, error: null });
+    mockUseTeamFleetData.mockReturnValue({ data: mockTeamFleetData, isLoading: false, error: null });
+    render(<FleetMap />);
+    expect(await screen.findByLabelText('Search equipment on map')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan only' }));
+    expect(screen.getByText(/No markers from this source/)).toBeInTheDocument();
   });
 
   it('renders the signed error card with Try Again when the maps key invoke fails', () => {

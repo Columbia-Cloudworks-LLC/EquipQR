@@ -1,3 +1,4 @@
+import { isDueOverdue, parseDue } from '@/features/work-orders/calendar/dueDate';
 /**
  * Work Order Presentation Helpers
  * 
@@ -116,14 +117,11 @@ export const formatPriority = (priority: string): string => {
 /**
  * Check if a work order is overdue
  */
-export const isOverdue = (dueDate: string | null | undefined, status: WorkOrderStatus): boolean => {
-  if (!dueDate) return false;
-  if (status === 'completed' || status === 'cancelled') return false;
-  
-  const now = new Date();
-  const due = new Date(dueDate);
-  return due < now;
-};
+export const isOverdue = (
+  dueDate: string | null | undefined,
+  status: WorkOrderStatus,
+  dueDateHasTime = false,
+): boolean => isDueOverdue(parseDue({ dueDate, dueDateHasTime }), status);
 
 /**
  * Check if a work order is in a terminal state

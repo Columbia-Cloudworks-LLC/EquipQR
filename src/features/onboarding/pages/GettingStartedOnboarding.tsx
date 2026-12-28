@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -45,6 +45,7 @@ const GettingStartedOnboarding = () => {
   const completeOnboarding = useCompleteProductOnboarding();
   const {
     data: status,
+    fetchStatus,
     isLoading,
     isPending,
     isFetched,
@@ -108,7 +109,7 @@ const GettingStartedOnboarding = () => {
       await completeOnboarding.mutateAsync();
       toast({
         title: 'Setup complete',
-        description: 'Your organization is ready. Scan the QR code you printed to try it in the field.',
+        description: 'You can print the QR label from the machine record whenever you’re ready.',
         variant: 'success',
       });
       navigate(destination, { replace: true });
@@ -124,6 +125,17 @@ const GettingStartedOnboarding = () => {
 
   const statusPending = isPending || isLoading || (!isFetched && !isError);
 
+  if (fetchStatus === 'paused' && !status) {
+    return (
+      <Page maxWidth="2xl">
+        <PageHeader title="Setup is offline" description="Reconnect to continue setup. You can return to the dashboard while you’re offline." />
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button onClick={() => void refetch()}>Retry setup</Button>
+          <Button variant="outline" onClick={() => navigate('/dashboard', { replace: true })}>Go to dashboard</Button>
+        </div>
+      </Page>
+    );
+  }
   if (statusPending) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -154,6 +166,13 @@ const GettingStartedOnboarding = () => {
         title="Set up your first machine"
         description="Create a team, add the machine, then attach its QR label."
       />
+
+      <nav aria-label="Setup help" className="flex flex-wrap items-center gap-x-5 text-sm">
+        <Link className="inline-flex min-h-11 items-center underline" to="/dashboard/support">Get help</Link>
+        <Link className="inline-flex min-h-11 items-center underline" to="/dashboard/settings">Account settings</Link>
+        <Link className="inline-flex min-h-11 items-center underline" to="/dashboard/organization/settings">Organization settings</Link>
+      </nav>
+      <p className="text-xs text-muted-foreground">Return to the dashboard to resume setup. Unsaved entries won’t be kept.</p>
 
       <div aria-label="Setup progress" role="list" className="my-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {STEP_LABELS.map((label, index) => {

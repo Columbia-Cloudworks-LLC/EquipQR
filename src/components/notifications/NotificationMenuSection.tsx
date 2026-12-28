@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React from 'react';
 import { Bell, Check, Eye } from 'lucide-react';
@@ -43,26 +44,30 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
   const markAsReadMutation = useMarkNotificationAsRead();
   const markAllAsReadMutation = useMarkAllNotificationsAsRead();
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
   const recentNotifications = notifications.slice(0, 5);
+  const unreadIds = recentNotifications.filter(n => !n.read).map(n => n.id);
 
   const markReadIfNeeded = useNotificationMarkReadOnClick(markAsReadMutation);
 
   const handleNotificationClick = async (notification: Notification) => {
     if (resolveNotificationDestination(notification).navigable && !confirmSettingsNavigation()) return;
-    await markReadIfNeeded(notification);
-    onClose();
-    await navigateForNotification({
+    const navigated = await navigateForNotification({
       notification,
       organizationId,
       navigate,
       switchOrganization,
     });
+    if (!navigated && resolveNotificationDestination(notification).navigable) {
+      toast.error('Could not switch organizations. Try opening this notification again.');
+      return;
+    }
+    onClose();
+    await markReadIfNeeded(notification);
   };
 
   const handleMarkAllAsRead = async () => {
     try {
-      await markAllAsReadMutation.mutateAsync(organizationId);
+      await markAllAsReadMutation.mutateAsync({ organizationId, ids: unreadIds });
     } catch (error) {
       logger.error('Error marking all notifications as read', error);
     }
@@ -72,7 +77,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
     <>
       <DropdownMenuLabel className="flex items-center justify-between px-2 py-1.5">
         <span className="text-sm font-medium">Notifications</span>
-        {unreadCount > 0 && (
+        {unreadIds.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
@@ -80,7 +85,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
             className="h-6 text-xs"
           >
             <Check className="h-3 w-3 mr-1" />
-            Mark all read
+            Mark visible as read
           </Button>
         )}
       </DropdownMenuLabel>

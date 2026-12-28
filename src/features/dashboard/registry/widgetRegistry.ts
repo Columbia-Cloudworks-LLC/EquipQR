@@ -93,8 +93,8 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
   }],
   ['pm-compliance', {
     id: 'pm-compliance',
-    title: 'PM Compliance',
-    description: 'Preventive maintenance schedule status breakdown',
+    title: 'Maintenance checklists',
+    description: 'Template checklists by status over the last two years and current maintenance intervals',
     icon: ClipboardCheck,
     component: PMComplianceWidget,
     defaultSize: { w: 6, h: 4 },
@@ -143,6 +143,15 @@ export function filterWidgetsForCostVisibility(
 ): string[] {
   if (canViewWorkOrderCosts) return widgetIds;
   return widgetIds.filter((id) => !COST_RESTRICTED_WIDGET_IDS.includes(id));
+}
+
+/** Saving a team-filtered layout must preserve widgets hidden in this team. */
+export function mergeVisibleWidgetOrder(previous: string[], visible: string[], reordered: string[]): string[] {
+  const merged = reordered.filter(id => visible.includes(id));
+  previous.forEach((id, index) => {
+    if (!visible.includes(id)) merged.splice(index, 0, id);
+  });
+  return merged;
 }
 
 /** Get a single widget definition by ID */

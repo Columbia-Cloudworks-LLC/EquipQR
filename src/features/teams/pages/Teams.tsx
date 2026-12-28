@@ -49,6 +49,7 @@ const Teams = () => {
   const filteredTeams = teams
     .filter(team =>
       team.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      team.customer_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       team.description?.toLowerCase().includes(searchTerm.toLowerCase())
     )
     .sort((a, b) => {
@@ -142,11 +143,11 @@ const Teams = () => {
         <div className="relative w-full min-w-0 md:flex-1">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search teams..."
+            placeholder="Search teams or customers…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-10"
-            aria-label="Search teams by name or description"
+            aria-label="Search teams by name, description or customer"
           />
         </div>
         <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
@@ -188,11 +189,11 @@ const Teams = () => {
               </>
             ) : (
               <>
-                <h3 className="text-lg font-semibold mb-2">No teams yet</h3>
+                <h3 className="text-lg font-semibold mb-2">{canCreateTeams ? 'No teams yet' : 'No teams assigned'}</h3>
                 <p className="text-muted-foreground mb-4">
                   {canCreateTeams
                     ? "Get started by creating your first team to organize your maintenance work."
-                    : "No teams have been created yet. Contact your administrator to create teams."
+                    : "Ask an organization administrator to add you to a team."
                   }
                 </p>
                 {canCreateTeams && (

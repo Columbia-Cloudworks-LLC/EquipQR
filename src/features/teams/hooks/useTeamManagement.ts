@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import TeamRepository from '@/features/teams/services/repositories/TeamRepository';
 import { 
+  createTeamWithNewCustomer,
   removeTeamMember,
   getAvailableUsersForTeam
 } from '@/features/teams/services/teamService';
@@ -84,25 +85,14 @@ export const useTeams = (
   const role = currentOrganization?.userRole;
   const isElevated = role === 'owner' || role === 'admin';
   const queryEnabled = options.enabled !== false;
-  const { data: accessSnapshot, isLoading: isAccessLoading } = useAccessSnapshot({
+  const access = useAccessSnapshot({
     enabled: queryEnabled && !isElevated,
   });
 
   const query = useQuery({
     queryKey: ['teams', orgId],
-    queryFn: async () => {
-      // Strict: a failed request is an error, not a cached "no teams".
-      const allTeams = await TeamRepository.getTeamsByOrgStrict(orgId!);
-
-      if (!isElevated) {
-        if (!accessSnapshot) return [];
-        const accessibleIds = new Set(accessSnapshot.accessibleTeamIds);
-        return allTeams.filter(t => accessibleIds.has(t.id));
-      }
-
-      return allTeams;
-    },
-    enabled: queryEnabled && !!orgId && (isElevated || !isAccessLoading),
+    queryFn: () => TeamRepository.getTeamsByOrgStrict(orgId!),
+    enabled: queryEnabled && !!orgId && (isElevated || !!access.data),
     staleTime: 1000 * 60 * 2,
   });
 
@@ -126,6 +116,10 @@ export const useTeams = (
         ? savedTeams.rows
         : savedTeams.rows.filter(saved => teamMemberships.some(m => m.team_id === saved.id));
     }
+    if (!savedTeams && !isElevated) {
+      const accessibleIds = new Set(access.data?.accessibleTeamIds);
+      base = base.filter(team => accessibleIds.has(team.id));
+    }
     const pending = (queuedItems ?? [])
       .filter(isQueuedTeamCreate)
       .filter(item => item.organizationId === orgId && !base.some(t => t.id === item.payload.team.id))
@@ -136,7 +130,7 @@ export const useTeams = (
         }),
       );
     return pending.length > 0 ? [...base, ...pending] : base;
-  }, [query.data, savedTeams, isElevated, teamMemberships, queuedItems, orgId, creatorName, creatorEmail]);
+  }, [query.data, savedTeams, access.data, isElevated, teamMemberships, queuedItems, orgId, creatorName, creatorEmail]);
 
   const managedTeams = teams.filter(team =>
     teamMemberships.some(m => m.team_id === team.id && m.role === 'manager')
@@ -149,7 +143,10 @@ export const useTeams = (
     managedTeams,
     // The saved copy is already on screen; do not hold it behind a request
     // that cannot finish without a connection.
-    isLoading: savedTeams ? false : query.isLoading,
+    isLoading: !savedTeams && (query.isLoading || (!isElevated && access.isLoading)),
+    isError: !savedTeams && (query.isError || (!isElevated && access.isError)),
+    error: !isElevated && access.error ? access.error : query.error,
+    refetch: !isElevated && access.isError ? access.refetch : query.refetch,
   };
 };
 
@@ -194,11 +191,18 @@ export const useTeamMutations = () => {
   const offlineCtx = useOfflineQueueOptional();
 
   const createTeamWithCreatorMutation = useMutation({
-    mutationFn: async ({ teamData, creatorId }: { teamData: Parameters<typeof TeamRepository.createTeamWithCreator>[0]; creatorId: string }): Promise<PendingSyncTeam> => {
+    mutationFn: async ({ teamData, creatorId, newCustomerName }: {
+      teamData: Parameters<typeof TeamRepository.createTeamWithCreator>[0];
+      creatorId: string;
+      newCustomerName?: string;
+    }): Promise<PendingSyncTeam> => {
       // The id is chosen here so a team created offline can be picked for
       // equipment before it has synced.
       const team = { ...teamData, id: teamData.id ?? crypto.randomUUID() };
-      const service = new OfflineAwareWorkOrderService(team.organization_id, creatorId);
+      if (newCustomerName) {
+      return createTeamWithNewCustomer(team, newCustomerName, creatorId);
+    }
+    const service = new OfflineAwareWorkOrderService(team.organization_id, creatorId);
       const result = await service.createTeam(team, creatorId);
       if (result.queuedOffline || !result.data) {
         offlineCtx?.refresh();
@@ -210,6 +214,9 @@ export const useTeamMutations = () => {
       // Nothing reached the server yet: there is no list to reload and no
       // new membership for the session to pick up.
       if (created._isPendingSync) return;
+    if (variables.newCustomerName) {
+      void queryClient.invalidateQueries({ queryKey: ['customers', variables.teamData.organization_id] });
+    }
       queryClient.invalidateQueries({ queryKey: teams(variables.teamData.organization_id).root });
       refreshSavedTeams(variables.teamData.organization_id);
       // Force-refresh the session so the new team membership (creator becomes

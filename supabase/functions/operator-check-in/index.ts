@@ -173,7 +173,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
   const templateSnapshot = {
     id: template.id,
     name: template.name,
-    description: template.description,
+    description: null,
     checklistItems: templateData.checklistItems,
     dataFields: templateData.dataFields,
   };

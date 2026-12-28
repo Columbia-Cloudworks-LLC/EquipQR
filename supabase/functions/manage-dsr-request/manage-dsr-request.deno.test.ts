@@ -1,3 +1,4 @@
+import { readDsrPages } from "./dsr-read-actions.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import { __testables, handleManageDsrRequest } from "./index.ts";
 
@@ -41,7 +42,7 @@ Deno.test("isValidAction rejects removed start_processing action", () => {
 });
 
 Deno.test("buildSlaBucket marks overdue requests", () => {
-  const bucket = __testables.buildSlaBucket({
+  const request = {
     id: "x",
     status: "processing",
     request_type: "access",
@@ -54,9 +55,24 @@ Deno.test("buildSlaBucket marks overdue requests", () => {
     checklist_progress: {},
     required_checklist_steps: [],
     export_artifacts: {},
-  });
+  };
+  assertEquals(__testables.buildSlaBucket(request), "overdue");
+  assertEquals(__testables.buildSlaBucket({ ...request, status: "completed" }), "closed");
+  assertEquals(__testables.buildSlaBucket({ ...request, status: "denied" }), "closed");
+});
 
-  assertEquals(bucket, "overdue");
+Deno.test("privacy queries include the oldest entry and reject failed later pages", async () => {
+  const rows = Array.from({ length: 251 }, (_, id) => ({ id: String(id) }));
+  const result = await readDsrPages({
+    range: async (from, to) => ({ data: rows.slice(from, to + 1), error: null, count: rows.length }),
+  });
+  assertEquals(result, rows);
+  const failed = await readDsrPages({
+    range: async from => from === 0
+      ? { data: rows.slice(0, 250), error: null, count: rows.length }
+      : { data: null, error: { message: "offline" }, count: null },
+  });
+  assertEquals(failed, null);
 });
 
 Deno.test("areRequiredChecklistStepsComplete enforces completion", () => {
