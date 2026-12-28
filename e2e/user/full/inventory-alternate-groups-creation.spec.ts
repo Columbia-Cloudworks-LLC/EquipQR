@@ -116,6 +116,21 @@ test.describe.serial('creation flows: inventory and alternate groups @full', () 
         }
       });
     });
+
+    await test.step('Keep the parts list and SKUs within the card on a narrow phone', async () => {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await gotoDashboard('/alternate-groups');
+      await page.getByLabel('Search alternate groups', { exact: true }).fill(createdGroupName);
+      const card = page.getByTestId(/^alternate-group-card-/).filter({ hasText: createdGroupName });
+      const parts = card.getByRole('list', { name: 'Parts in group' });
+      await expect(parts.getByText(data.inventoryItems[0].sku, { exact: true })).toBeVisible();
+      await expect.poll(() => page.getByRole('main').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await expect.poll(() => card.evaluate(element => {
+        const list = element.querySelector('ul');
+        return list && list.scrollWidth <= list.clientWidth &&
+          list.getBoundingClientRect().right <= element.getBoundingClientRect().right;
+      })).toBe(true);
+    });
   });
 
   test('shows the compatible item as applicable to matching equipment', async ({

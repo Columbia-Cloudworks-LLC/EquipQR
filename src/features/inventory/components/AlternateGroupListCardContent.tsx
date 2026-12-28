@@ -1,5 +1,4 @@
 import React from 'react';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { CardDescription } from '@/components/ui/card';
 import type { AlternateGroupMemberSummary } from '@/features/inventory/types/inventory';
 
@@ -18,23 +17,19 @@ export function AlternateGroupListCardContent({
 
   if (hasMembers && memberSummaries) {
     return (
-      <ScrollArea className="h-18">
-        <ul className="space-y-1 pr-2" aria-label="Parts in group">
-          {memberSummaries.map((member) => (
-            <li
-              key={member.id}
-              className="flex items-baseline justify-between gap-2 text-sm leading-snug"
-            >
-              <span className="truncate font-medium">{member.name}</span>
-              {member.sku ? (
-                <span className="shrink-0 text-xs text-muted-foreground font-mono">
-                  {member.sku}
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </ScrollArea>
+      <ul className="h-20 space-y-1 overflow-y-auto pr-2" aria-label="Parts in group">
+        {memberSummaries.map((member) => (
+          <li
+            key={member.id}
+            className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm leading-snug wrap-anywhere"
+          >
+            <span className="font-medium">{member.name}</span>
+            {member.sku ? (
+              <span className="font-mono text-xs text-muted-foreground">{member.sku}</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     );
   }
 
