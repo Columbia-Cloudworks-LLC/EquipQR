@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Privacy requests** — Shop owners and admins can open the request queue and case details on preview.
+
 - **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.
 
 - **Equipment** — Sort across all pages in bulk edit. Review conflicts before saving over a newer change. Pending machines now appear once in the matching team and search.
