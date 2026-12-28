@@ -344,6 +344,10 @@ describe('InventoryItemDetail - Compatibility Rules', () => {
   it('shows skeleton while loading', () => {
     setupMocks({ itemLoading: true });
     renderDetail();
+    expect(useInventoryModule.useCompatibleEquipmentForItem).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useCompatibilityRulesForItem).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useEquipmentMatchingItemRules).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useInventoryTransactions).toHaveBeenCalledWith(undefined, 'item-1', expect.anything());
     const skeletons = document.querySelectorAll('[class*="animate-shimmer"], .bg-muted.rounded-md');
     expect(skeletons.length).toBeGreaterThan(0);
   });

@@ -64,7 +64,7 @@ const TemplateDetails: React.FC = () => {
   const invalidLines = includeHandwriting && (!Number.isInteger(linesPerItem) || linesPerItem < 1 || linesPerItem > 10);
 
   // Compatibility rules state
-  const { data: savedRules, isLoading: isLoadingRules, isError: rulesError, refetch: retryRules } = usePMTemplateCompatibilityRules(templateId);
+  const { data: savedRules, isLoading: isLoadingRules, isError: rulesError, refetch: retryRules } = usePMTemplateCompatibilityRules(template?.id);
   const bulkSetRules = useBulkSetPMTemplateRules();
   const { draft, setDraft, editedRules } = usePMRuleDraft(savedRules);
   const hasRulesChanges = draft !== null;

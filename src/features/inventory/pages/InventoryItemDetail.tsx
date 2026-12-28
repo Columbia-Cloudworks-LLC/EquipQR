@@ -86,39 +86,41 @@ const InventoryItemContent = () => {
     itemId
   );
   
+  // Only request related records once the item is visible in this organization.
+  const itemOrgId = item ? currentOrganization?.id : undefined;
   // Fetch uploaded images for this item
   const { data: itemImages = [], refetch: refetchImages } = useQuery({
-    queryKey: inventoryQueryKeys.itemImages(currentOrganization?.id ?? '', itemId ?? ''),
-    queryFn: () => getInventoryItemImages(itemId!, currentOrganization!.id),
-    enabled: !!itemId && !!currentOrganization?.id,
+    queryKey: inventoryQueryKeys.itemImages(itemOrgId ?? '', itemId ?? ''),
+    queryFn: () => getInventoryItemImages(itemId!, itemOrgId!),
+    enabled: !!itemId && !!itemOrgId,
   });
 
-  const history = useInventoryTransactions(currentOrganization?.id, itemId, {
+  const history = useInventoryTransactions(itemOrgId, itemId, {
     pagination: { page: historyPage },
   });
   const historyFailed = history.isError || (history.isPaused && !history.data);
   const transactionCount = historyFailed || history.isFetching ? undefined : history.data?.totalCount;
 
   const { data: compatibleEquipment = [], isLoading: linksLoading, isPaused: linksPaused, isError: linksError, refetch: retryLinks } = useCompatibleEquipmentForItem(
-    currentOrganization?.id,
+    itemOrgId,
     itemId
   );
   const { data: compatibilityRules = [], isLoading: rulesLoading, isPaused: rulesPaused, isError: rulesError, refetch: retryRules } = useCompatibilityRulesForItem(
-    currentOrganization?.id,
+    itemOrgId,
     itemId
   );
   
   // Query for equipment that matches this item's compatibility rules
   const { data: equipmentMatchedByRules = [], isLoading: matchedEquipmentLoading, isError: matchesError, refetch: retryMatches } = useEquipmentMatchingItemRules(
-    currentOrganization?.id,
+    itemOrgId,
     itemId
   );
   
   // Query for alternate parts (part-number based interchangeability)
   const { data: alternates = [], isLoading: alternatesLoading, isError: alternatesError, refetch: refetchAlternates } = useQuery({
-    queryKey: inventoryQueryKeys.itemAlternates(currentOrganization?.id ?? '', itemId ?? ''),
-    queryFn: () => getAlternatesForInventoryItem(currentOrganization!.id, itemId!),
-    enabled: !!currentOrganization?.id && !!itemId
+    queryKey: inventoryQueryKeys.itemAlternates(itemOrgId ?? '', itemId ?? ''),
+    queryFn: () => getAlternatesForInventoryItem(itemOrgId!, itemId!),
+    enabled: !!itemOrgId && !!itemId
   });
   
   // Group alternates by group for display
