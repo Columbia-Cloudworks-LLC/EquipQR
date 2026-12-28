@@ -1,7 +1,8 @@
+import { useMemo } from 'react';
+import { useTeamBasedEquipment } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchPMComplianceData,
-  fetchEquipmentByStatus,
   fetchCostTrendData,
   fetchDashboardTrends,
   type DashboardTrends,
@@ -89,37 +90,16 @@ export interface StatusCount {
 }
 
 export function useEquipmentByStatus(organizationId: string | undefined) {
-  const { selectedTeamId, userTeamIds, isManager, teamsLoading } = useDashboardTeamQueryContext();
-
-  return useQuery({
-    queryKey: organizationId
-      ? dashboardKeys(organizationId, selectedTeamId).equipmentByStatus(userTeamIds, isManager)
-      : ['dashboard-equipment-by-status', organizationId],
-    queryFn: async (): Promise<StatusCount[]> => {
-      if (!organizationId) return [];
-
-      const rows = await fetchEquipmentByStatus(
-        organizationId,
-        selectedTeamId,
-        userTeamIds,
-        isManager,
-      );
-
-      const counts = new Map<string, number>();
-      for (const row of rows) {
-        const s = row.status ?? 'unknown';
-        counts.set(s, (counts.get(s) ?? 0) + 1);
-      }
-
-      return Array.from(counts.entries()).map(([status, count]) => ({
-        status,
-        count,
-        label: STATUS_LABELS[status] ?? status,
-      }));
-    },
-    enabled: !!organizationId && !teamsLoading,
-    staleTime: 60 * 1000,
-  });
+  const { data: rows, isLoading, isError, refetch } = useTeamBasedEquipment(organizationId);
+  const data = useMemo<StatusCount[]>(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows ?? []) {
+      const status = row.status ?? 'unknown';
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+    return Array.from(counts, ([status, count]) => ({ status, count, label: STATUS_LABELS[status] ?? status }));
+  }, [rows]);
+  return { data, isLoading, isError, refetch };
 }
 
 // ─── Cost Trend ─────────────────────────────────────────────────────────────

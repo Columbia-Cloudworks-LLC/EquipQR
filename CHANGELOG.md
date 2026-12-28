@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.
+
 - **Equipment** — Sort across all pages in bulk edit. Review conflicts before saving over a newer change. Pending machines now appear once in the matching team and search.
 
 - **Shop navigation** — Search for a job number from a worksheet, see more records linked to a customer and open the scanner from the sidebar. Long workspace menus now scroll on phones.

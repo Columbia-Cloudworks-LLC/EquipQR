@@ -2,12 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import {
-  createPM,
-  defaultForkliftChecklist,
-  type PMChecklistItem,
-} from '@/features/pm-templates/services/preventativeMaintenanceService';
-import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
+import { createPM } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
@@ -111,18 +107,7 @@ export const useCreateWorkOrder = (options?: {
       // Create PM if required
       if (data.hasPM && data.equipmentId) {
         try {
-          let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
-          let notes = '';
-          if (data.pmTemplateId) {
-            const template = await pmChecklistTemplatesService.getTemplate(data.pmTemplateId);
-            if (!template || (template.organization_id !== null && template.organization_id !== currentOrganization.id) ||
-              !Array.isArray(template.template_data) || !template.template_data.length ||
-              template.template_data.some(item => !item?.id || !item.title)) {
-              throw new Error('Selected maintenance checklist is unavailable');
-            }
-            checklistData = template.template_data;
-            notes = template.description || '';
-          }
+          const { checklistData, notes } = await initialChecklist(currentOrganization.id, data.pmTemplateId);
           const maintenance = await createPM({
             workOrderId: workOrder.id,
             equipmentId: data.equipmentId,

@@ -14,7 +14,7 @@ import {
   useCompleteProductOnboarding,
   useProductOnboardingStatus,
 } from '@/features/onboarding/hooks/useProductOnboarding';
-import { useEquipmentList } from '@/features/equipment/hooks/useEquipment';
+import { useEquipmentById, useEquipmentList } from '@/features/equipment/hooks/useEquipment';
 import { useTeams } from '@/features/teams/hooks/useTeams';
 import { cn } from '@/lib/utils';
 
@@ -35,7 +35,9 @@ const GettingStartedOnboarding = () => {
   const navigate = useNavigate();
   const { toast } = useAppToast();
   const { organizationId } = useOrganization();
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const labelId = state?.organizationId === organizationId && typeof state?.labelId === 'string'
+    ? state.labelId : undefined;
   const from = state?.from;
   const destination = state?.organizationId === organizationId &&
     typeof from === 'string' && /^\/dashboard(?:[/?#]|$)/.test(from) &&
@@ -80,8 +82,12 @@ const GettingStartedOnboarding = () => {
 
   const { teams } = useTeams();
 
+  const resumeLabel = Boolean(labelId && status?.is_org_admin && !status.completed_at);
+  const labelMachine = useEquipmentById(organizationId ?? undefined, resumeLabel ? labelId : undefined, {
+    isOrgAdmin: status?.is_org_admin, enabled: resumeLabel && !equipmentId,
+  });
   const shouldPreloadEquipment =
-    step === 3 && !equipmentId && (status?.equipment_count ?? 0) > 0;
+    !resumeLabel && step === 3 && !equipmentId && (status?.equipment_count ?? 0) > 0;
   const { data: equipmentListResult, isLoading: loadingEquipment, refetch: retryEquipment } = useEquipmentList(
     organizationId ?? undefined,
     {},
@@ -90,12 +96,12 @@ const GettingStartedOnboarding = () => {
   );
 
   useEffect(() => {
-    const firstEquipment = equipmentListResult?.data?.[0];
+    const firstEquipment = resumeLabel ? labelMachine.data : equipmentListResult?.data?.[0];
     if (firstEquipment && !equipmentId) {
       setEquipmentId(firstEquipment.id);
       setEquipmentName(firstEquipment.name);
     }
-  }, [equipmentListResult, equipmentId]);
+  }, [equipmentListResult, equipmentId, resumeLabel, labelMachine.data]);
 
   const handleFinish = useCallback(async () => {
     try {
@@ -138,7 +144,7 @@ const GettingStartedOnboarding = () => {
     );
   }
 
-  if (!status.is_org_admin || !status.needs_onboarding) {
+  if (!status.is_org_admin || (!status.needs_onboarding && !resumeLabel)) {
     return <Navigate to={destination} replace />;
   }
 
@@ -198,17 +204,22 @@ const GettingStartedOnboarding = () => {
             setEquipmentId(id);
             setEquipmentName(name);
             setStep(3);
+            // Preserve the exact machine in this history entry until the label is finished.
+            navigate(pathname, { replace: true, state: { from, organizationId, labelId: id } });
           }}
         />
       )}
 
       {step === 3 && !equipmentId && (
-        loadingEquipment || equipmentListResult?.data?.[0] ? (
+        (resumeLabel ? labelMachine.isLoading || labelMachine.data : loadingEquipment || equipmentListResult?.data?.[0]) ? (
           <p role="status">Loading your machine…</p>
         ) : (
           <div role="alert" className="space-y-3">
             <p>We couldn’t load the machine for this label. Check your connection and try again.</p>
-            <Button onClick={() => void retryEquipment()}>Retry loading machine</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void (resumeLabel ? labelMachine.refetch() : retryEquipment())}>Retry loading machine</Button>
+              {resumeLabel && !status.needs_onboarding && <Button variant="outline" onClick={() => navigate(destination, { replace: true })}>Return to dashboard</Button>}
+            </div>
           </div>
         )
       )}

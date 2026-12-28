@@ -6,7 +6,7 @@ import { ClipboardCheck, AlertTriangle, CheckCircle, Clock, Info } from 'lucide-
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useEquipmentByStatus, usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
+import { usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
 import { useTeamBasedEquipment } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { useOrgEquipmentPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { getPMComplianceLevel } from '@/features/equipment/hooks/useEquipmentPMStatus';
@@ -57,9 +57,10 @@ const PMComplianceWidget: React.FC = () => {
   const organizationId = currentOrganization?.id;
 
   const { data, isLoading, isError, refetch } = usePMCompliance(organizationId);
-  const { data: equipmentByStatus } = useEquipmentByStatus(organizationId);
-  const { data: pmStatusesRaw } = useOrgEquipmentPMStatuses(organizationId);
-  const { data: scopedEquipment } = useTeamBasedEquipment(organizationId);
+  const statuses = useOrgEquipmentPMStatuses(organizationId);
+  const equipment = useTeamBasedEquipment(organizationId);
+  const pmStatusesRaw = statuses.data;
+  const scopedEquipment = equipment.data;
   const scopedEquipmentIds = React.useMemo(
     () => new Set((scopedEquipment ?? []).map((item) => item.id)),
     [scopedEquipment],
@@ -90,10 +91,7 @@ const PMComplianceWidget: React.FC = () => {
     return { current, dueSoon, overdue, total: current + dueSoon + overdue };
   }, [pmStatuses]);
 
-  const totalEquipmentCount = React.useMemo(
-    () => (equipmentByStatus ?? []).reduce((sum, item) => sum + item.count, 0),
-    [equipmentByStatus]
-  );
+  const totalEquipmentCount = scopedEquipment?.length ?? 0;
   const nonIntervalTrackedCount = Math.max((totalEquipmentCount || 0) - (intervalSummary?.total || 0), 0);
 
   const chartData = useDonutStatusChartData(data, (_status, entry) => entry.color ?? 'hsl(var(--muted))');
@@ -105,6 +103,8 @@ const PMComplianceWidget: React.FC = () => {
     (count, percentage) => `${count} checklists (${percentage}%)`,
   );
 
+  if (statuses.isError) return <LoadError label="maintenance intervals" retry={statuses.refetch} />;
+  if (equipment.isError) return <LoadError label="equipment" retry={equipment.refetch} />;
   if (isError) return <LoadError label="preventive maintenance" retry={refetch} />;
 
   return (
@@ -116,7 +116,7 @@ const PMComplianceWidget: React.FC = () => {
         </CardTitle>
       </CardHeader>
       <CardContent className="pb-4">
-        {isLoading ? (
+        {isLoading || statuses.isLoading || equipment.isLoading ? (
           <DonutWidgetChartSkeleton />
         ) : chartData && chartData.length > 0 ? (
           <div aria-label="Preventive maintenance compliance distribution chart">

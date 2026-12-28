@@ -323,6 +323,21 @@ describe('useBulkEditEquipment', () => {
       expect(result.current.dirtyRows.get('eq-2')).toEqual({ manufacturer: 'Komatsu' });
     });
 
+    it('continues same-row edits from the version returned by our own save', async () => {
+      const { result } = renderTwoRowBulkEditHook();
+      const next = '2026-12-28T00:00:00Z';
+      mockBatchUpdate.mockImplementationOnce(async () => {
+        result.current.setCellValue('eq-1', 'location', 'Moved');
+        return { success: true, data: { succeeded: ['eq-1'], failed: [], versions: { 'eq-1': next } }, error: null };
+      });
+      setManufacturer(result, 'Komatsu');
+      await commitDirtyEdits(result);
+      expect(result.current.dirtyRows.get('eq-1')).toEqual({ location: 'Moved' });
+      mockBatchUpdate.mockResolvedValueOnce({ success: true, data: { succeeded: ['eq-1'], failed: [] }, error: null });
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate.mock.calls[1][1][0].version).toBe(next);
+    });
+
     it('on partial failure, surfaces sonner.warning and keeps failed rows dirty', async () => {
       mockBatchUpdate.mockResolvedValueOnce({
         success: true,

@@ -1,13 +1,11 @@
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
-import { EquipmentService } from '@/features/equipment/services/EquipmentService';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import {
   applySelectedTeamFilter,
   isAllTeamsScope,
-  resolveDashboardEquipmentIdScope,
-  type DashboardEquipmentIdScope,
+  canReadDashboardTeam,
 } from '@/features/dashboard/utils/dashboardTeamScope';
 
 export interface TeamBasedDashboardStats {
@@ -72,28 +70,18 @@ async function fetchEquipmentStatsForScope(
   userTeamIds: string[],
   isOrgAdmin: boolean,
   selectedTeamId: SelectedTeamId | undefined,
-  equipmentScope: DashboardEquipmentIdScope,
 ): Promise<
   Pick<
     TeamBasedDashboardStats,
     'totalEquipment' | 'activeEquipment' | 'maintenanceEquipment' | 'inactiveEquipment'
   >
 > {
-  if (equipmentScope.type === 'none') {
-    return aggregateEquipmentStats([]);
-  }
-
-  if (!isOrgAdmin && equipmentScope.type !== 'ids' && !userTeamIds.length) {
-    return aggregateEquipmentStats([]);
-  }
   const scopedQuery = (head: boolean) => {
     const query = supabase.from('equipment')
       .select('status', { count: 'exact', head })
       .eq('organization_id', organizationId)
       .is('service_released_at', null);
-    if (equipmentScope.type === 'ids') return query.in('id', equipmentScope.ids);
-    if (!isOrgAdmin) return query.in('team_id', userTeamIds);
-    return isAllTeamsScope(selectedTeamId) ? query : applySelectedTeamFilter(query, selectedTeamId);
+    return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds);
   };
   const { data, count, error } = await scopedQuery(false);
   if (error) throw error;
@@ -114,47 +102,21 @@ async function fetchWorkOrderStatsForScope(
   userTeamIds: string[],
   isOrgAdmin: boolean,
   selectedTeamId: SelectedTeamId | undefined,
-  equipmentScope: DashboardEquipmentIdScope,
 ): Promise<
   Pick<
     TeamBasedDashboardStats,
     'totalWorkOrders' | 'openWorkOrders' | 'overdueWorkOrders' | 'completedWorkOrders'
   >
 > {
-  if (equipmentScope.type === 'none') {
-    return aggregateWorkOrderStats([]);
-  }
-
-  let resolvedIds: string[] | undefined;
-  const needsEquipmentScope =
-    equipmentScope.type === 'ids' || !isOrgAdmin || !isAllTeamsScope(selectedTeamId);
-
-  if (needsEquipmentScope) {
-    if (equipmentScope.type === 'ids') {
-      resolvedIds = equipmentScope.ids;
-    } else {
-      const result = await EquipmentService.getAccessibleEquipmentIds(
-        organizationId,
-        userTeamIds,
-        isOrgAdmin,
-      );
-      if (!result.success) throw new Error('Could not determine accessible equipment');
-      resolvedIds = result.data ?? [];
-    }
-
-    if (resolvedIds.length === 0) {
-      return aggregateWorkOrderStats([]);
-    }
-  }
-
-  // Each request needs its own builder: PostgREST filters mutate the query.
+  const restricted = !isOrgAdmin || !isAllTeamsScope(selectedTeamId);
   const scopedQuery = (head: boolean) => {
-    const query = supabase
-      .from('work_orders')
-      .select('status, due_date', { count: 'exact', head })
+    const orders = supabase.from('work_orders');
+    const query = (restricted
+      ? orders.select('status, due_date, equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)', { count: 'exact', head })
+      : orders.select('status, due_date', { count: 'exact', head }))
       .eq('organization_id', organizationId)
       .not('equipment_id', 'is', null);
-    return resolvedIds ? query.in('equipment_id', resolvedIds) : query;
+    return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id');
   };
 
   const { data, error, count } = await scopedQuery(false);
@@ -189,16 +151,7 @@ export const getTeamBasedDashboardStats = async (
   selectedTeamId: SelectedTeamId | undefined = null,
 ): Promise<TeamBasedDashboardStats> => {
   try {
-    if (!isOrgAdmin && userTeamIds.length === 0) {
-      return EMPTY_STATS;
-    }
-
-    const equipmentScope = await resolveDashboardEquipmentIdScope(
-      organizationId,
-      selectedTeamId,
-      userTeamIds,
-      isOrgAdmin,
-    );
+    if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return EMPTY_STATS;
 
     const [equipmentStats, workOrderStats] = await Promise.all([
       fetchEquipmentStatsForScope(
@@ -206,18 +159,16 @@ export const getTeamBasedDashboardStats = async (
         userTeamIds,
         isOrgAdmin,
         selectedTeamId,
-        equipmentScope,
       ),
       fetchWorkOrderStatsForScope(
         organizationId,
         userTeamIds,
         isOrgAdmin,
         selectedTeamId,
-        equipmentScope,
       ),
     ]);
 
-    let teamQuery = supabase.from('teams').select('id').eq('organization_id', organizationId);
+    let teamQuery = supabase.from('teams').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId);
 
     if (!isAllTeamsScope(selectedTeamId) && selectedTeamId !== UNASSIGNED_TEAM_ID) {
       teamQuery = teamQuery.eq('id', selectedTeamId!);
@@ -227,7 +178,7 @@ export const getTeamBasedDashboardStats = async (
       teamQuery = teamQuery.eq('id', 'non-existent-id');
     }
 
-    const { data: teamData, error: teamError } = await teamQuery;
+    const { data: teamData, count: teamCount, error: teamError } = await teamQuery;
     if (teamError) {
       logger.error('Error fetching team stats:', teamError);
       throw teamError;
@@ -236,7 +187,7 @@ export const getTeamBasedDashboardStats = async (
     return {
       ...equipmentStats,
       ...workOrderStats,
-      totalTeams: teamData?.length || 0,
+      totalTeams: teamCount ?? teamData?.length ?? 0,
     };
   } catch (error) {
     logger.error('Error in getTeamBasedDashboardStats:', error);

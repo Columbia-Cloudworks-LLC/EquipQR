@@ -15,8 +15,6 @@ import {
 } from '@/services/batchMutationResultHelpers';
 import { queryOrgScopedEquipmentScans } from '@/services/equipmentOrgScopedQueries';
 import { flattenAndResolveEquipmentImages } from '@/features/equipment/utils/equipmentTeamFlatten';
-import { applySelectedTeamFilter } from '@/features/dashboard/utils/dashboardTeamScope';
-import type { SelectedTeamId } from '@/contexts/selected-team-context';
 
 // Use Supabase types for Equipment
 export type Equipment = Tables<'equipment'>;
@@ -921,13 +919,14 @@ export class EquipmentService {
   static async batchUpdate(
     organizationId: string,
     updates: Array<{ id: string; data: EquipmentUpdateData; version: string }>
-  ): Promise<ApiResponse<{ succeeded: string[]; failed: Array<{ id: string; error: string }> }>> {
+  ): Promise<ApiResponse<{ succeeded: string[]; failed: Array<{ id: string; error: string }>; versions?: Record<string, string> }>> {
     try {
       if (updates.length === 0) {
         return createServiceSuccessResponse({ succeeded: [], failed: [] });
       }
 
       const succeeded: string[] = [];
+      const versions: Record<string, string> = {};
       const failed: Array<{ id: string; error: string }> = [];
 
       for (let chunkStart = 0; chunkStart < updates.length; chunkStart += BATCH_UPDATE_CONCURRENCY) {
@@ -940,7 +939,8 @@ export class EquipmentService {
               .eq('id', id)
               .eq('organization_id', organizationId)
               .eq('updated_at', version)
-              .select('id');
+              .select('id, updated_at');
+            if (!error && rows?.[0]?.updated_at) versions[id] = rows[0].updated_at;
 
             return batchUpdateRowResult(
               id,
@@ -956,7 +956,7 @@ export class EquipmentService {
         failed.push(...chunkResults.failed);
       }
 
-      return createServiceSuccessResponse({ succeeded, failed });
+      return createServiceSuccessResponse({ succeeded, failed, versions });
     } catch (error) {
       // Outer catch handles unexpected runtime errors (e.g. `supabase.from()`
       // throwing synchronously, malformed inputs that escape Promise.allSettled)
@@ -1034,80 +1034,6 @@ export class EquipmentService {
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');
     }
-  }
-
-  /**
-   * Get team-accessible equipment (for RBAC)
-   */
-  static async getTeamAccessibleEquipment(
-    organizationId: string,
-    userTeamIds: string[],
-    isOrgAdmin: boolean = false,
-    selectedTeamId?: SelectedTeamId,
-    recentFirst = false,
-  ): Promise<ApiResponse<Equipment[]>> {
-    try {
-      let query = supabase
-        .from('equipment')
-        .select(`
-          *,
-          teams:team_id (
-            id,
-            name
-          )
-        `)
-        .eq('organization_id', organizationId);
-
-      // Organization admins can see all equipment
-      if (!isOrgAdmin) {
-        // Regular users can only see equipment assigned to their teams
-        if (userTeamIds.length > 0) {
-          query = query.in('team_id', userTeamIds);
-        } else {
-          // Users with no team memberships see no equipment
-          return createServiceSuccessResponse([]);
-        }
-      }
-
-      if (selectedTeamId !== undefined) {
-        query = applySelectedTeamFilter(query, selectedTeamId);
-      }
-
-      const { data, error } = recentFirst
-        ? await query.is('service_released_at', null).order('created_at', { ascending: false })
-        : await query.order('name', { ascending: true });
-
-      if (error) {
-        logger.error('Error fetching team-accessible equipment:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      // Note: this query aliases the join as `teams` (not `team`); flatten
-      // the same way so the convenience field is consistent.
-      const flattened = (data || []).map(row => ({
-        ...row,
-        team_name: (row.teams as { name?: string } | null | undefined)?.name ?? undefined,
-      }));
-
-      return createServiceSuccessResponse(flattened);
-    } catch (error) {
-      return createServiceErrorResponse(error, 'EquipmentService error');
-    }
-  }
-
-  /**
-   * Get accessible equipment IDs (helper for work order filtering)
-   */
-  static async getAccessibleEquipmentIds(
-    organizationId: string,
-    userTeamIds: string[],
-    isOrgAdmin: boolean = false
-  ): Promise<ApiResponse<string[]>> {
-    const result = await EquipmentService.getTeamAccessibleEquipment(organizationId, userTeamIds, isOrgAdmin);
-    if (result.success && result.data) {
-      return createServiceSuccessResponse(result.data.map(eq => eq.id));
-    }
-    return createServiceSuccessResponse([]);
   }
 
   /**

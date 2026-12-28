@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { queryKeys } from '@/lib/queryKeys';
@@ -23,11 +24,10 @@ async function fetchEquipmentPMStatus(equipmentId: string): Promise<EquipmentPMS
 }
 
 async function fetchOrgEquipmentPMStatuses(organizationId: string): Promise<EquipmentPMStatus[]> {
-  const { data, error } = await supabase
-    .rpc('get_org_equipment_pm_statuses', { p_organization_id: organizationId });
-
-  if (error) throw error;
-  return (data ?? []) as EquipmentPMStatus[];
+  const rows = await readPages(supabase
+    .rpc('get_org_equipment_pm_statuses', { p_organization_id: organizationId })
+    .order('equipment_id'));
+  return rows as EquipmentPMStatus[];
 }
 
 export function useEquipmentPMStatus(equipmentId: string | undefined) {

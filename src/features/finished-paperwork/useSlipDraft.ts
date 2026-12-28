@@ -10,6 +10,11 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
   const current = useRef(initial);
   const previous = useRef(initial.paper);
   const inFlight = useRef<Promise<void> | undefined>(undefined);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const dirty = saved !== slip.paper;
 
   const replace = useCallback(
@@ -35,11 +40,12 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
   // A save may finish after more keystrokes. Use its server revision with the
   // newer edits, and drain the queue before review, switching slips or posting.
   const flush = useCallback(async () => {
-    while (current.current.paper !== previous.current) {
+    while (mounted.current && current.current.paper !== previous.current) {
       if (!inFlight.current) {
         const { id, revision, paper } = current.current;
         inFlight.current = saveSlip(org, id, revision, paper)
           .then((result) => {
+            if (!mounted.current) return;
             const pending = current.current.paper;
             const updated = pending === paper ? result : { ...result, paper: pending };
             current.current = updated;
@@ -50,7 +56,7 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
             onSaved(result);
           })
           .catch((cause: unknown) => {
-            setError(cause instanceof Error ? cause.message : 'Check your connection and retry.');
+            if (mounted.current) setError(cause instanceof Error ? cause.message : 'Check your connection and retry.');
             throw cause;
           })
           .finally(() => {

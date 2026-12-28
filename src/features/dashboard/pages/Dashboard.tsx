@@ -20,6 +20,7 @@ import { DashboardNoTeamsCard } from '@/features/dashboard/components/DashboardN
 import { DashboardStatsGrid } from '@/features/dashboard/components/DashboardStatsGrid';
 import { FirstJob } from '@/features/onboarding/components/FirstJob';
 import { ProvisionedYardQuickBooksPrompt } from '@/features/onboarding/components/ProvisionedYardQuickBooksPrompt';
+import { LoadError } from '@/components/common/LoadError';
 import Page from '@/components/layout/Page';
 import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
@@ -72,9 +73,11 @@ const Dashboard = () => {
     resetToDefault,
   } = useDashboardLayout(organizationId);
   const queryClient = useQueryClient();
-  const { data: scopedEquipment } = useTeamBasedEquipment(organizationId);
+  const equipmentQuery = useTeamBasedEquipment(organizationId);
+  const scopedEquipment = equipmentQuery.data;
   const { data: dashboardStats, dataUpdatedAt } = useTeamBasedDashboardStats(organizationId);
-  const { data: pmStatuses } = useOrgEquipmentPMStatuses(organizationId);
+  const pmQuery = useOrgEquipmentPMStatuses(organizationId);
+  const pmStatuses = pmQuery.data;
   const { data: recentWorkOrders = [] } = useTeamBasedRecentWorkOrders(organizationId);
 
   const roleBucket: DashboardRoleBucket = useMemo(() => {
@@ -336,6 +339,12 @@ const Dashboard = () => {
           <ProvisionedYardQuickBooksPrompt />
 
           {isMobile && <MobileDashboardHero />}
+          {(equipmentQuery.isError || pmQuery.isError) && (
+            <LoadError label="maintenance alerts" retry={() => {
+              void equipmentQuery.refetch();
+              void pmQuery.refetch();
+            }} />
+          )}
           {alerts}
 
           {focus.orders.length > 0 && (

@@ -312,6 +312,22 @@ describe('Finished paperwork desk', () => {
     expect(commitSlip).not.toHaveBeenCalled();
   });
 
+  it('does not start a second save after leaving a slip with an earlier save in flight', async () => {
+    const initial = newSlip();
+    const saved = vi.fn();
+    let finish!: (slip: Slip) => void;
+    vi.mocked(saveSlip).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { result, unmount } = renderHook(() => useSlipDraft('org', initial, saved));
+    act(() => result.current.patch({ notes: 'sent' }));
+    const pending = result.current.flush();
+    act(() => result.current.patch({ notes: 'discard' }));
+    unmount();
+    finish({ ...initial, revision: 1 });
+    await pending;
+    expect(saveSlip).toHaveBeenCalledOnce();
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it('serializes revisions and never replaces typing that arrives during a save', async () => {
     const initial = newSlip();
     const saved = vi.fn();

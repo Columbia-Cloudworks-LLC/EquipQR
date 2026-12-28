@@ -1,12 +1,10 @@
-import { supabase } from '@/integrations/supabase/client';
 import { UNASSIGNED_TEAM_ID, type SelectedTeamId } from '@/contexts/selected-team-context';
-import { logger } from '@/utils/logger';
 
-/** How dashboard queries should constrain equipment rows. */
-export type DashboardEquipmentIdScope =
-  | { type: 'unrestricted' }
-  | { type: 'ids'; ids: string[] }
-  | { type: 'none' };
+export function canReadDashboardTeam(team: SelectedTeamId | undefined, memberships: string[], admin: boolean) {
+  if (admin) return true;
+  if (team === UNASSIGNED_TEAM_ID) return false;
+  return team ? memberships.includes(team) : memberships.length > 0;
+}
 
 export function isAllTeamsScope(selectedTeamId: SelectedTeamId | undefined): boolean {
   return selectedTeamId === null || selectedTeamId === undefined;
@@ -31,75 +29,17 @@ type EquipmentQueryLike = {
   in: (column: string, values: string[]) => EquipmentQueryLike;
 };
 
-/**
- * Applies TopBar team scope to an equipment query already scoped to organization_id.
- * Does not apply RBAC — callers combine with userTeamIds / accessible ids as today.
- */
+/** Filter on a team directly or through an inner equipment join, without sending every machine ID. */
 export function applySelectedTeamFilter<T extends EquipmentQueryLike>(
   query: T,
   selectedTeamId: SelectedTeamId | undefined,
+  memberships?: string[],
+  column = 'team_id',
 ): T {
-  if (isAllTeamsScope(selectedTeamId)) {
-    return query;
+  if (memberships && !canReadDashboardTeam(selectedTeamId, memberships, false)) {
+    return query.in(column, []) as T;
   }
-  if (selectedTeamId === UNASSIGNED_TEAM_ID) {
-    return query.is('team_id', null) as T;
-  }
-  return query.eq('team_id', selectedTeamId!) as T;
-}
-
-/**
- * Resolves equipment ids for work-order / PM / cost widgets when a team filter is active,
- * or when non-admins need RBAC-scoped ids. Returns `unrestricted` for org admins with All teams.
- */
-export async function resolveDashboardEquipmentIdScope(
-  organizationId: string,
-  selectedTeamId: SelectedTeamId | undefined,
-  userTeamIds: string[],
-  isOrgAdmin: boolean,
-): Promise<DashboardEquipmentIdScope> {
-  if (isAllTeamsScope(selectedTeamId)) {
-    if (isOrgAdmin) {
-      return { type: 'unrestricted' };
-    }
-    if (userTeamIds.length === 0) {
-      return { type: 'none' };
-    }
-    const query = supabase
-      .from('equipment')
-      .select('id')
-      .eq('organization_id', organizationId)
-      .in('team_id', userTeamIds);
-    const { data, error } = await query;
-    if (error) {
-      logger.error('resolveDashboardEquipmentIdScope: RBAC equipment fetch failed', error);
-      throw error;
-    }
-    const ids = (data ?? []).map((row) => row.id);
-    return ids.length > 0 ? { type: 'ids', ids } : { type: 'none' };
-  }
-
-  if (!isOrgAdmin && selectedTeamId !== UNASSIGNED_TEAM_ID && !userTeamIds.includes(selectedTeamId!)) {
-    return { type: 'none' };
-  }
-
-  let query = applySelectedTeamFilter(
-    supabase.from('equipment').select('id').eq('organization_id', organizationId),
-    selectedTeamId,
-  );
-
-  if (!isOrgAdmin) {
-    if (selectedTeamId === UNASSIGNED_TEAM_ID) {
-      return { type: 'none' };
-    }
-    query = query.in('team_id', userTeamIds);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    logger.error('resolveDashboardEquipmentIdScope: scoped equipment fetch failed', error);
-    throw error;
-  }
-  const ids = (data ?? []).map((row) => row.id);
-  return ids.length > 0 ? { type: 'ids', ids } : { type: 'none' };
+  if (selectedTeamId === UNASSIGNED_TEAM_ID) return query.is(column, null) as T;
+  if (selectedTeamId) return query.eq(column, selectedTeamId) as T;
+  return memberships ? query.in(column, memberships) as T : query;
 }

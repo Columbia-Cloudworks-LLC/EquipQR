@@ -99,7 +99,7 @@ export const useBulkEditEquipment = (
 
       const result = validUpdates.length
         ? await EquipmentService.batchUpdate(orgId, validUpdates)
-        : { success: true, data: { succeeded: [], failed: [] }, error: null };
+        : { success: true, data: { succeeded: [], failed: [], versions: {} }, error: null };
       if (!result.success || !result.data) {
         throw new Error(result.error ?? 'Bulk update failed');
       }
@@ -109,6 +109,7 @@ export const useBulkEditEquipment = (
       );
 
       return {
+        nextVersions: result.data.versions,
         succeeded: result.data.succeeded,
         failed: [...validationFailures, ...result.data.failed],
         attempted: dirtyRows.size,
@@ -128,6 +129,11 @@ export const useBulkEditEquipment = (
       }
 
       if (succeeded.length > 0) {
+        // Continue edits made during our own request from the version it returned.
+        for (const id of succeeded) {
+          const version = summary.nextVersions?.[id];
+          if (version) versions.current.set(id, version);
+        }
         clearSucceededDirtyFields(succeeded, submittedById);
       }
 

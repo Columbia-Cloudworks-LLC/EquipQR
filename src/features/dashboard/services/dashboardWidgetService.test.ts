@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchEquipmentByStatus } from '@/features/dashboard/services/dashboardWidgetService';
+import { fetchDashboardEquipment } from '@/features/dashboard/services/dashboardWidgetService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -9,12 +9,16 @@ function createQueryChain(resolved: { data: unknown; error: null }) {
     eq: ReturnType<typeof vi.fn>;
     is: ReturnType<typeof vi.fn>;
     in: ReturnType<typeof vi.fn>;
+    order: ReturnType<typeof vi.fn>;
+    range: ReturnType<typeof vi.fn>;
     then: Promise<{ data: unknown; error: null }>['then'];
   } = {
     select: vi.fn(),
     eq: vi.fn(),
     is: vi.fn(),
     in: vi.fn(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue(resolved),
     then(onFulfilled, onRejected) {
       return Promise.resolve(resolved).then(onFulfilled, onRejected);
     },
@@ -34,36 +38,47 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-describe('fetchEquipmentByStatus team scope (#1075)', () => {
+describe('fetchDashboardEquipment team scope (#1075)', () => {
   beforeEach(() => {
     equipmentChain = createQueryChain({ data: [{ status: 'active' }], error: null });
     vi.mocked(supabase.from).mockClear();
     vi.mocked(supabase.from).mockReturnValue(equipmentChain as never);
   });
 
+  it('includes the 1,001st machine and rejects a failed second page', async () => {
+    const full = { data: Array.from({ length: 1000 }, (_, i) => ({ id: String(i) })), error: null };
+    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce({ data: [{ id: 'oldest' }], error: null });
+    const machines = await fetchDashboardEquipment('org-1', null, [], true);
+    expect(machines).toHaveLength(1001);
+    expect(machines[1000].id).toBe('oldest');
+    expect(equipmentChain.range).toHaveBeenLastCalledWith(1000, 1999);
+    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce({ data: null, error: new Error('No signal') });
+    await expect(fetchDashboardEquipment('org-1', null, [], true)).rejects.toThrow('No signal');
+  });
+
   it('filters by team uuid when selected', async () => {
-    await fetchEquipmentByStatus('org-1', 'team-a', ['team-a'], false);
+    await fetchDashboardEquipment('org-1', 'team-a', ['team-a'], false);
     expect(equipmentChain.eq).toHaveBeenCalledWith('team_id', 'team-a');
   });
 
   it('filters unassigned equipment when sentinel selected', async () => {
-    await fetchEquipmentByStatus('org-1', UNASSIGNED_TEAM_ID, [], true);
+    await fetchDashboardEquipment('org-1', UNASSIGNED_TEAM_ID, [], true);
     expect(equipmentChain.is).toHaveBeenCalledWith('team_id', null);
   });
 
   it('scopes non-admin All teams to accessible team ids', async () => {
-    await fetchEquipmentByStatus('org-1', null, ['team-a', 'team-b'], false);
+    await fetchDashboardEquipment('org-1', null, ['team-a', 'team-b'], false);
     expect(equipmentChain.in).toHaveBeenCalledWith('team_id', ['team-a', 'team-b']);
   });
 
   it('returns empty for non-admin unassigned selection without querying', async () => {
-    const rows = await fetchEquipmentByStatus('org-1', UNASSIGNED_TEAM_ID, ['team-a'], false);
+    const rows = await fetchDashboardEquipment('org-1', UNASSIGNED_TEAM_ID, ['team-a'], false);
     expect(rows).toEqual([]);
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
   it('returns empty for non-admin with no team memberships on All teams', async () => {
-    const rows = await fetchEquipmentByStatus('org-1', null, [], false);
+    const rows = await fetchDashboardEquipment('org-1', null, [], false);
     expect(rows).toEqual([]);
   });
 });

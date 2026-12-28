@@ -11,7 +11,7 @@ const { supabase } = await import('@/integrations/supabase/client');
 
 /**
  * Each call to `EquipmentService.batchUpdate` invokes `supabase.from('equipment')`
- * once per row. The chain `.update(data).eq(id).eq(org).eq(version).select('id')` is identical
+ * once per row. The chain `.update(data).eq(id).eq(org).eq(version).select('id, updated_at')` is identical
  * shape per row, so we mock `supabase.from` to return a fresh chained mock that
  * resolves with whatever `selectOutcome` we supply for that row.
  */
