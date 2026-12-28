@@ -315,7 +315,7 @@ describe('WorkOrderForm', () => {
       enterJobDetails('Hydraulic hose swap');
 
       expect(screen.getByLabelText('Performed by')).toHaveValue('');
-      expect(screen.getByText(/If unknown, save a draft in Finished paperwork/i)).toBeVisible();
+      expect(screen.getByText(/If unknown, keep this form open and ask your team/i)).toBeVisible();
       expect(screen.getByTestId('submit-button')).toBeDisabled();
       fireEvent.click(screen.getByTestId('submit-button'));
       fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });

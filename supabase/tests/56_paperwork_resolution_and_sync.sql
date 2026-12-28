@@ -150,6 +150,32 @@ set local role service_role;
 select public.paperwork_invoice('claim',:'org',:'ticket',:'clerk',:'claim') as claimed \gset
 select :'claimed'::jsonb#>>'{slip,workOrderId}' as job \gset
 select is(:'claimed'::jsonb->>'acquired','true','single claim acquired');
+savepoint rejected_invoice;
+select public.paperwork_invoice('rejected',:'org',:'ticket',:'clerk',
+  '{"fingerprint":"original","reason":"Provider declined."}') as rejection \gset
+reset role;
+update public.customers set quickbooks_customer_id='103' where id=:'customer';
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select public.finished_paperwork(:'org','configure',jsonb_set(:'setup','{settings,aliases,0,evidence}',
+  '"New link confirmed against contract 43"')) as reapproved \gset
+set local request.jwt.claim.sub=:'clerk';
+select :'rejection'::jsonb->'slip' as rejected \gset
+select jsonb_build_object('id',:'ticket','revision',:'rejected'::jsonb->'revision','paper',
+  jsonb_set(:'rejected'::jsonb->'paper','{matchEvidence}',to_jsonb(concat_ws(E'\n',
+    nullif(:'rejected'::jsonb#>>'{paper,matchEvidence}',''),
+    'QuickBooks payer reconfirmed · Excavation HQ · revision '||(:'rejected'::jsonb->>'revision'))))) as rebind \gset
+select throws_ok(format('select public.finished_paperwork(%L,''save'',%L)',:'org',
+  jsonb_set(:'rebind','{paper,notes}','"change to recorded visit"')),'P0001',null,'recorded visit edits remain blocked');
+select public.finished_paperwork(:'org','save',:'rebind') as rebound \gset
+select is(:'rebound'::jsonb->>'state','ready','payer reconfirmation does not reopen the completed visit');
+select is(:'rebound'::jsonb->>'workOrderId',:'job','original job retained after rejection');
+select is(:'rebound'::jsonb->'moves',:'rejected'::jsonb->'moves','stock unchanged on reconfirmation');
+set local role service_role;
+select is(public.paperwork_invoice('review',:'org',:'ticket',:'clerk',
+  jsonb_build_object('revision',:'rebound'::jsonb->'revision'))->>'customerId','103','review accepts the newly approved payer');
+rollback to rejected_invoice;
+
 select is(public.paperwork_invoice('uncertain',:'org',:'ticket',:'clerk',
   '{"fingerprint":"original","reason":"Checking the original invoice."}')#>>'{slip,failure}',
   'Checking the original invoice.','ambiguity retained');

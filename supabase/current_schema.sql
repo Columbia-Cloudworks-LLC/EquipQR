@@ -19921,6 +19921,37 @@ begin
       raise exception 'Keep the original imported paper unchanged. Record corrections as evidence.';
     end if;
     if prior.paper=doc then return repair_desk.paper_summary(prior); end if;
+    -- A provider rejection leaves the completed visit in ready. The only permitted
+    -- change is an explicit reconfirmation of the current payer at this revision.
+    if prior.state = 'ready' then
+      if rights->>'invoice' is distinct from 'true' or prior.claim is not null or prior.receipt is not null
+          or prior.job_id is null or prior.team_id is distinct from team
+          or prior.paper->>'disposition' is distinct from 'invoice' then
+        raise exception 'Invoice access and an unclaimed recorded visit are required.' using errcode='42501';
+      end if;
+      if prior.revision is distinct from (params->>'revision')::integer
+          or (prior.paper - 'matchEvidence') is distinct from (doc - 'matchEvidence') then
+        raise exception 'Only the payer can be reconfirmed on a recorded visit. Reload the latest paper.';
+      end if;
+      destination:=repair_desk.paper_destination(org,team);
+      if nullif(btrim(destination->>'customerId'),'') is null or nullif(btrim(destination->>'payer'),'') is null
+        or doc->>'matchEvidence' is distinct from concat_ws(E'\n',nullif(prior.paper->>'matchEvidence',''),
+          'QuickBooks payer reconfirmed · '||translate(destination->>'payer',E'\r\n','  ')||' · revision '||prior.revision)
+        or (not repair_desk.paper_customer_matches(org,team,doc->>'customer',config)
+          and not exists(select from jsonb_array_elements(config->'confirmations') c
+            where c->>'_id'=target::text and c->>'reference'=doc->>'reference'
+              and c->>'_team'=team::text and c->>'_customer'=doc->>'customer'
+              and c->'_destination'=destination)) then
+        raise exception 'Verify the current QuickBooks payer and customer match before confirming again.';
+      end if;
+      update repair_desk.slips set paper=doc,payer_binding=destination,revision=prior.revision+1,
+          updated_at=clock_timestamp()
+        where id=target and organization_id=org returning * into strict saved;
+      insert into repair_desk.paper_events(organization_id,slip_id,actor,action,evidence)
+        values(org,target,actor,'match',jsonb_build_object('previous',prior.payer_binding,'destination',destination,
+          'asWritten',doc->>'customer','reason',doc->>'matchEvidence'));
+      return repair_desk.paper_summary(saved);
+    end if;
     if prior.state not in ('draft','held') then raise exception 'This slip is already recorded.'; end if;
     if prior.job_id is not null and (
       (prior.paper - array['holds','reviewNote','lines','invoiceDate','dueDate','approvedCents','ceilingCents',

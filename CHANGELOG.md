@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Finished paperwork** — Reconfirm the payer after a rejected invoice without changing recorded visits or stock. Open the original work order from its receipt.
+
 - **Privacy requests** — Record required steps, download case evidence and see whether a status notice was accepted. Reports distinguish failed counts from empty results. Mark All Read includes account-wide notifications.
 
 - **Settings and audit log** — Team notifications start with all statuses selected. Failed member and connection checks offer a retry. Audit totals, timelines and downloads now follow the selected records.

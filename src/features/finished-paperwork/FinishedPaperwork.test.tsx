@@ -156,6 +156,25 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Finished paperwork desk', () => {
+  it('locks recorded charges while allowing a rejected invoice payer to be reconfirmed', async () => {
+    const slip = fixture();
+    slip.state = 'ready';
+    slip.workOrderId = 'original-job';
+    slip.failure = 'Provider declined';
+    const data = desk(slip);
+    vi.mocked(saveSlip).mockImplementationOnce(async (_org, _id, revision, paper) => ({
+      ...slip, paper, revision: revision + 1,
+    }));
+    renderDesk(data);
+    expect(await screen.findByLabelText('Paper number')).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Open work order' })).toHaveAttribute('href', '/dashboard/work-orders/original-job');
+    await click('Reconfirm payer');
+    expect(await screen.findByText(/Payer saved/)).toBeInTheDocument();
+    expect(vi.mocked(saveSlip).mock.calls[0][3]).toEqual({
+      ...slip.paper, matchEvidence: expect.stringContaining('Customer account'),
+    });
+  });
+
   it('preserves the search and filter when returning from a saved slip', async () => {
     const s = fixture();
     s.state = 'held';

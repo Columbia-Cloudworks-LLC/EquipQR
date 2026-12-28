@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import { saveSlip } from './api';
 import type { Paper, Slip } from './contract';
 
@@ -9,7 +10,6 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
   const current = useRef(initial);
   const previous = useRef(initial.paper);
   const inFlight = useRef<Promise<void> | undefined>(undefined);
-  const discard = useRef(false);
   const dirty = saved !== slip.paper;
 
   const replace = useCallback(
@@ -70,26 +70,7 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
     return () => window.clearTimeout(timer);
   }, [dirty, error, flush, slip.paper]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = true;
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-
-  // A link elsewhere in the dashboard can unmount the editor before debounce.
-  // Drain only this slip's queue. An explicit discard must never trigger a save.
-  useEffect(
-    () => () => {
-      if (!discard.current) void flush().catch(() => undefined);
-    },
-    [flush],
-  );
-  function discardChanges() {
-    discard.current = true;
-  }
-  return { slip, patch, dirty, flush, error, replace, saved, discardChanges };
+  // Never attempt a final, unobservable save after an explicit discard.
+  useUnsavedChanges(dirty);
+  return { slip, patch, dirty, flush, error, replace, saved };
 }
