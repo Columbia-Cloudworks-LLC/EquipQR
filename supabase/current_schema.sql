@@ -1214,6 +1214,63 @@ COMMENT ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "
 
 
 
+CREATE OR REPLACE FUNCTION "public"."archive_expired_queue_message"("p_queue_name" "text", "p_msg_id" bigint, "p_read_ct" integer) RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  payload jsonb;
+  job_id uuid;
+  job_status text;
+begin
+  if p_queue_name = 'notifications' then
+    perform 1 from pgmq.q_notifications
+      where msg_id = p_msg_id and read_ct = p_read_ct
+        and enqueued_at < statement_timestamp() - interval '1 hour'
+      for update;
+    if not found then return 'unchanged'; end if;
+  elsif p_queue_name = 'exports' then
+    select message into payload from pgmq.q_exports
+      where msg_id = p_msg_id and read_ct = p_read_ct
+        and enqueued_at < statement_timestamp() - interval '24 hours'
+      for update;
+    if not found then return 'unchanged'; end if;
+
+    -- A completed, orphaned or duplicate message can be archived without
+    -- changing a job. Leave a processing job and its message with its owner.
+    if pg_input_is_valid(payload->>'export_log_id', 'uuid') then
+      select id, status into job_id, job_status from public.export_request_log
+        where id = (payload->>'export_log_id')::uuid
+          and organization_id::text = payload->>'organization_id'
+          and user_id::text = payload->>'user_id'
+          and report_type = payload->>'report_type'
+          and job_mode = 'async' and pgmq_msg_id = p_msg_id
+        for update;
+      if job_status = 'processing' then return 'processing'; end if;
+      if job_status = 'pending' then
+        update public.export_request_log
+          set status = 'failed', completed_at = statement_timestamp(),
+              error_message = 'Export expired. Run it again.'
+          where id = job_id and organization_id::text = payload->>'organization_id'
+            and status = 'pending';
+      end if;
+    end if;
+  else
+    raise exception 'Unknown delivery queue' using errcode = '22023';
+  end if;
+
+  -- A failed archive rolls back the export update as well.
+  if pgmq.archive(p_queue_name, p_msg_id) is not true then
+    raise exception 'Could not archive expired message';
+  end if;
+  return 'archived';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."archive_expired_queue_message"("p_queue_name" "text", "p_msg_id" bigint, "p_read_ct" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."assert_inventory_read_access"("p_organization_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -12954,6 +13011,27 @@ $$;
 
 
 ALTER FUNCTION "public"."monitoring_healthcheck"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."monitoring_queue_health"() RETURNS TABLE("queue_name" "text", "oldest_visible_age_seconds" bigint, "archived_24h" bigint)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select 'notifications'::text,
+    floor(extract(epoch from statement_timestamp() - min(enqueued_at)))::bigint,
+    (select count(*) from pgmq.a_notifications
+      where archived_at >= statement_timestamp() - interval '24 hours')
+  from pgmq.q_notifications where vt <= statement_timestamp()
+  union all
+  select 'exports'::text,
+    floor(extract(epoch from statement_timestamp() - min(enqueued_at)))::bigint,
+    (select count(*) from pgmq.a_exports
+      where archived_at >= statement_timestamp() - interval '24 hours')
+  from pgmq.q_exports where vt <= statement_timestamp()
+$$;
+
+
+ALTER FUNCTION "public"."monitoring_queue_health"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."normalize_compatibility_pattern"("p_match_type" "public"."model_match_type", "p_pattern" "text") RETURNS "text"
@@ -30714,6 +30792,11 @@ GRANT ALL ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id"
 
 
 
+REVOKE ALL ON FUNCTION "public"."archive_expired_queue_message"("p_queue_name" "text", "p_msg_id" bigint, "p_read_ct" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."archive_expired_queue_message"("p_queue_name" "text", "p_msg_id" bigint, "p_read_ct" integer) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."assert_inventory_read_access"("p_organization_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."assert_inventory_read_access"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."assert_inventory_read_access"("p_organization_id" "uuid") TO "authenticated";
@@ -31897,6 +31980,11 @@ GRANT ALL ON FUNCTION "public"."migrate_personal_orgs_to_workspace"("p_workspace
 REVOKE ALL ON FUNCTION "public"."monitoring_healthcheck"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."monitoring_healthcheck"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."monitoring_healthcheck"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."monitoring_queue_health"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."monitoring_queue_health"() TO "service_role";
 
 
 

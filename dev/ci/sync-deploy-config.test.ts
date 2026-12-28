@@ -43,6 +43,31 @@ describe('resolveGithubValue', () => {
 });
 
 describe('collectDesired', () => {
+  it('keeps the browser credential separate from the service credential on both deploy targets', () => {
+    const vars = { SUPABASE_ANON_KEY: 'public-fixture' };
+    const secrets = { SUPABASE_ANON_KEY: 'secret-fixture', SUPABASE_SERVICE_ROLE_KEY: 'private-fixture' };
+    for (const target of ['preview', 'production']) {
+      expect(collectDesired({ vars, secrets, target }).vercel).toEqual({
+        VITE_SUPABASE_ANON_KEY: 'public-fixture',
+      });
+      expect(collectDesired({ vars: {}, secrets, target }).vercel).toEqual({});
+    }
+  });
+
+  it('syncs heartbeat URLs from production secrets only, never into the browser or preview', () => {
+    const secrets = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'queue-test-only',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'refresh-test-only',
+    };
+    const vars = { SYNC_PREVIEW_EDGE: 'true', BETTER_STACK_QUEUE_HEARTBEAT_URL: 'public' };
+    const managed = readSecretEnv(secretEnv(secrets));
+    const prod = collectDesired({ vars, secrets: managed, target: 'production' });
+    expect(prod.edge).toEqual(secrets);
+    expect(prod.vercel).toEqual({});
+    expect(collectDesired({ vars, secrets: {}, target: 'production' }).edge).toEqual({});
+    expect(collectDesired({ vars, secrets: managed, target: 'preview' }).edge).toEqual({});
+  });
+
   it('maps public names to VITE_ keys and reports names GitHub does not define', () => {
     const { vercel, skippedVercel, edge } = collectDesired({
       vars: { CLARITY_PROJECT_ID: 'abc', SUPABASE_URL: 'https://x.supabase.co' },

@@ -55,6 +55,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Delayed jobs** — Old push notifications expire before delivery. If an export expires while waiting, the report explains how to try again.
 - **Alternate part groups** — Long part names and SKUs wrap inside each card so you can read them on a phone.
 - **Work orders** — Review the exact jobs before assigning a batch to yourself. The calendar refreshes after assignment, and desktop cards let you complete a job.
 - **Customer accounts** — See which teams share an account before changing its QuickBooks customer. Unlinked accounts no longer receive new invoices through an old mapping.

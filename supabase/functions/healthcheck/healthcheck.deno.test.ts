@@ -103,3 +103,39 @@ Deno.test("runDbCheck aborts a stalled PostgREST request and reports timeout", a
   assertEquals(result.ok, false);
   assertEquals(result.error_code, "timeout");
 });
+
+Deno.test("queue lag is report-only by default and actionable for the separate queue monitor", async () => {
+  for (const name of ["notifications", "exports"]) {
+    for (const age of [null, 899, 900, 901]) {
+      const client = testClient((input) => {
+        assertEquals(String(input), "https://healthcheck.test/rest/v1/rpc/monitoring_queue_health");
+        return Promise.resolve(Response.json(["exports", "notifications"].map((queue_name) => ({
+          queue_name, oldest_visible_age_seconds: name === queue_name ? age : null, archived_24h: 123,
+        }))));
+      });
+      const status = await __testables.runQueueCheck(client);
+      const db = { ok: true, latency_ms: 5 };
+      const report = __testables.buildHealthResponse(db, status);
+      assertEquals(report.ok, true);
+      assertEquals(report.checks.queues, { ok: age !== 901, status: age === 901 ? "delayed" : "healthy" });
+      assertEquals(__testables.buildHealthResponse(db, status, true).ok, age !== 901);
+      assertEquals(__testables.buildHealthResponse({ ...db, ok: false }, status, true).ok, false);
+    }
+  }
+});
+
+Deno.test("missing, invalid or timed-out queue metrics cannot look healthy", async () => {
+  const row = { queue_name: "exports", oldest_visible_age_seconds: null };
+  for (const rows of [null, [], [row], [row, row], [row, { queue_name: "notifications" }]]) {
+    const result = await __testables.runQueueCheck(testClient(() => Promise.resolve(Response.json(rows))));
+    assertEquals(result, "unknown");
+  }
+  const client = testClient((_input, init) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+  }));
+  const result = await __testables.runQueueCheck(client, 25);
+  assertEquals(result, "unknown");
+  const db = { ok: true, latency_ms: 5 };
+  assertEquals(__testables.buildHealthResponse(db, result).ok, true);
+  assertEquals(__testables.buildHealthResponse(db, result, true).ok, false);
+});

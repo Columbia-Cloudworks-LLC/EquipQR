@@ -14,21 +14,31 @@ interface DbCheck {
   error_code?: string;
 }
 
+// The default API monitor tracks availability. A separate queue monitor can
+// opt into a failing HTTP status without changing public uptime reporting.
+const QUEUE_LAG_SECONDS = 15 * 60;
+type QueueStatus = "healthy" | "delayed" | "unknown";
+
 interface HealthResponse {
   ok: boolean;
   service: string;
   environment: string;
   checked_at: string;
-  checks: { db: DbCheck };
+  checks: { db: DbCheck; queues: { ok: boolean; status: QueueStatus } };
 }
 
-function buildHealthResponse(dbCheck: DbCheck): HealthResponse {
+function buildHealthResponse(
+  dbCheck: DbCheck,
+  status: QueueStatus = "unknown",
+  requireQueues = false,
+): HealthResponse {
+  const queues = { ok: status === "healthy", status };
   return {
-    ok: dbCheck.ok,
+    ok: dbCheck.ok && (!requireQueues || queues.ok),
     service: "healthcheck",
     environment: Deno.env.get("SUPABASE_ENVIRONMENT") || "production",
     checked_at: new Date().toISOString(),
-    checks: { db: dbCheck },
+    checks: { db: dbCheck, queues },
   };
 }
 
@@ -68,7 +78,34 @@ async function runDbCheck(
   }
 }
 
-export const __testables = { buildHealthResponse, runDbCheck };
+// Exact ages and archive counts stay in the restricted RPC. Never include
+// queue names, depths, message details or database errors in the response.
+async function runQueueCheck(
+  supabase = createAdminSupabaseClient(),
+  timeoutMs = RPC_TIMEOUT_MS,
+): Promise<QueueStatus> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const { data, error } = await supabase.rpc("monitoring_queue_health").abortSignal(controller.signal);
+    if (error || !Array.isArray(data) || data.length !== 2) return "unknown";
+    let delayed = false;
+    for (const name of ["notifications", "exports"]) {
+      const row = data.find((row) => row?.queue_name === name);
+      const age = row?.oldest_visible_age_seconds;
+      if (age === null) continue;
+      if (!Number.isSafeInteger(age) || age < 0) return "unknown";
+      if (age > QUEUE_LAG_SECONDS) delayed = true;
+    }
+    return delayed ? "delayed" : "healthy";
+  } catch {
+    return "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const __testables = { buildHealthResponse, runDbCheck, runQueueCheck };
 
 Deno.serve(withCorrelationId(async (req, _ctx) => {
   const corsResponse = handleCorsPreflightIfNeeded(req);
@@ -78,7 +115,9 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     return createErrorResponse("Method not allowed", 405);
   }
 
-  const dbCheck = await runDbCheck();
-  const body = buildHealthResponse(dbCheck);
+  const checkQueues = new URL(req.url).searchParams.get("check") === "queues";
+  const client = createAdminSupabaseClient();
+  const [dbCheck, queues] = await Promise.all([runDbCheck(client), runQueueCheck(client)]);
+  const body = buildHealthResponse(dbCheck, queues, checkQueues);
   return createJsonResponse(body, body.ok ? 200 : 503);
 }));

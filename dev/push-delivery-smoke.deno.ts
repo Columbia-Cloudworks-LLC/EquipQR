@@ -7,7 +7,8 @@
  * The real drain loop uses a fixture-only read adapter so unrelated queued
  * notifications and the background cron remain untouched.
  */
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createECDH, randomBytes } from 'node:crypto';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0';
 import postgres from 'npm:postgres@3.4.7';
@@ -30,7 +31,9 @@ async function main() {
   // from CLI status, never from a production environment or credential vault.
   let status: Record<string, string>;
   try {
-    status = JSON.parse(execSync('npx --no-install supabase status -o json', {
+    const runtime = 'tmp/linux-stack/runtime';
+    const workdir = Deno.args[0] ?? (existsSync(runtime + '/supabase/config.toml') ? runtime : '.');
+    status = JSON.parse(execFileSync('npx', ['--no-install', 'supabase', 'status', '--workdir', workdir, '-o', 'json'], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
     }));
   } catch {
@@ -90,7 +93,7 @@ async function main() {
           update pgmq.q_notifications set read_ct = read_ct + 1, vt = now() + interval '1 hour'
           where msg_id = ${fixtureMessageId} and message->>'user_id' = ${fixtureUserId}
           returning msg_id, read_ct, enqueued_at, vt, message, headers`;
-        return { data: data.map(row => ({ ...row, msg_id: Number(row.msg_id) })) as QueueMessage[], error: null };
+        return { data: data.map(row => ({ ...row, msg_id: Number(row.msg_id), enqueued_at: new Date(row.enqueued_at).toISOString() })) as QueueMessage[], error: null };
       },
       invoke: async () => {
         const edgeResponse = await invoke();
@@ -102,6 +105,7 @@ async function main() {
         await sql`select pgmq_public.delete('notifications', ${id}::bigint)`;
         return { error: null };
       },
+      expireMessage: async () => { throw new Error('Fresh local fixture should never expire'); },
       archiveMessage: async () => { throw new Error('Two-attempt smoke must not reach retry archive'); },
     };
     const first = await runDrainLoopForQueue(client, 'notifications', { maxBatches: 1, log: () => {} });

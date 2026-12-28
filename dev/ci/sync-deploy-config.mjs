@@ -86,7 +86,14 @@ export const EDGE_REQUIRED_KEYS = [
   'PUBLIC_SITE_URL',
 ];
 
+// A preview job must never keep a production heartbeat alive.
+const PRODUCTION_HEARTBEATS = [
+  'BETTER_STACK_QUEUE_HEARTBEAT_URL',
+  'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
+];
+
 export const EDGE_OPTIONAL_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'GITHUB_PAT',
   'GITHUB_WEBHOOK_SECRET',
   'DFY_OPERATOR_USER_IDS',
@@ -156,6 +163,7 @@ export const SECRET_ENV_PREFIX = 'SYNC_SECRET_';
  * sync-deploy-config.test.ts enforces that.
  */
 export const GITHUB_SECRET_EDGE_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'RESEND_API_KEY',
   'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
@@ -343,7 +351,9 @@ export function collectDesired({ vars, secrets, target }) {
   const missingEdge = [];
   if (shouldSyncEdge(target, vars)) {
     for (const name of [...EDGE_REQUIRED_KEYS, ...EDGE_OPTIONAL_KEYS]) {
-      const value = resolveGithubValue(name, vars, secrets);
+      const heartbeat = PRODUCTION_HEARTBEATS.includes(name);
+      if (heartbeat && target !== 'production') continue;
+      const value = resolveGithubValue(name, heartbeat ? {} : vars, secrets);
       if (value !== undefined) edge[name] = value;
       else if (EDGE_REQUIRED_KEYS.includes(name)) missingEdge.push(name);
     }

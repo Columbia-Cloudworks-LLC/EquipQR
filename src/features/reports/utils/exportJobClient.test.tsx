@@ -103,6 +103,17 @@ describe('waitForExportJob', () => {
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it('returns the expiry reason immediately without retrying or starting a download', async () => {
+    const failed = {
+      success: true, status: 'failed', jobId: 'expired', errorMessage: 'Export expired. Run it again.',
+    };
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: failed, error: null } as never);
+
+    await expect(waitForExportJob('expired')).resolves.toEqual(failed);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(supabase.functions.invoke).not.toHaveBeenCalled();
+  });
+
   it('returns when status reaches a terminal state', async () => {
     vi.mocked(supabase.rpc).mockResolvedValue({
       data: {

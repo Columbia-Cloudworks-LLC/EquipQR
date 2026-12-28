@@ -221,6 +221,7 @@ The following pages state policies and facts that operators look up:
 - [SECURITY DEFINER RPC authorization audit (issue #762)](./operations/reference/security-definer-rpc-audit.md)
 - [SECURITY DEFINER RPC grant inventory](./operations/reference/security-definer-rpc-inventory.md)
 - [SECURITY DEFINER RPC grant policy](./operations/reference/security-definer-rpc-policy.md)
+- [Supabase key inventory](./operations/reference/supabase-key-inventory.md)
 
 ## Records
 

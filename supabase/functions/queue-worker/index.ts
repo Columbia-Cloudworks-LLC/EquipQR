@@ -10,7 +10,7 @@
  *
  * Behavior contract (per queue):
  *   1. Read up to 10 messages with a 60-second visibility timeout.
- *   2. Invoke the target function with `msg.message`.
+ *   2. Archive expired work before invoking the target function.
  *   3. On success (or permanent failure ACK), delete the message.
  *   4. On transient failure, leave the message for vt retry.
  *   5. Loop until empty or MAX_BATCHES_PER_INVOCATION.
@@ -26,6 +26,7 @@ import {
 } from "../_shared/supabase-clients.ts";
 import { serveServiceRolePostWorker } from "../_shared/service-role-post-preamble.ts";
 import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
+import { reportJobSuccess } from "../_shared/better-stack-heartbeat.ts";
 import { EXPORTS_QUEUE_NAME } from "../_shared/export-job.ts";
 
 const FUNCTION_NAME = "queue-worker";
@@ -35,6 +36,11 @@ const VISIBILITY_TIMEOUT_SECONDS = 60;
 const BATCH_SIZE = 10;
 const MAX_BATCHES_PER_INVOCATION = 50;
 const MAX_NOTIFICATION_DELIVERY_ATTEMPTS = 5;
+// Keep in sync with the transactional age check in archive_expired_queue_message.
+const MAX_AGE_MS: Record<string, number> = {
+  [NOTIFICATIONS_QUEUE]: 60 * 60 * 1000,
+  [EXPORTS_QUEUE_NAME]: 24 * 60 * 60 * 1000,
+};
 
 const QUEUE_TARGETS: Record<string, string> = {
   [NOTIFICATIONS_QUEUE]: "send-push-notification",
@@ -65,11 +71,27 @@ export interface QueueMessage {
   headers: Record<string, unknown> | null;
 }
 
+interface QueueResult {
+  processed: number;
+  failed: number;
+  batches: number;
+  readFailed?: boolean;
+}
+
 export interface DrainResult {
   processed: number;
   failed: number;
   batches: number;
-  queues: Record<string, { processed: number; failed: number; batches: number }>;
+  queues: Record<string, QueueResult>;
+}
+
+// A read error can leave the failed-message count at zero. Only a complete
+// scan of both queues counts, including a successful scan of empty queues.
+export function drainSucceeded(result: DrainResult): boolean {
+  return result.failed === 0 && [EXPORTS_QUEUE_NAME, NOTIFICATIONS_QUEUE].every((name) => {
+    const queue = result.queues[name];
+    return queue?.batches > 0 && !queue.readFailed && queue.failed === 0;
+  });
 }
 
 export interface InvokeResult {
@@ -90,17 +112,21 @@ export interface DrainClient {
   deleteMessage: (queueName: string, msgId: number) => Promise<{
     error: { message: string } | null;
   }>;
+  expireMessage: (queueName: string, msgId: number, attempt: number) =>
+    Promise<"archived" | "processing" | "unchanged" | "failed">;
   archiveMessage: (queueName: string, msgId: number) => Promise<{
     error: { message: string } | null;
   }>;
 }
 
-function buildSupabaseDrainClient(
+export function buildSupabaseDrainClient(
   supabaseUrl: string,
   serviceRoleKey: string,
+  transport: typeof fetch = fetch,
 ): DrainClient {
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: transport },
   });
   const pgmqClient = adminClient.schema("pgmq_public");
 
@@ -136,6 +162,11 @@ function buildSupabaseDrainClient(
           permanentFailure: data.permanent !== false,
         };
       }
+      // Both receivers explicitly acknowledge delivery. Keep the message for
+      // retry if a proxy or handler returns an unexpected 2xx response.
+      if (data?.success !== true) {
+        return { error: { message: "Missing job acknowledgement" } };
+      }
       return { error: null };
     },
     deleteMessage: async (queueName, msgId) => {
@@ -144,8 +175,21 @@ function buildSupabaseDrainClient(
         message_id: msgId,
       });
       return {
-        error: result.error ? { message: result.error.message } : null,
+        error: result.error
+          ? { message: result.error.message }
+          : result.data === true ? null : { message: "Message was not deleted" },
       };
+    },
+    expireMessage: async (queueName, msgId, attempt) => {
+      const { data, error } = await adminClient.rpc("archive_expired_queue_message", {
+        p_queue_name: queueName,
+        p_msg_id: msgId,
+        p_read_ct: attempt,
+      });
+      if (error || (data !== "archived" && data !== "processing" && data !== "unchanged")) {
+        return "failed";
+      }
+      return data;
     },
     archiveMessage: async (queueName, msgId) => {
       const result = await pgmqClient.rpc("archive", {
@@ -168,16 +212,18 @@ export async function runDrainLoopForQueue(
   client: DrainClient,
   queueName: string,
   options: {
+    now?: () => number;
     maxBatches?: number;
     batchSize?: number;
     vtSeconds?: number;
     log?: (step: string, details?: Record<string, unknown>) => void;
   } = {},
-): Promise<{ processed: number; failed: number; batches: number }> {
+): Promise<QueueResult> {
   const maxBatches = options.maxBatches ?? MAX_BATCHES_PER_INVOCATION;
   const batchSize = options.batchSize ?? BATCH_SIZE;
   const vtSeconds = options.vtSeconds ?? VISIBILITY_TIMEOUT_SECONDS;
   const log = options.log ?? logStep;
+  const now = options.now ?? Date.now;
 
   let processed = 0;
   let failed = 0;
@@ -192,17 +238,17 @@ export async function runDrainLoopForQueue(
       vtSeconds,
     );
 
-    if (readError) {
+    if (readError || !Array.isArray(messages)) {
       log("queue-read-error", {
         queue: queueName,
         batch: batches,
-        error: readError.message,
-        code: readError.code,
+        error: readError?.message ?? "Missing queue result",
+        code: readError?.code,
       });
-      break;
+      return { processed, failed, batches, readFailed: true };
     }
 
-    const batch = messages ?? [];
+    const batch = messages;
     if (batch.length === 0) {
       break;
     }
@@ -213,6 +259,26 @@ export async function runDrainLoopForQueue(
       const payload = msg.message ?? {};
 
       try {
+        // Never let stale work fall through to a send, even on its first read
+        // or when the archive transaction fails. Retry through visibility timeout.
+        const ageMs = now() - Date.parse(msg.enqueued_at);
+        if (!Number.isFinite(ageMs)) {
+          failed += 1;
+          log("message-invalid-age", { queue: queueName, msg_id: msg.msg_id });
+          continue;
+        }
+        if (ageMs > MAX_AGE_MS[queueName]) {
+          const outcome = await client.expireMessage(queueName, msg.msg_id, msg.read_ct);
+          failed += 1;
+          log(outcome === "archived" ? "message-expired" : "message-expiry-deferred", {
+            queue: queueName,
+            msg_id: msg.msg_id,
+            age_seconds: Math.floor(ageMs / 1000),
+            outcome,
+          });
+          continue;
+        }
+
         // Bound notification retries, including partial deliveries, so a bad
         // device cannot repeatedly alert healthy devices forever. Preserve the
         // original payload in pgmq's archive for operator investigation/replay.
@@ -297,6 +363,7 @@ export async function runDrainLoopForQueue(
 export async function runDrainLoop(
   client: DrainClient,
   options: {
+    now?: () => number;
     maxBatches?: number;
     batchSize?: number;
     vtSeconds?: number;
@@ -351,6 +418,8 @@ if (import.meta.main) {
       queues: result.queues,
       elapsed_ms: elapsedMs,
     });
+
+    if (drainSucceeded(result)) await reportJobSuccess(FUNCTION_NAME);
 
     return createJsonResponse({
       success: true,
