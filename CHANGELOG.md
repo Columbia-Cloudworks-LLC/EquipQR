@@ -52,6 +52,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Team Details** — The location map loads once when you open a team. If the map stalls, you can retry without reloading the page.
 - **Privacy requests** — Shop owners and admins can open the request queue and case details on preview.
 
 - **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.

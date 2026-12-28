@@ -17,7 +17,6 @@ import {
   teamLocationToPlaceData,
 } from '@/features/teams/utils/teamLocationUtils';
 import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
-import { useGoogleMapsKey } from '@/hooks/useGoogleMapsKey';
 import { useIsDarkTheme, useThemeVersion } from '@/hooks/useThemeVersion';
 import { useToast } from '@/hooks/use-toast';
 
@@ -34,10 +33,9 @@ export function TeamLocationEditorDialog({
 }: TeamLocationEditorDialogProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { isLoaded: isPlacesLoaded } = useGoogleMapsLoader();
+  const { isLoaded: isPlacesLoaded, googleMapsKey, mapId } = useGoogleMapsLoader({ enabled: open });
   const themeVersion = useThemeVersion();
   const isDark = useIsDarkTheme(themeVersion);
-  const { googleMapsKey, mapId } = useGoogleMapsKey();
   const [isSaving, setIsSaving] = useState(false);
 
   const initialPlace = useMemo(() => teamLocationToPlaceData(team), [team]);
@@ -111,7 +109,7 @@ export function TeamLocationEditorDialog({
           previewCenter={editor.previewCenter}
           recenterKey={editor.recenterKey}
           onCenterChange={editor.handleMapCenterChange}
-          googleMapsKey={googleMapsKey}
+          googleMapsKey={isPlacesLoaded ? googleMapsKey : undefined}
           mapId={mapId ?? undefined}
           isDark={isDark}
           isLiveCaptureOpen={editor.isLiveCaptureOpen}
