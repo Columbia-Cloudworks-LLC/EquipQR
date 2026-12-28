@@ -1,4 +1,4 @@
-import { WidgetLoadError } from './WidgetLoadError';
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -105,7 +105,7 @@ const PMComplianceWidget: React.FC = () => {
     (count, percentage) => `${count} checklists (${percentage}%)`,
   );
 
-  if (isError) return <WidgetLoadError label="preventive maintenance" retry={refetch} />;
+  if (isError) return <LoadError label="preventive maintenance" retry={refetch} />;
 
   return (
     <Card className="h-full">

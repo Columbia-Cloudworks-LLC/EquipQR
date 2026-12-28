@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -17,13 +18,6 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
 import { 
@@ -35,28 +29,28 @@ import { groupAlternatePartsByGroupId } from '@/features/inventory/utils/groupAl
 import { useDebounced } from '@/hooks/useDebounced';
 import { PartLookupPartMeta } from '@/features/inventory/components/PartLookupPartMeta';
 
-// Constant for "Any Model" option value
-const ANY_MODEL_VALUE = '__any__';
-
 const PartLookup: React.FC = () => {
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
   
   // Part number lookup state
   const [partNumber, setPartNumber] = useState('');
-  const debouncedPartNumber = useDebounced(partNumber, 300);
+  const debouncedPartNumber = useDebounced(partNumber.trim(), 300);
+  const changingPart = partNumber.trim() !== debouncedPartNumber;
   
   // Make/Model lookup state
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
-  const debouncedManufacturer = useDebounced(manufacturer, 300);
-  const debouncedModel = useDebounced(model, 300);
+  const debouncedManufacturer = useDebounced(manufacturer.trim(), 300);
+  const debouncedModel = useDebounced(model.trim(), 300);
   
+  const changingModel = manufacturer.trim() !== debouncedManufacturer || model.trim() !== debouncedModel;
+
   // Active tab
   const [activeTab, setActiveTab] = useState<'part-number' | 'make-model'>('part-number');
   
   // Get manufacturers/models for dropdown
-  const { data: manufacturersData = [] } = useEquipmentManufacturersAndModels(
+  const { data: manufacturersData = [], isLoading: makesLoading, isError: makesError, refetch: retryMakes } = useEquipmentManufacturersAndModels(
     currentOrganization?.id
   );
   
@@ -78,6 +72,7 @@ const PartLookup: React.FC = () => {
   const { 
     data: alternates = [], 
     isLoading: isLoadingAlternates,
+    isError: alternatesError,
     refetch: refetchAlternates
   } = useQuery({
     queryKey: ['part-alternates', currentOrganization?.id, debouncedPartNumber],
@@ -95,6 +90,7 @@ const PartLookup: React.FC = () => {
   const { 
     data: compatibleParts = [], 
     isLoading: isLoadingCompatible,
+    isError: compatibleError,
     refetch: refetchCompatible
   } = useQuery({
     queryKey: ['make-model-parts', currentOrganization?.id, debouncedManufacturer, debouncedModel],
@@ -103,7 +99,7 @@ const PartLookup: React.FC = () => {
       debouncedManufacturer,
       debouncedModel || undefined
     ),
-    enabled: !!currentOrganization?.id && debouncedManufacturer.length >= 2
+    enabled: !!currentOrganization?.id && debouncedManufacturer.length > 0
   });
   
   // Group alternates by group
@@ -177,7 +173,7 @@ const PartLookup: React.FC = () => {
                     variant="outline" 
                     size="icon"
                     onClick={() => refetchAlternates()}
-                    disabled={isLoadingAlternates}
+                    disabled={changingPart || isLoadingAlternates || debouncedPartNumber.length < 2}
                     aria-label="Refresh part number results"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLoadingAlternates ? 'animate-spin' : ''}`} />
@@ -217,7 +213,7 @@ const PartLookup: React.FC = () => {
             )}
 
             {/* Part Number Results */}
-            {isLoadingAlternates ? (
+            {changingPart || isLoadingAlternates ? (
               <Card>
                 <CardContent className="py-8">
                   <div className="flex items-center justify-center">
@@ -226,6 +222,8 @@ const PartLookup: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
+            ) : alternatesError ? (
+              <LoadError label="part number matches" retry={refetchAlternates} />
             ) : debouncedPartNumber.length >= 2 && groupedAlternates.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center">
@@ -265,60 +263,47 @@ const PartLookup: React.FC = () => {
               <CardContent>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1">
-                    <Select value={manufacturer} onValueChange={handleManufacturerChange}>
-                      <SelectTrigger aria-label="Select equipment manufacturer">
-                        <SelectValue placeholder="Select manufacturer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {manufacturers.map((mfr) => (
-                          <SelectItem key={mfr} value={mfr}>
-                            {mfr}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input
+                      list="part-makes" aria-label="Equipment manufacturer"
+                      placeholder="Type or choose a manufacturer"
+                      value={manufacturer} onChange={event => handleManufacturerChange(event.target.value)}
+                    />
+                    <datalist id="part-makes">
+                      {manufacturers.map(make => <option key={make} value={make} />)}
+                    </datalist>
                   </div>
                   <div className="flex-1">
-                    <Select 
-                      value={model || ANY_MODEL_VALUE} 
-                      onValueChange={(v) => setModel(v === ANY_MODEL_VALUE ? '' : v)}
-                      disabled={!manufacturer}
-                    >
-                      <SelectTrigger aria-label="Select equipment model">
-                        <SelectValue placeholder={manufacturer ? "Select model (optional)..." : "Select manufacturer first..."} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ANY_MODEL_VALUE}>
-                          <span className="italic">Any Model</span>
-                        </SelectItem>
-                        {modelsForManufacturer.map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input
+                      list="part-models" aria-label="Equipment model"
+                      placeholder="Any model" disabled={!manufacturer.trim()}
+                      value={model} onChange={event => setModel(event.target.value)}
+                    />
+                    <datalist id="part-models">
+                      {modelsForManufacturer.map(value => <option key={value} value={value} />)}
+                    </datalist>
                   </div>
                   <Button 
                     variant="outline" 
                     size="icon"
                     onClick={() => refetchCompatible()}
-                    disabled={isLoadingCompatible}
+                    disabled={changingModel || isLoadingCompatible || !debouncedManufacturer}
                     aria-label="Refresh make and model results"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLoadingCompatible ? 'animate-spin' : ''}`} />
                   </Button>
                 </div>
-                {manufacturers.length === 0 && (
+                {makesError && <LoadError label="manufacturers" retry={retryMakes} />}
+                {makesLoading && <p role="status">Loading manufacturers…</p>}
+                {!makesError && !makesLoading && manufacturers.length === 0 && (
                   <p className="text-sm text-muted-foreground mt-2">
-                    No equipment found. Add equipment to your organization to use make/model lookup.
+                    Type a manufacturer to search even if your shop has no machines yet.
                   </p>
                 )}
               </CardContent>
             </Card>
             
             {/* Make/Model Results */}
-            {isLoadingCompatible ? (
+            {changingModel || isLoadingCompatible ? (
               <Card>
                 <CardContent className="py-8">
                   <div className="flex items-center justify-center">
@@ -327,7 +312,9 @@ const PartLookup: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
-            ) : debouncedManufacturer.length >= 2 && compatibleParts.length === 0 ? (
+            ) : compatibleError ? (
+              <LoadError label="compatible parts" retry={refetchCompatible} />
+            ) : debouncedManufacturer.length > 0 && compatibleParts.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center">
                   <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />

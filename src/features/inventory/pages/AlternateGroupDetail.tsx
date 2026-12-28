@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -44,7 +45,7 @@ const AlternateGroupDetail: React.FC = () => {
   const isMobile = useIsMobile();
   const { currentOrganization, canEdit } = useInventoryPartsManagerAccess();
 
-  const { data: group, isLoading } = useAlternateGroup(
+  const { data: group, isLoading, isError, refetch } = useAlternateGroup(
     currentOrganization?.id,
     groupId,
   );
@@ -62,6 +63,15 @@ const AlternateGroupDetail: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader title="Alternate Group" description="Please select an organization." />
+      </Page>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Alternate Group" className="mb-4" />
+        <LoadError label="this alternate group" retry={refetch} />
       </Page>
     );
   }

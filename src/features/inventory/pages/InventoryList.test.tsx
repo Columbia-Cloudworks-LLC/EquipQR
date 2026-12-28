@@ -310,7 +310,7 @@ describe('InventoryList — desktop table', () => {
     await openMenuItem(addButton, /add single item/i);
     expect(screen.getByTestId('inventory-item-form')).toBeInTheDocument();
 
-    await openMenuItem(addButton, /bulk add \/ edit/i);
+    await openMenuItem(addButton, /bulk edit existing items/i);
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard/inventory/bulk');
   });
 

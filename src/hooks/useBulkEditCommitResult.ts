@@ -7,6 +7,7 @@ import type { BulkEditRowStateResult } from '@/hooks/useBulkEditRowState';
 export type BulkEditCommitMutation = {
   isPending: boolean;
   mutateAsync: () => Promise<unknown>;
+  data?: { failed: { id: string; error: string }[] };
 };
 
 export type BulkEditCommitRowState<
@@ -31,6 +32,7 @@ export type BulkEditCommitHookResult<
   TDelta extends Record<string, unknown>,
 > = BulkEditCommitRowState<TRow, TDelta> & {
   isPending: boolean;
+  failures?: { id: string; error: string }[];
   commit: () => Promise<void>;
 };
 
@@ -52,10 +54,12 @@ export const useBulkEditCommitResult = <
 ): BulkEditCommitHookResult<TRow, TDelta> => {
   const commit = useCallback(async () => {
     if (rowState.dirtyRows.size === 0) return;
-    await commitMutation.mutateAsync();
+    // The mutation's onError reports the failure. Keep the draft for retry.
+    await commitMutation.mutateAsync().catch(() => undefined);
   }, [commitMutation, rowState.dirtyRows.size]);
 
   return {
+    failures: commitMutation.data?.failed.filter(row => rowState.dirtyRows.has(row.id)),
     dirtyRows: rowState.dirtyRows,
     selectedRowIds: rowState.selectedRowIds,
     dirtyCount: rowState.dirtyCount,

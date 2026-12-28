@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Layers, Package, Plus, Search } from 'lucide-react';
@@ -116,7 +117,7 @@ const InventoryList = () => {
     setMobilePage(1);
   }, [filters, quickFilters]);
 
-  const { data: items = [], isPending: isInventoryPending } = useInventoryItems(
+  const { data: items = [], isPending: isInventoryPending, isError, refetch } = useInventoryItems(
     currentOrganization?.id,
     filters,
   );
@@ -313,6 +314,15 @@ const InventoryList = () => {
     );
   }
 
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Inventory" className="mb-4" />
+        <LoadError label="inventory" retry={refetch} />
+      </Page>
+    );
+  }
+
   if (isInventoryPending && items.length === 0) {
     return (
       <Page maxWidth="7xl" padding="responsive">
@@ -392,7 +402,7 @@ const InventoryList = () => {
           lowStockOrgWide={lowStockOrgWide}
           activeFilterCount={activeFilterCount}
           canExport={canCreate}
-          items={items}
+          items={viewModels.map(row => row.item)}
           toolbarControls={!isMobile ? desktopToolbarControls : undefined}
           density={!isMobile ? tablePrefs.density : undefined}
           onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}

@@ -1,4 +1,4 @@
-import { WidgetLoadError } from './WidgetLoadError';
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { Forklift } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -76,7 +76,7 @@ const EquipmentByStatusWidget: React.FC = () => {
     (count, percentage) => `${count} equipment (${percentage}%)`,
   );
 
-  if (isError) return <WidgetLoadError label="equipment by status" retry={refetch} />;
+  if (isError) return <LoadError label="equipment by status" retry={refetch} />;
 
   return (
     <Card className="h-full">

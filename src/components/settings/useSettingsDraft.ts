@@ -16,7 +16,7 @@ function confirmLink(event: MouseEvent) {
   }
 }
 
-export function useSettingsDraft(dirty: boolean) {
+export function useUnsavedChanges(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
     const id = Symbol();
@@ -34,6 +34,8 @@ export function useSettingsDraft(dirty: boolean) {
     };
   }, [dirty]);
 }
+
+export const useSettingsDraft = useUnsavedChanges;
 
 export function confirmSettingsNavigation() {
   return drafts.size === 0 || window.confirm('Discard unsaved changes and continue?');

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Package, History, Link2, Plus, QrCode } from 'lucide-react';
@@ -74,7 +75,7 @@ const InventoryItemDetail = () => {
     }
   }, [searchParams, canEdit]);
 
-  const { data: item, isLoading: itemLoading } = useInventoryItem(
+  const { data: item, isLoading: itemLoading, isError, refetch } = useInventoryItem(
     currentOrganization?.id,
     itemId
   );
@@ -252,6 +253,15 @@ const InventoryItemDetail = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader title="Inventory Item" description="Please select an organization." />
+      </Page>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Inventory Item" className="mb-4" />
+        <LoadError label="this inventory item" retry={refetch} />
       </Page>
     );
   }
