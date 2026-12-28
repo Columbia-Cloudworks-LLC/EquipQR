@@ -1,6 +1,7 @@
 import { BulkSaveErrors } from '@/components/bulk-edit/BulkSaveErrors';
 import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import React from 'react';
+import { toast } from 'sonner';
 import { LoadError } from '@/components/common/LoadError';
 import EquipmentPaginationFooter from '@/features/equipment/components/EquipmentPaginationFooter';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
@@ -22,19 +23,21 @@ import EquipmentLoadingState from '@/features/equipment/components/EquipmentLoad
 import { BulkEquipmentGrid } from '../components/BulkEquipmentGrid';
 
 const BulkEquipment: React.FC = () => {
+  const { organizationId } = useOrganization();
+  const { selectedTeamId } = useSelectedTeam();
+  return <EquipmentEditor key={JSON.stringify([organizationId, selectedTeamId])} team={selectedTeamId ?? 'all'} />;
+};
+
+function EquipmentEditor({ team }: { team: string }) {
   const { currentOrganization } = useOrganization();
   const { canCreateEquipment, canCreateEquipmentForAnyTeam } = usePermissions();
   const isOnline = useBrowserOnline();
   const isMobile = useIsMobile();
 
-  const { selectedTeamId } = useSelectedTeam();
   const {
-    filteredAndSortedEquipment, isLoading, listError, retryList, currentPage,
-    pageSize, pageSizeOptions, totalFilteredCount, setCurrentPage, setPageSize, updateFilter,
-  } = useEquipmentFiltering(currentOrganization?.id, 'table');
-  React.useEffect(() => {
-    updateFilter('team', selectedTeamId ?? 'all');
-  }, [selectedTeamId, updateFilter]);
+    sortConfig, updateSort, filteredAndSortedEquipment, isLoading, listError, retryList, currentPage,
+    pageSize, pageSizeOptions, totalFilteredCount, setCurrentPage, setPageSize, isPlaceholderData,
+  } = useEquipmentFiltering(currentOrganization?.id, 'table', team);
 
   const {
     dirtyRows,
@@ -120,7 +123,7 @@ const BulkEquipment: React.FC = () => {
     );
   }
 
-  if (isLoading) {
+  if (isLoading || isPlaceholderData) {
     return (
       <Page maxWidth="full" padding="responsive">
         <EquipmentLoadingState />
@@ -140,6 +143,15 @@ const BulkEquipment: React.FC = () => {
 
         <BulkSaveErrors failures={failures} rows={filteredAndSortedEquipment} />
         <BulkEquipmentGrid
+          sort={sortConfig}
+          onSort={(field, direction) => {
+            if (dirtyCount || isPending) {
+              toast.info('Save or discard your edits before sorting.');
+              return;
+            }
+            clearSelection();
+            updateSort(field, direction);
+          }}
           rows={filteredAndSortedEquipment}
           dirtyRows={dirtyRows}
           selectedRowIds={selectedRowIds}
@@ -175,6 +187,6 @@ const BulkEquipment: React.FC = () => {
       </div>
     </Page>
   );
-};
+}
 
 export default BulkEquipment;

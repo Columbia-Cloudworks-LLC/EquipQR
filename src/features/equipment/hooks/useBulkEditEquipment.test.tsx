@@ -215,6 +215,31 @@ describe('useBulkEditEquipment', () => {
       expect(mockBatchUpdate).not.toHaveBeenCalled();
     });
 
+    it('uses the original row version after a refresh during editing', async () => {
+      mockBatchUpdate.mockResolvedValueOnce({
+        success: true, error: null, data: { succeeded: [], failed: [{ id: 'eq-1', error: 'Changed' }] },
+      });
+      const { result, rerender } = renderHook((rows: EquipmentListRow[]) => useBulkEditEquipment(rows), {
+        wrapper: createWrapper(), initialProps: defaultTwoEquipmentRows(),
+      });
+      setManufacturer(result, 'Komatsu');
+      rerender([mockRow('eq-1', { updated_at: '2026-12-27T00:00:00Z' })]);
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate.mock.calls[0][1][0].version).toBe('2024-01-01T00:00:00Z');
+      expect(result.current.dirtyCount).toBe(1);
+    });
+
+    it('does not send a draft after the edited row leaves the grid', async () => {
+      const { result, rerender } = renderHook((rows: EquipmentListRow[]) => useBulkEditEquipment(rows), {
+        wrapper: createWrapper(), initialProps: defaultTwoEquipmentRows(),
+      });
+      setManufacturer(result, 'Komatsu');
+      rerender([mockRow('eq-2')]);
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate).not.toHaveBeenCalled();
+      await waitFor(() => expect(result.current.failures?.[0]?.id).toBe('eq-1'));
+    });
+
     it('on full success, clears dirty state and fires sonner.success', async () => {
       mockBatchUpdate.mockResolvedValueOnce({
         success: true,
@@ -234,8 +259,8 @@ describe('useBulkEditEquipment', () => {
       });
 
       expect(mockBatchUpdate).toHaveBeenCalledWith('test-org', [
-        { id: 'eq-1', data: { location: 'Site B' } },
-        { id: 'eq-2', data: { manufacturer: 'Komatsu' } },
+        { id: 'eq-1', version: '2024-01-01T00:00:00Z', data: { location: 'Site B' } },
+        { id: 'eq-2', version: '2024-01-01T00:00:00Z', data: { manufacturer: 'Komatsu' } },
       ]);
 
       await waitFor(() => {
@@ -366,7 +391,7 @@ describe('useBulkEditEquipment', () => {
 
       // Only the valid row reaches the service.
       expect(mockBatchUpdate).toHaveBeenCalledWith('test-org', [
-        { id: 'eq-1', data: { location: 'Site B' } },
+        { id: 'eq-1', version: '2024-01-01T00:00:00Z', data: { location: 'Site B' } },
       ]);
 
       await waitFor(() => {

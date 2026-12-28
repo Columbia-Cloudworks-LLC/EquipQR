@@ -589,7 +589,9 @@ export class EquipmentService {
       query = applyWarrantyExpiringFilter(query, filters);
 
       const { sortField, sortDirection } = getEquipmentListSort(pagination);
-      query = query.order(sortField, { ascending: sortDirection !== 'desc' });
+      query = query.order(sortField === 'team_name' ? 'team(name)' : sortField, {
+        ascending: sortDirection !== 'desc', nullsFirst: false,
+      }).order('id');
 
       const { from, to } = getEquipmentListRange(page, pageSize);
       query = query.range(from, to);
@@ -908,8 +910,8 @@ export class EquipmentService {
    * separate `succeeded` and `failed` lists so the caller can surface partial-
    * success UX (e.g., a sonner warning toast with row counts).
    *
-   * Single-row update path is identical to `update()` — same RLS policy, same
-   * audit-log behavior, no new triggers. Used by the bulk-edit grid (#627).
+   * Each write matches the row version captured at the first edit. An update
+   * by another user must be reviewed before this user submits a new draft.
    *
    * Concurrency is capped at `BATCH_UPDATE_CONCURRENCY` to avoid network
    * saturation and per-tenant rate limiting on large bulk saves; chunks run
@@ -918,7 +920,7 @@ export class EquipmentService {
    */
   static async batchUpdate(
     organizationId: string,
-    updates: Array<{ id: string; data: EquipmentUpdateData }>
+    updates: Array<{ id: string; data: EquipmentUpdateData; version: string }>
   ): Promise<ApiResponse<{ succeeded: string[]; failed: Array<{ id: string; error: string }> }>> {
     try {
       if (updates.length === 0) {
@@ -931,19 +933,20 @@ export class EquipmentService {
       for (let chunkStart = 0; chunkStart < updates.length; chunkStart += BATCH_UPDATE_CONCURRENCY) {
         const chunk = updates.slice(chunkStart, chunkStart + BATCH_UPDATE_CONCURRENCY);
         const results = await Promise.allSettled(
-          chunk.map(async ({ id, data }) => {
+          chunk.map(async ({ id, data, version }) => {
             const { data: rows, error } = await supabase
               .from('equipment')
               .update(data)
               .eq('id', id)
               .eq('organization_id', organizationId)
+              .eq('updated_at', version)
               .select('id');
 
             return batchUpdateRowResult(
               id,
               error,
               rows,
-              'Equipment not found or access denied',
+              'Machine changed or is no longer available. Discard this edit and review the latest record.',
             );
           })
         );

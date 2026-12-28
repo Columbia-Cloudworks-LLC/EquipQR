@@ -28,7 +28,7 @@ import { useSelectedTeamImageUrl } from '@/hooks/useSelectedTeamImageUrl';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
+import { UNASSIGNED_TEAM_ID, type SelectedTeamId } from '@/contexts/selected-team-context';
 import { getPageLabel } from './topBarRouteLabels';
 
 /**
@@ -57,12 +57,19 @@ const ContextBreadcrumb: React.FC = () => {
     selectedTeam?.team_name ??
     (selectedTeamId === UNASSIGNED_TEAM_ID ? 'Unassigned' : 'All teams');
 
+  function selectTeam(team: SelectedTeamId) {
+    if (location.pathname.replace(/\/$/, '') === '/dashboard/equipment/bulk' &&
+        team !== selectedTeamId && !confirmSettingsNavigation()) return;
+    setSelectedTeamId(team);
+  }
+
   if (isMobile) {
     return (
       <>
         <MobileWorkspaceSwitcher
           showTeamSegment={showTeamSegment}
           teamLabel={teamLabel}
+          onSelectTeam={selectTeam}
           onRequestCreateTeam={() => setShowCreateTeamDialog(true)}
         />
         {showCreateTeamDialog && currentOrganization?.id && (
@@ -128,7 +135,7 @@ const ContextBreadcrumb: React.FC = () => {
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onClick={() => setSelectedTeamId(null)}
+                      onClick={() => selectTeam(null)}
                       className="text-sm cursor-pointer flex items-center justify-between"
                     >
                       <span>All teams</span>
@@ -137,7 +144,7 @@ const ContextBreadcrumb: React.FC = () => {
                       )}
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => setSelectedTeamId(UNASSIGNED_TEAM_ID)}
+                      onClick={() => selectTeam(UNASSIGNED_TEAM_ID)}
                       className="text-sm cursor-pointer flex items-center justify-between"
                     >
                       <span>Unassigned</span>
@@ -149,7 +156,7 @@ const ContextBreadcrumb: React.FC = () => {
                     {teamMemberships.map((m) => (
                       <DropdownMenuItem
                         key={m.team_id}
-                        onClick={() => setSelectedTeamId(m.team_id)}
+                        onClick={() => selectTeam(m.team_id)}
                         className="text-sm cursor-pointer flex items-center justify-between"
                       >
                         <span className="truncate">{m.team_name}</span>

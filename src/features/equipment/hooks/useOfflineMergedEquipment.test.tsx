@@ -164,6 +164,20 @@ describe('useOfflineMergedEquipment', () => {
     expect(result.current).toHaveLength(1);
   });
 
+  it('only pins pending creates on page one of a matching shop, team and search', () => {
+    mockQueuedItems.mockReturnValue([makeQuickCreateItem()]);
+    const { result, rerender } = renderHook(
+      ({ org, team, search, page }) => useOfflineMergedEquipment([], org, { team, search }, page),
+      { wrapper: createWrapper(), initialProps: { org: 'org-1', team: 'team-1', search: 'load', page: 1 } },
+    );
+    expect(result.current).toHaveLength(1);
+    const scope = { org: 'org-1', team: 'team-1', search: 'load', page: 1 };
+    for (const change of [{ org: 'org-2' }, { team: 'team-2' }, { search: 'crane' }, { page: 2 }]) {
+      rerender({ ...scope, ...change });
+      expect(result.current).toHaveLength(0);
+    }
+  });
+
   it('merges quick-create items with correct defaults', () => {
     const quickItem = makeQuickCreateItem();
     mockQueuedItems.mockReturnValue([quickItem]);

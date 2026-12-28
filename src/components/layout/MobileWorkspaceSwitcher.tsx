@@ -35,6 +35,7 @@ const formatRole = (role: string) =>
 interface MobileWorkspaceSwitcherProps {
   showTeamSegment: boolean;
   teamLabel: string;
+  onSelectTeam: (team: SelectedTeamId) => void;
   onRequestCreateTeam: () => void;
 }
 
@@ -47,6 +48,7 @@ interface MobileWorkspaceSwitcherProps {
 const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   showTeamSegment,
   teamLabel,
+  onSelectTeam,
   onRequestCreateTeam,
 }) => {
   const navigate = useNavigate();
@@ -54,7 +56,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } =
     useOrganization();
   const { teamMemberships } = useTeam();
-  const { selectedTeamId, setSelectedTeamId } = useSelectedTeam();
+  const { selectedTeamId } = useSelectedTeam();
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { canCreateTeam } = usePermissions();
   const canCreateTeams = canCreateTeam();
@@ -82,7 +84,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   };
 
   const handleTeamSelect = (teamId: SelectedTeamId) => {
-    setSelectedTeamId(teamId);
+    onSelectTeam(teamId);
     setOpen(false);
   };
 
