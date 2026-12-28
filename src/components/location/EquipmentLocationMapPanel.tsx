@@ -1,17 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  AdvancedMarker,
-  APILoadingStatus,
-  APIProvider,
-  APIProviderContext,
-  Map,
-} from '@vis.gl/react-google-maps';
+import { LocationMiniMap } from '@/components/location/LocationMiniMap';
 import { Check, Edit2, MapPin, Navigation, X } from 'lucide-react';
 import ClickableAddress from '@/components/ui/ClickableAddress';
 import GooglePlacesAutocomplete, { type PlaceLocationData } from '@/components/ui/GooglePlacesAutocomplete';
 import { Button } from '@/components/ui/button';
-import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { CardContent, CardHeader } from '@/components/ui/card';
 import { MapsUnavailableRetryPanel } from '@/components/location/MapsUnavailableRetryPanel';
 import { LocationSourceSelector } from '@/components/location/LocationSourceSelector';
@@ -71,116 +64,6 @@ function buildAddressString(parts: {
   return [parts.street, parts.city, parts.state, parts.country]
     .filter(Boolean)
     .join(', ');
-}
-
-const MINI_MAP_LIBRARIES = ['places', 'marker'];
-const REQUIRED_LIBRARIES = ['core', 'maps', ...MINI_MAP_LIBRARIES];
-
-function MiniMapReadiness({ children }: { children: React.ReactNode }) {
-  const provider = React.useContext(APIProviderContext);
-
-  // After a blocked script, vis.gl 1.8.3 can keep its global FAILED status
-  // even when a fresh provider imports every library. Restore readiness only
-  // for this map, and only after all imports on this mount have succeeded.
-  if (
-    provider?.status === APILoadingStatus.FAILED &&
-    REQUIRED_LIBRARIES.every(name => provider.loadedLibraries[name])
-  ) {
-    return (
-      <APIProviderContext.Provider value={{ ...provider, status: APILoadingStatus.LOADED }}>
-        {children}
-      </APIProviderContext.Provider>
-    );
-  }
-
-  return children;
-}
-
-function MiniMapProvider({
-  apiKey,
-  mapHeight,
-  children,
-}: {
-  apiKey: string;
-  mapHeight: string;
-  children: React.ReactNode;
-}) {
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const handleFailure = useCallback(() => setFailed(true), []);
-
-  // Google can reject the referrer after the provider reports a successful load.
-  useEffect(() => {
-    const previous = window.gm_authFailure;
-    const onAuthFailure = () => {
-      handleFailure();
-      previous?.();
-    };
-    window.gm_authFailure = onAuthFailure;
-    return () => {
-      if (window.gm_authFailure !== onAuthFailure) return;
-      if (previous) window.gm_authFailure = previous;
-      else delete window.gm_authFailure;
-    };
-  }, [handleFailure]);
-
-  const retry = () => {
-    setFailed(false);
-    setAttempt(value => value + 1);
-  };
-  const fallback = <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retry} />;
-
-  // Keep the boundary mounted during teardown. A partially initialized marker
-  // can throw both when setting its position and when detaching from the map.
-  return (
-    <ErrorBoundary key={attempt} fallback={fallback}>
-      {failed ? fallback : (
-        <APIProvider apiKey={apiKey} libraries={MINI_MAP_LIBRARIES} onError={handleFailure}>
-          <MiniMapReadiness>{children}</MiniMapReadiness>
-        </APIProvider>
-      )}
-    </ErrorBoundary>
-  );
-}
-
-function MiniMapMarker({ position }: { position: { lat: number; lng: number } }) {
-  return (
-    <AdvancedMarker position={position}>
-      <div className="flex h-3 w-3 items-center justify-center rounded-full border-2 border-white bg-primary shadow-md" />
-    </AdvancedMarker>
-  );
-}
-
-function MiniMapCanvas({
-  center,
-  mapId,
-  isDark,
-  mapHeight,
-}: {
-  center: { lat: number; lng: number };
-  mapId: string | null;
-  isDark: boolean;
-  mapHeight: string;
-}) {
-  return (
-    <div className="rounded-lg overflow-hidden border" style={{ height: mapHeight }}>
-      <Map
-        mapId={mapId ?? undefined}
-        defaultCenter={center}
-        defaultZoom={14}
-        gestureHandling="cooperative"
-        disableDefaultUI
-        zoomControl={false}
-        streetViewControl={false}
-        mapTypeControl={false}
-        fullscreenControl={false}
-        colorScheme={isDark ? 'DARK' : 'LIGHT'}
-        style={{ width: '100%', height: '100%' }}
-      >
-        {mapId ? <MiniMapMarker position={center} /> : null}
-      </Map>
-    </div>
-  );
 }
 
 export function EquipmentLocationMapPanel({
@@ -411,9 +294,13 @@ export function EquipmentLocationMapPanel({
     }
 
     return (
-      <MiniMapProvider apiKey={googleMapsKey} mapHeight={mapHeight}>
-        <MiniMapCanvas center={center} mapId={mapId} isDark={isDark} mapHeight={mapHeight} />
-      </MiniMapProvider>
+      <LocationMiniMap
+        apiKey={googleMapsKey}
+        center={center}
+        mapId={mapId}
+        isDark={isDark}
+        mapHeight={mapHeight}
+      />
     );
   };
 

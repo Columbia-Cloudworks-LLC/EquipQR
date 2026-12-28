@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import TeamMetadataEditor from '@/features/teams/components/TeamMetadataEditor';
 import type { TeamWithMembers } from '@/features/teams/types/team';
 
@@ -43,7 +44,7 @@ vi.mock('@/features/teams/hooks/useCustomerAccount', () => ({
 }));
 
 vi.mock('@/hooks/useGoogleMapsLoader', () => ({
-  useGoogleMapsLoader: () => ({ isLoaded: true }),
+  useGoogleMapsLoader: vi.fn(() => ({ isLoaded: true })),
 }));
 
 vi.mock('@/hooks/use-toast', () => ({
@@ -91,7 +92,7 @@ const mockTeam: TeamWithMembers = {
   member_count: 1,
 };
 
-function renderEditor() {
+function renderEditor(open = true) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -99,7 +100,7 @@ function renderEditor() {
 
   render(
     <QueryClientProvider client={queryClient}>
-      <TeamMetadataEditor open onClose={mockOnClose} team={mockTeam} />
+      <TeamMetadataEditor open={open} onClose={mockOnClose} team={mockTeam} />
     </QueryClientProvider>
   );
 
@@ -115,9 +116,15 @@ describe('TeamMetadataEditor', () => {
     mockUpsertPolicy.mockRejectedValue(new Error('Policy save failed'));
   });
 
+  it('keeps the Places loader idle when the metadata editor is closed', () => {
+    renderEditor(false);
+    expect(useGoogleMapsLoader).toHaveBeenLastCalledWith({ enabled: false });
+  });
+
   it('invalidates team queries and reports partial failure when PM schedule save fails', async () => {
     const user = userEvent.setup();
     const { invalidateSpy } = renderEditor();
+    expect(useGoogleMapsLoader).toHaveBeenLastCalledWith({ enabled: true });
 
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 

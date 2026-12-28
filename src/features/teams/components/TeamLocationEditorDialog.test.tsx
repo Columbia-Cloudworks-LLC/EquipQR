@@ -1,15 +1,13 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
+import { useGoogleMapsLoader } from '@/hooks/useGoogleMapsLoader';
 import { TeamLocationEditorDialog } from '@/features/teams/components/TeamLocationEditorDialog';
 import type { TeamWithMembers } from '@/features/teams/services/teamService';
 
 vi.mock('@/hooks/useGoogleMapsLoader', () => ({
-  useGoogleMapsLoader: vi.fn(() => ({ isLoaded: true })),
-}));
-
-vi.mock('@/hooks/useGoogleMapsKey', () => ({
-  useGoogleMapsKey: vi.fn(() => ({
+  useGoogleMapsLoader: vi.fn(() => ({
+    isLoaded: true,
     googleMapsKey: 'test-key',
     mapId: 'test-map-id',
     isLoading: false,
@@ -97,6 +95,15 @@ const baseTeam: TeamWithMembers = {
 describe('TeamLocationEditorDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('only starts Places when the location dialog opens', () => {
+    const { rerender } = render(
+      <TeamLocationEditorDialog open={false} onOpenChange={vi.fn()} team={baseTeam} />,
+    );
+    expect(useGoogleMapsLoader).toHaveBeenLastCalledWith({ enabled: false });
+    rerender(<TeamLocationEditorDialog open onOpenChange={vi.fn()} team={baseTeam} />);
+    expect(useGoogleMapsLoader).toHaveBeenLastCalledWith({ enabled: true });
   });
 
   it('saves a searched team address without opening the full metadata editor', async () => {
