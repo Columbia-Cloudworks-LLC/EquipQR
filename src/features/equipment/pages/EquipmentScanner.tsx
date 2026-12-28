@@ -1,10 +1,11 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QrScanner from 'qr-scanner';
 import { AlertCircle, Camera, RotateCcw, Upload, Zap, ZapOff } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -35,6 +36,7 @@ function getPreferredListedCameraId(cameras: QrScanner.Camera[]): string {
 }
 
 const EquipmentScanner: React.FC = () => {
+  useDocumentTitle('Scan QR');
   const navigate = useNavigate();
   const { prepareFeedback, markPendingFeedback } = useScanFeedback();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -252,7 +254,7 @@ const EquipmentScanner: React.FC = () => {
     <div className="mx-auto w-full max-w-lg space-y-4 p-4 pb-24 md:pb-6">
       <Card>
         <CardHeader className="space-y-1">
-          <CardTitle className="text-xl">Scan QR</CardTitle>
+          <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight">Scan QR</h1>
           <p className="text-sm text-muted-foreground">
             Point the camera at an EquipQR sticker, or upload a photo of the code.
           </p>

@@ -1,3 +1,5 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,7 +25,9 @@ import CreateTeamDialog from '@/features/teams/components/CreateTeamDialog';
 const Teams = () => {
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
-  const { teams = [], isLoading } = useTeams();
+  const { teams = [], isLoading, isError, refetch } = useTeams();
+  useDocumentTitle('Teams');
+  const { formatDate } = useFormatTimestamp();
   const { canCreateTeam } = usePermissions();
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'name-asc' | 'name-desc' | 'members' | 'newest'>('name-asc');
@@ -35,6 +39,7 @@ const Teams = () => {
   const canCreateTeams = canCreateTeam();
 
   const handleTeamCardKeyDown = (event: React.KeyboardEvent<HTMLElement>, teamId: string) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       navigate(`/dashboard/teams/${teamId}`);
@@ -96,14 +101,14 @@ const Teams = () => {
       <div data-testid="teams-loading" className="container mx-auto py-6 space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold">Teams</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Teams</h1>
             <p className="text-muted-foreground mt-1">
-              Manage your organization's teams and members
+              {canCreateTeams ? 'Organize machines and members by department or customer.' : 'Open a team to find its members, machines and work orders.'}
             </p>
           </div>
         </div>
         
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Card key={i} className="animate-pulse">
               <CardHeader>
@@ -124,11 +129,11 @@ const Teams = () => {
   }
 
   return (
-    <div className="container mx-auto min-w-0 py-6 space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5 p-3 sm:p-4 lg:p-6 xl:p-8">
       <div>
-        <h1 className="text-3xl font-bold">Teams</h1>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Teams</h1>
         <p className="text-muted-foreground mt-1">
-          Manage your organization's teams and members
+          {canCreateTeams ? 'Organize machines and members by department or customer.' : 'Open a team to find its members, machines and work orders.'}
         </p>
       </div>
 
@@ -165,7 +170,12 @@ const Teams = () => {
       </div>
 
       {/* Teams Grid */}
-      {filteredTeams.length === 0 ? (
+      {isError && teams.length === 0 ? (
+        <div role="alert" className="space-y-3 rounded-lg border p-5">
+          <p>Teams couldn’t load. Check your connection and try again.</p>
+          <Button variant="outline" onClick={() => void refetch()}>Retry loading teams</Button>
+        </div>
+      ) : filteredTeams.length === 0 ? (
         <Card className="text-center py-12">
           <CardContent>
             <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -196,11 +206,11 @@ const Teams = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredTeams.map((team) => (
             <Card 
               key={team.id} 
-              className="hover:shadow-md transition-shadow cursor-pointer group"
+              className="min-w-0 hover:shadow-md transition-shadow cursor-pointer group"
               onClick={() => navigate(`/dashboard/teams/${team.id}`)}
               onKeyDown={(event) => handleTeamCardKeyDown(event, team.id)}
               role="button"
@@ -221,13 +231,14 @@ const Teams = () => {
                               <button
                                 type="button"
                                 className="inline-flex shrink-0 mt-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                aria-label={`QuickBooks synced ${new Date(team.quickbooks_synced_at).toLocaleDateString()}`}
+                                onClick={event => event.stopPropagation()}
+                                aria-label={`QuickBooks synced ${formatDate(team.quickbooks_synced_at)}`}
                               >
                                 <Link2 className="h-3.5 w-3.5 text-muted-foreground" />
                               </button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              QB synced {new Date(team.quickbooks_synced_at).toLocaleDateString()}
+                              QB synced {formatDate(team.quickbooks_synced_at)}
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
@@ -294,18 +305,18 @@ const Teams = () => {
                 {(() => {
                   const stats = listStats?.[team.id];
                   return (
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Users className="h-3.5 w-3.5" />
-                        {team.member_count}
+                        <span className="sr-only">Members</span>{team.member_count}
                       </span>
                       <span className="flex items-center gap-1">
                         <Forklift className="h-3.5 w-3.5" />
-                        {stats?.equipmentCount ?? '—'}
+                        <span className="sr-only">Machines</span>{stats?.equipmentCount ?? '—'}
                       </span>
                       <span className="flex items-center gap-1">
                         <ClipboardList className="h-3.5 w-3.5" />
-                        {stats?.activeWOs ?? '—'}
+                        <span className="sr-only">Active work orders</span>{stats?.activeWOs ?? '—'}
                       </span>
                       {(stats?.overdueWOs ?? 0) > 0 && (
                         <span className="flex items-center gap-1 text-warning font-medium">

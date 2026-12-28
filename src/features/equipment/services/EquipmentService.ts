@@ -90,12 +90,6 @@ function teamScopedIds(options: { userTeamIds?: string[]; isOrgAdmin?: boolean }
   return options.userTeamIds !== undefined && !options.isOrgAdmin ? options.userTeamIds : undefined;
 }
 
-/** Columns `EquipmentService.getExportDetails` adds to summary rows for export. */
-export type EquipmentExportDetails = Pick<
-  Tables<'equipment'>,
-  'id' | 'warranty_expiration' | 'installation_date' | 'created_at' | 'updated_at'
->;
-
 export interface EquipmentServiceFilters extends FilterParams {
   status?: Equipment['status'];
   location?: string;
@@ -493,41 +487,33 @@ export class EquipmentService {
     }
   }
 
-  /**
-   * Record-level columns the equipment export needs but `getSummaries` omits
-   * (it stays narrow for Slow 4G). Fetched only when the user exports, with the
-   * same organization and team-scoped RBAC filters as `getSummaries`.
-   */
+  /** Use the list predicates on every page, including the released archive. */
   static async getExportDetails(
     organizationId: string,
-    options: { userTeamIds?: string[]; isOrgAdmin?: boolean } = {}
-  ): Promise<ApiResponse<EquipmentExportDetails[]>> {
-    try {
-      const teamIds = teamScopedIds(options);
-      if (teamIds?.length === 0) {
-        return createServiceSuccessResponse([]);
+    filters: EquipmentListFilters,
+  ): Promise<ApiResponse<EquipmentListRow[]>> {
+    const rows: EquipmentListRow[] = [];
+    const ids = new Set<string>();
+    let page = 1;
+    let expected: number | undefined;
+    do {
+      const result = await EquipmentService.getFilteredList(organizationId, filters, {
+        page, pageSize: MAX_LIST_PAGE_SIZE, sortField: 'id', sortDirection: 'asc',
+      }, false);
+      if (!result.success || !result.data) {
+        return createServiceErrorResponse(new Error('Could not load equipment for export'), 'EquipmentService error');
       }
-
-      let query = supabase
-        .from('equipment')
-        .select('id, warranty_expiration, installation_date, created_at, updated_at')
-        .eq('organization_id', organizationId);
-
-      if (teamIds) {
-        query = query.in('team_id', teamIds);
+      const batch = result.data;
+      expected ??= batch.count;
+      for (const row of batch.data) ids.add(row.id);
+      rows.push(...batch.data);
+      if (batch.count !== expected || ids.size !== rows.length ||
+        (rows.length < expected && batch.data.length < MAX_LIST_PAGE_SIZE)) {
+        return createServiceErrorResponse(new Error('Equipment changed during export'), 'EquipmentService error');
       }
-
-      const { data, error } = await query;
-
-      if (error) {
-        logger.error('Error fetching equipment export details:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      return createServiceSuccessResponse(data ?? []);
-    } catch (error) {
-      return createServiceErrorResponse(error, 'EquipmentService error');
-    }
+      page++;
+    } while (rows.length < expected);
+    return createServiceSuccessResponse(rows);
   }
 
   /**
@@ -544,7 +530,8 @@ export class EquipmentService {
   static async getFilteredList(
     organizationId: string,
     filters: EquipmentListFilters = {},
-    pagination: EquipmentListPagination = {}
+    pagination: EquipmentListPagination = {},
+    resolveImages = true,
   ): Promise<ApiResponse<EquipmentListResult>> {
     try {
       const { page, pageSize } = normalizeEquipmentListPagination(pagination);
@@ -614,7 +601,9 @@ export class EquipmentService {
         return createServiceErrorResponse(error, 'EquipmentService error');
       }
 
-      const resolved = await flattenAndResolveEquipmentImages(data || []);
+      const resolved = resolveImages
+        ? await flattenAndResolveEquipmentImages(data || [])
+        : (data ?? []).map(row => ({ ...row, team_name: row.team?.name }));
       return createServiceSuccessResponse({ data: resolved, count: count ?? resolved.length });
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');

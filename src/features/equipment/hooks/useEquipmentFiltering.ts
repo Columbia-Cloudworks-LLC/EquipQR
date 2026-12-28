@@ -213,14 +213,14 @@ export const useEquipmentFiltering = (
 
   const applyQuickFilter = useCallback((type: string) => {
     if (activeQuickFilter === type) {
-      setFilters(initialFilters);
+      setFilters(prev => ({ ...initialFilters, team: prev.team }));
       setSortConfig(initialSort);
       setActiveQuickFilter(null);
       resetPagination();
       return;
     }
 
-    setFilters(initialFilters);
+    setFilters(prev => ({ ...initialFilters, team: prev.team }));
     setSortConfig(initialSort);
 
     switch (type) {
@@ -261,7 +261,7 @@ export const useEquipmentFiltering = (
   }, [resetPagination]);
 
   const clearFilters = useCallback(() => {
-    setFilters(initialFilters);
+    setFilters(prev => ({ ...initialFilters, team: prev.team }));
     setSortConfig(initialSort);
     setActiveQuickFilter(null);
     resetPagination();
@@ -269,6 +269,7 @@ export const useEquipmentFiltering = (
 
   const hasActiveFilters = useMemo(() => {
     return Object.entries(filters).some(([key, value]) => {
+      if (key === 'team') return false;
       if (key === 'search' || key === 'maintenanceDateFrom' || key === 'maintenanceDateTo' ||
           key === 'installationDateFrom' || key === 'installationDateTo') {
         return value !== '';
@@ -308,6 +309,9 @@ export const useEquipmentFiltering = (
     filters,
     sortConfig,
     showAdvancedFilters,
+    serverFilters,
+    listError: !offlineEquipment && listQuery.isError,
+    retryList: listQuery.refetch,
     filteredAndSortedEquipment,
     paginatedEquipment,
     filterOptions,

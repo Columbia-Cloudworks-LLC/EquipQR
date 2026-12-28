@@ -52,6 +52,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Shop records** — Equipment downloads respect your filters and released archive. Changing machines clears the previous reading. A work order now warns you if its maintenance checklist could not be attached.
+
+- **Phone layouts** — Read work order invoice details, team views and organization settings on narrow screens without scrolling sideways.
+
 - **Dashboard and setup** — Open the right form from Quick Actions, follow maintenance alerts to the affected machines, and return to your original page after setup. Mobile navigation now warns before discarding settings edits.
 
 - **Small screens** — Verification now fits narrow phones on sign-in, recovery and public forms.

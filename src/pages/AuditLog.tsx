@@ -13,7 +13,7 @@ import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { History, Shield, AlertCircle, ShieldAlert } from 'lucide-react';
 import Page from '@/components/layout/Page';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { isShopAdmin } from '@/components/settings/settingsRoutes';
@@ -44,7 +44,7 @@ function AuditLog() {
       <Page maxWidth="7xl" padding="responsive">
         <Alert>
           <AlertCircle className="h-4 w-4" />
-          <AlertTitle>No Organization Selected</AlertTitle>
+          <h1 className="font-semibold">No Organization Selected</h1>
           <AlertDescription>
             Please select an organization to view the audit log.
           </AlertDescription>
@@ -61,7 +61,7 @@ function AuditLog() {
       <Page maxWidth="7xl" padding="responsive">
         <Alert variant="destructive">
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>Access Denied</AlertTitle>
+          <h1 className="font-semibold">Access Denied</h1>
           <AlertDescription>
             The audit log contains sensitive, high-privilege information and is only available to
             organization owners and administrators.

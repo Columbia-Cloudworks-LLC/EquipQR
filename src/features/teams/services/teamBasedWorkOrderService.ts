@@ -37,6 +37,7 @@ export function toTeamBasedWorkOrder(
 export interface TeamBasedWorkOrderFilters {
   status?: 'submitted' | 'accepted' | 'assigned' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled' | 'all';
   openOnly?: boolean;
+  allPages?: boolean;
   assigneeId?: string;
   teamId?: string;
   priority?: 'low' | 'medium' | 'high' | 'all';
@@ -59,7 +60,7 @@ export const getTeamBasedWorkOrders = async (
     // Non-admins still need to resolve accessible equipment IDs for team gating.
     let query = supabase
       .from('work_orders')
-      .select(WORK_ORDER_LIST_SELECT)
+      .select(WORK_ORDER_LIST_SELECT, filters.allPages ? { count: 'exact' } : {})
       .eq('organization_id', organizationId)
       // Exclude work orders without equipment. The previous implementation
       // always applied .in('equipment_id', accessibleEquipmentIds) which
@@ -108,19 +109,27 @@ export const getTeamBasedWorkOrders = async (
     // Order by created_date descending (most recent first)
     query = query.order('created_date', { ascending: false });
 
-    const { data, error } = await query;
+    if (filters.allPages) query = query.order('id');
+    const { data, error, count } = await query;
 
     if (error) {
       logger.error('❌ Error fetching team-based work orders:', error);
       throw error;
     }
 
-    const rows = (data ?? []) as unknown as Array<
-      Record<string, unknown> & {
-        equipment_id: string;
-        equipment?: { image_url?: string | null };
-      }
-    >;
+    // The calendar must include older orders even when newer ones fill the API limit.
+    const records = [...(data ?? [])];
+    while (filters.allPages && count != null && records.length < count) {
+      const next = await query.range(records.length, Math.min(count, records.length + 500) - 1);
+      if (next.error) throw next.error;
+      if (!next.data?.length) throw new Error('The work order list changed. Refresh the calendar.');
+      records.push(...next.data);
+    }
+    const values: unknown[] = records;
+    const rows = values.filter((row): row is Record<string, unknown> & {
+      equipment_id: string; equipment?: { image_url?: string | null };
+    } => Boolean(row && typeof row === 'object' && 'equipment_id' in row &&
+      typeof row.equipment_id === 'string'));
 
     // equipment.image_url stores a canonical private-bucket path; sign it here
     // so list cards never emit a relative path into <img src> (#1086 — the

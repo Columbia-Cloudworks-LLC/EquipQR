@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertCircle } from 'lucide-react';
@@ -18,19 +18,14 @@ const RestrictedOrganizationAccess: React.FC<RestrictedOrganizationAccessProps> 
   const navigate = useNavigate();
 
   // Find organizations where user is an owner
-  const ownedOrganizations = organizations.filter(org => org.userRole === 'owner');
+  const ownedOrganizations = organizations.filter(org => org.userRole === 'owner' && org.userStatus === 'active');
 
-  const handleSwitchToOwnedOrganization = () => {
-    if (ownedOrganizations.length > 0) {
-      const firstOwnedOrg = ownedOrganizations[0];
-      switchOrganization(firstOwnedOrg.id);
-      // Navigate to organization page for the organization they own
-      navigate('/dashboard/organization');
-    }
+  const handleSwitchToOwnedOrganization = async (id: string) => {
+    if (await switchOrganization(id) !== false) navigate('/dashboard/organization');
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-4 wrap-anywhere sm:space-y-6">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Organization Management</h1>
         <p className="text-sm sm:text-base text-muted-foreground mt-1">
@@ -42,37 +37,28 @@ const RestrictedOrganizationAccess: React.FC<RestrictedOrganizationAccessProps> 
         <CardContent className="pt-6">
           <div className="flex items-start space-x-4">
             <AlertCircle className="h-6 w-6 text-warning mt-0.5 flex-shrink-0" />
-            <div className="space-y-4">
+            <div className="min-w-0 flex-1 space-y-4">
               <div>
                 <h3 className="font-semibold text-foreground">
                   {ownerOnly ? 'Owner Access Required' : 'Administrator Access Required'}
                 </h3>
                 <p className="text-muted-foreground mt-2">
                   {ownerOnly
-                    ? 'Only the organization owner can manage this page. Contact the owner for help'
-                    : 'You need to be an organization administrator to manage this page. Contact an existing organization admin if you require access to this page'}
-                  {ownedOrganizations.length > 0 && (
-                    <>
-                      , or{' '}
-                      <Button
-                        variant="link"
-                        className="p-0 h-auto font-normal text-primary underline"
-                        onClick={handleSwitchToOwnedOrganization}
-                      >
-                        see the settings for your organization instead
-                      </Button>
-                      .
-                    </>
-                  )}
-                  {ownedOrganizations.length === 0 && '.'}
+                    ? 'Only the organization owner can manage this page. Contact the owner for help.'
+                    : 'Ask an owner or administrator to help you with these settings.'}
                 </p>
               </div>
-              
-              {ownedOrganizations.length === 0 && (
-                <div className="text-sm text-muted-foreground">
-                  You are currently a member of {currentOrganizationName} but do not own any organizations.
-                </div>
-              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal" asChild>
+                  <Link to="/dashboard">Back to dashboard</Link>
+                </Button>
+                {ownedOrganizations.map(org => (
+                  <Button key={org.id} variant="link" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere"
+                    onClick={() => void handleSwitchToOwnedOrganization(org.id)}>
+                    Switch to {org.name}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
         </CardContent>

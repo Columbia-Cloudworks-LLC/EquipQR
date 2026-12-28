@@ -78,6 +78,11 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   });
   const { match: duplicateMatch } = duplicateCheck;
 
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  React.useEffect(() => {
+    if (!open) setCreatingTeam(false);
+  }, [open]);
+
   const [showUnassignedConfirm, setShowUnassignedConfirm] = useState(false);
   const [pendingSubmitData, setPendingSubmitData] = useState<EquipmentFormData | null>(null);
   const [pendingUnassignedSelect, setPendingUnassignedSelect] = useState(false);
@@ -111,6 +116,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   };
 
   const handleValidatedSubmit = async (data: EquipmentFormData) => {
+    if (creatingTeam || isPending) return;
     if (!isEdit) {
       const matchForSubmit = await resolveDuplicateSerialAtSubmit(
         currentOrganization?.id,
@@ -201,6 +207,8 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
           <Form {...form}>
             <form onSubmit={form.handleSubmit(handleValidatedSubmit)} className="space-y-6">
               <TeamSelectionSection
+                onCreateModeChange={setCreatingTeam}
+                disabled={isPending}
                 form={form}
                 onRequestUnassignedConfirm={isAdmin ? handleRequestUnassignedConfirm : undefined}
               />
@@ -230,6 +238,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
               />
 
               <EquipmentFormActions
+                creatingTeam={creatingTeam}
                 isEdit={isEdit}
                 isPending={isPending}
                 onClose={onClose}

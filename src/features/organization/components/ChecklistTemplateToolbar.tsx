@@ -45,7 +45,7 @@ export function ChecklistTemplateToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Preview</span>
-          <Switch checked={previewMode} onCheckedChange={onPreviewModeChange} />
+          <Switch aria-label="Preview" checked={previewMode} onCheckedChange={onPreviewModeChange} />
         </div>
         {isLargeTemplate && (
           <Button

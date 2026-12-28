@@ -1,4 +1,5 @@
 
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,7 @@ import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 
 const FleetMap: React.FC = () => {
+  useDocumentTitle('Fleet Map');
   const {
     googleMapsKey,
     mapId: googleMapsMapId,
@@ -216,16 +218,18 @@ const FleetMap: React.FC = () => {
   // Team scope is owned by the global TopBar `useSelectedTeam` — there is no
   // per-page team selector on this toolbar by design.
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col">
+    <div className="h-[calc(100dvh-9rem)] min-h-80 flex flex-col md:h-[calc(100dvh-4rem)]">
       {/* Toolbar — left: panel toggle | right: status summary */}
       <div className="flex items-center px-4 py-2 bg-background border-b shadow-sm z-10 flex-shrink-0">
-        {/* Left controls group */}
+        <h1 className="mr-3 text-base font-semibold" data-route-heading="true" tabIndex={-1}>Fleet Map</h1>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setPanelOpen(!panelOpen)}
-            className="gap-1.5 h-8 bg-background"
+            aria-expanded={panelOpen}
+            aria-label={panelOpen ? "Hide equipment panel" : "Show equipment panel"}
+            className="gap-1.5 h-11 bg-background sm:h-8"
           >
             {panelOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{panelOpen ? 'Hide Panel' : 'Equipment'}</span>

@@ -89,6 +89,9 @@ const Equipment = () => {
     filters,
     sortConfig,
     paginatedEquipment,
+    listError,
+    retryList,
+    serverFilters,
     filterOptions,
     isLoading,
     hasActiveFilters,
@@ -285,7 +288,7 @@ const Equipment = () => {
           canImport={canImport}
           canExport={canExport}
           onImportCsv={() => setShowImportCsv(true)}
-          equipment={equipment}
+          exportFilters={serverFilters}
           columnPicker={
             viewMode === 'table' ? (
               <EquipmentColumnPicker
@@ -304,7 +307,15 @@ const Equipment = () => {
         {filters.status === 'archived' && (
           <p className="text-sm text-muted-foreground">Released archive · Select a machine to see the history your shop kept when it released the tag.</p>
         )}
+        {listError ? (
+          <div role="alert" className="space-y-3 rounded-lg border p-5">
+            <p>Equipment couldn’t load. Check your connection and try again.</p>
+            <Button variant="outline" onClick={() => void retryList()}>Retry loading equipment</Button>
+          </div>
+        ) : (
         <EquipmentGrid
+          hasLocalFilters={hasActiveFilters}
+          teamScoped={filters.team !== 'all'}
           equipment={filters.status === 'archived' ? paginatedEquipment : mergedEquipment}
           searchQuery={filters.search}
           statusFilter={filters.status}
@@ -319,6 +330,7 @@ const Equipment = () => {
           onSortChange={updateSort}
           visibleColumns={visibleColumns}
         />
+        )}
 
         <div data-equipment-list-chrome="">
           <EquipmentPaginationFooter

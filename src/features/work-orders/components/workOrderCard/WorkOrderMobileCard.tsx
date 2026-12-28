@@ -1,3 +1,4 @@
+import { getWorkOrderCardNavigationProps } from './workOrderCardNavigation';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import React, { memo, useMemo } from 'react';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
@@ -92,19 +93,10 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
         statusTintClass,
         isInteractive && 'hover:shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       )}
-      role={isInteractive ? 'button' : undefined}
-      tabIndex={isInteractive ? 0 : undefined}
-      onClick={isInteractive ? () => onNavigate!(workOrder.id) : undefined}
-      onKeyDown={isInteractive ? (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          onNavigate!(workOrder.id);
-        }
-      } : undefined}
+      {...getWorkOrderCardNavigationProps(workOrder.id, onNavigate)}
     >
       <CardContent standalone className="p-2.5">
-        <div className="grid min-w-0 grid-cols-[2.75rem_1fr_auto] gap-x-2.5 gap-y-1">
+        <div className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_auto] gap-x-2.5 gap-y-1">
           <div className="row-start-1 row-span-2 self-start">
             <WorkOrderEquipmentThumbnail
               imageUrl={workOrder.equipmentImageUrl}
@@ -169,7 +161,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
                   invoiceNumber={workOrder.quickbooksInvoiceNumber ?? workOrder.quickbooks_invoice_number}
                   balanceCents={workOrder.invoiceBalanceCents ?? workOrder.invoice_balance_cents}
                   paidAt={workOrder.invoicePaidAt ?? workOrder.invoice_paid_at}
-                  className="rounded-full px-1.5 py-0 text-[10px]"
+                  className="max-w-full whitespace-normal wrap-anywhere rounded-md px-1.5 py-0.5 text-[11px]"
                 />
                 {isPendingSync ? (
                   <PendingSyncBadge className="shrink-0 text-[10px]" />

@@ -23,7 +23,7 @@ export const useTeamBasedWorkOrders = (
       if (!currentOrganization?.id) {
         return [];
       }
-      return getTeamBasedWorkOrders(currentOrganization.id, userTeamIds, isManager, filters, selectedTeamId);
+      return getTeamBasedWorkOrders(currentOrganization.id, userTeamIds, isManager, { ...filters, allPages: true }, selectedTeamId);
     },
     enabled: !!currentOrganization?.id && !teamsLoading && (options?.enabled ?? true),
     // Bumped from 30s to 1 min and removed forced window-focus refetch.

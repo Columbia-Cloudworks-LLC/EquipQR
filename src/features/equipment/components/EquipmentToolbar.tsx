@@ -29,7 +29,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   canImport = false,
   canExport = false,
   onImportCsv,
-  equipment = [],
+  exportFilters,
   columnPicker,
 }) => {
   // `filters.team` is driven by the global TopBar selection and is intentionally
@@ -89,7 +89,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
               {canImport && (
                 <EquipmentImportMenu onImportCsv={onImportCsv ?? (() => {})} />
               )}
-              {canExport && <EquipmentDownloadMenu equipment={equipment} />}
+              {canExport && <EquipmentDownloadMenu filters={exportFilters} />}
             </>
           )}
 

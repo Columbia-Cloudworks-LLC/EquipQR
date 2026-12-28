@@ -7,6 +7,7 @@ import {
   defaultForkliftChecklist,
   type PMChecklistItem,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
@@ -41,6 +42,7 @@ interface CreateWorkOrderResult {
   workOrder: WorkOrder | null;
   queuedOffline: boolean;
   creationPhotoFailure?: boolean;
+  checklistFailure?: boolean;
 }
 
 export const useCreateWorkOrder = (options?: {
@@ -82,6 +84,7 @@ export const useCreateWorkOrder = (options?: {
       const workOrder = result.data!;
 
       let creationPhotoFailure = false;
+      let checklistFailure = false;
 
       // ── Side-effects (only when online create succeeds) ──
 
@@ -111,17 +114,16 @@ export const useCreateWorkOrder = (options?: {
           let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
           let notes = '';
           if (data.pmTemplateId) {
-            const { data: template } = await supabase
-              .from('pm_checklist_templates')
-              .select('template_data, description')
-              .eq('id', data.pmTemplateId)
-              .single();
-            if (template && Array.isArray(template.template_data)) {
-              checklistData = template.template_data as unknown as PMChecklistItem[];
-              notes = template.description || '';
+            const template = await pmChecklistTemplatesService.getTemplate(data.pmTemplateId);
+            if (!template || (template.organization_id !== null && template.organization_id !== currentOrganization.id) ||
+              !Array.isArray(template.template_data) || !template.template_data.length ||
+              template.template_data.some(item => !item?.id || !item.title)) {
+              throw new Error('Selected maintenance checklist is unavailable');
             }
+            checklistData = template.template_data;
+            notes = template.description || '';
           }
-          await createPM({
+          const maintenance = await createPM({
             workOrderId: workOrder.id,
             equipmentId: data.equipmentId,
             organizationId: currentOrganization.id,
@@ -129,9 +131,10 @@ export const useCreateWorkOrder = (options?: {
             notes,
             templateId: data.pmTemplateId,
           });
+          if (!maintenance) throw new Error('Checklist was not saved');
         } catch (error) {
           logger.error('Failed to create PM for equipment', error);
-          toast.error('Work order created but PM initialization failed');
+          checklistFailure = true;
         }
       }
 
@@ -160,7 +163,7 @@ export const useCreateWorkOrder = (options?: {
         }
       }
 
-      return { workOrder, queuedOffline: false, creationPhotoFailure };
+      return { workOrder, queuedOffline: false, creationPhotoFailure, checklistFailure };
     },
     onSuccess: (result) => {
       if (result.queuedOffline) {
@@ -174,7 +177,13 @@ export const useCreateWorkOrder = (options?: {
       }
 
       // Normal success
-      toast.success(options?.successMessage ?? 'Work order created successfully');
+      if (result.checklistFailure) {
+        toast.warning('Work order created without its maintenance checklist', {
+          description: 'Open the work order and add the checklist before starting service.',
+        });
+      } else {
+        toast.success(options?.successMessage ?? 'Work order created successfully');
+      }
       if (result.creationPhotoFailure) {
         toast.warning(
           'Work order created, but photos did not attach. Open the work order to retry.',

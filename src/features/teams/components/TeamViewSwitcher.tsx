@@ -49,12 +49,12 @@ export function TeamViewSwitcher({
             if (isTeamView(value)) onViewChange(value);
           }}
           aria-label="Team view"
-          className="justify-start"
+          className="grid w-full grid-cols-1 min-[420px]:flex min-[420px]:flex-wrap sm:w-auto sm:justify-start"
         >
           {TEAM_VIEWS.map((view) => {
             const Icon = VIEW_ICONS[view];
             return (
-              <ToggleGroupItem key={view} value={view} aria-label={`${TEAM_VIEW_LABELS[view]} view`}>
+              <ToggleGroupItem className="min-h-11 justify-start sm:min-h-9" key={view} value={view} aria-label={`${TEAM_VIEW_LABELS[view]} view`}>
                 <Icon className="mr-1.5 h-4 w-4" aria-hidden />
                 {TEAM_VIEW_LABELS[view]}
               </ToggleGroupItem>
