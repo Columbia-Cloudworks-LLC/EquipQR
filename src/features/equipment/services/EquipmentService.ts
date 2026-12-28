@@ -1052,6 +1052,7 @@ export class EquipmentService {
     userTeamIds: string[],
     isOrgAdmin: boolean = false,
     selectedTeamId?: SelectedTeamId,
+    recentFirst = false,
   ): Promise<ApiResponse<Equipment[]>> {
     try {
       let query = supabase
@@ -1080,7 +1081,9 @@ export class EquipmentService {
         query = applySelectedTeamFilter(query, selectedTeamId);
       }
 
-      const { data, error } = await query.order('name', { ascending: true });
+      const { data, error } = recentFirst
+        ? await query.is('service_released_at', null).order('created_at', { ascending: false })
+        : await query.order('name', { ascending: true });
 
       if (error) {
         logger.error('Error fetching team-accessible equipment:', error);

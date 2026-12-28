@@ -36,6 +36,7 @@ export function toTeamBasedWorkOrder(
 
 export interface TeamBasedWorkOrderFilters {
   status?: 'submitted' | 'accepted' | 'assigned' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled' | 'all';
+  openOnly?: boolean;
   assigneeId?: string;
   teamId?: string;
   priority?: 'low' | 'medium' | 'high' | 'all';
@@ -90,7 +91,8 @@ export const getTeamBasedWorkOrders = async (
           userTeamIds,
           isOrgAdmin,
         );
-        accessibleEquipmentIds = result.success && result.data ? result.data : [];
+        if (!result.success) throw new Error('Could not determine accessible equipment');
+        accessibleEquipmentIds = result.data ?? [];
       }
 
       if (accessibleEquipmentIds.length === 0) {
@@ -101,6 +103,7 @@ export const getTeamBasedWorkOrders = async (
     }
 
     query = applyWorkOrderSupabaseFilters(query, filters);
+    if (filters.openOnly) query = query.not('status', 'in', '(completed,cancelled)');
 
     // Order by created_date descending (most recent first)
     query = query.order('created_date', { ascending: false });

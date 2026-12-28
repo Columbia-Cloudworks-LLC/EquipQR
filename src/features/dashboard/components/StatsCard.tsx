@@ -46,6 +46,7 @@ function useCountUp(target: number, durationMs = 300): number {
 interface TrendData {
   direction: 'up' | 'down' | 'flat';
   delta: number;
+  lowerIsBetter?: boolean;
 }
 
 interface StatsCardProps {
@@ -143,9 +144,8 @@ export const StatsCard: React.FC<StatsCardProps> = ({
           {trend && (
             <div className={cn(
               "mt-1.5 flex items-center gap-1 text-xs font-medium",
-              trend.direction === 'up' && "text-success",
-              trend.direction === 'down' && "text-destructive",
-              trend.direction === 'flat' && "text-muted-foreground"
+              trend.direction === 'flat' ? 'text-muted-foreground'
+                : (trend.direction === 'down') === Boolean(trend.lowerIsBetter) ? 'text-success' : 'text-destructive'
             )}>
               {trend.direction === 'up' && <TrendingUp className="h-3 w-3" aria-hidden />}
               {trend.direction === 'down' && <TrendingDown className="h-3 w-3" aria-hidden />}

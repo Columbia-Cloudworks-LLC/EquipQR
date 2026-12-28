@@ -85,7 +85,7 @@ export async function fetchPMComplianceData(
   }
 
   return {
-    rows: allRows.map(r => ({ id: r.id, status: r.status })),
+    rows: allRows.map(r => ({ id: r.id, status: r.status, workOrderId: r.work_order_id, equipmentId: r.equipment_id })),
     overdueRows,
   };
 }

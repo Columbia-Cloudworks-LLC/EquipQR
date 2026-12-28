@@ -1,3 +1,4 @@
+import { WidgetLoadError } from './WidgetLoadError';
 import React from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedDashboardStats } from '@/features/teams/hooks/useTeamBasedDashboard';
@@ -7,10 +8,12 @@ import { useDashboardTrends } from '@/features/dashboard/hooks/useDashboardWidge
 const StatsGridWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: stats, isLoading: statsLoading } = useTeamBasedDashboardStats(organizationId);
+  const { data: stats, isLoading: statsLoading, isError, refetch } = useTeamBasedDashboardStats(organizationId);
 
   // Trend data (issue #589) — scoped via TopBar team filter through get_dashboard_trends RPC.
   const { data: trends } = useDashboardTrends(organizationId);
+
+  if (isError) return <WidgetLoadError label="dashboard totals" retry={refetch} />;
 
   const activeWorkOrdersCount = stats?.openWorkOrders ?? 0;
   const needsAttentionCount = (stats?.maintenanceEquipment ?? 0) + (stats?.inactiveEquipment ?? 0);

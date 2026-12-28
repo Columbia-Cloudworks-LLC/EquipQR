@@ -72,7 +72,9 @@ export const WidgetManager: React.FC<WidgetManagerProps> = ({
     onOpenChange(false);
   };
 
+  const changed = order.length !== activeWidgetIds.length || order.some((id, i) => id !== activeWidgetIds[i]);
   const handleOpenCatalog = () => {
+    if (changed) onSave(order);
     onOpenChange(false);
     onOpenCatalog();
   };
@@ -148,7 +150,7 @@ export const WidgetManager: React.FC<WidgetManagerProps> = ({
         <SheetFooter className="mt-4 shrink-0 flex-col gap-2 sm:flex-row">
           <Button variant="outline" className="w-full sm:w-auto gap-1.5" onClick={handleOpenCatalog}>
             <Plus className="h-4 w-4" />
-            Add Widgets
+            {changed ? 'Save and add widgets' : 'Add Widgets'}
           </Button>
           <div className="flex gap-2 w-full sm:w-auto sm:ml-auto">
             <Button variant="outline" className="flex-1 sm:flex-none" onClick={handleCancel}>

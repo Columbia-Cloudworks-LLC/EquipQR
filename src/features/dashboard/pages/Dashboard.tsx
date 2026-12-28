@@ -8,6 +8,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import {
   useTeamBasedDashboardAccess,
   useTeamBasedDashboardStats,
+  useTeamBasedEquipment,
   useTeamBasedRecentWorkOrders,
 } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { useOrgEquipmentPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
@@ -31,8 +32,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
-import DashboardFAB from '@/features/dashboard/components/DashboardFAB';
+import { useQueryClient } from '@tanstack/react-query';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
@@ -42,11 +44,9 @@ import MobileDashboardHero from '@/features/dashboard/components/MobileDashboard
 import { useCanViewWorkOrderCosts } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import {
   filterWidgetsForCostVisibility,
-  orderWidgetsForMobile,
 } from '@/features/dashboard/registry/widgetRegistry';
 import { prioritizeWorkOrdersForDashboard } from '@/features/dashboard/utils/prioritizeWorkOrdersForDashboard';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
-import { cn } from '@/lib/utils';
 
 type DashboardRoleBucket = 'technician_requestor' | 'manager_admin' | 'viewer';
 
@@ -71,7 +71,9 @@ const Dashboard = () => {
     removeWidget,
     resetToDefault,
   } = useDashboardLayout(organizationId);
-  const { data: dashboardStats, dataUpdatedAt, refetch: refetchStats } = useTeamBasedDashboardStats(organizationId);
+  const queryClient = useQueryClient();
+  const { data: scopedEquipment } = useTeamBasedEquipment(organizationId);
+  const { data: dashboardStats, dataUpdatedAt } = useTeamBasedDashboardStats(organizationId);
   const { data: pmStatuses } = useOrgEquipmentPMStatuses(organizationId);
   const { data: recentWorkOrders = [] } = useTeamBasedRecentWorkOrders(organizationId);
 
@@ -93,7 +95,10 @@ const Dashboard = () => {
   }, [selectedTeamId, selectedTeam]);
 
   const overdueCount = dashboardStats?.overdueWorkOrders ?? 0;
-  const pmOverdueCount = pmStatuses?.filter((s) => s.is_overdue).length ?? 0;
+  const overdueMachines = useMemo(() => {
+    const ids = new Set(pmStatuses?.filter(s => s.is_overdue).map(s => s.equipment_id));
+    return (scopedEquipment ?? []).filter(machine => ids.has(machine.id));
+  }, [pmStatuses, scopedEquipment]);
   const needsAttentionCount =
     (dashboardStats?.maintenanceEquipment ?? 0) + (dashboardStats?.inactiveEquipment ?? 0);
 
@@ -121,38 +126,49 @@ const Dashboard = () => {
     [activeWidgets, canViewWorkOrderCosts]
   );
 
-  const displayWidgets = useMemo(
-    () => (isMobile ? orderWidgetsForMobile(costSafeWidgets) : costSafeWidgets),
-    [costSafeWidgets, isMobile]
+  const { formatDateTime } = useFormatTimestamp();
+  const lastUpdatedText = dataUpdatedAt
+    ? 'Stats updated at ' + formatDateTime(new Date(dataUpdatedAt))
+    : null;
+
+  const alerts = (overdueCount > 0 || needsAttentionCount > 0 || overdueMachines.length > 0) && (
+    <section
+      aria-label="Needs review"
+      className="divide-y rounded-lg border border-destructive/25 bg-destructive/5 px-3 text-sm font-medium"
+      data-testid={isMobile ? 'dashboard-mobile-alert-card' : undefined}
+    >
+      {overdueCount > 0 && (
+        <Link to="/dashboard/work-orders?date=overdue" className="flex min-h-11 items-center gap-2 hover:underline">
+          <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
+          {overdueCount} overdue work order{overdueCount === 1 ? '' : 's'}
+          <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+        </Link>
+      )}
+      {needsAttentionCount > 0 && (
+        <Link to="/dashboard/equipment?status=out_of_service" className="flex min-h-11 items-center gap-2 hover:underline">
+          <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
+          {needsAttentionCount} {needsAttentionCount === 1 ? 'machine needs' : 'machines need'} attention (maintenance or inactive)
+          <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+        </Link>
+      )}
+      {overdueMachines.length > 0 && (
+        <details>
+          <summary className="cursor-pointer py-3 hover:underline">
+            Preventive maintenance overdue ({overdueMachines.length})
+          </summary>
+          <ul className="max-h-56 overflow-auto">
+            {overdueMachines.map(machine => (
+              <li key={machine.id}>
+                <Link className="flex min-h-11 items-center justify-between gap-2 wrap-anywhere underline" to={'/dashboard/equipment/' + machine.id}>
+                  {machine.name}<ChevronRight className="size-4 shrink-0" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
-
-  const lastUpdatedText = useMemo(() => {
-    if (!dataUpdatedAt) return null;
-    const minutes = Math.floor((Date.now() - dataUpdatedAt) / 60_000);
-    if (minutes < 1) return 'Updated just now';
-    if (minutes === 1) return 'Updated 1 min ago';
-    return `Updated ${minutes} min ago`;
-  }, [dataUpdatedAt]);
-
-  const alertInfo = useMemo(() => {
-    if (overdueCount === 0 && needsAttentionCount === 0 && pmOverdueCount === 0) return null;
-    const parts: string[] = [];
-    if (overdueCount > 0) parts.push(`${overdueCount} overdue work order${overdueCount === 1 ? '' : 's'}`);
-    if (needsAttentionCount > 0) {
-      parts.push(
-        `${needsAttentionCount} ${needsAttentionCount === 1 ? 'machine needs' : 'machines need'} attention (maintenance or inactive)`
-      );
-    }
-    if (pmOverdueCount > 0) {
-      parts.push(`${pmOverdueCount} PM${pmOverdueCount === 1 ? '' : 's'} overdue`);
-    }
-    return parts.join(', ');
-  }, [overdueCount, needsAttentionCount, pmOverdueCount]);
-
-  const alertHref = useMemo(() => {
-    if (overdueCount > 0 || pmOverdueCount > 0) return '/dashboard/work-orders?date=overdue';
-    return '/dashboard/equipment';
-  }, [overdueCount, pmOverdueCount]);
 
   const [managerOpen, setManagerOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -169,11 +185,17 @@ const Dashboard = () => {
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      await refetchStats();
+      if (!organizationId) return;
+      await queryClient.refetchQueries({
+        type: 'active',
+        predicate: ({ queryKey }) =>
+          (queryKey[1] === organizationId && /^(dashboard-|team-based-|team-fleet-)/.test(String(queryKey[0]))) ||
+          (queryKey[0] === 'pm-status' && queryKey[1] === 'org' && queryKey[2] === organizationId),
+      });
     } finally {
       setIsRefreshing(false);
     }
-  }, [refetchStats]);
+  }, [organizationId, queryClient]);
 
   const handleReorderSave = useCallback(
     (newOrder: string[]) => {
@@ -299,12 +321,6 @@ const Dashboard = () => {
               ) : (
                 <>
                   <PageHeader title="Dashboard" />
-                  {alertInfo && (
-                    <Link to={alertHref} className="flex items-start gap-2 text-sm font-medium text-destructive hover:underline">
-                      <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" aria-hidden />
-                      <span className="min-w-0 whitespace-normal break-words">{alertInfo}</span>
-                    </Link>
-                  )}
                 </>
               )}
             </div>
@@ -319,27 +335,8 @@ const Dashboard = () => {
             )}
           <ProvisionedYardQuickBooksPrompt />
 
-          {isMobile && (
-            <>
-              <MobileDashboardHero />
-              {alertInfo && (
-                <Link
-                  to={alertHref}
-                  className={cn(
-                    'flex w-full items-start gap-3 border-l-4 border-destructive bg-destructive/10 px-4 py-3',
-                    'text-sm font-semibold text-destructive transition-colors hover:bg-destructive/15',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                    'touch-manipulation min-h-[48px]'
-                  )}
-                  data-testid="dashboard-mobile-alert-card"
-                >
-                  <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden />
-                  <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">{alertInfo}</span>
-                  <ChevronRight className="h-5 w-5 flex-shrink-0 opacity-70" aria-hidden />
-                </Link>
-              )}
-            </>
-          )}
+          {isMobile && <MobileDashboardHero />}
+          {alerts}
 
           {focus.orders.length > 0 && (
             <section aria-label="Priority open work" className="overflow-hidden rounded-lg border bg-card">
@@ -381,7 +378,7 @@ const Dashboard = () => {
             </section>
           )}
 
-          <DashboardGrid activeWidgets={displayWidgets} />
+          <DashboardGrid activeWidgets={costSafeWidgets} />
         </div>
       </div>
 
@@ -400,8 +397,6 @@ const Dashboard = () => {
         onAddWidget={addWidget}
         onRemoveWidget={removeWidget}
       />
-
-      <DashboardFAB />
     </Page>
   );
 };

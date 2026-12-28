@@ -77,6 +77,14 @@ describe('dashboard team scope (#1075)', () => {
     expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: false });
   });
 
+  it('keeps archived machines out of exact counts when the equipment response is capped', async () => {
+    equipmentChain = createQueryChain({ data: [{ status: 'active' }], count: 1234, error: null });
+    const stats = await getTeamBasedDashboardStats('org-1', [], true);
+    expect(stats.totalEquipment).toBe(1234);
+    expect(equipmentChain.select).toHaveBeenCalledWith('status', { count: 'exact', head: true });
+    expect(equipmentChain.is).toHaveBeenCalledWith('service_released_at', null);
+  });
+
   it('counts work orders beyond a capped API response in the selected team', async () => {
     equipmentChain = createQueryChain({ data: [{ id: 'eq-1' }], error: null });
     const capped = Array.from({ length: 1000 }, () => ({ status: 'completed', due_date: null }));

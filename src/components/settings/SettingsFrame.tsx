@@ -142,12 +142,7 @@ export default function SettingsFrame({ children }: PropsWithChildren) {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
         const link = event.target instanceof Element ? event.target.closest('a') : null;
         if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
-        if (link.href !== window.location.href && !confirmSettingsNavigation()) {
-          event.preventDefault();
-          event.stopPropagation();
-        } else {
-          setMenuOpen(false);
-        }
+        setMenuOpen(false);
       }}
     >
       {isMobile && <AppSidebar />}

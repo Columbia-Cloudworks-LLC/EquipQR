@@ -1,3 +1,4 @@
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -72,6 +73,7 @@ export default function SearchResults({ org, close }: { org: string; close: () =
       setCustomer(row);
       return;
     }
+    if (!confirmSettingsNavigation()) return;
     close();
     navigate('/dashboard/' + group[row.kind].path + '/' + row.id);
   }

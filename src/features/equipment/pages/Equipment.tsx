@@ -335,7 +335,7 @@ const Equipment = () => {
 
       {/* Equipment Form Modal */}
       <EquipmentForm 
-        open={showForm} 
+        open={showForm && canCreate}
         onClose={handleCloseForm}
         equipment={editingEquipment ?? undefined}
         onCreated={editingEquipment ? undefined : handleEquipmentCreated}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -34,6 +35,11 @@ const GettingStartedOnboarding = () => {
   const navigate = useNavigate();
   const { toast } = useAppToast();
   const { organizationId } = useOrganization();
+  const { state } = useLocation();
+  const from = state?.from;
+  const destination = state?.organizationId === organizationId &&
+    typeof from === 'string' && /^\/dashboard(?:[/?#]|$)/.test(from) &&
+    !from.startsWith('/dashboard/onboarding/') ? from : '/dashboard';
   const completeOnboarding = useCompleteProductOnboarding();
   const {
     data: status,
@@ -41,6 +47,7 @@ const GettingStartedOnboarding = () => {
     isPending,
     isFetched,
     isError,
+    refetch,
   } = useProductOnboardingStatus();
 
   const [step, setStep] = useState(1);
@@ -72,18 +79,10 @@ const GettingStartedOnboarding = () => {
   }, [status, initialStep, stepInitialized]);
 
   const { teams } = useTeams();
-  useEffect(() => {
-    if (teamId || !teams?.length) {
-      return;
-    }
-    if (step >= 2 && (status?.teams_count ?? 0) > 0) {
-      setTeamId(teams[0].id);
-    }
-  }, [teamId, teams, step, status?.teams_count]);
 
   const shouldPreloadEquipment =
     step === 3 && !equipmentId && (status?.equipment_count ?? 0) > 0;
-  const { data: equipmentListResult } = useEquipmentList(
+  const { data: equipmentListResult, isLoading: loadingEquipment, refetch: retryEquipment } = useEquipmentList(
     organizationId ?? undefined,
     {},
     { pageSize: 1, sortField: 'created_at', sortDirection: 'desc' },
@@ -106,7 +105,7 @@ const GettingStartedOnboarding = () => {
         description: 'Your organization is ready. Scan the QR code you printed to try it in the field.',
         variant: 'success',
       });
-      navigate('/dashboard', { replace: true });
+      navigate(destination, { replace: true });
     } catch (error) {
       console.error('Complete onboarding failed:', error);
       toast({
@@ -115,7 +114,7 @@ const GettingStartedOnboarding = () => {
         variant: 'error',
       });
     }
-  }, [completeOnboarding, navigate, toast]);
+  }, [completeOnboarding, destination, navigate, toast]);
 
   const statusPending = isPending || isLoading || (!isFetched && !isError);
 
@@ -130,8 +129,17 @@ const GettingStartedOnboarding = () => {
     );
   }
 
-  if (!isError && status && (!status.is_org_admin || !status.needs_onboarding)) {
-    return <Navigate to="/dashboard" replace />;
+  if (isError || !status) {
+    return (
+      <Page maxWidth="2xl">
+        <PageHeader title="Setup couldn’t load" description="Check your connection and try again." />
+        <Button className="mt-4" onClick={() => void refetch()}>Retry setup</Button>
+      </Page>
+    );
+  }
+
+  if (!status.is_org_admin || !status.needs_onboarding) {
+    return <Navigate to={destination} replace />;
   }
 
   return (
@@ -141,7 +149,7 @@ const GettingStartedOnboarding = () => {
         description="Create a team, add the machine, then attach its QR label."
       />
 
-      <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div aria-label="Setup progress" role="list" className="my-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {STEP_LABELS.map((label, index) => {
           const stepNumber = index + 1;
           const isActive = step === stepNumber;
@@ -149,6 +157,8 @@ const GettingStartedOnboarding = () => {
           return (
             <div
               key={label}
+              role="listitem"
+              aria-current={isActive ? 'step' : undefined}
               className={cn(
                 'flex items-center gap-2 text-sm',
                 isActive && 'font-medium text-foreground',
@@ -182,14 +192,25 @@ const GettingStartedOnboarding = () => {
 
       {step === 2 && (
         <CreateFirstEquipmentStep
-          defaultTeamId={teamId}
+          key={organizationId}
+          defaultTeamId={teamId || teams?.[0]?.id}
           onEquipmentCreated={(id, name) => {
             setEquipmentId(id);
             setEquipmentName(name);
             setStep(3);
           }}
-          onBack={() => setStep(1)}
         />
+      )}
+
+      {step === 3 && !equipmentId && (
+        loadingEquipment || equipmentListResult?.data?.[0] ? (
+          <p role="status">Loading your machine…</p>
+        ) : (
+          <div role="alert" className="space-y-3">
+            <p>We couldn’t load the machine for this label. Check your connection and try again.</p>
+            <Button onClick={() => void retryEquipment()}>Retry loading machine</Button>
+          </div>
+        )
       )}
 
       {step === 3 && equipmentId && (

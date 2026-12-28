@@ -30,6 +30,7 @@ export interface PMStatusCount {
   count: number;
   label: string;
   color: string;
+  records: { id: string; workOrderId: string | null; equipmentId: string | null }[];
 }
 
 export function usePMCompliance(organizationId: string | undefined) {
@@ -50,21 +51,18 @@ export function usePMCompliance(organizationId: string | undefined) {
       );
       const overdueIds = new Set(overdueRows.map((r) => r.id));
 
-      const counts = new Map<string, number>();
+      const groups = new Map<string, PMStatusCount['records']>();
       for (const row of rows) {
-        if (overdueIds.has(row.id)) {
-          counts.set('overdue', (counts.get('overdue') ?? 0) + 1);
-        } else {
-          const s = row.status ?? 'unknown';
-          counts.set(s, (counts.get(s) ?? 0) + 1);
-        }
+        const status = overdueIds.has(row.id) ? 'overdue' : row.status ?? 'unknown';
+        const records = groups.get(status) ?? [];
+        records.push(row);
+        groups.set(status, records);
       }
 
-      return Array.from(counts.entries())
-        .filter(([, count]) => count > 0)
-        .map(([status, count]) => ({
+      return Array.from(groups, ([status, records]) => ({
           status,
-          count,
+          count: records.length,
+          records,
           label: STATUS_CONFIG[status as keyof typeof STATUS_CONFIG]?.label ?? status,
           color: STATUS_CONFIG[status as keyof typeof STATUS_CONFIG]?.color ?? 'hsl(var(--muted))',
         }));

@@ -53,8 +53,10 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
         userTeamIds,
         isManager,
         selectedTeamId,
+        true,
       );
-      return result.success && result.data ? result.data : [];
+      if (!result.success) throw new Error('Could not load equipment');
+      return result.data ?? [];
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,
@@ -63,18 +65,19 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
   });
 };
 
-export const useTeamBasedRecentWorkOrders = (organizationId?: string) => {
+export const useTeamBasedRecentWorkOrders = (organizationId?: string, highPriority = false) => {
   const { userTeamIds, isManager, selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
 
   return useQuery({
     queryKey: organizationId
-      ? dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager)
+      ? [...dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager),
+          ...(highPriority ? ['open-high-priority'] : [])]
       : ['team-based-recent-work-orders', organizationId],
     queryFn: () => {
       if (!organizationId) {
         return [];
       }
-      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, {}, selectedTeamId);
+      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, highPriority ? { priority: 'high', openOnly: true } : {}, selectedTeamId);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,

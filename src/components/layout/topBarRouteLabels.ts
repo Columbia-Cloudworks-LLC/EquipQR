@@ -8,6 +8,15 @@
 
 export const ROUTE_LABELS: Record<string, string> = {
   '/dashboard': 'Dashboard',
+  '/dashboard/finished-paperwork': 'Finished paperwork',
+  '/dashboard/quick-forms': 'Quick Forms',
+  '/dashboard/operator/provision': 'Set up a yard',
+  '/dashboard/dsr': 'Data requests',
+  '/dashboard/onboarding/getting-started': 'Getting started',
+  '/dashboard/onboarding/workspace': 'Workspace setup',
+  '/dashboard/notifications': 'Notifications',
+  '/dashboard/equipment/bulk': 'Bulk equipment',
+  '/dashboard/inventory/bulk': 'Bulk inventory',
   '/dashboard/scan': 'Scan QR',
   '/dashboard/equipment': 'Equipment',
   '/dashboard/work-orders': 'Work Orders',

@@ -141,6 +141,12 @@ describe('GettingStartedOnboarding', () => {
     });
   });
 
+  it('offers recovery if a previously saved machine cannot be found', async () => {
+    mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true, teams_count: 1, equipment_count: 1 });
+    renderWizard();
+    expect(await screen.findByRole('button', { name: 'Retry loading machine' })).toBeInTheDocument();
+  });
+
   it('starts at equipment step for partial setup with teams only', async () => {
     mockStatus.mockReturnValue({
       needs_onboarding: true,

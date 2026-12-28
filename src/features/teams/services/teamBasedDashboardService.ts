@@ -83,26 +83,30 @@ async function fetchEquipmentStatsForScope(
     return aggregateEquipmentStats([]);
   }
 
-  let equipmentQuery = supabase.from('equipment').select('status').eq('organization_id', organizationId).is('service_released_at', null);
-
-  if (equipmentScope.type === 'ids') {
-    equipmentQuery = equipmentQuery.in('id', equipmentScope.ids);
-  } else if (!isOrgAdmin) {
-    if (userTeamIds.length === 0) {
-      return aggregateEquipmentStats([]);
-    }
-    equipmentQuery = equipmentQuery.in('team_id', userTeamIds);
-  } else if (!isAllTeamsScope(selectedTeamId)) {
-    equipmentQuery = applySelectedTeamFilter(equipmentQuery, selectedTeamId);
+  if (!isOrgAdmin && equipmentScope.type !== 'ids' && !userTeamIds.length) {
+    return aggregateEquipmentStats([]);
   }
+  const scopedQuery = (head: boolean) => {
+    const query = supabase.from('equipment')
+      .select('status', { count: 'exact', head })
+      .eq('organization_id', organizationId)
+      .is('service_released_at', null);
+    if (equipmentScope.type === 'ids') return query.in('id', equipmentScope.ids);
+    if (!isOrgAdmin) return query.in('team_id', userTeamIds);
+    return isAllTeamsScope(selectedTeamId) ? query : applySelectedTeamFilter(query, selectedTeamId);
+  };
+  const { data, count, error } = await scopedQuery(false);
+  if (error) throw error;
+  if (count == null || count === data?.length) return aggregateEquipmentStats(data);
 
-  const { data: equipmentData, error: equipmentError } = await equipmentQuery;
-  if (equipmentError) {
-    logger.error('Error fetching equipment stats:', equipmentError);
-    throw equipmentError;
-  }
-
-  return aggregateEquipmentStats(equipmentData);
+  const [activeEquipment, maintenanceEquipment, inactiveEquipment] = await Promise.all(
+    (['active', 'maintenance', 'inactive'] as const).map(async status => {
+      const result = await scopedQuery(true).eq('status', status);
+      if (result.error) throw result.error;
+      return result.count ?? 0;
+    }),
+  );
+  return { totalEquipment: count, activeEquipment, maintenanceEquipment, inactiveEquipment };
 }
 
 async function fetchWorkOrderStatsForScope(
@@ -134,7 +138,8 @@ async function fetchWorkOrderStatsForScope(
         userTeamIds,
         isOrgAdmin,
       );
-      resolvedIds = result.success && result.data ? result.data : [];
+      if (!result.success) throw new Error('Could not determine accessible equipment');
+      resolvedIds = result.data ?? [];
     }
 
     if (resolvedIds.length === 0) {

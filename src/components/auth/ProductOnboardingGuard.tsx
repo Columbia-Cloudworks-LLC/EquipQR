@@ -59,7 +59,7 @@ const ProductOnboardingGuard: React.FC<ProductOnboardingGuardProps> = ({
   }
 
   if (status.needs_onboarding && status.is_org_admin) {
-    return <Navigate to={GETTING_STARTED_PATH} replace state={{ from: location.pathname }} />;
+    return <Navigate to={GETTING_STARTED_PATH} replace state={{ from: location.pathname + location.search + location.hash, organizationId }} />;
   }
 
   return <>{children}</>;

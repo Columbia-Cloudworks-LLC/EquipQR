@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Dashboard and setup** — Open the right form from Quick Actions, follow maintenance alerts to the affected machines, and return to your original page after setup. Mobile navigation now warns before discarding settings edits.
+
 - **Small screens** — Verification now fits narrow phones on sign-in, recovery and public forms.
 - **Privacy requests** — Save a reference after submitting. Sharing your request with a shop is optional.
 - **Public QR forms** — Choose whether to share your location for each submission. Daily check-ins now tell you when someone else finished first.

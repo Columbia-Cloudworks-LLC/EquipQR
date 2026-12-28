@@ -1,3 +1,4 @@
+import { WidgetLoadError } from './WidgetLoadError';
 import React from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedEquipment } from '@/features/teams/hooks/useTeamBasedDashboard';
@@ -11,7 +12,9 @@ const PREVIEW_LIMIT = 5;
 const RecentEquipmentWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: equipment, isLoading } = useTeamBasedEquipment(organizationId);
+  const { data: equipment, isLoading, isError, refetch } = useTeamBasedEquipment(organizationId);
+
+  if (isError) return <WidgetLoadError label="recent equipment" retry={refetch} />;
 
   const recentEquipment = equipment?.slice(0, PREVIEW_LIMIT) || [];
   const hasMore = (equipment?.length ?? 0) > PREVIEW_LIMIT;
