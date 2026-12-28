@@ -1,4 +1,6 @@
 import React from 'react';
+import type { EquipmentClassification } from '../types/equipment';
+import { ownershipLabel } from '../utils/classification';
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +21,7 @@ import type { EquipmentPMStatus } from '@/features/equipment/hooks/useEquipmentP
 import { getEquipmentViewTransitionStyle } from '@/features/equipment/transitions/equipmentViewTransitionNames';
 
 interface EquipmentCardGridViewProps {
-  equipment: {
+  equipment: EquipmentClassification & {
     id: string;
     name: string;
     service_released_at?: string | null;
@@ -106,6 +108,7 @@ export function EquipmentCardGridView({
             </div>
             <div style={getEquipmentViewTransitionStyle('meta', isTransitionActive)}>
               <p className="text-sm text-muted-foreground truncate">{display.assetDescriptor}</p>
+              {equipment.ownership_type && <p className="text-xs font-medium">{ownershipLabel(equipment)}</p>}
               <p className="font-tabular text-xs text-muted-foreground truncate">{display.serialDisplay}</p>
             </div>
           </div>

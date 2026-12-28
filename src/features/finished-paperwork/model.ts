@@ -184,6 +184,14 @@ export function percentageAmount(paper: Paper, line: PaperLine) {
   return { cents, priceCents: Math.round((cents * line.percentBps) / 10000) };
 }
 
+export function proposedCharges(paper: Paper) {
+  return paper.lines.filter(line => !line.waived && line.usage !== 'restock').map(line => ({
+    description: line.description,
+    quantity: isTime(line.kind) ? line.quantity / 60 : line.quantity,
+    cents: line.kind === 'credit' && line.priceCents != null ? -line.priceCents : line.priceCents,
+  }));
+}
+
 export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   const p = slip.paper;
   const errors: string[] = [];
@@ -299,6 +307,8 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   )
     errors.push('Record proof of the original issue location.');
   if (stockOnly) return errors;
+  if (p.disposition === 'invoice' && slip.approval?.state === 'review')
+    errors.push('Review repair approval before invoicing. Check the signed scope and current charges.');
   if (p.holds.length) errors.push('Resolve the holds or set this slip aside.');
   if (
     p.lines.some(

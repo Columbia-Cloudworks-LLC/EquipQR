@@ -91,6 +91,9 @@ export interface EquipmentValidationContext {
 }
 
 export const equipmentFormSchema = z.object({
+  ownership_type: z.enum(['customer', 'shop']).nullish(),
+  asset_classification: z.enum(['resale_inventory', 'rental_fleet', 'rental_and_resale', 'shop_use']).nullish(),
+  equipment_kind: z.enum(['off_road', 'motor_vehicle', 'trailer', 'attachment', 'other']).nullish(),
   name: z.string().min(1, "Equipment name is required"),
   manufacturer: z.string().min(1, "Manufacturer is required"),
   model: z.string().min(1, "Model is required"),
@@ -121,7 +124,10 @@ export const equipmentFormSchema = z.object({
 
 // Function to create context-aware validation
 export const createEquipmentValidationSchema = (context?: EquipmentValidationContext) => {
-  return equipmentFormSchema.refine((data) => {
+  return equipmentFormSchema.refine(
+    data => (data.ownership_type === 'shop') === (data.asset_classification != null),
+    { message: 'Select an intended use for shop-owned equipment only.', path: ['asset_classification'] },
+  ).refine((data) => {
     // If no context provided, skip team validation (for backward compatibility)
     if (!context) return true;
 
@@ -204,8 +210,11 @@ type EquipmentRow = Tables<'equipment'>;
  * 
  * This is the primary type for equipment data throughout the application.
  */
-export interface EquipmentRecord extends Omit<
+export type EquipmentClassification = Partial<Pick<EquipmentRow, 'ownership_type' | 'asset_classification' | 'equipment_kind'>>;
+
+export interface EquipmentRecord extends EquipmentClassification, Omit<
   EquipmentRow,
+  | keyof EquipmentClassification
   | 'custom_attributes'
   | 'last_known_location'
   | 'assigned_location_street'

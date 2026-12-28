@@ -1,4 +1,6 @@
 import React from 'react';
+import type { EquipmentClassification } from '../types/equipment';
+import { ownershipLabel } from '../utils/classification';
 import { useNavigate } from 'react-router-dom';
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,7 @@ import { displayableImageSrc } from '@/services/imageUploadService';
 import { getEquipmentViewTransitionStyle } from '@/features/equipment/transitions/equipmentViewTransitionNames';
 import { useEquipmentCardTransition } from '@/features/equipment/transitions/useEquipmentCardTransition';
 
-interface Equipment {
+interface Equipment extends EquipmentClassification {
   id: string;
   name: string;
   manufacturer: string;
@@ -193,6 +195,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
           </div>
 
           <div className="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            {equipment.ownership_type && <span className="text-xs font-medium">{ownershipLabel(equipment)}</span>}
             <PMStatusIndicator status={pmStatus} size="sm" />
             <span
               className="inline-flex flex-shrink-0 items-center gap-0.5 text-xs text-muted-foreground"

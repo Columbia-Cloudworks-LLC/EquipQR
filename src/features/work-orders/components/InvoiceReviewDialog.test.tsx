@@ -34,6 +34,13 @@ describe('invoice review', () => {
     expect(screen.getByText(/A \$0 invoice can appear settled/)).toBeInTheDocument();
     expect(exportInvoice).not.toHaveBeenCalled();
   });
+  it('keeps the price of a reconciled repair on the work order', async () => {
+    vi.mocked(getInvoiceReview).mockResolvedValue({ ...empty, approval_checked: true });
+    renderDialog();
+    expect(await screen.findByText(/update the work order and review repair approval/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('PM charge')).not.toBeInTheDocument();
+  });
+
   it('saves and exports the exact historical dates confirmed by the operator', async () => {
     renderDialog();
     fireEvent.change(await screen.findByLabelText('Invoice date'), { target: { value: '2020-09-21' } });

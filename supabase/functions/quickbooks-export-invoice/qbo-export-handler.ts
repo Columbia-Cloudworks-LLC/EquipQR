@@ -274,6 +274,61 @@ export async function handleQuickBooksExportInvoice(
       organizationId,
     );
 
+    const proposed = getInvoiceServiceDescriptors(
+      exportContext.costs,
+      exportContext.notes,
+      {
+        workOrder,
+        pm: exportContext.pmRow,
+      },
+    );
+    // Check the exact export, including labor inferred from technician notes,
+    // before contacting QuickBooks. Both review and dispatch pass through here.
+    const { data: scopeAllowed, error: scopeError } = await supabaseClient.rpc(
+      "paperwork_invoice",
+      {
+        p_action: "ticket_scope",
+        p_org: organizationId,
+        p_id: work_order_id,
+        p_actor: user.id,
+        p_data: {
+          realmId: credentials.realm_id,
+          customerId: customerMapping.quickbooks_customer_id,
+          subtotalCents: proposed.reduce(
+            (sum, line) => sum + Math.round(line.amount * 100),
+            0,
+          ),
+          lines: exportContext.costs.map((cost) => ({
+            id: cost.id,
+            description: cost.description,
+            quantity: cost.quantity,
+            cents: cost.unit_price_cents,
+            part: cost.inventory_item_id ?? null,
+          })),
+        },
+      },
+    );
+    if (
+      scopeError || !scopeAllowed ||
+      (scopeAllowed.basis !== "ticket" &&
+        !(scopeAllowed.basis === "estimate" &&
+          typeof scopeAllowed.approvalKey === "string" && scopeAllowed.approvalKey))
+    ) {
+      throw new InvoiceReviewError(
+        "Check repair approval in Work Order Costs. Verify the payer and enter any additional labor as a saved charge before invoicing.",
+      );
+    }
+
+    const reconciled = scopeAllowed.basis === "estimate";
+    if (reconciled) exportContext.approvalKey = scopeAllowed.approvalKey;
+    const services = reconciled
+      ? getInvoiceServiceDescriptors(exportContext.costs, exportContext.notes, {
+        workOrder,
+        pm: exportContext.pmRow,
+        useSavedLabor: true,
+      })
+      : proposed;
+
     const { accessToken } = await refreshQuickBooksAccessTokenIfNeeded(
       credentials as QuickBooksCredential,
       supabaseClient,
@@ -291,14 +346,6 @@ export async function handleQuickBooksExportInvoice(
       customerMapping.quickbooks_customer_id,
       logStep,
     );
-    const services = getInvoiceServiceDescriptors(
-      exportContext.costs,
-      exportContext.notes,
-      {
-        workOrder,
-        pm: exportContext.pmRow,
-      },
-    );
     const sourceFingerprint = await invoiceSourceFingerprint({
       workOrder,
       exportContext,
@@ -310,6 +357,7 @@ export async function handleQuickBooksExportInvoice(
       reviewContext.saved,
       services,
       credentials.realm_id,
+      reconciled,
     );
     if (body.action === "review") {
       const existing = reviewContext.existing;
@@ -347,6 +395,7 @@ export async function handleQuickBooksExportInvoice(
             };
           }),
           blocking_reason: blockingReason,
+          approval_checked: reconciled,
           was_deleted: reviewContext.wasDeleted ?? false,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -368,6 +417,7 @@ export async function handleQuickBooksExportInvoice(
       reviewContext.existing,
       services,
       reviewContext.terms,
+      reconciled,
     );
 
     const prepare = async () => {

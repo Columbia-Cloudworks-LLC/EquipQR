@@ -426,6 +426,9 @@ export type Database = {
       }
       equipment: {
         Row: {
+          asset_classification:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city: string | null
           assigned_location_country: string | null
           assigned_location_lat: number | null
@@ -436,6 +439,7 @@ export type Database = {
           custom_attributes: Json | null
           customer_id: string | null
           default_pm_template_id: string | null
+          equipment_kind: Database["public"]["Enums"]["equipment_kind"] | null
           id: string
           image_url: string | null
           import_id: string | null
@@ -449,6 +453,9 @@ export type Database = {
           name: string
           notes: string | null
           organization_id: string
+          ownership_type:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number: string
           service_released_at: string | null
           status: Database["public"]["Enums"]["equipment_status"]
@@ -459,6 +466,9 @@ export type Database = {
           working_hours: number | null
         }
         Insert: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city?: string | null
           assigned_location_country?: string | null
           assigned_location_lat?: number | null
@@ -469,6 +479,7 @@ export type Database = {
           custom_attributes?: Json | null
           customer_id?: string | null
           default_pm_template_id?: string | null
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
           id?: string
           image_url?: string | null
           import_id?: string | null
@@ -482,6 +493,9 @@ export type Database = {
           name: string
           notes?: string | null
           organization_id: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number: string
           service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
@@ -492,6 +506,9 @@ export type Database = {
           working_hours?: number | null
         }
         Update: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city?: string | null
           assigned_location_country?: string | null
           assigned_location_lat?: number | null
@@ -502,6 +519,7 @@ export type Database = {
           custom_attributes?: Json | null
           customer_id?: string | null
           default_pm_template_id?: string | null
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
           id?: string
           image_url?: string | null
           import_id?: string | null
@@ -515,6 +533,9 @@ export type Database = {
           name?: string
           notes?: string | null
           organization_id?: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number?: string
           service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
@@ -565,6 +586,66 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_classification_history: {
+        Row: {
+          asset_classification:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at: string
+          changed_by: string | null
+          equipment_id: string
+          equipment_kind: Database["public"]["Enums"]["equipment_kind"] | null
+          id: number
+          organization_id: string
+          ownership_type:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Insert: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at?: string
+          changed_by?: string | null
+          equipment_id: string
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
+          id?: never
+          organization_id: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Update: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at?: string
+          changed_by?: string | null
+          equipment_id?: string
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
+          id?: never
+          organization_id?: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_classification_history_equipment_id_fkey"
+            columns: ["equipment_id"]
+            isOneToOne: false
+            referencedRelation: "equipment"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_classification_history_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -7399,7 +7480,19 @@ export type Database = {
       }
     }
     Enums: {
+      equipment_kind:
+        | "off_road"
+        | "motor_vehicle"
+        | "trailer"
+        | "attachment"
+        | "other"
+      equipment_ownership: "customer" | "shop"
       equipment_status: "active" | "maintenance" | "inactive"
+      equipment_use:
+        | "resale_inventory"
+        | "rental_fleet"
+        | "rental_and_resale"
+        | "shop_use"
       inventory_transaction_type:
         | "usage"
         | "restock"
@@ -7564,7 +7657,21 @@ export const Constants = {
   },
   public: {
     Enums: {
+      equipment_kind: [
+        "off_road",
+        "motor_vehicle",
+        "trailer",
+        "attachment",
+        "other",
+      ],
+      equipment_ownership: ["customer", "shop"],
       equipment_status: ["active", "maintenance", "inactive"],
+      equipment_use: [
+        "resale_inventory",
+        "rental_fleet",
+        "rental_and_resale",
+        "shop_use",
+      ],
       inventory_transaction_type: [
         "usage",
         "restock",

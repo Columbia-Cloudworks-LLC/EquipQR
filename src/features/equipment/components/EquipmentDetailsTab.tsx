@@ -13,6 +13,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useEquipmentPMStatus, getPMComplianceLevel } from "@/features/equipment/hooks/useEquipmentPMStatus";
 import { logger } from '@/utils/logger';
 import { EquipmentMobilePMStatusBanner } from "./EquipmentMobilePMStatusBanner";
+import { ClassificationHistory } from './ClassificationHistory';
 import { EquipmentBasicInfoCard } from "./EquipmentBasicInfoCard";
 import { EquipmentLifecycleCard } from "./EquipmentLifecycleCard";
 import { EquipmentMaintenanceNotesCard } from "./EquipmentMaintenanceNotesCard";
@@ -200,6 +201,15 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
           onFieldUpdate={handleFieldUpdate}
         />
       </div>
+
+      <ClassificationHistory
+        key={equipment.id}
+        machine={equipment}
+        org={organizationId}
+        save={canEdit && organizationId === equipment.organization_id && !equipment.service_released_at
+          ? data => updateEquipmentMutation.mutateAsync({ id: equipment.id, data })
+          : undefined}
+      />
 
       <Card>
         <CardHeader>

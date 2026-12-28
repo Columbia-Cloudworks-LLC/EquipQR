@@ -1,7 +1,7 @@
 ---
 title: "Add a piece of equipment"
 description: "Create an equipment record, assign the record to a team, and set the initial status and location."
-lastReviewed: 2026-12-16
+lastReviewed: 2026-12-28
 personas: ["admin","owner","manager","technician"]
 requirement: "Owners and Admins can add any equipment. Managers and Technicians can add equipment to teams they belong to."
 ---
@@ -9,7 +9,7 @@ requirement: "Owners and Admins can add any equipment. Managers and Technicians 
 # Add a piece of equipment
 
 **For:** Admin, Owner, Manager, Technician  
-**Last reviewed:** 2026-12-16
+**Last reviewed:** 2026-12-28
 
 ::: info Requires
 Owners and Admins can add any equipment. Managers and Technicians can add equipment to the teams that they belong to.
@@ -36,6 +36,12 @@ To add one piece of equipment, complete the following steps:
 6. Review the details and save the new machine.
 
 EquipQR opens the detail page for the new equipment.
+
+## Record ownership and use
+
+In **Ownership and classification**, choose **Customer-owned** or the shop's intended use. If ownership is unclear, choose **Unconfirmed**. Select the equipment class separately. Ownership leaves the assigned team, billing customer, and service status unchanged.
+
+To change these details later, open the machine and choose **Edit classification**. Select **Save classification**. To check the dated history, choose **View changes**. When you copy a machine, check ownership for the new unit. Only its equipment class carries over from this section.
 
 ## Set the location
 

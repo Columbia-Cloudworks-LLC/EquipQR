@@ -59,6 +59,22 @@ const generated = [{
   Description: "PM — Monthly",
   SalesItemLineDetail: { ...line.SalesItemLineDetail, Qty: 1, UnitPrice: 0 },
 }];
+Deno.test("reconciled tickets cannot gain a charge at confirmation or preserve unrelated provider charges", () => {
+  assertThrows(
+    () => validateConfirmation({
+      ...confirmation, zero_price_overrides_cents: { "pm:123": 500 },
+    }, null, services, [], true),
+    InvoiceReviewError, "check repair approval",
+  );
+  const approved = [{ key: "pm:123", description: "Service", quantity: 2, amount: 600 }];
+  assertEquals(updateBlockingReason(existing, saved, approved, "realm", true), null);
+  assertEquals(!!updateBlockingReason(existing, saved, [{ ...approved[0], quantity: 3 }], "realm", true), true);
+  assertEquals(!!updateBlockingReason(existing, saved, [{ ...approved[0], amount: 650 }], "realm", true), true);
+  assertEquals(!!updateBlockingReason({
+    ...existing, Line: [line, { ...line, Id: "2" }],
+  }, saved, approved, "realm", true), true);
+});
+
 Deno.test("dates reject impossible dates and preserve historical calendar dates", () => {
   assertEquals(isCalendarDate("2026-02-29"), false);
   assertEquals(isCalendarDate("2024-02-29"), true);

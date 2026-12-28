@@ -41,6 +41,7 @@ type Operation =
 // Only return known validation text from the service procedure. Unexpected
 // database messages can include identifiers, SQL or a user's typed notes.
 const validation = new Set([
+  "Review repair approval before invoicing. Check the signed scope and current charges.",
   "Resolve the holds first.",
   "The customer on the paper does not match. Verify the team or request owner confirmation for this payer.",
   "Select one machine.",

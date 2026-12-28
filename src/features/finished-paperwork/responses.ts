@@ -1,3 +1,4 @@
+import { approvalSchema } from '@/features/work-orders/commercial/approval';
 import { z } from 'zod';
 
 const text = z.string();
@@ -120,6 +121,7 @@ const movement = z.object({
   lineId: text,
 });
 export const slipSchema = z.object({
+  approval: approvalSchema.nullish(),
   id: text,
   revision: amount,
   paper,

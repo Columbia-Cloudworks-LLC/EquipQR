@@ -34,6 +34,7 @@ export interface InvoiceTerm {
   due_next_month_days: number | null;
 }
 export interface InvoiceService {
+  quantity?: number;
   key: string;
   description: string;
   amount: number;
@@ -225,11 +226,18 @@ export async function loadInvoiceReviewContext(
     wasDeleted,
   };
 }
+// QuickBooks can append subtotal rows to a response even though the
+// outbound invoice model only contains sales lines.
+function isProviderSubtotal(line: { DetailType: string }) {
+  return line.DetailType === "SubTotalLineDetail";
+}
+
 export function updateBlockingReason(
   existing: QuickBooksInvoice | null,
   saved: InvoiceDetails,
   services: InvoiceService[],
   realmId: string,
+  reconciled = false,
 ): string | null {
   if (!existing) return null;
   if (
@@ -249,6 +257,16 @@ export function updateBlockingReason(
   ) {
     return "This invoice does not have a complete saved line association. Review/update it in QuickBooks to preserve its existing charges.";
   }
+  // Updates preserve provider prices and quantities. Those may have changed
+  // independently since the shop signed off on the work order.
+  if (reconciled && existing.Line.some((line) => {
+    if (!line.SalesItemLineDetail) return !!line.Amount && !isProviderSubtotal(line);
+    const service = services.find((item) => saved.qb_line_ids[item.key] === line.Id);
+    return !service || service.quantity !== line.SalesItemLineDetail.Qty ||
+      Math.round(service.amount * 100) !== Math.round(line.Amount * 100);
+  })) {
+    return "QuickBooks charges differ from the reviewed repair. Check the existing invoice before updating.";
+  }
   return null;
 }
 export function validateConfirmation(
@@ -256,6 +274,7 @@ export function validateConfirmation(
   existing: QuickBooksInvoice | null,
   services: InvoiceService[],
   terms: InvoiceTerm[],
+  reconciled = false,
 ): InvoiceConfirmation {
   if (
     !value || !isCalendarDate(value.invoice_date) ||
@@ -306,6 +325,11 @@ export function validateConfirmation(
     );
   }
   const overrides = value.zero_price_overrides_cents ?? {};
+  if (reconciled && Object.keys(overrides).length) {
+    throw new InvoiceReviewError(
+      "Add charges on the work order and check repair approval before invoicing.",
+    );
+  }
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
     throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
   }

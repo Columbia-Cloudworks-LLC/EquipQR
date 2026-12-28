@@ -16,6 +16,7 @@ import {
 } from "./qbo-invoice-payload.ts";
 
 export interface WorkOrderExportContext {
+  approvalKey?: string;
   costs: WorkOrderCost[];
   notes: WorkOrderNote[];
   statusHistory: WorkOrderStatusEvent[];
@@ -95,6 +96,7 @@ export async function buildPreparedInvoiceArtifacts(
     {
       workOrder,
       pm: context.pmRow,
+      useSavedLabor: !!context.approvalKey,
       publicNotesText,
       serviceDates,
     },

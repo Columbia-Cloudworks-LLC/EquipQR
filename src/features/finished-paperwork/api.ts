@@ -4,7 +4,7 @@ import type { Json } from '@/integrations/supabase/types';
 import type { Desk, InvoiceReview, Paper, Settings, Slip } from './contract';
 import { deskSchema, settingsSchema, slipSchema, reviewSchema } from './responses';
 
-type Action = 'access' | 'desk' | 'configure' | 'save' | 'commit' | 'issue' | 'reverse' | 'match';
+type Action = 'resolve_scope' | 'access' | 'desk' | 'configure' | 'save' | 'commit' | 'issue' | 'reverse' | 'match';
 
 function readReply<T>(schema: ZodType<T>, raw: unknown, message: string): T {
   const result = schema.safeParse(raw);
@@ -28,6 +28,12 @@ async function deskRpc(org: string, action: Action, params: object = {}) {
   });
   if (error) throw new Error(error.message);
   return data;
+}
+
+export async function resolveScope(org: string, slip: Slip, evidence: string) {
+  return savedSlip(slip.id, await deskRpc(org, 'resolve_scope', {
+    id: slip.id, revision: slip.revision, key: slip.approval?.key, evidence,
+  }));
 }
 
 export async function hasAccess(org: string) {

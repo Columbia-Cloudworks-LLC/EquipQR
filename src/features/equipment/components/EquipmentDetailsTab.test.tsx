@@ -193,6 +193,9 @@ const forkliftEquipment: Tables<'equipment'> = {
   model: eqFixtures.forklift1.model,
   serial_number: eqFixtures.forklift1.serial_number,
   service_released_at: null,
+  ownership_type: null,
+  asset_classification: null,
+  equipment_kind: null,
   status: eqFixtures.forklift1.status,
   location: eqFixtures.forklift1.location ?? null,
   organization_id: eqFixtures.forklift1.organization_id,
@@ -322,6 +325,22 @@ describe('EquipmentDetailsTab', () => {
       expect(saveButtons.length).toBeGreaterThan(0);
     });
 
+    it('saves classification independently and clears shop use for a customer machine', async () => {
+      const save = vi.fn().mockResolvedValue(forkliftEquipment);
+      vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(save));
+      render(<EquipmentDetailsTab equipment={{ ...forkliftEquipment, ownership_type: 'shop',
+        asset_classification: 'rental_fleet', equipment_kind: 'off_road' }} />);
+      expect(screen.getByText(/Shop-owned · Rental fleet · Off-road machine/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit classification' }));
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ownership and use' }), { target: { value: 'customer' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Equipment class' }), { target: { value: 'attachment' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save classification' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        id: forkliftEquipment.id,
+        data: { ownership_type: 'customer', asset_classification: null, equipment_kind: 'attachment' },
+      }));
+    });
+
     it('calls update mutation when a field is saved', async () => {
       const mockMutateAsync = vi.fn().mockResolvedValue(forkliftEquipment);
       vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(mockMutateAsync));
@@ -390,6 +409,7 @@ describe('EquipmentDetailsTab', () => {
     it('does NOT show Save buttons on inline edit fields', () => {
       render(<EquipmentDetailsTab equipment={forkliftEquipment} />);
 
+      expect(screen.queryByRole('button', { name: 'Edit classification' })).not.toBeInTheDocument();
       // Inline edit fields are rendered but without Save buttons
       expect(screen.queryAllByText('Save')).toHaveLength(0);
     });

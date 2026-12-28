@@ -24,6 +24,7 @@ import CustomAttributesSection from './CustomAttributesSection';
 import { useCustomAttributes, type CustomAttribute } from '@/hooks/useCustomAttributes';
 import { useEquipmentForm } from '@/features/equipment/hooks/useEquipmentForm';
 import { type EquipmentRecord, type EquipmentFormData } from '@/features/equipment/types/equipment';
+import { ClassificationFields } from './ClassificationFields';
 import EquipmentBasicInfoSection from './form/EquipmentBasicInfoSection';
 import EquipmentStatusLocationSection from './form/EquipmentStatusLocationSection';
 import EquipmentNotesSection from './form/EquipmentNotesSection';
@@ -221,6 +222,20 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                 />
                 <EquipmentStatusLocationSection form={form} />
               </div>
+
+              <ClassificationFields
+                disabled={isPending}
+                value={{
+                  ownership_type: form.watch('ownership_type'),
+                  asset_classification: form.watch('asset_classification'),
+                  equipment_kind: form.watch('equipment_kind'),
+                }}
+                onChange={next => {
+                  form.setValue('ownership_type', next.ownership_type, { shouldDirty: true });
+                  form.setValue('asset_classification', next.asset_classification, { shouldDirty: true });
+                  form.setValue('equipment_kind', next.equipment_kind, { shouldDirty: true });
+                }}
+              />
 
               {!isEdit && (
                 <EquipmentFormMediaSection

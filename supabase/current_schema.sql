@@ -107,6 +107,27 @@ CREATE EXTENSION IF NOT EXISTS "wrappers" WITH SCHEMA "extensions";
 
 
 
+CREATE TYPE "public"."equipment_kind" AS ENUM (
+    'off_road',
+    'motor_vehicle',
+    'trailer',
+    'attachment',
+    'other'
+);
+
+
+ALTER TYPE "public"."equipment_kind" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."equipment_ownership" AS ENUM (
+    'customer',
+    'shop'
+);
+
+
+ALTER TYPE "public"."equipment_ownership" OWNER TO "postgres";
+
+
 CREATE TYPE "public"."equipment_status" AS ENUM (
     'active',
     'maintenance',
@@ -115,6 +136,17 @@ CREATE TYPE "public"."equipment_status" AS ENUM (
 
 
 ALTER TYPE "public"."equipment_status" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."equipment_use" AS ENUM (
+    'resale_inventory',
+    'rental_fleet',
+    'rental_and_resale',
+    'shop_use'
+);
+
+
+ALTER TYPE "public"."equipment_use" OWNER TO "postgres";
 
 
 CREATE TYPE "public"."inventory_transaction_type" AS ENUM (
@@ -13082,6 +13114,29 @@ declare
   proof jsonb:=p_data->'receipt';
 
 begin
+  -- Service-only preflight for direct export. Validate the exact rows used to
+  -- build the provider payload, including any labor inferred from notes.
+  if p_action='ticket_scope' then
+    if not exists(select from public.organization_members m where m.organization_id=p_org and m.user_id=p_actor
+        and m.status='active' and m.role in ('owner','admin')) then
+      raise exception 'Shop administrator required' using errcode='42501';
+    end if;
+    perform from public.work_orders w where w.organization_id=p_org and w.id=p_id for update;
+    if not found then raise exception 'Work order unavailable'; end if;
+    if not exists(select from repair_desk.estimates e where e.organization_id=p_org and e.work_order_id=p_id)
+      then return '{"basis":"ticket"}'::jsonb; end if;
+    perform repair_desk.require_scope(p_org,p_id);
+    if repair_desk.billing_context(p_org,p_id)#>>'{destination,customerId}' is distinct from p_data->>'customerId'
+      or repair_desk.billing_context(p_org,p_id)#>>'{destination,realmId}' is distinct from p_data->>'realmId'
+      or (p_data->>'subtotalCents')::numeric is distinct from
+        (select coalesce(sum(c.total_price_cents),0) from public.work_order_costs c where c.work_order_id=p_id)
+      or (select jsonb_agg(l order by l->>'id') from jsonb_array_elements(p_data->'lines') l)
+        is distinct from (select jsonb_agg(jsonb_build_object('id',c.id,'description',c.description,
+          'quantity',c.quantity,'cents',c.unit_price_cents,'part',c.inventory_item_id) order by c.id)
+          from public.work_order_costs c where c.work_order_id=p_id)
+    then raise exception 'Check the repair charges, labor and payer against the approval before invoicing.'; end if;
+    return jsonb_build_object('basis','estimate','approvalKey',repair_desk.scope_status(p_org,p_id)->>'key');
+  end if;
   if p_action='readiness' then
     if not exists(select from public.organization_members m where m.organization_id=p_org and m.user_id=p_actor
         and m.status='active' and m.role in ('owner','admin'))
@@ -13119,6 +13174,10 @@ begin
     end if;
     if s.payer_binding is distinct from repair_desk.paper_destination(p_org,s.team_id) then
       raise exception 'The connected payer or company changed. Check the new match and confirm it again.';
+    end if;
+    if s.reserved_job is not null then
+      perform from public.work_orders where organization_id=p_org and id=s.reserved_job for update;
+      perform repair_desk.require_scope(p_org,s.reserved_job,s.paper,s.id);
     end if;
     if s.state='draft' then
       s.total_cents:=repair_desk.paper_total(s,config,rights,false);
@@ -18549,6 +18608,21 @@ COMMENT ON FUNCTION "public"."validate_work_order_assignee"() IS 'Trigger functi
 
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object('machine',e.id,'team',e.team_id,'customer',e.customer_id,
+    'teamCustomer',t.customer_id,'destination',repair_desk.paper_destination(org,e.team_id)-'payer')
+  from public.work_orders w join public.equipment e on e.id=w.equipment_id and e.organization_id=org
+    left join public.teams t on t.id=e.team_id and t.organization_id=org
+  where w.id=job and w.organization_id=org
+$$;
+
+
+ALTER FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."bind_paper_approvals"("org" "uuid", "config" "jsonb", "previous" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -18825,13 +18899,22 @@ begin
   if config->>'enabled' is distinct from 'true' then raise exception 'Enable paperwork first.' using errcode='42501'; end if;
   if p_action='match' then return repair_desk.match_papers(p_organization_id,actor,rights,config,p_params); end if;
   if p_action='save' then return repair_desk.save_paper(p_organization_id,actor,rights,config,p_params); end if;
-  if p_action in ('issue','commit','reverse') then
+  if p_action in ('issue','commit','reverse','resolve_scope') then
     select * into s from repair_desk.slips where organization_id=p_organization_id and id=(p_params->>'id')::uuid for update;
     if not found or not repair_desk.can_read_paper(s,actor,rights) then
       raise exception 'Paper unavailable.' using errcode='42501';
     end if;
     if p_action in ('issue','reverse') and rights->>'issueStock' is distinct from 'true' then
       raise exception 'Stock access required.' using errcode='42501';
+    end if;
+    if p_action='resolve_scope' then
+      if rights->>'admin' is distinct from 'true' or s.state not in ('draft','held','ready')
+        or s.paper->>'disposition' is distinct from 'invoice' or s.reserved_job is null
+        or (p_params->>'revision')::integer is distinct from s.revision then
+        raise exception 'The shop owner must review the current paper.';
+      end if;
+      perform repair_desk.resolve_scope(p_organization_id,s.reserved_job,p_params,s.paper,s.id);
+      return repair_desk.paper_summary(s);
     end if;
     if p_action='reverse' then
       return repair_desk.reverse_paper_issue(s,actor,p_params);
@@ -18863,6 +18946,7 @@ begin
   if exists(select from repair_desk.slips s where s.organization_id=new.scope_id and s.reserved_job=new.actor_id) then
     raise exception 'Finish or check this invoice in Finished Paperwork.';
   end if;
+  perform repair_desk.require_scope(new.scope_id,new.actor_id);
   return new;
 end $$;
 
@@ -19036,6 +19120,8 @@ declare
   qty numeric;
   price integer;
   amount bigint := 0;
+  linked uuid[]:='{}';
+  source_id uuid;
   details jsonb := '[]';
   description text := btrim(payload->>'scope');
   latest repair_desk.estimates;
@@ -19059,6 +19145,14 @@ begin
     if qty not between 0.01 and 99999.99 or qty <> round(qty,2) or price not between 0 and 99999999 then
       raise exception 'Invalid quantity or price';
     end if;
+    if entry->>'sourceId' is not null then
+      source_id:=(entry->>'sourceId')::uuid;
+      if source_id=any(linked) or not exists(
+        select from public.work_order_costs c where c.id=source_id and c.work_order_id=ticket.id
+        and c.quantity=qty and c.unit_price_cents=price and btrim(c.description)=item
+      ) then raise exception 'Saved charges changed. Copy and check them again.'; end if;
+      linked:=array_append(linked,source_id);
+    end if;
     amount := amount + round(qty*price);
     details := details || jsonb_build_object('description',item,'quantity',qty,'cents',price);
   end loop;
@@ -19072,15 +19166,41 @@ begin
   update repair_desk.estimates set link_hash=null,state='withdrawn',withdrawn_by=auth.uid()
     where work_order_id=ticket.id and state='pending';
   insert into repair_desk.estimates(organization_id,work_order_id,revision,issued_by,
-    shop,scope,lines,total,link_hash)
+    shop,scope,lines,total,link_hash,billing_context,charge_sources)
   select ticket.organization_id,ticket.id,coalesce(latest.revision,0)+1,auth.uid(),
-    o.name,description,details,amount,extensions.digest(secret,'sha256')
+    o.name,description,details,amount,extensions.digest(secret,'sha256'),
+    repair_desk.billing_context(ticket.organization_id,ticket.id),
+    coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'part',c.inventory_item_id,
+      'label',lower(btrim(regexp_replace(c.description,'[[:space:]]+',' ','g'))),
+      'quantity',c.quantity,'cents',c.unit_price_cents) order by c.id)
+      from public.work_order_costs c where c.work_order_id=ticket.id and c.id=any(linked)),'[]')
     from public.organizations o where o.id=ticket.organization_id;
   return secret;
 end $$;
 
 
 ALTER FUNCTION "repair_desk"."issue"("ticket" "public"."work_orders", "payload" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."log_equipment_classification"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op='INSERT' and new.ownership_type is null and new.equipment_kind is null then return new; end if;
+  if tg_op='UPDATE' then
+    if (new.ownership_type,new.asset_classification,new.equipment_kind) is not distinct from
+       (old.ownership_type,old.asset_classification,old.equipment_kind) then return new; end if;
+    if old.service_released_at is not null then raise exception 'Released equipment is archived.'; end if;
+  end if;
+  insert into public.equipment_classification_history
+    (organization_id,equipment_id,ownership_type,asset_classification,equipment_kind,changed_by)
+  values(new.organization_id,new.id,new.ownership_type,new.asset_classification,new.equipment_kind,auth.uid());
+  return new;
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."log_equipment_classification"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."manage_repairs"("p_org" "uuid", "p_action" "text", "p_ticket" "uuid", "p_params" "jsonb") RETURNS "jsonb"
@@ -19121,6 +19241,11 @@ begin
         where work_order_id=ticket.id and organization_id=p_org
           and revision=(p_params->>'revision')::integer and state='pending';
       if not found then raise exception 'Estimate already closed'; end if;
+    elsif p_action='resolve_scope' then
+      if ticket.status='cancelled' or not service_passport.is_live_equipment(ticket.equipment_id) then
+        raise exception 'Work order unavailable';
+      end if;
+      perform repair_desk.resolve_scope(p_org,p_ticket,p_params);
     elsif p_action='core' then
       perform repair_desk.track_core(ticket,p_params);
     elsif p_action is distinct from 'order' then
@@ -19136,6 +19261,7 @@ begin
     from repair_desk.cores c join public.work_orders w on w.id=c.work_order_id and w.organization_id=p_org
     where c.organization_id=p_org and case when ticket.id is null then c.stage<3 else c.work_order_id=ticket.id end;
   return jsonb_build_object('estimates',coalesce(estimates,'[]'),'cores',coalesce(cores,'[]'),
+    'approval',repair_desk.scope_status(p_org,ticket.id)-'snapshot',
     'locked',coalesce(locked,false),'tiers',coalesce(tiers,'[]'),'token',secret);
 end $$;
 
@@ -19409,6 +19535,12 @@ CREATE OR REPLACE FUNCTION "repair_desk"."paper_summary"("s" "repair_desk"."slip
     SET "search_path" TO ''
     AS $$
   select jsonb_strip_nulls(jsonb_build_object(
+    'approval',case when s.state in ('draft','held','ready') and s.paper->>'disposition'='invoice'
+      and s.reserved_job is not null and (public.is_org_admin(auth.uid(),s.organization_id)
+        or exists(select from repair_desk.paper_settings ps where ps.organization_id=s.organization_id
+          and ps.settings->'grants' @> jsonb_build_array(jsonb_build_object(
+            'userId',auth.uid(),'teamIds',jsonb_build_array(s.team_id),'invoice',true))))
+      then repair_desk.scope_status(s.organization_id,s.reserved_job,s.paper,s.id)-'snapshot' end,
     'id',s.id,'revision',s.revision,'state',s.state,'workOrderId',s.job_id,
     'totalCents',s.total_cents,'moves',s.moves,'invoice',
       (s.receipt-array['hasTaxableLines','currentTotalCents','currentTaxCents','amountsCheckedAt','amountsChanged','syncIssue'])
@@ -19840,7 +19972,16 @@ begin
         description_text:=description_text||' (net of '||to_char(deduction/100.0,'FM9999999990.00')||' credit on paper)';
       end if;
       matched:=null;
-      if line->>'usage'='prior' then
+      if item is null and s.reserved_job is not null then
+        -- A completed visit can already contain the same labor or non-stock
+        -- charge. Match once, never edit the ledger or issue stock here.
+        select c.id into matched from public.work_order_costs c
+          where c.work_order_id=job and c.inventory_item_id is null
+            and c.quantity=qty and c.unit_price_cents=price
+            and lower(btrim(regexp_replace(c.description,'[[:space:]]+',' ','g')))
+              =lower(btrim(regexp_replace(description_text,'[[:space:]]+',' ','g')))
+            and c.id<>all(costs) order by c.id limit 1;
+      elsif line->>'usage'='prior' then
         select c.id into matched from public.work_order_costs c
           where c.work_order_id=job and c.inventory_item_id=item and c.quantity=qty
             and c.unit_price_cents=price and c.id<>all(costs) order by c.id limit 1;
@@ -19870,6 +20011,45 @@ end $$;
 
 
 ALTER FUNCTION "repair_desk"."record_paper"("s" "repair_desk"."slips", "actor" "uuid", "config" "jsonb", "rights" "jsonb", "stock_only" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if repair_desk.scope_status(org,job,doc,slip)->>'state'='review' then
+    raise exception 'Review repair approval before invoicing. Check the signed scope and current charges.';
+  end if;
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."resolve_scope"("org" "uuid", "job" "uuid", "params" "jsonb", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+  assessment jsonb;
+  note text:=regexp_replace(params->>'evidence','^[[:space:]]+|[[:space:]]+$','','g');
+begin
+  if auth.uid() is null or public.is_org_admin(auth.uid(),org) is not true then
+    raise exception 'Shop administrator required' using errcode='42501';
+  end if;
+  perform from public.work_orders where organization_id=org and id=job for update;
+  assessment:=repair_desk.scope_status(org,job,doc,slip);
+  if assessment->>'state' is distinct from 'review' or assessment->>'key' is distinct from params->>'key'
+      or jsonb_typeof(params->'evidence') is distinct from 'string' or length(note) not between 5 and 1000 then
+    raise exception 'Check the current charges and record fresh approval evidence.';
+  end if;
+  insert into repair_desk.scope_reviews(organization_id,work_order_id,snapshot,evidence,reviewed_by)
+    values(org,job,assessment->'snapshot',note,auth.uid());
+end $_$;
+
+
+ALTER FUNCTION "repair_desk"."resolve_scope"("org" "uuid", "job" "uuid", "params" "jsonb", "doc" "jsonb", "slip" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."reverse_paper_issue"("s" "repair_desk"."slips", "actor" "uuid", "params" "jsonb") RETURNS "jsonb"
@@ -20147,6 +20327,115 @@ end $$;
 ALTER FUNCTION "repair_desk"."save_pricing"("org" "uuid", "params" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."scope_lines"("lines" "jsonb") RETURNS "jsonb"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(item order by item),'[]') from (
+    select jsonb_build_array(lower(btrim(regexp_replace(l->>'description','[[:space:]]+',' ','g'))),
+      l->'quantity',l->'cents') item from jsonb_array_elements(lines) l
+  ) entries
+$$;
+
+
+ALTER FUNCTION "repair_desk"."scope_lines"("lines" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."scope_status"("org" "uuid", "job" "uuid", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  latest repair_desk.estimates;
+  signed repair_desk.estimates;
+  decision repair_desk.scope_reviews;
+  proposed jsonb;
+  source_rows jsonb;
+  party jsonb;
+  current_snapshot jsonb;
+  why text;
+  assessment_state text;
+  amount bigint;
+begin
+  if job is null then return null; end if;
+  select * into latest from repair_desk.estimates where organization_id=org and work_order_id=job
+    order by revision desc limit 1;
+  if not found then return null; end if;
+  select * into signed from repair_desk.estimates where organization_id=org and work_order_id=job
+    and state='approved' order by revision desc limit 1;
+  party:=repair_desk.billing_context(org,job);
+  if party is null then raise exception 'Work order unavailable'; end if;
+
+  if doc is null then
+    select coalesce(jsonb_agg(jsonb_build_object('description',c.description,'quantity',c.quantity,
+      'cents',c.unit_price_cents) order by c.id),'[]'),coalesce(sum(c.total_price_cents),0)
+      into proposed,amount from public.work_order_costs c where c.work_order_id=job;
+  else
+    -- Drafts can be incomplete. Normalize minutes and preserve negative credits.
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'description',l->>'description','quantity',case when l->>'kind' in ('labor','travel')
+        then (l->>'quantity')::numeric/60 else (l->>'quantity')::numeric end,
+      'cents',case when l->>'kind'='credit' then -(l->>'priceCents')::numeric
+        else (l->>'priceCents')::numeric end) order by pos),'[]')
+    into proposed from jsonb_array_elements(doc->'lines') with ordinality as rows(l,pos)
+    where l->>'usage' is distinct from 'restock' and l->>'waived' is distinct from 'true';
+    select case when count(*)=count(l->>'cents') then sum(round((l->>'quantity')::numeric*(l->>'cents')::numeric)) end
+      into amount from jsonb_array_elements(proposed) l;
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'part',c.inventory_item_id,
+      'label',lower(btrim(regexp_replace(c.description,'[[:space:]]+',' ','g'))),
+      'quantity',c.quantity,'cents',c.unit_price_cents) order by c.id),'[]')
+    into source_rows from public.work_order_costs c where c.work_order_id=job
+      and exists(select from jsonb_array_elements(signed.charge_sources) src where src->>'id'=c.id::text);
+
+  why:=case
+    when signed.id is null then 'unsigned'
+    when signed.billing_context is null then 'legacy'
+    when signed.billing_context is distinct from party then 'payer'
+    when (select jsonb_agg(src-'quantity'-'label'-'cents' order by src->>'id')
+          from jsonb_array_elements(signed.charge_sources) src)
+      is distinct from (select jsonb_agg(src-'quantity'-'label'-'cents' order by src->>'id')
+          from jsonb_array_elements(source_rows) src) then 'source'
+    when signed.charge_sources<>source_rows then 'lines'
+    -- A paper item with an identical display name and price may still be a
+    -- different part. Require one matching stock reference per copied part.
+    when doc is not null and exists (
+      select src->>'part',src->>'label',src->'quantity',src->'cents'
+        from jsonb_array_elements(signed.charge_sources) src where src->>'part' is not null
+      except all
+      select l->>'itemId',lower(btrim(regexp_replace(l->>'description','[[:space:]]+',' ','g'))),
+        l->'quantity',l->'priceCents' from jsonb_array_elements(doc->'lines') l
+        where l->>'usage' in ('prior','stock') and l->>'waived' is distinct from 'true'
+    ) then 'source'
+    when amount is distinct from signed.total or
+      repair_desk.scope_lines(signed.lines)<>repair_desk.scope_lines(proposed) then 'lines'
+    end;
+  current_snapshot:=jsonb_build_object('latest',latest.revision,'state',latest.state,'signed',signed.revision,
+    'party',party,'lines',repair_desk.scope_lines(proposed),'sources',source_rows,'slip',slip,
+    'costs',(select jsonb_agg(jsonb_build_array(c.id,c.inventory_item_id,c.description,c.quantity,c.unit_price_cents)
+      order by c.id) from public.work_order_costs c where c.work_order_id=job and doc is null),
+    'paperItems',(select jsonb_agg(jsonb_build_array(l->'kind',l->'itemId',l->'unit',l->'usage',l->'priorId',
+      l->'quantity',l->'priceCents',l->'description',l->'waived') order by pos)
+      from jsonb_array_elements(doc->'lines') with ordinality as rows(l,pos)));
+  current_snapshot:=jsonb_strip_nulls(current_snapshot);
+  if why is not null then
+    select * into decision from repair_desk.scope_reviews r where r.organization_id=org
+      and r.work_order_id=job and r.snapshot=current_snapshot order by id desc limit 1;
+  end if;
+  assessment_state:=case when why is null then 'matched' when decision.id is not null then 'resolved' else 'review' end;
+  return jsonb_strip_nulls(jsonb_build_object('state',assessment_state,'reason',why,
+    'latestRevision',latest.revision,'latestState',repair_desk.summary(latest)->>'state',
+    'revision',signed.revision,'total',signed.total,'lines',signed.lines,'decidedAt',signed.decided_at,
+    'reviewedAt',decision.reviewed_at,'proposedCents',amount,
+    'evidence',case when public.is_org_admin(auth.uid(),org) then decision.evidence end,
+    'key',md5(current_snapshot::text),'snapshot',current_snapshot));
+end $$;
+
+
+ALTER FUNCTION "repair_desk"."scope_status"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -20164,6 +20453,8 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
     "signer" "text",
     "decided_at" timestamp with time zone,
     "withdrawn_by" "uuid",
+    "billing_context" "jsonb",
+    "charge_sources" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
     CONSTRAINT "estimates_state_check" CHECK (("state" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'declined'::"text", 'withdrawn'::"text"]))),
     CONSTRAINT "estimates_total_check" CHECK (("total" > 0))
 );
@@ -21951,7 +22242,11 @@ CREATE TABLE IF NOT EXISTS "public"."equipment" (
     "assigned_location_lat" double precision,
     "assigned_location_lng" double precision,
     "use_team_location" boolean DEFAULT false NOT NULL,
-    "service_released_at" timestamp with time zone
+    "service_released_at" timestamp with time zone,
+    "ownership_type" "public"."equipment_ownership",
+    "asset_classification" "public"."equipment_use",
+    "equipment_kind" "public"."equipment_kind",
+    CONSTRAINT "equipment_owner_and_use" CHECK (((NOT ("ownership_type" IS DISTINCT FROM 'shop'::"public"."equipment_ownership")) = ("asset_classification" IS NOT NULL)))
 );
 
 
@@ -21987,6 +22282,32 @@ COMMENT ON COLUMN "public"."equipment"."assigned_location_lng" IS 'Longitude fro
 
 
 COMMENT ON COLUMN "public"."equipment"."use_team_location" IS 'When true, this equipment defers to its team location if the team has override_equipment_location enabled';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."equipment_classification_history" (
+    "id" bigint NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "equipment_id" "uuid" NOT NULL,
+    "ownership_type" "public"."equipment_ownership",
+    "asset_classification" "public"."equipment_use",
+    "equipment_kind" "public"."equipment_kind",
+    "changed_by" "uuid",
+    "changed_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL
+);
+
+
+ALTER TABLE "public"."equipment_classification_history" OWNER TO "postgres";
+
+
+ALTER TABLE "public"."equipment_classification_history" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."equipment_classification_history_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 
@@ -24114,6 +24435,32 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."pricing" (
 ALTER TABLE "repair_desk"."pricing" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "repair_desk"."scope_reviews" (
+    "id" bigint NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "snapshot" "jsonb" NOT NULL,
+    "evidence" "text" NOT NULL,
+    "reviewed_by" "uuid" NOT NULL,
+    "reviewed_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "scope_reviews_evidence_check" CHECK ((("length"("btrim"("evidence")) >= 5) AND ("length"("btrim"("evidence")) <= 1000)))
+);
+
+
+ALTER TABLE "repair_desk"."scope_reviews" OWNER TO "postgres";
+
+
+ALTER TABLE "repair_desk"."scope_reviews" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "repair_desk"."scope_reviews_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
 CREATE TABLE IF NOT EXISTS "repair_desk"."sync_challenges" (
     "nonce" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "expires_at" timestamp with time zone DEFAULT ("clock_timestamp"() + '00:02:00'::interval) NOT NULL
@@ -24257,6 +24604,11 @@ ALTER TABLE ONLY "public"."dsr_request_events"
 
 ALTER TABLE ONLY "public"."dsr_requests"
     ADD CONSTRAINT "dsr_requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."equipment_classification_history"
+    ADD CONSTRAINT "equipment_classification_history_pkey" PRIMARY KEY ("id");
 
 
 
@@ -24840,6 +25192,11 @@ ALTER TABLE ONLY "repair_desk"."pricing"
 
 
 
+ALTER TABLE ONLY "repair_desk"."scope_reviews"
+    ADD CONSTRAINT "scope_reviews_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "repair_desk"."slips"
     ADD CONSTRAINT "slips_job_id_key" UNIQUE ("job_id");
 
@@ -24897,6 +25254,14 @@ ALTER TABLE ONLY "shop_floor"."pm_drafts"
 
 ALTER TABLE ONLY "shop_floor"."pm_settings"
     ADD CONSTRAINT "pm_settings_pkey" PRIMARY KEY ("equipment_id");
+
+
+
+CREATE INDEX "classification_by_equipment" ON "public"."equipment_classification_history" USING "btree" ("equipment_id");
+
+
+
+CREATE INDEX "classification_by_machine" ON "public"."equipment_classification_history" USING "btree" ("organization_id", "equipment_id", "changed_at" DESC);
 
 
 
@@ -25936,6 +26301,14 @@ CREATE INDEX "paper_events_by_slip" ON "repair_desk"."paper_events" USING "btree
 
 
 
+CREATE INDEX "scope_reviews_by_order" ON "repair_desk"."scope_reviews" USING "btree" ("work_order_id", "organization_id", "id" DESC);
+
+
+
+CREATE INDEX "scope_reviews_by_shop" ON "repair_desk"."scope_reviews" USING "btree" ("organization_id");
+
+
+
 CREATE INDEX "slips_by_shop" ON "repair_desk"."slips" USING "btree" ("organization_id", "updated_at" DESC);
 
 
@@ -26280,6 +26653,10 @@ CREATE OR REPLACE TRIGGER "tr_sync_equipment_last_maintenance" AFTER INSERT OR U
 
 
 
+CREATE OR REPLACE TRIGGER "track_equipment_classification" AFTER INSERT OR UPDATE OF "ownership_type", "asset_classification", "equipment_kind" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "repair_desk"."log_equipment_classification"();
+
+
+
 CREATE OR REPLACE TRIGGER "track_support_export" BEFORE INSERT OR UPDATE OF "status" ON "public"."export_request_log" FOR EACH ROW EXECUTE FUNCTION "public"."record_support_event"();
 
 
@@ -26554,6 +26931,16 @@ ALTER TABLE ONLY "public"."dsr_requests"
 
 ALTER TABLE ONLY "public"."dsr_requests"
     ADD CONSTRAINT "dsr_requests_verified_by_fkey" FOREIGN KEY ("verified_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."equipment_classification_history"
+    ADD CONSTRAINT "equipment_classification_history_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."equipment_classification_history"
+    ADD CONSTRAINT "equipment_classification_history_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -27507,6 +27894,16 @@ ALTER TABLE ONLY "repair_desk"."pricing"
 
 
 
+ALTER TABLE ONLY "repair_desk"."scope_reviews"
+    ADD CONSTRAINT "scope_reviews_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."scope_reviews"
+    ADD CONSTRAINT "scope_reviews_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "repair_desk"."slips"
     ADD CONSTRAINT "slips_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
@@ -27771,6 +28168,9 @@ CREATE POLICY "dsr_requests_select" ON "public"."dsr_requests" FOR SELECT TO "au
 
 
 ALTER TABLE "public"."equipment" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."equipment_classification_history" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR (EXISTS ( SELECT 1
@@ -28751,6 +29151,12 @@ CREATE POLICY "quickbooks_team_customers_update_policy" ON "public"."quickbooks_
 
 
 
+CREATE POLICY "read_machine_classification" ON "public"."equipment_classification_history" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM "public"."equipment" "e"
+  WHERE (("e"."id" = "equipment_classification_history"."equipment_id") AND ("e"."organization_id" = "equipment_classification_history"."organization_id")))));
+
+
+
 ALTER TABLE "public"."record_export_artifacts" ENABLE ROW LEVEL SECURITY;
 
 
@@ -29189,6 +29595,9 @@ ALTER TABLE "repair_desk"."paper_settings" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."pricing" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."scope_reviews" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."slips" ENABLE ROW LEVEL SECURITY;
@@ -31496,6 +31905,10 @@ GRANT ALL ON FUNCTION "public"."validate_work_order_assignee"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."bind_paper_approvals"("org" "uuid", "config" "jsonb", "previous" "jsonb") FROM PUBLIC;
 
 
@@ -31548,6 +31961,10 @@ GRANT ALL ON TABLE "public"."work_orders" TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."issue"("ticket" "public"."work_orders", "payload" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."log_equipment_classification"() FROM PUBLIC;
 
 
 
@@ -31609,6 +32026,14 @@ REVOKE ALL ON FUNCTION "repair_desk"."record_paper"("s" "repair_desk"."slips", "
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."resolve_scope"("org" "uuid", "job" "uuid", "params" "jsonb", "doc" "jsonb", "slip" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."reverse_paper_issue"("s" "repair_desk"."slips", "actor" "uuid", "params" "jsonb") FROM PUBLIC;
 
 
@@ -31624,6 +32049,14 @@ REVOKE ALL ON FUNCTION "repair_desk"."save_paper"("org" "uuid", "actor" "uuid", 
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."save_pricing"("org" "uuid", "params" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."scope_lines"("lines" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."scope_status"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") FROM PUBLIC;
 
 
 
@@ -31812,6 +32245,17 @@ GRANT ALL ON TABLE "public"."dsr_requests" TO "service_role";
 GRANT ALL ON TABLE "public"."equipment" TO "anon";
 GRANT ALL ON TABLE "public"."equipment" TO "authenticated";
 GRANT ALL ON TABLE "public"."equipment" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."equipment_classification_history" TO "service_role";
+GRANT SELECT ON TABLE "public"."equipment_classification_history" TO "authenticated";
+
+
+
+GRANT ALL ON SEQUENCE "public"."equipment_classification_history_id_seq" TO "anon";
+GRANT ALL ON SEQUENCE "public"."equipment_classification_history_id_seq" TO "authenticated";
+GRANT ALL ON SEQUENCE "public"."equipment_classification_history_id_seq" TO "service_role";
 
 
 

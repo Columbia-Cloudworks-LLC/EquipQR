@@ -40,6 +40,17 @@ const source: EquipmentRecord = {
 };
 
 describe('buildEquipmentCloneDefaultValues', () => {
+  it('copies the equipment class but requires a new ownership decision', () => {
+    const values = buildEquipmentCloneDefaultValues({
+      ...source, ownership_type: 'shop', asset_classification: 'rental_and_resale', equipment_kind: 'trailer',
+    });
+    expect(toEquipmentCreateData(values)).toMatchObject({
+      ownership_type: null, asset_classification: null, equipment_kind: 'trailer',
+    });
+    expect(toEquipmentCreateData({ ...values, ownership_type: 'shop', asset_classification: 'shop_use' }))
+      .toMatchObject({ ownership_type: 'shop', asset_classification: 'shop_use' });
+  });
+
   it('inherits shared specs from the source unit', () => {
     const values = buildEquipmentCloneDefaultValues(source);
 

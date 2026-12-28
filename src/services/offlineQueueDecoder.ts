@@ -26,6 +26,9 @@ const pm = { checklistData: z.array(record).optional(), templateId: id.nullish()
 // Share field bounds while preserving optional fields in older serialized items.
 const order = workOrderFormSchema.shape;
 const equipmentDelta = z.object({
+  ownership_type: equipmentFormSchema.shape.ownership_type,
+  asset_classification: equipmentFormSchema.shape.asset_classification,
+  equipment_kind: equipmentFormSchema.shape.equipment_kind,
   name: equipmentFormSchema.shape.name.optional(),
   working_hours: equipmentFormSchema.shape.working_hours,
   team_id: id.nullish(), default_pm_template_id: id.nullish(),

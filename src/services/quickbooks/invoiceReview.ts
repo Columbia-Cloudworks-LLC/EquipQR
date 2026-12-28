@@ -37,6 +37,7 @@ export interface InvoiceReview {
     amount: number;
   }>;
   blocking_reason: string | null;
+  approval_checked?: boolean;
   was_deleted?: boolean;
 }
 

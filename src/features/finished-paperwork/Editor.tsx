@@ -5,7 +5,8 @@ import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Clock3, RefreshCw }
 import { Button } from '@/components/ui/button';
 import { SaveStatus } from '@/components/ui/SaveStatus';
 import { Textarea } from '@/components/ui/textarea';
-import { checkInvoice, commitSlip, exportInvoice, issueStock, reverseStock, reviewInvoice } from './api';
+import { ApprovalCheck } from '@/features/work-orders/commercial/ApprovalCheck';
+import { resolveScope, checkInvoice, commitSlip, exportInvoice, issueStock, reverseStock, reviewInvoice } from './api';
 import type { Desk, InvoiceReview, Paper, Slip } from './contract';
 import { confirmPayerEvidence, verifiedPayer } from './matching';
 import { useSlipDraft } from './useSlipDraft';
@@ -16,6 +17,7 @@ import {
   pendingVerificationHelp,
   money,
   movements,
+  proposedCharges,
   readiness,
   reasons,
   reviewerName,
@@ -600,6 +602,24 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
             />
             <Charges {...{ desk, slip, patch }} />
             </fieldset>
+            {paper.disposition === 'invoice' && paper.workOrderId && canEditBilling && (
+              dirty ? <p className="text-sm text-muted-foreground">Save the visit to check repair approval.</p>
+              : slip.approval && (
+                <div className="space-y-2">
+                  <ApprovalCheck key={slip.approval.key} approval={slip.approval}
+                    charges={proposedCharges(paper)} busy={busy}
+                    onResolve={desk.admin ? evidence => void run(async () => {
+                      replace(await resolveScope(org, slip, evidence));
+                    }) : undefined} />
+                  {!recorded && slip.approval.state === 'review' && !paper.holds.includes('Price or approval') && (
+                    <Button type="button" variant="outline" size="sm"
+                      onClick={() => patch({ holds: [...paper.holds, 'Price or approval'] })}>
+                      Set aside for price or approval
+                    </Button>
+                  )}
+                </div>
+              )
+            )}
           </div>
           <aside
             id="paperwork-review"

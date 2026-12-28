@@ -12,7 +12,7 @@ const blank = { description: '', quantity: '1', price: '' };
 
 function fromCharges(costs: WorkOrderCost[]) {
   return costs.map(cost => ({
-    description: cost.description, quantity: String(cost.quantity), price: (cost.unit_price_cents / 100).toFixed(2),
+    sourceId: cost.id, description: cost.description, quantity: String(cost.quantity), price: (cost.unit_price_cents / 100).toFixed(2),
   }));
 }
 
@@ -62,7 +62,7 @@ export function EstimateDraft({ costs, previous, busy, onClose, onIssue }: {
   }
 
   function patch(index: number, draft: Partial<LineDraft>) {
-    change(rows.map((line, i) => i === index ? { ...line, ...draft } : line));
+    change(rows.map((line, i) => i === index ? { ...line, ...draft, sourceId: undefined } : line));
   }
 
   return (

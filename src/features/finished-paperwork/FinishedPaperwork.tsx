@@ -228,6 +228,7 @@ function Stack({
                 </span>
                 <span className="min-w-0">
                   <strong>{ready.includes(s) ? 'Ready to review' : states[s.state]}</strong>
+                  {s.approval?.state === 'review' && <span className="block font-medium">Review repair approval</span>}
                   {s.failure && <span className="block text-destructive">{s.failure}</span>}
                   {p.holds.map(
                     (h) =>

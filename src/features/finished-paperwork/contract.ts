@@ -1,3 +1,5 @@
+import type { Approval } from '@/features/work-orders/commercial/approval';
+
 // JSON contract shared by the desk, the authenticated RPC and QuickBooks.
 export type ChargeKind = 'labor' | 'travel' | 'mileage' | 'part' | 'supply' | 'fee' | 'credit';
 export type Use = 'stock' | 'prior' | 'outside' | 'none' | 'restock';
@@ -70,6 +72,7 @@ export interface Movement {
   lineId: string;
 }
 export interface Slip {
+  approval?: Approval | null;
   id: string;
   revision: number;
   paper: Paper;

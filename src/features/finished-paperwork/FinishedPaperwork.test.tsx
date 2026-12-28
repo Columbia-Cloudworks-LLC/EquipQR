@@ -11,6 +11,7 @@ import {
   hasAccess,
   issueStock,
   matchPapers,
+  resolveScope,
   reverseStock,
   reviewInvoice,
   saveSlip,
@@ -19,7 +20,7 @@ import { useSlipDraft } from './useSlipDraft';
 import { dispatchProposal, paymentTerms } from './dispatch';
 import { parsePapers } from './importPaper';
 import { shopSuggestion } from './proposal';
-import { counted, findMatches, newSlip, percentageAmount, readiness, summarize } from './model';
+import { counted, findMatches, newSlip, percentageAmount, proposedCharges, readiness, summarize } from './model';
 import FinishedPaperwork from './FinishedPaperwork';
 
 vi.mock('@/contexts/OrganizationContext', () => ({
@@ -38,6 +39,7 @@ vi.mock('./api', () => ({
   commitSlip: vi.fn(),
   issueStock: vi.fn(),
   matchPapers: vi.fn(),
+  resolveScope: vi.fn(),
   reverseStock: vi.fn(),
   checkInvoice: vi.fn(),
 }));
@@ -159,6 +161,55 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Finished paperwork desk', () => {
+  it('compares billable minutes, credits and unpriced parts without charging waived stock', () => {
+    const { paper } = fixture();
+    paper.lines = [labor, { ...part, priceCents: null }, { ...part, waived: true }, { ...part, usage: 'restock' },
+      { ...part, kind: 'credit', description: 'Core', usage: 'none' }];
+    expect(proposedCharges(paper)).toEqual([
+      { description: 'Service', quantity: 0.75, cents: 11000 },
+      { description: 'Filter', quantity: 1, cents: null },
+      { description: 'Core', quantity: 1, cents: -1265 },
+    ]);
+  });
+
+  it('lets a clerk flag a changed scope without accepting it or blocking stock review', async () => {
+    const slip = fixture();
+    slip.paper.workOrderId = 'job';
+    slip.approval = { key: 'check', latestRevision: 1, latestState: 'approved', state: 'review',
+      reason: 'lines', revision: 1, total: 8250, lines: [{ description: 'Service', quantity: 0.75, cents: 11000 }] };
+    const data = desk(slip);
+    data.jobs = [{ id: 'job', title: 'Service', equipmentId: 'lift', serviceDate: slip.paper.serviceDate }];
+    expect(readiness(slip, data).some(error => error.includes('repair approval'))).toBe(true);
+    expect(readiness(slip, data, true).some(error => error.includes('repair approval'))).toBe(false);
+    renderDesk(data);
+    expect(await screen.findByText(/Added Filter/)).toBeInTheDocument();
+    expect(screen.queryByText('Record approval evidence')).not.toBeInTheDocument();
+    await click('Set aside for price or approval');
+    await waitFor(() => expect(saveSlip).toHaveBeenCalledWith('org', slip.id, 1,
+      expect.objectContaining({ holds: ['Price or approval'] })));
+    expect(reviewInvoice).not.toHaveBeenCalled();
+  });
+
+  it('documents a separate approval without unlocking the recorded costs', async () => {
+    const slip = fixture();
+    slip.state = 'ready';
+    slip.paper.workOrderId = slip.workOrderId = 'job';
+    slip.approval = { key: 'recorded', latestRevision: 1, latestState: 'withdrawn', state: 'review', reason: 'unsigned' };
+    const data = desk(slip);
+    data.admin = true;
+    const evidence = 'Office received approval by email';
+    vi.mocked(resolveScope).mockResolvedValue({ ...slip, approval: { ...slip.approval, state: 'resolved' } });
+    renderDesk(data);
+    await click('Record approval evidence');
+    change('Who approved these charges, when, and where is the evidence?', evidence);
+    await click('Save approval evidence');
+    expect(resolveScope).toHaveBeenCalledWith('org', slip, evidence);
+    expect(await screen.findByText('Approval evidence recorded')).toBeInTheDocument();
+    expect(screen.getByLabelText('Paper number')).toBeDisabled();
+    expect(saveSlip).not.toHaveBeenCalled();
+    expect(issueStock).not.toHaveBeenCalled();
+  });
+
   it('checks direct links before requesting a restricted paperwork stack', async () => {
     vi.mocked(hasAccess).mockResolvedValue(false);
     renderDesk(desk());

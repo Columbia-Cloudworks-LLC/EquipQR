@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
+import { approvalSchema } from './approval';
 import { tierSchema } from './pricing';
 
 const estimate = z.object({
@@ -15,11 +16,12 @@ const core = z.object({
   stage: z.number().int().min(0).max(3), changedAt: z.string(), ticket: z.string(), title: z.string(),
 });
 const desk = z.object({
+  approval: approvalSchema.nullish(),
   estimates: z.array(estimate), cores: z.array(core), tiers: z.array(tierSchema), locked: z.boolean(),
 });
 export type Core = z.infer<typeof core>;
 export type Estimate = z.infer<typeof estimate>;
-type Action = 'issue' | 'withdraw' | 'core' | 'save_pricing';
+type Action = 'resolve_scope' | 'issue' | 'withdraw' | 'core' | 'save_pricing';
 export type Change = { action: Action; params: Json; ticket?: string };
 const key = (org: string) => ['repair-desk', org] as const;
 const tierKey = (org: string) => ['parts-pricing', org] as const;
@@ -43,9 +45,9 @@ export function usePricing(org?: string) {
   return useQuery({ ...pricingQuery(org ?? ''), enabled: Boolean(org) });
 }
 
-export function useRepairs(org: string, ticket?: string) {
+export function useRepairs(org: string, ticket?: string, costVersion?: string) {
   const client = useQueryClient();
-  const queryKey = [...key(org), ticket ?? 'desk'];
+  const queryKey = [...key(org), ticket ?? 'desk', ...(costVersion ? [costVersion] : [])];
   const query = useQuery({
     queryKey, gcTime: 0, retry: 1, refetchInterval: 60000,
     queryFn: async () => desk.parse(await repairs(org, ticket ? 'order' : 'desk', ticket)),

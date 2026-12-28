@@ -641,7 +641,7 @@ export function Charges({
               onChange={(e) => patch({ dueDate: e.target.value })}
             />
             <MoneyField
-              title="Approved subtotal before tax ($)"
+              title={slip.approval ? 'Separate paper approval before tax ($)' : 'Approved subtotal before tax ($)'}
               value={p.approvedCents}
               onChange={(approvedCents) => patch({ approvedCents })}
             />

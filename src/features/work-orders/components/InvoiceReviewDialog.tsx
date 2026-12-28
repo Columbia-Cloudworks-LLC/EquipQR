@@ -170,7 +170,10 @@ function InvoiceReviewForm({ review, workOrderId, onClose, onExportSuccess }: {
         {review.services.map((service, index) => <div key={service.key} className="border-b py-3 last:border-b-0 space-y-2">
           <p className="font-medium break-words">{service.description}</p>
           <p className="text-sm text-muted-foreground">Quantity {service.quantity}, unit price ${service.unit_price.toFixed(2)} · Amount ${service.amount.toFixed(2)}</p>
-          {!existing && service.amount === 0 && <>
+          {!existing && service.amount === 0 && review.approval_checked && (
+            <p className="text-xs text-muted-foreground">To add a charge, update the work order and review repair approval.</p>
+          )}
+          {!existing && !review.approval_checked && service.amount === 0 && <>
             <Label htmlFor={`charge-${index}`}>{service.key.startsWith('pm:') ? 'PM charge' : 'Charge for this line'}</Label>
             <Input id={`charge-${index}`} type="text" inputMode="decimal" placeholder="0.00"
               value={unpricedCharges[service.key] ?? ''} disabled={pending}
