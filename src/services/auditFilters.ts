@@ -30,6 +30,10 @@ export function applyAuditFilters<T>(query: T, filters?: AuditLogFilters): T {
     filteredQuery = filteredQuery.eq('action', filters.action);
   }
 
+  if (filters?.entityId) {
+    filteredQuery = filteredQuery.eq('entity_id', filters.entityId);
+  }
+
   if (filters?.actorId) {
     filteredQuery = filteredQuery.eq('actor_id', filters.actorId);
   }

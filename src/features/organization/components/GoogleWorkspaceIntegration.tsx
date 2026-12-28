@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -68,7 +69,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
 
   const disconnectMutation = useGoogleWorkspaceDisconnect(organizationId);
 
-  const { data: connectionStatus, isLoading } = useQuery({
+  const { data: connectionStatus, isLoading, isError, refetch } = useQuery({
     queryKey: googleWorkspace.connection(organizationId ?? ''),
     queryFn: () => getGoogleWorkspaceConnectionStatus(organizationId!),
     enabled: !!organizationId && canManage,
@@ -131,6 +132,8 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
   if (isLoading) {
     return <IntegrationLoadingCard label="Loading Google Workspace..." />;
   }
+
+  if (isError) return <LoadError label="the Google Workspace connection" retry={refetch} />;
 
   const statusBadge =
     connectionHealth === 'healthy' ? (

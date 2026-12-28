@@ -28,6 +28,7 @@ import {
 } from '@/hooks/useAuditLog';
 import { usePermissions } from '@/hooks/usePermissions';
 import AuditLogToolbar from '@/components/audit/AuditLogToolbar';
+import { LoadError } from '@/components/common/LoadError';
 import { AuditStatsCards } from '@/components/audit/AuditStatsCards';
 import {
   AuditLogFilters,
@@ -271,6 +272,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
   };
 
   const renderEventsWidget = (contentHeight: number) => {
+    if (listQuery.isError) return <LoadError label="audit events" retry={listQuery.refetch} />;
     const paginationHeight = totalPages > 1 ? 40 : 0;
     const listHeight = Math.max(AUDIT_LIST_ROW_HEIGHT, contentHeight - paginationHeight);
 
@@ -371,6 +373,9 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     );
   };
 
+  const timelineCount = timelineQuery.data?.reduce((total, row) => total + Number(row.count), 0);
+  const incomplete = !!listQuery.data && timelineCount !== undefined && timelineCount !== totalCount;
+
   const widgets: AuditDashboardWidgetDef[] = [
     {
       id: 'metrics',
@@ -379,7 +384,9 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
       minH: 4,
       render: () => (
         <div className="h-full overflow-y-auto p-3">
-          <AuditStatsCards organizationId={organizationId} />
+          {listQuery.isError ? <p role="status">Totals unavailable. Retry the events list.</p>
+            : listQuery.isLoading ? <p role="status">Loading totals…</p>
+              : <AuditStatsCards totalCount={totalCount} timeline={incomplete || timelineQuery.isError ? undefined : timelineQuery.data} />}
         </div>
       ),
     },
@@ -388,7 +395,14 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
       title: 'Timeline',
       defaultH: 5,
       minH: 3,
-      render: (contentHeight) => (
+      render: (contentHeight) => timelineQuery.isError ? (
+        <LoadError label="the activity timeline" retry={timelineQuery.refetch} />
+      ) : incomplete ? (
+        <div className="flex flex-wrap items-center gap-2 p-3 text-sm" role="status">
+          Timeline counts differ from the event total. Refresh or narrow the date range.
+          <Button variant="outline" onClick={() => { void listQuery.refetch(); void timelineQuery.refetch(); }}>Refresh</Button>
+        </div>
+      ) : (
         <AuditTimelineHistogram
           data={timelineQuery.data ?? []}
           bucket={bucket}

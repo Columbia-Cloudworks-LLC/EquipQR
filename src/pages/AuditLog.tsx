@@ -11,10 +11,9 @@
 
 import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { History, Shield, AlertCircle, ShieldAlert } from 'lucide-react';
+import { History, AlertCircle, ShieldAlert } from 'lucide-react';
 import Page from '@/components/layout/Page';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { AuditExplorer } from '@/components/audit/explorer';
@@ -80,26 +79,13 @@ function AuditLog() {
           <div>
             <h1 className="text-2xl font-bold leading-tight">Audit Log</h1>
             <p className="text-sm text-muted-foreground">
-              Track all changes made to your organization's data for compliance and accountability.{' '}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 text-sm">
-                    <Shield className="h-3 w-3" />
-                    Regulatory compliance
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="max-w-xs text-xs">
-                  This audit log helps you comply with OSHA, DOT, and other regulatory requirements
-                  by maintaining a complete record of all equipment, work order, and inventory changes.
-                  Records are immutable and cannot be modified or deleted.
-                </TooltipContent>
-              </Tooltip>
+              Review recorded activity in this organization. Filter by date, person or action and select an event to see its details.
             </p>
           </div>
         </div>
 
         {/* Customizable dashboard: key metrics, timeline, and events (#1166) */}
-        <AuditExplorer organizationId={currentOrganization.id} initialFilters={initialFilters} />
+        <AuditExplorer key={JSON.stringify([currentOrganization.id, initialFilters])} organizationId={currentOrganization.id} initialFilters={initialFilters} />
       </div>
     </Page>
   );

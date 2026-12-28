@@ -58,8 +58,6 @@ export const auditQueryKeys = {
     page?: number,
     pageSize?: number
   ) => [...auditQueryKeys.all, 'organization', orgId, filters, page, pageSize] as const,
-  stats: (orgId: string, dateFrom?: string, dateTo?: string) =>
-    [...auditQueryKeys.all, 'stats', orgId, dateFrom, dateTo] as const,
   timeline: (
     orgId: string,
     params: {
@@ -179,39 +177,6 @@ export function useAuditTimeline(
     },
     enabled,
     staleTime: AUDIT_QUERY_STALE_MS,
-  });
-}
-
-// ============================================
-// Audit Stats Hook
-// ============================================
-
-/**
- * Hook to fetch audit log statistics
- */
-export function useAuditStats(
-  organizationId: string | undefined,
-  dateFrom?: string,
-  dateTo?: string,
-  options?: {
-    enabled?: boolean;
-  }
-) {
-  const enabled = options?.enabled !== false && !!organizationId;
-
-  return useQuery({
-    queryKey: auditQueryKeys.stats(organizationId!, dateFrom, dateTo),
-    queryFn: async () => {
-      const result = await auditService.getAuditStats(organizationId!, dateFrom, dateTo);
-      
-      if (!result.success || !result.data) {
-        throw new Error(result.error || 'Failed to fetch audit stats');
-      }
-      
-      return result.data;
-    },
-    enabled,
-    staleTime: 5 * 60 * 1000, // 5 minutes for stats
   });
 }
 

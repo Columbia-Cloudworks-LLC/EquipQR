@@ -4,6 +4,27 @@ import { useEffect } from 'react';
 // may own drafts. A closed card must never block a later organization change.
 const drafts = new Set<symbol>();
 
+// BrowserRouter stores its current history position in idx. A canceled Back
+// or Forward must restore that position before the router unmounts the form.
+let draftIndex: number | undefined;
+let restoring = false;
+function confirmHistory(event: PopStateEvent) {
+  const next = event.state?.idx;
+  if (typeof draftIndex !== 'number' || typeof next !== 'number') return;
+  if (restoring && next === draftIndex) {
+    restoring = false;
+    event.stopImmediatePropagation();
+    return;
+  }
+  if (next === draftIndex || confirmSettingsNavigation()) {
+    draftIndex = next;
+    return;
+  }
+  event.stopImmediatePropagation();
+  restoring = true;
+  window.history.go(draftIndex - next);
+}
+
 // Listen above the settings frame so mobile navigation and portalled menus
 // receive the same protection as the settings sidebar.
 function confirmLink(event: MouseEvent) {
@@ -21,7 +42,12 @@ export function useUnsavedChanges(dirty: boolean) {
     if (!dirty) return;
     const id = Symbol();
     drafts.add(id);
-    if (drafts.size === 1) document.addEventListener('click', confirmLink, true);
+    if (drafts.size === 1) {
+      draftIndex = window.history.state?.idx;
+      restoring = false;
+      window.addEventListener('popstate', confirmHistory, true);
+      document.addEventListener('click', confirmLink, true);
+    }
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = true;
@@ -29,7 +55,10 @@ export function useUnsavedChanges(dirty: boolean) {
     window.addEventListener('beforeunload', warn);
     return () => {
       drafts.delete(id);
-      if (drafts.size === 0) document.removeEventListener('click', confirmLink, true);
+      if (drafts.size === 0) {
+        window.removeEventListener('popstate', confirmHistory, true);
+        document.removeEventListener('click', confirmLink, true);
+      }
       window.removeEventListener('beforeunload', warn);
     };
   }, [dirty]);

@@ -32,10 +32,7 @@ export function useQuickBooksAccess(organizationId?: string) {
           p_organization_id: orgId,
         });
 
-      if (error) {
-        console.error('Error checking QuickBooks permission:', error);
-        return false;
-      }
+      if (error) throw error;
 
       return !!data;
     },

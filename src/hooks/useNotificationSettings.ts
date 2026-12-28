@@ -99,8 +99,8 @@ export const useUpdateNotificationSettings = () => {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notification-settings'] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['notification-settings'] });
       toast.success('Notification settings updated');
     },
     onError: (error) => {

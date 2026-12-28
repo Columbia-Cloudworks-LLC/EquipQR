@@ -4,23 +4,25 @@
  * dashboard grid as a collapsible widget (#1166).
  */
 
-import React from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useAuditStats } from '@/hooks/useAuditLog';
+import type { AuditLogTimelineRow } from '@/types/audit';
 
-export function AuditStatsCards({ organizationId }: { organizationId: string }) {
-  const { data: stats, isLoading } = useAuditStats(organizationId);
+interface Props {
+  totalCount: number;
+  timeline?: AuditLogTimelineRow[];
+}
 
-  if (isLoading) return <Skeleton className="h-16 w-full" />;
-
-  if (!stats) return null;
-
-  const counts = [
-    { label: 'Total Entries', count: stats.totalEntries },
-    { label: 'Records Created', count: stats.byAction?.INSERT ?? 0 },
-    { label: 'Records Updated', count: stats.byAction?.UPDATE ?? 0 },
-    { label: 'Records Deleted', count: stats.byAction?.DELETE ?? 0 },
-  ];
+export function AuditStatsCards({ totalCount, timeline }: Props) {
+  const counts = [{ label: 'Total Entries', count: totalCount }];
+  if (timeline) {
+    const countFor = (action: string) => timeline.reduce(
+      (total, row) => total + (row.action === action ? Number(row.count) : 0), 0,
+    );
+    counts.push(
+      { label: 'Records Created', count: countFor('INSERT') },
+      { label: 'Records Updated', count: countFor('UPDATE') },
+      { label: 'Records Deleted', count: countFor('DELETE') },
+    );
+  }
 
   return (
     <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b pb-4" data-testid="audit-stats-cards">

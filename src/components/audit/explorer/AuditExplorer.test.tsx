@@ -20,15 +20,6 @@ vi.mock('@/hooks/useAuditLog', () => ({
     useOrganizationAuditLogMock(orgId, filters, pagination),
   useAuditTimeline: (orgId: string, params: unknown) => useAuditTimelineMock(orgId, params),
   useAuditExport: () => ({ exportToCsv: exportToCsvMock, exportToJson: exportToJsonMock }),
-  useAuditStats: () => ({
-    data: {
-      totalEntries: 3,
-      byEntityType: {},
-      byAction: { INSERT: 1, UPDATE: 1, DELETE: 1 },
-      topActors: [],
-    },
-    isLoading: false,
-  }),
   deriveTimelineBucket: () => 'hour' as const,
 }));
 
@@ -107,7 +98,7 @@ function makeEntry(id: string): FormattedAuditEntry {
 }
 
 const sampleTimeline: AuditLogTimelineRow[] = [
-  { bucket: '2026-04-20T10:00:00.000Z', action: 'UPDATE', count: 4 },
+  { bucket: '2026-04-20T10:00:00.000Z', action: 'UPDATE', count: 3 },
 ];
 
 beforeEach(() => {
@@ -134,6 +125,23 @@ beforeEach(() => {
 });
 
 describe('AuditExplorer', () => {
+  it('shows the exact event count and withholds a partial timeline', () => {
+    useOrganizationAuditLogMock.mockReturnValue({ data: { data: [], totalCount: 1201 } });
+    render(<AuditExplorer organizationId="org-1" />);
+    expect(screen.getByText((1201).toLocaleString())).toBeInTheDocument();
+    expect(screen.getByText(/timeline counts differ/i)).toBeInTheDocument();
+    expect(screen.queryByText('Records Created')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when events fail instead of suggesting wider filters', () => {
+    const refetch = vi.fn();
+    useOrganizationAuditLogMock.mockReturnValue({ isError: true, refetch });
+    render(<AuditExplorer organizationId="org-1" />);
+    expect(screen.queryByText(/no audit entries/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it('uses last_30d as the default time range preset', () => {
     render(<AuditExplorer organizationId="org-1" />);
 

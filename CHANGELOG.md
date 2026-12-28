@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Settings and audit log** — Team notifications start with all statuses selected. Failed member and connection checks offer a retry. Audit totals, timelines and downloads now follow the selected records.
+
 - **Checklists and QR links** — Assign templates within the selected team, retry failed assignments and upload another scan after an unrelated QR code. Quick Forms now offers a retry when an existing QR link cannot load.
 
 - **Inventory and bulk edits** — Keep stock filters in exports, look up parts for machines you haven’t added and see which rows need another try after a bulk save.
