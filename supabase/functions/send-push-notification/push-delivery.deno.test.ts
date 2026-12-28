@@ -155,13 +155,15 @@ Deno.test("mixed success and failure retains the queue message until recovery", 
         deleted.push(id);
         return Promise.resolve({ error: null });
       },
+      expireMessage: () => Promise.reject(new Error("Fresh message should not expire")),
       archiveMessage: () => Promise.reject(new Error("Unexpected archive before retry limit")),
     };
-    const first = await runDrainLoopForQueue(client, "notifications", { maxBatches: 1, log: () => {} });
+    const options = { maxBatches: 1, now: () => Date.parse(message.vt), log: () => {} };
+    const first = await runDrainLoopForQueue(client, "notifications", options);
     assertEquals(first.failed, 1);
     assertEquals(deleted, []);
     outcomes[1] = 201;
-    const retry = await runDrainLoopForQueue(client, "notifications", { maxBatches: 1, log: () => {} });
+    const retry = await runDrainLoopForQueue(client, "notifications", options);
     assertEquals(retry.processed, 1);
     assertEquals(deleted, [42]);
     assertEquals(sent.filter(endpoint=>endpoint.endsWith("/0")).length,1);

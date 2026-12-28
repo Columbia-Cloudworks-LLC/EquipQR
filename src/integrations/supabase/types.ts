@@ -5581,6 +5581,10 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: number
       }
+      archive_expired_queue_message: {
+        Args: { p_msg_id: number; p_queue_name: string; p_read_ct: number }
+        Returns: string
+      }
       assert_inventory_read_access: {
         Args: { p_organization_id: string }
         Returns: undefined
@@ -6972,6 +6976,14 @@ export type Database = {
         Returns: {
           checked_at: string
           ok: boolean
+        }[]
+      }
+      monitoring_queue_health: {
+        Args: never
+        Returns: {
+          archived_24h: number
+          oldest_visible_age_seconds: number | null
+          queue_name: string
         }[]
       }
       normalize_compatibility_pattern: {

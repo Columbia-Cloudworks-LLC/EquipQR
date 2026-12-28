@@ -2,7 +2,8 @@
 import { refreshQuickBooksAccessTokenIfNeeded } from "../_shared/quickbooks-token.ts";
 import { createRedactedLogStep } from "../_shared/redacted-logger.ts";
 import { MissingSecretError } from "../_shared/require-secret.ts";
-import { serveQuickBooksFunction } from "../_shared/quickbooks-serve.ts";
+import { reportJobSuccess } from "../_shared/better-stack-heartbeat.ts";
+import { type QuickBooksHandler, serveQuickBooksFunction } from "../_shared/quickbooks-serve.ts";
 import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
 
 const FUNCTION_NAME = "quickbooks-refresh-tokens";
@@ -36,7 +37,7 @@ interface RefreshResult {
   error?: string;
 }
 
-serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
+export const handleTokenRefresh: QuickBooksHandler = async ({
   req,
   ctx,
   corsHeaders,
@@ -83,6 +84,7 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
 
     if (!credentials || credentials.length === 0) {
       logStep("No credentials need refresh");
+      if (credentials?.length === 0) await reportJobSuccess(FUNCTION_NAME);
       return new Response(JSON.stringify({ 
         success: true, 
         message: "No tokens need refresh",
@@ -153,6 +155,7 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
     const failed = processedResults.filter(r => !r.success).length;
 
     logStep("Refresh complete", { refreshed, failed, total: credentials.length });
+    if (failed === 0 && refreshed === credentials.length) await reportJobSuccess(FUNCTION_NAME);
 
     return new Response(JSON.stringify({ 
       success: true,
@@ -181,4 +184,8 @@ serveQuickBooksFunction(FUNCTION_NAME, logStep, async ({
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+};
+
+if (import.meta.main) {
+  serveQuickBooksFunction(FUNCTION_NAME, logStep, handleTokenRefresh);
+}
