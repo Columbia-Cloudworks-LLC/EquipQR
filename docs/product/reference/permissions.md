@@ -20,6 +20,8 @@ The following table lists the organization actions for each role:
 | Delete the organization | Yes | No | No | No | No | No | No |
 | View organization details | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Switch organizations | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Review [private documents](../how-to/administration/track-private-documents) and download originals | Yes | Yes | No | No | No | No | No |
+| Review private documents for finished paperwork | Yes | No | No | No | No | No | No |
 
 EquipQR has no billing features, so no billing permissions apply.
 
@@ -151,7 +153,8 @@ Support staff with a live grant can work with operational data. The following ta
 
 | Area | Available to support staff |
 | --- | --- |
-| Equipment, work orders, PM, teams, inventory, notes, customers, scans, and stored files | Yes, until the grant expires |
+| Equipment, work orders, PM, teams, inventory, notes, customers, scans, and team files | Yes, until the grant expires |
+| Private document register, review notes, and original files | No |
 | Member invitations, removals, and role changes | No |
 | Team membership changes | No |
 | Organization settings, ownership transfer, and organization deletion | No |

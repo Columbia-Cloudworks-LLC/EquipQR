@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 Give the assigned team access to a service manual or schematic from the equipment record.
 
+Use [Private documents](../administration/track-private-documents) for titles, financing records, and insurance policies. The service crew can read manuals.
+
 <GuidePlayer guide="manual" />
 
 ## Upload a document

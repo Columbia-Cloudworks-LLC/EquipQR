@@ -1,0 +1,194 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ChevronRight, FileLock2, FolderLock, Plus, RefreshCw, Search } from 'lucide-react';
+import { toast } from 'sonner';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useAuth } from '@/hooks/useAuth';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
+import { caption, kinds, subjects, subjectSchema, pathFor, track, type Context } from './model';
+import { change, keys, list, live } from './api';
+import { control, CreateDocument, panel } from './Fields';
+import { RecordView } from './Record';
+
+const groups = ['Active', 'Needs action', 'Upcoming', 'Current', 'Archived'];
+const colors: Record<string, string> = {
+  'Needs action': 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+  Upcoming: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200',
+  Current: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
+};
+
+export default function PrivateEvidence() {
+  const { currentOrganization: org } = useOrganization();
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  if (!org || !user || !isShopAdmin(org)) {
+    return <p className="p-6">Private documents require active owner or administrator access.</p>;
+  }
+  const subject = subjectSchema.safeParse(params.get('subject'));
+  const subjectId = params.get('subjectId');
+  const context = subject.success && subjectId ? { subject: subject.data, subjectId } : undefined;
+  if (((params.has('subjectId') || params.has('subject')) && !context) ||
+      (context?.subject === 'paper' && org.userRole !== 'owner')) {
+    return <Link className="inline-block p-6 underline" to={pathFor()}>Open the private document register</Link>;
+  }
+  return <Register key={[org.id, user.id, org.userRole, subjectId, subject.data].join('/')}
+    org={org.id} context={context} user={user.id} />;
+}
+
+function Register({ org, context, user }: { org: string; context?: Context; user: string }) {
+  const client = useQueryClient();
+  const { timeZone } = useFormatTimestamp();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
+  const query = useQuery({
+    ...live, queryKey: [...keys(org), 'list', user, context], queryFn: () => list(org, context),
+    refetchInterval: 120000,
+  });
+  const [group, setGroup] = useState('Active');
+  const [search, setSearch] = useState('');
+  const [kind, setKind] = useState('');
+  const [mine, setMine] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [limit, setLimit] = useState(25);
+  const [creating, setCreating] = useState(false);
+  const [id, setId] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function create(fields: Record<string, string>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const doc = await change(org, 'create', fields);
+      client.setQueryData([...keys(org), 'record', doc.id], doc);
+      setCreating(false);
+      setId(doc.id);
+      void client.invalidateQueries({ queryKey: keys(org) });
+    } catch {
+      toast.error('Could not confirm this request. Refresh the register before trying again.');
+    } finally { setBusy(false); }
+  }
+  const data = query.data;
+  if (query.isError) return (
+    <div className="space-y-3 p-6">
+      <p>Could not load the private register. Check your access and connection.</p>
+      <Button onClick={() => void query.refetch()}>Retry</Button>
+      {context && <Link className="ml-3 underline" to={pathFor()}>All documents</Link>}
+    </div>
+  );
+  if (!data) return <p role="status" className="p-6">Loading private documents…</p>;
+  const details = { org, people: data.reviewers, owner: data.owner, context };
+  const term = search.toLowerCase().trim();
+  const rows = data.documents.filter(doc => (!mine || doc.assignedTo === user) && (!kind || kind === doc.kind) &&
+      (!linked || doc.linked.length) &&
+      [doc.title, doc.subjectName, doc.assignedName, caption(kinds, doc.kind), doc.purpose].join(' ').toLowerCase().includes(term))
+    .map(doc => {
+      const status = track(doc, today);
+      const assigned = data.reviewers.some(person => person.id === doc.assignedTo && (doc.subject !== 'paper' || person.owner));
+      return { doc, status: !doc.archived && !assigned ?
+        { ...status, label: 'Reassign', group: 'Needs action', priority: 0 } : status };
+    });
+  const select = (value: string) => rows.filter(({ status }) => value === 'Active' ?
+    status.group !== 'Archived' : status.group === value);
+  const visible = select(group).sort((a, b) => a.status.priority - b.status.priority ||
+    (a.status.date || '9999').localeCompare(b.status.date || '9999') || a.doc.title.localeCompare(b.doc.title));
+  const reset = () => { setMine(false); setSearch(''); setKind(''); setGroup('Active'); setLinked(false); };
+  return (
+    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-6" data-clarity-mask="true">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 space-y-2">
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+            <FolderLock className="size-6 shrink-0 text-primary" />Private documents
+          </h1>
+          {context ? (
+            <>
+              <p className="break-words font-medium">{subjects[context.subject]} · {data.context}</p>
+              <Link className="inline-flex items-center gap-1 text-sm text-primary hover:underline" to={pathFor()}>
+                All documents <ArrowRight className="size-4" />
+              </Link>
+            </>
+          ) : <p className="max-w-2xl text-sm text-muted-foreground">
+            Owners and admins can review these files. Finished paperwork records are owner-only.
+            Team manuals and public service history stay separate.
+          </p>}
+        </div>
+        {!id && !creating && (
+          <div className="flex gap-2">
+            <Button size="icon" aria-label="Refresh documents" variant="outline" disabled={query.isFetching}
+              onClick={() => void query.refetch()}><RefreshCw className={query.isFetching ? 'animate-spin' : ''} /></Button>
+            <Button onClick={() => setCreating(true)}><Plus />New document</Button>
+          </div>
+        )}
+      </header>
+      {id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={() => setId('')} /> :
+        creating ? <CreateDocument {...details} user={user} recordName={data.context}
+          save={fields => void create(fields)} cancel={() => setCreating(false)} busy={busy} /> :
+        <>
+          <section aria-label="Document filters" className={panel}>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-0 flex-[2_1_16rem]">
+                <Search className="absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden />
+                <Input aria-label="Search private documents" className="pl-9" autoComplete="off" type="search"
+                  value={search} placeholder="Title, record or reviewer" onChange={e => setSearch(e.target.value)} />
+              </div>
+              <select aria-label="Filter document type" className={control + ' flex-[1_1_13rem]'}
+                value={kind} onChange={e => setKind(e.target.value)}>
+                <option value="">All document types</option>
+                {Object.entries(kinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine}
+                onChange={e => setMine(e.target.checked)} />Assigned to me</label>
+              {context && ['equipment','ticket','paper'].includes(context.subject) &&
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linked}
+                  onChange={e => setLinked(e.target.checked)} />Linked here</label>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {groups.map(value => (
+                <Button key={value} size="sm" aria-pressed={group === value}
+                  variant={group === value ? 'default' : 'outline'} onClick={() => { setGroup(value); setLimit(25); }}>
+                  {value} <span className="tabular-nums opacity-80">{select(value).length}</span>
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}
+              Upcoming includes dates within 30 days and coverage that starts later.
+            </p>
+          </section>
+          <section className="divide-y rounded-xl border bg-card" aria-label="Private document register">
+            {!visible.length && <div className="space-y-2 p-8 text-center">
+              <FileLock2 className="mx-auto size-7 text-muted-foreground" />
+              <h2 className="font-semibold">{data.documents.length ? 'No matching documents' : 'No documents yet'}</h2>
+              {data.documents.length ? <Button variant="link" onClick={reset}>Reset filters</Button>
+                : <p className="text-sm text-muted-foreground">Use New document to track a missing file or upload an original.</p>}
+            </div>}
+            {visible.slice(0, limit).map(({ doc, status }) => (
+              <button key={doc.id} type="button" onClick={() => setId(doc.id)}
+                className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-3 p-4 text-left text-sm transition-colors hover:bg-muted/50 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_11rem_auto]">
+                <span className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                  <strong className="block">{doc.title}</strong>
+                  <span className="block text-muted-foreground">{caption(kinds, doc.kind)}{doc.version > 0 && ' · v' + doc.version}</span>
+                  {doc.flagged && <span className="block text-xs font-semibold">Team notice active</span>}
+                  {doc.linked.map(pin => <span key={pin.version} className="block text-xs font-medium">
+                    Linked here · v{pin.version} · {pin.usedOn}{pin.revoked && ' · Verification revoked'}
+                  </span>)}
+                </span>
+                <span className="col-start-1 min-w-0 space-y-1 [overflow-wrap:anywhere] md:col-auto">
+                  <span className="block">{subjects[doc.subject]} · {doc.subjectName}</span>
+                  <span className="block text-muted-foreground">{doc.assignedName}</span>
+                </span>
+                <span className="col-start-2 row-start-1 space-y-1 md:col-auto md:row-auto">
+                  <span className={'inline-block rounded-md px-2 py-1 text-xs font-medium ' + (colors[status.group] ?? 'bg-muted')}>{status.label}</span>
+                  {status.date && <span className="block text-xs text-muted-foreground">{status.event} {status.date}</span>}
+                </span>
+                <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+              </button>
+            ))}
+          </section>
+          {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 25)}>Show more</Button>}
+        </>}
+    </main>
+  );
+}

@@ -8,6 +8,7 @@ export const Equipment = lazyWithRetry(() => import('@/features/equipment/pages/
 export const BulkEquipment = lazyWithRetry(() => import('@/features/equipment/pages/BulkEquipment'), 'BulkEquipment');
 export const EquipmentDetails = lazyWithRetry(() => import('@/features/equipment/pages/EquipmentDetails'), 'EquipmentDetails');
 export const EquipmentScanner = lazyWithRetry(() => import('@/features/equipment/pages/EquipmentScanner'), 'EquipmentScanner');
+export const PrivateEvidence = lazyWithRetry(() => import('@/features/private-evidence/PrivateEvidence'), 'PrivateEvidence');
 export const FinishedPaperwork = lazyWithRetry(() => import('@/features/finished-paperwork/FinishedPaperwork'), 'FinishedPaperwork');
 export const WorkOrders = lazyWithRetry(() => import('@/features/work-orders/pages/WorkOrders'), 'WorkOrders');
 export const WorkOrderDetails = lazyWithRetry(() => import('@/features/work-orders/pages/WorkOrderDetails'), 'WorkOrderDetails');

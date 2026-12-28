@@ -1,3 +1,4 @@
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { Link } from 'react-router-dom';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useRef, useState } from 'react';
@@ -602,6 +603,9 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
             />
             <Charges {...{ desk, slip, patch }} />
             </fieldset>
+            {desk.admin && slip.revision > 0 && !dirty && !busy && !review && (
+              <EvidenceLink org={org} context={{ subject: 'paper', subjectId: slip.id }} />
+            )}
             {paper.disposition === 'invoice' && paper.workOrderId && canEditBilling && (
               dirty ? <p className="text-sm text-muted-foreground">Save the visit to check repair approval.</p>
               : slip.approval && (

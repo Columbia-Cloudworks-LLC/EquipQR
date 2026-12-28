@@ -1104,6 +1104,32 @@ export type Database = {
         }
         Relationships: []
       }
+      evidence_notices: {
+        Row: {
+          organization_id: string
+          subject: string
+          subject_id: string
+        }
+        Insert: {
+          organization_id: string
+          subject: string
+          subject_id: string
+        }
+        Update: {
+          organization_id?: string
+          subject?: string
+          subject_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evidence_notices_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       export_request_log: {
         Row: {
           completed_at: string | null
@@ -7057,6 +7083,10 @@ export type Database = {
         Returns: undefined
       }
       preview_account_deletion: { Args: { p_user_id: string }; Returns: Json }
+      private_evidence: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
       process_all_pending_departures: { Args: never; Returns: Json }
       process_departure_batch: {
         Args: { p_batch_size?: number; p_queue_id: string }

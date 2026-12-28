@@ -123,6 +123,7 @@ export function EquipmentManuals({ org, equipment, manage = false }: Props) {
             <DialogDescription>
               Only shop admins and the assigned service crew can read these files.
               They stay with this shop when the tag is released.
+              {manage && ' Use Private documents for titles, insurance and financing records.'}
             </DialogDescription>
           </DialogHeader>
           {isError ? <p role="alert" className="text-sm">Unable to load PDFs. <Button variant="link" onClick={refresh}>Retry</Button></p>

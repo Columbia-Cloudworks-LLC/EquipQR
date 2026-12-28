@@ -1,3 +1,4 @@
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -438,12 +439,10 @@ const TeamDetails = () => {
           case 'customer-account':
             if (team.customer_id) {
               return (
-                <CustomerAccountCard
-                  key={sectionKey}
-                  customerId={team.customer_id}
-                  teamId={team.id}
-                  teamName={team.name}
-                />
+                <div key={sectionKey}>
+                  <CustomerAccountCard customerId={team.customer_id} teamId={team.id} teamName={team.name} />
+                  <EvidenceLink org={currentOrganization.id} context={{ subject: 'customer', subjectId: team.customer_id }} />
+                </div>
               );
             }
             if (activeView === 'customer') {

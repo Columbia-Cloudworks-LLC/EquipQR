@@ -1,3 +1,4 @@
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { DangerZoneSection } from '../components/DangerZoneSection';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ClipboardList } from 'lucide-react';
@@ -79,6 +80,7 @@ function ShopSettings({ section }: { section: OrganizationSection }) {
                 </div>
                 <ArrowRight size={18} aria-hidden />
               </Link>
+              <EvidenceLink org={organization.id} />
               <div className="settings-card px-5">
                 <ShopFiles
                   key={organization.id}

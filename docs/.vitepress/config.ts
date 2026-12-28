@@ -97,6 +97,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
       { text: "Change organization settings", link: "change-organization-settings" },
       { text: "Set up daily operator check-ins", link: "set-up-operator-daily-check-ins" },
       { text: "Set up Quick Forms", link: "set-up-quick-forms" },
+      { text: "Track private documents", link: "track-private-documents" },
       { text: "Grant EquipQR Support access", link: "grant-equipqr-support-access" },
     ],
   },

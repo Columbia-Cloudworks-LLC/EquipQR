@@ -50,6 +50,8 @@ In **Finished Paperwork**, match the completed visit and save the paper to compa
 
 If the customer authorized the bill separately, a shop administrator can choose **Record approval evidence** on the work order. On linked paper, the shop owner can also record evidence. Record who approved it, when, and where to find the evidence. Resolve any remaining holds before invoicing.
 
+For a signed change order, open [Private documents](../administration/track-private-documents) from the work order. Verify the original and link the version that covers the work. A link leaves the approval check and any holds in place.
+
 The review covers only the charges and payer you checked. The estimate keeps the original signature. Both invoice paths check approval again before export. Visits without estimates can follow the usual billing process.
 
 ## Follow a core through to credit

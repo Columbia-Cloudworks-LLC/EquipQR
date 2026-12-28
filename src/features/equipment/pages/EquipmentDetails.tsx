@@ -1,3 +1,4 @@
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { LoadError } from '@/components/common/LoadError';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
@@ -464,6 +465,9 @@ const EquipmentDetails = () => {
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {!isOfflineEquipmentId(equipment.id) && (
+              <EvidenceLink org={currentOrganization.id} context={{ subject: 'equipment', subjectId: equipment.id }} />
+            )}
             {!isOfflineEquipmentId(equipment.id) && (
               <EquipmentManuals key={'manuals-' + equipment.id} org={currentOrganization.id}
                 equipment={equipment.id} manage={isAdmin && !archived} />

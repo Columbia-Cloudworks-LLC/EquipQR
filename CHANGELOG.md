@@ -17,6 +17,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Private documents** — Track missing files and review dates, keep originals through renewals, and see which version supported each job. Ask the crew to check with the office without sharing the file.
 - **Repair approvals** — Compare charges with the signed estimate on work orders and finished paperwork. Review differences before invoicing and keep a record of separate customer approval.
 - **Equipment ownership** — Identify customer and shop machines, record their use and equipment class, and see when those details changed.
 - **Page speed** — Choose whether to share page performance measurements in Settings. We also measure load times on public Help Center pages.

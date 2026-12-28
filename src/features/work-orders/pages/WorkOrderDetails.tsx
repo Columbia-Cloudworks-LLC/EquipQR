@@ -1,3 +1,4 @@
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { LoadError } from '@/components/common/LoadError';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -396,6 +397,7 @@ const WorkOrderDetails = () => {
 
   const jobTools = (
     <>
+      <EvidenceLink org={currentOrganization.id} context={{ subject: 'ticket', subjectId: workOrder.id }} />
       {permissionLevels.exportAudience === 'admin' && workOrder.status === 'completed' && (
         <ServiceFiles
           key={'file-' + workOrder.id}

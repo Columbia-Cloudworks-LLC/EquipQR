@@ -65,6 +65,8 @@ Search includes all teams you can access in this organization. Inventory results
 
 ## Attach or read a PDF
 
+For a title, bill of sale, insurance certificate, or payoff letter, use [Private documents](../administration/track-private-documents). A shop Owner or Admin can request a missing file and set a due date.
+
 On the equipment details page, open **Manuals and documents**. Owners and admins can choose a document type, select a PDF up to 25 MB and choose **Attach PDF**. To remove a file, select the trash icon and confirm **Remove PDF**.
 
 Owners, admins and the assigned service crew can download an attached PDF from the machine or the signed-in QR page. Files require a connection. Viewers and requestors cannot read them. Documents stay private to the shop when you release a tag.

@@ -252,6 +252,10 @@ verify_jwt = false
 # Authenticated users may include a Bearer token to link the request to their account.
 # Abuse controls: Turnstile verification + per-email rate limiting within the function.
 
+# Signed-in owners/admins only. Each file operation rechecks the user's document access.
+[functions.private-evidence-file]
+verify_jwt = true
+
 [functions.operator-check-in]
 verify_jwt = false
 # Public operator daily check-in load/submit (#1091). Token-scoped; Turnstile + rate limits.
