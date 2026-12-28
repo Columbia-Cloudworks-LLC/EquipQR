@@ -219,6 +219,8 @@ export default function QuickFormsPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={!form.is_active}
+                            title={form.is_active ? undefined : 'Activate this form to share a QR link'}
                             onClick={() => setQrFormId(form.id)}
                           >
                             <QrCode className="h-4 w-4 mr-2" />
@@ -281,7 +283,8 @@ export default function QuickFormsPage() {
       />
 
       <QuickFormQrDialog
-        open={qrFormId !== null}
+        key={qrFormId}
+        open={!!qrForm?.is_active}
         onOpenChange={(open) => !open && setQrFormId(null)}
         form={qrForm}
         onRotateToken={(formId) => rotateMutation.mutateAsync(formId)}

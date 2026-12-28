@@ -39,6 +39,7 @@ export interface TeamEquipmentData {
   teamId: string;
   teamName: string;
   equipment: EquipmentLocation[];
+  unlocated?: Array<Pick<EquipmentLocation, 'id' | 'name' | 'manufacturer' | 'model' | 'serial_number' | 'team_name'>>;
   equipmentCount: number;
   locatedCount: number;
 }
@@ -181,6 +182,7 @@ export const getTeamEquipmentWithLocations = async (
           teamId,
           teamName,
           equipment: [],
+          unlocated: [],
           equipmentCount: 0,
           locatedCount: 0,
         });
@@ -296,6 +298,11 @@ export const getTeamEquipmentWithLocations = async (
           team_id: item.team_id,
           team_name: teamName
         });
+      } else {
+        teamData.unlocated?.push({
+          id: item.id, name: item.name, manufacturer: item.manufacturer,
+          model: item.model, serial_number: item.serial_number, team_name: teamName,
+        });
       }
     }
 
@@ -318,7 +325,7 @@ export const getTeamFleetData = async (
     // Get accessible teams
     const teams = await getAccessibleTeams(organizationId, userTeamIds, isOrgAdmin);
     
-    if (teams.length === 0) {
+    if (!isOrgAdmin && teams.length === 0) {
       return {
         teams: [],
         teamEquipmentData: [],

@@ -120,7 +120,7 @@ export const usePMTemplateCompatibilityRules = (
   const organizationId = currentOrganization?.id;
 
   return useQuery({
-    queryKey: pmTemplateCompatibilityKeys.rules(templateId || ''),
+    queryKey: [...pmTemplateCompatibilityKeys.rules(templateId || ''), organizationId],
     queryFn: () => loadCompatibilityRules(organizationId, templateId),
     enabled: isOrgScopedQueryEnabled(organizationId, templateId, enabled),
     staleTime,
@@ -136,7 +136,7 @@ export const useMatchingPMTemplatesForOrganization = (
   useMatchingTemplatesQuery(
     organizationId,
     equipmentId,
-    pmTemplateCompatibilityKeys.matching(equipmentId || ''),
+    [...pmTemplateCompatibilityKeys.matching(equipmentId || ''), organizationId],
     {
       ...options,
       gcTime: DEFAULT_MATCHING_GC_TIME,
@@ -167,7 +167,7 @@ export const useEquipmentMatchCountForPMRules = (
   const rulesKey = useMemo(() => buildRulesCacheKey(stableRules), [stableRules]);
 
   return useQuery({
-    queryKey: pmTemplateCompatibilityKeys.matchCount(rulesKey),
+    queryKey: [...pmTemplateCompatibilityKeys.matchCount(rulesKey), organizationId],
     queryFn: async () => {
       if (!organizationId || stableRules.length === 0) return 0;
       return countEquipmentMatchingRules(organizationId, stableRules);

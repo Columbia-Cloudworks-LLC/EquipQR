@@ -449,6 +449,15 @@ describe('PMTemplates Page', () => {
       expect(screen.getByText(pmFixtures.customOrgTemplate.name)).toBeInTheDocument();
     });
 
+    it('offers to clear a search with no results', () => {
+      render(<TestProviders><PMTemplates /></TestProviders>);
+      const field = screen.getByPlaceholderText('Search templates...');
+      fireEvent.change(field, { target: { value: 'nonexistent-tool' } });
+      expect(screen.getByText(/no templates match/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /clear search/i }));
+      expect(field).toHaveValue('');
+    });
+
     it('reveals matching EquipQR templates when searching a collapsed section', () => {
       render(
         <TestProviders>

@@ -212,6 +212,7 @@ const EquipmentScanner: React.FC = () => {
     event.target.value = '';
     if (!file) return;
 
+    if (phase === 'error') handledDecodeRef.current = false;
     setIsImageScanning(true);
     setErrorMessage(null);
     try {

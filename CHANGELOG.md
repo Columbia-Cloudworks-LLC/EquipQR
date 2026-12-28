@@ -52,6 +52,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Checklists and QR links** — Assign templates within the selected team, retry failed assignments and upload another scan after an unrelated QR code. Quick Forms now offers a retry when an existing QR link cannot load.
+
 - **Inventory and bulk edits** — Keep stock filters in exports, look up parts for machines you haven’t added and see which rows need another try after a bulk save.
 
 - **Shop records** — Equipment downloads respect your filters and released archive. Changing machines clears the previous reading. A work order now warns you if its maintenance checklist could not be attached.

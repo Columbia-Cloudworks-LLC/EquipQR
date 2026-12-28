@@ -22,6 +22,7 @@ vi.mock('@/hooks/useSimpleOrganization', () => ({
 }));
 
 vi.mock('@/features/quick-forms/services/quickFormsService', () => ({
+  getQuickFormToken: vi.fn().mockRejectedValue(new Error('Link unavailable')),
   listQuickForms: (...args: unknown[]) => listQuickForms(...args),
   createQuickForm: vi.fn(),
   updateQuickForm: vi.fn(),
@@ -63,6 +64,20 @@ function renderPage() {
 describe('Quick Forms request states', () => {
   beforeEach(() => {
     listQuickForms.mockReset();
+  });
+
+  it('never offers link replacement when a QR link could not be fetched', async () => {
+    listQuickForms.mockResolvedValue([form]);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /qr link/i }));
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate|rotate/i })).not.toBeInTheDocument();
+  });
+
+  it('disables sharing an inactive form', async () => {
+    listQuickForms.mockResolvedValue([{ ...form, is_active: false }]);
+    renderPage();
+    expect(await screen.findByRole('button', { name: /qr link/i })).toBeDisabled();
   });
 
   it('shows a retryable error when the first forms request fails', async () => {

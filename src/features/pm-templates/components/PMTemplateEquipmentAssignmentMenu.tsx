@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useMemo } from 'react';
 import { Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ export function PMTemplateEquipmentAssignmentMenu({
 }: PMTemplateEquipmentAssignmentMenuProps) {
   const { currentOrganization } = useOrganization();
   const { selectedTeamId } = useSelectedTeam();
-  const { data: equipmentSummaries = [], isLoading } = useEquipmentSummaries(
+  const { data: equipmentSummaries = [], isLoading, isError, refetch } = useEquipmentSummaries(
     currentOrganization?.id,
     { isOrgAdmin: true },
   );
@@ -61,6 +62,8 @@ export function PMTemplateEquipmentAssignmentMenu({
     }));
   }, [scopedEquipment, templateId]);
 
+  if (isError) return <LoadError label="equipment" retry={refetch} />;
+
   return (
     <MultiSelectActionMenu
       idPrefix={`pm-assign-${templateId}`}
@@ -88,7 +91,8 @@ export function PMTemplateEquipmentAssignmentMenu({
       noMatchText="No equipment matches your search."
       actionLabel={() => (bulkAssignTemplate.isPending ? 'Applying...' : 'Apply template')}
       onAction={async (equipmentIds) => {
-        await bulkAssignTemplate.mutateAsync({ equipmentIds, templateId });
+        const result = await bulkAssignTemplate.mutateAsync({ equipmentIds, templateId });
+        if (result.errorCount) throw new Error('Some template assignments failed');
       }}
       align={fullWidthTrigger ? 'start' : 'end'}
     />

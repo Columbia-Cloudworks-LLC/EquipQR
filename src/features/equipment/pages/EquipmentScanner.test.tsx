@@ -181,6 +181,17 @@ describe('EquipmentScanner', () => {
     expect(await screen.findByText(/no camera was detected/i)).toBeInTheDocument();
   });
 
+  it('accepts a second upload after an unrelated QR code', async () => {
+    const user = userEvent.setup();
+    hoisted.MockQrScanner.scanImage.mockResolvedValueOnce({ data: 'not an EquipQR link' });
+    renderScanner();
+    const input = await screen.findByLabelText(/upload an image containing a qr code/i);
+    await user.upload(input, new File(['x'], 'invalid.png', { type: 'image/png' }));
+    expect(hoisted.mockNavigate).not.toHaveBeenCalled();
+    await user.upload(input, new File(['y'], 'valid.png', { type: 'image/png' }));
+    await waitFor(() => expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload'));
+  });
+
   it('decodes upload via scanImage and navigates', async () => {
     const user = userEvent.setup();
     renderScanner();

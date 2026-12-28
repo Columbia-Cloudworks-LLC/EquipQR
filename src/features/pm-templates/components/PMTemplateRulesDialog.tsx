@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { LoadError } from '@/components/common/LoadError';
+import React, { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,7 +15,7 @@ import {
   usePMTemplateCompatibilityRules,
   useBulkSetPMTemplateRules,
 } from '@/features/pm-templates/hooks/usePMTemplateCompatibility';
-import type { PMTemplateCompatibilityRuleFormData } from '@/features/pm-templates/types/pmTemplateCompatibility';
+import { usePMRuleDraft } from '@/features/pm-templates/hooks/usePMRuleDraft';
 
 interface PMTemplateRulesDialogProps {
   templateId: string;
@@ -36,50 +37,31 @@ export const PMTemplateRulesDialog: React.FC<PMTemplateRulesDialogProps> = ({
   onClose,
 }) => {
   // Fetch existing rules
-  const { data: savedRules = [], isLoading: isLoadingRules } = usePMTemplateCompatibilityRules(
+  const { data: savedRules, isLoading: isLoadingRules, isError, refetch } = usePMTemplateCompatibilityRules(
     templateId,
     { enabled: open }
   );
   const bulkSetRules = useBulkSetPMTemplateRules();
 
   // Local state for editing
-  const [editedRules, setEditedRules] = useState<PMTemplateCompatibilityRuleFormData[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
-
-  // Sync saved rules to local state when they load
-  useEffect(() => {
-    if (savedRules.length > 0) {
-      setEditedRules(savedRules.map(r => ({ manufacturer: r.manufacturer, model: r.model })));
-      setHasChanges(false);
-    } else if (!isLoadingRules) {
-      setEditedRules([]);
-      setHasChanges(false);
-    }
-  }, [savedRules, isLoadingRules]);
-
-  // Reset state when dialog closes
-  useEffect(() => {
-    if (!open) {
-      setHasChanges(false);
-    }
-  }, [open]);
-
-  const handleRulesChange = (newRules: PMTemplateCompatibilityRuleFormData[]) => {
-    setEditedRules(newRules);
-    setHasChanges(true);
-  };
+  const { draft, setDraft, editedRules } = usePMRuleDraft(savedRules);
+  const hasChanges = draft !== null;
+  useEffect(() => { setDraft(null); }, [templateId, open]);
 
   const handleSave = async () => {
-    await bulkSetRules.mutateAsync({ templateId, rules: editedRules });
-    setHasChanges(false);
-    onClose();
+    if (isError || !draft) return;
+    try {
+      await bulkSetRules.mutateAsync({ templateId, rules: draft });
+      setDraft(null);
+      onClose();
+    } catch {
+      // The mutation shows the error. Keep the draft for retry.
+    }
   };
 
   const handleClose = () => {
-    if (hasChanges) {
-      // Could add confirmation dialog here, but for now just close
-    }
-    onClose();
+    if (bulkSetRules.isPending) return;
+    if (!hasChanges || window.confirm('Discard unsaved compatibility rules?')) onClose();
   };
 
   return (
@@ -93,14 +75,16 @@ export const PMTemplateRulesDialog: React.FC<PMTemplateRulesDialogProps> = ({
           </DialogDescription>
         </DialogHeader>
 
-        {isLoadingRules ? (
+        {isError ? (
+          <LoadError label="compatibility rules" retry={refetch} />
+        ) : isLoadingRules ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <PMTemplateCompatibilityRulesEditor
             rules={editedRules}
-            onChange={handleRulesChange}
+            onChange={setDraft}
             disabled={bulkSetRules.isPending}
           />
         )}
@@ -109,7 +93,7 @@ export const PMTemplateRulesDialog: React.FC<PMTemplateRulesDialogProps> = ({
           <Button variant="outline" onClick={handleClose} disabled={bulkSetRules.isPending}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={bulkSetRules.isPending || !hasChanges}>
+          <Button onClick={handleSave} disabled={bulkSetRules.isPending || isError || !hasChanges}>
             {bulkSetRules.isPending ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

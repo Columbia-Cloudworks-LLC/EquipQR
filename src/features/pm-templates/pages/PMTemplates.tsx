@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -285,7 +286,7 @@ const PMTemplates = () => {
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
-  const { data: templates, isLoading } = usePMTemplates();
+  const { data: templates, isLoading, isError, refetch } = usePMTemplates();
 
   const [cloneDialogOpen, setCloneDialogOpen] = useState<string | null>(null);
   const [cloneName, setCloneName] = useState('');
@@ -376,7 +377,7 @@ const PMTemplates = () => {
   // Separate templates into global and organization-specific, with search filtering
   const filterBySearch = (t: { name: string; description?: string | null }) => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return t.name.toLowerCase().includes(q) || (t.description?.toLowerCase().includes(q) ?? false);
   };
 
@@ -396,7 +397,7 @@ const PMTemplates = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
-            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+            <p className="mt-1 text-sm text-muted-foreground">
               <span className="hidden sm:inline">
                 Manage PM checklist templates and assign them as the default on equipment in bulk.
               </span>
@@ -440,7 +441,9 @@ const PMTemplates = () => {
         </div>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <LoadError label="maintenance templates" retry={refetch} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {[...Array(6)].map((_, i) => (
             <Card key={i} className="animate-pulse">
@@ -510,6 +513,11 @@ const PMTemplates = () => {
             </CollapsibleTemplateSection>
           )}
         </div>
+      ) : searchForcesOpen ? (
+        <Card className="text-center py-12">
+          <h2 className="text-lg font-semibold">No templates match your search</h2>
+          <Button variant="outline" className="mt-3" onClick={() => setSearchQuery('')}>Clear search</Button>
+        </Card>
       ) : (
         <Card className="text-center py-12">
           <CardContent>

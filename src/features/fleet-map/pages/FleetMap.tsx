@@ -72,15 +72,10 @@ const FleetMap: React.FC = () => {
     return teamData?.equipment || [];
   }, [teamFleetData, fleetTeamKey]);
 
-  // Build unlocated equipment list
-  const unlocatedEquipment: UnlocatedEquipment[] = useMemo(() => {
-    if (!teamFleetData) return [];
-    // Unlocated = total equipment count minus located
-    // We don't have full unlocated data from the service, so we compute from the difference
-    // For now, return an empty array -- the service would need to also return unlocated items
-    // This is a display enhancement we can add later
-    return [];
-  }, [teamFleetData]);
+  const unlocatedEquipment: UnlocatedEquipment[] = useMemo(() =>
+    (teamFleetData?.teamEquipmentData ?? [])
+      .filter(team => fleetTeamKey === 'all' || team.teamId === fleetTeamKey)
+      .flatMap(team => team.unlocated ?? []), [teamFleetData, fleetTeamKey]);
 
   // Build team HQ locations for star markers (filtered by selected team).
   // The 'unassigned' bucket is filtered out — there is no team HQ for it.
@@ -116,7 +111,9 @@ const FleetMap: React.FC = () => {
     }));
   }, [teamFleetData, fleetTeamKey]);
 
-  const totalEquipmentCount = teamFleetData?.totalEquipmentCount || 0;
+  const totalEquipmentCount = fleetTeamKey === 'all'
+    ? teamFleetData?.totalEquipmentCount ?? 0
+    : teamFleetData?.teamEquipmentData.find(team => team.teamId === fleetTeamKey)?.equipmentCount ?? 0;
   const hasLocationData = teamFleetData?.hasLocationData || false;
   const isLoading = teamFleetLoading || mapsKeyLoading;
   const error = teamFleetError || mapsKeyError;
