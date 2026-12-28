@@ -54,7 +54,7 @@ function DSRCasePage() {
       <Page maxWidth="7xl" padding="responsive">
         <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-semibold">Privacy request</h1>
         <Link to="/dashboard/dsr" className="mb-4 inline-flex min-h-11 items-center underline">Back to all requests</Link>
-        <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
           <DsrQueueRail requests={queueRequests} selectedRequestId={request.id} />
           <DsrCaseWorkspace
             key={request.id}

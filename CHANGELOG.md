@@ -57,7 +57,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 - **Paperwork access** — If you open a restricted paperwork link, the page tells you who can grant access.
 - **Forms and paperwork** — Keep edits when a form refreshes, retry a failed ledger page, and record new evidence when releasing a billing hold.
 - **Team Details** — The location map loads once when you open a team. If the map stalls, you can retry without reloading the page.
-- **Privacy requests** — Shop owners and admins can open the request queue and case details on preview. A missing request now links back to the queue without asking you to retry.
+- **Privacy requests** — Shop owners and admins can open the queue and read case details on narrow phones without scrolling sideways. A missing request links back to the queue.
 
 - **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.
 
