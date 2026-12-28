@@ -275,7 +275,8 @@ describe('DashboardStatsGrid', () => {
 
       // Positive and negative deltas both render as "N% this week" (absolute value).
       expect(screen.getByText('50% this week')).toBeInTheDocument();
-      expect(screen.getByText('60% this week')).toBeInTheDocument();
+      expect(screen.getByText('60% this week')).toHaveClass('text-success');
+      expect(screen.getByText(/trend for Overdue Work:.*decreased by 60%/)).toBeInTheDocument();
       expect(screen.getByText('20% this week')).toBeInTheDocument();
     });
 

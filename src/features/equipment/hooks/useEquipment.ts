@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
+import { hashKey, useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import {
   EquipmentService,
   EquipmentServiceFilters,
@@ -97,6 +97,7 @@ export const useEquipmentList = (
   const staleTime = options?.staleTime ?? 5 * 60 * 1000;
   const enabled = options?.enabled ?? true;
 
+  const scope = hashKey([organizationId, filters.team, filters.userTeamIds, filters.isOrgAdmin, filters.status === 'archived']);
   return useQuery<EquipmentListResult>({
     queryKey: [
       'equipment',
@@ -104,6 +105,7 @@ export const useEquipmentList = (
       'paginated',
       filters,
       pagination,
+      scope,
     ],
     queryFn: async () => {
       if (!organizationId) return { data: [], count: 0 };
@@ -119,10 +121,10 @@ export const useEquipmentList = (
     },
     enabled: enabled && !!organizationId,
     staleTime,
-    // Keep the previous page visible while a new page request flies — on
-    // cellular the user otherwise sees a flash of empty state on every
-    // page click, which feels broken even though it isn't.
-    placeholderData: (previousData) => previousData,
+    // Keep page transitions smooth only within the same shop, team and access scope.
+    placeholderData: (data, previous) =>
+      enabled && previous?.queryKey[5] === scope && (typeof navigator === 'undefined' || navigator.onLine)
+        ? data : undefined,
   });
 };
 

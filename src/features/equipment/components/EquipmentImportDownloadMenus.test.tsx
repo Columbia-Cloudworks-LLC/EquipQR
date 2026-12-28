@@ -55,30 +55,13 @@ const exportDetails = {
   updated_at: '2024-01-02T00:00:00.000Z',
 };
 
-const mockEquipment: EquipmentExportRow = {
-  id: 'eq-1',
-  name: 'Forklift A1',
-  status: 'active',
-  serial_number: 'SN12345',
-  manufacturer: 'Toyota',
-  model: 'Model X',
-  location: 'Warehouse A',
-  working_hours: 1500,
-  last_maintenance: '2024-01-15',
-  team_name: 'Fleet',
-  warranty_expiration: null,
-  installation_date: '2023-12-01',
-  created_at: '2024-01-01T00:00:00.000Z',
-  updated_at: '2024-01-02T00:00:00.000Z',
-};
-
 describe('EquipmentDownloadMenu', () => {
   beforeEach(() => {
     vi.spyOn(exportUtils, 'downloadCsv').mockImplementation(() => {});
     vi.spyOn(exportUtils, 'downloadJson').mockImplementation(() => {});
     mockOrganization.current = { id: 'org-1', userRole: 'owner' };
     mockGetExportDetails.mockReset();
-    mockGetExportDetails.mockResolvedValue({ success: true, data: [exportDetails] });
+    mockGetExportDetails.mockResolvedValue({ success: true, data: [{ ...summaryRow, ...exportDetails }] });
     mockToastError.mockReset();
   });
 
@@ -88,7 +71,7 @@ describe('EquipmentDownloadMenu', () => {
 
   it('exports filtered equipment as CSV from the download menu', async () => {
     const user = userEvent.setup();
-    render(<EquipmentDownloadMenu equipment={[mockEquipment]} />);
+    render(<EquipmentDownloadMenu filters={{ status: 'archived', team: 'team-9', search: 'Forklift' }} />);
 
     await user.click(screen.getByRole('button', { name: /download equipment/i }));
     await user.click(screen.getByText('CSV'));
@@ -97,11 +80,14 @@ describe('EquipmentDownloadMenu', () => {
     const csvArg = vi.mocked(exportUtils.downloadCsv).mock.calls[0][0];
     expect(csvArg).toContain('Forklift A1');
     expect(csvArg).toContain('SN12345');
+    expect(mockGetExportDetails).toHaveBeenCalledWith('org-1', expect.objectContaining({
+      status: 'archived', team: 'team-9', search: 'Forklift',
+    }));
   });
 
   it('fills warranty and installation columns that summary rows omit (CSV)', async () => {
     const user = userEvent.setup();
-    render(<EquipmentDownloadMenu equipment={[summaryRow]} />);
+    render(<EquipmentDownloadMenu />);
 
     await user.click(screen.getByRole('button', { name: /download equipment/i }));
     await user.click(screen.getByText('CSV'));
@@ -118,7 +104,7 @@ describe('EquipmentDownloadMenu', () => {
 
   it('fills all four record columns in the JSON export', async () => {
     const user = userEvent.setup();
-    render(<EquipmentDownloadMenu equipment={[summaryRow]} />);
+    render(<EquipmentDownloadMenu />);
 
     await user.click(screen.getByRole('button', { name: /download equipment/i }));
     await user.click(screen.getByText('JSON'));
@@ -139,7 +125,7 @@ describe('EquipmentDownloadMenu', () => {
   it('scopes the detail fetch to the user teams for non-admin members', async () => {
     mockOrganization.current = { id: 'org-1', userRole: 'member' };
     const user = userEvent.setup();
-    render(<EquipmentDownloadMenu equipment={[summaryRow]} />);
+    render(<EquipmentDownloadMenu />);
 
     await user.click(screen.getByRole('button', { name: /download equipment/i }));
     await user.click(screen.getByText('CSV'));
@@ -154,7 +140,7 @@ describe('EquipmentDownloadMenu', () => {
   it('shows an error and writes no file when details fail to load', async () => {
     mockGetExportDetails.mockResolvedValue({ success: false, error: 'boom' });
     const user = userEvent.setup();
-    render(<EquipmentDownloadMenu equipment={[summaryRow]} />);
+    render(<EquipmentDownloadMenu />);
 
     await user.click(screen.getByRole('button', { name: /download equipment/i }));
     await user.click(screen.getByText('CSV'));

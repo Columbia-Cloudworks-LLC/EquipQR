@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -98,7 +99,7 @@ const AlternateGroupsPage: React.FC = () => {
   const [cardPageSize, setCardPageSize] = useState(DEFAULT_ALTERNATE_GROUP_CARD_PAGE_SIZE);
   const [tablePageSize, setTablePageSize] = useState(DEFAULT_ALTERNATE_GROUP_TABLE_PAGE_SIZE);
 
-  const { data: groups = [], isLoading } = useAlternateGroups(currentOrganization?.id);
+  const { data: groups = [], isLoading, isError, refetch } = useAlternateGroups(currentOrganization?.id);
   const deleteMutation = useDeleteAlternateGroup();
 
   const effectiveViewMode: AlternateGroupsViewMode =
@@ -237,7 +238,7 @@ const AlternateGroupsPage: React.FC = () => {
         />
 
         {/* Groups List */}
-        {isLoading ? (
+        {isError ? <LoadError label="alternate groups" retry={refetch} /> : isLoading ? (
           effectiveViewMode === 'table' ? (
             <Card>
               <CardContent className="p-0">

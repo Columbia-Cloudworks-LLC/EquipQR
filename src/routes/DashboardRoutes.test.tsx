@@ -56,6 +56,15 @@ function DashboardRoutesHarness() {
 }
 
 describe('dashboardRouteElements', () => {
+  it('offers a way home from an obsolete dashboard address', () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard/no-such-page']}>
+        <Routes><Route path="/dashboard/*" element={<DashboardRoutesHarness />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: 'Return to dashboard' })).toHaveAttribute('href', '/dashboard');
+  });
+
   it('opens the signed-in paperwork desk without looking up a work order', () => {
     render(
       <MemoryRouter initialEntries={['/dashboard/finished-paperwork']}>

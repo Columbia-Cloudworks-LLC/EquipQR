@@ -7,10 +7,9 @@ import AssetQRCodePanel from '@/components/common/AssetQRCodePanel';
 import { equipmentQRPath, qrFullUrl } from '@/utils/qr';
 
 const ONBOARDING_QR_INSTRUCTIONS = [
-  'Copy the URL and paste it into your preferred QR generator app if that is how you print labels',
-  'Or download the QR image (PNG/JPG) and print it from your computer or phone',
-  'Affix the printed code to the equipment where technicians can scan it in the field',
-  'Without a physical QR label on the machine, EquipQR is just digital paperwork you already had',
+  'Download the QR image and print it on a label, or copy the link into your label printer software.',
+  'Attach the label to a clean, visible spot on the machine.',
+  'Scan the label with your phone and check that it opens this machine.',
 ];
 
 interface QRCodeOnboardingStepProps {
@@ -35,9 +34,7 @@ export const QRCodeOnboardingStep: React.FC<QRCodeOnboardingStepProps> = ({
         <QrCode className="h-4 w-4" />
         <AlertTitle>Affix the QR code to your equipment</AlertTitle>
         <AlertDescription>
-          This is the most important step. Technicians scan this code to open the equipment record,
-          log work, and create work orders in the field. Choose whichever printing method works for
-          your shop — URL paste or image download.
+          Technicians can scan the label to open the machine record, log work and create work orders.
         </AlertDescription>
       </Alert>
 

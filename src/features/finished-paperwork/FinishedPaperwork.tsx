@@ -1,5 +1,6 @@
 import { type ComponentProps, useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import { useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -380,7 +381,9 @@ function Workspace({ org, user }: { org: string; user: string }) {
         )}
       </Page>
     );
-  const current = desk.slips.find((s) => s.id === params.get('slip')) ?? selected;
+  const requested = params.get('slip');
+  const current = desk.slips.find(s => s.id === requested) ??
+    (selected && selected.id === requested && selected.revision === 0 ? selected : undefined);
   const enabled = desk.settings.enabled && (desk.admin || !!desk.grant);
   const edit = enabled && current && !setup;
   return (
@@ -414,7 +417,7 @@ function Workspace({ org, user }: { org: string; user: string }) {
                 </>
               )}
               {desk.admin && desk.settings.enabled && (
-                <Button variant="outline" onClick={() => setSetup((s) => !s)}>
+                <Button variant="outline" onClick={() => { if (!setup || confirmSettingsNavigation()) setSetup(!setup); }}>
                   <Settings2 />
                   {setup ? 'Back to stack' : 'Shop setup'}
                 </Button>
@@ -423,6 +426,12 @@ function Workspace({ org, user }: { org: string; user: string }) {
           )
         }
       />
+      {enabled && !setup && requested && !current && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
+          This slip is unavailable in the current shop.
+          <Button variant="outline" onClick={() => open('stack')}>Back to stack</Button>
+        </div>
+      )}
       {query.isRefetchError && (
         <p role="alert" className="text-sm">
           Couldn’t refresh the stack. Showing the last saved results. Check your connection before continuing.

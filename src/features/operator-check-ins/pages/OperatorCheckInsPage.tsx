@@ -46,13 +46,8 @@ import {
 import { filterEquipmentSummariesBySelectedTeam } from '@/features/equipment/utils/filterEquipmentSummariesBySelectedTeam';
 import { filterVisibleOperatorCheckinTemplates } from '@/features/operator-check-ins/utils/operatorCheckinLedgerScope';
 import { isDuplicateOperatorCheckinAssignmentError } from '@/features/operator-check-ins/utils/operatorCheckinAssignmentErrors';
-import {
-  getOperatorCheckinToken,
-  rotateOperatorCheckinToken,
-} from '@/features/operator-check-ins/services/operatorCheckinSettingsService';
-import { operatorCheckinKeys } from '@/features/operator-check-ins/hooks/operatorCheckinKeys';
+import { LoadError } from '@/components/common/LoadError';
 import type { OperatorChecklistTemplate } from '@/features/operator-check-ins/services/operatorChecklistTemplatesService';
-import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useAppToast } from '@/hooks/useAppToast';
 import { useOperatorCheckinTemplateIdsWithSubmissions } from '@/features/operator-check-ins/hooks/useOperatorCheckinSubmissions';
@@ -80,7 +75,6 @@ function OperatorChecklistTemplateSummaryHeader({
 }
 
 export default function OperatorCheckInsPage() {
-  const queryClient = useQueryClient();
   const { success: showSuccessToast, error: showErrorToast } = useAppToast();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
@@ -88,14 +82,14 @@ export default function OperatorCheckInsPage() {
   const { getUserTeamIds } = useTeam();
   const isAdmin = hasRole(['owner', 'admin']);
   const orgId = currentOrganization?.id;
-  const { data: templates = [], isLoading } = useOperatorChecklistTemplates(orgId);
+  const { data: templates = [], isLoading, isError, refetch } = useOperatorChecklistTemplates(orgId);
   const createTemplateMutation = useCreateOperatorChecklistTemplate(orgId);
   const deleteTemplateMutation = useDeleteOperatorChecklistTemplate(orgId);
   const restoreTemplateMutation = useRestoreOperatorChecklistTemplate(orgId);
   const createAssignmentMutation = useCreateEquipmentOperatorCheckinAssignment();
-  const { data: assignments = [], isLoading: assignmentsLoading } =
+  const { data: assignments = [], isLoading: assignmentsLoading, isError: assignmentsError, refetch: reloadAssignments } =
     useOrganizationOperatorCheckinAssignments(orgId);
-  const { data: equipmentSummaries = [], isLoading: equipmentLoading } = useEquipmentSummaries(orgId, {
+  const { data: equipmentSummaries = [], isLoading: equipmentLoading, isError: equipmentError, refetch: reloadEquipment } = useEquipmentSummaries(orgId, {
     userTeamIds: isAdmin ? undefined : getUserTeamIds(),
     isOrgAdmin: isAdmin,
   });
@@ -164,7 +158,7 @@ export default function OperatorCheckInsPage() {
 
     setAssigningTemplateId(template.id);
     let assignedCount = 0;
-    let qrLinksReady = 0;
+    const failed: string[] = [];
 
     try {
       for (const equipmentId of equipmentIds) {
@@ -176,42 +170,23 @@ export default function OperatorCheckInsPage() {
             enabled: true,
           });
           assignedCount += 1;
-          qrLinksReady += 1;
         } catch (error) {
-          if (!isDuplicateOperatorCheckinAssignmentError(error)) {
-            throw error;
-          }
-          const existing = assignments.find(
-            (assignment) =>
-              assignment.equipment_id === equipmentId && assignment.template_id === template.id,
-          );
-          if (!existing) continue;
-          // Tokens persist server-side (#1154); only legacy assignments minted
-          // before persistence need a rotate to become printable again.
-          const existingToken = await getOperatorCheckinToken(existing.id, orgId);
-          if (existingToken) {
-            queryClient.setQueryData(operatorCheckinKeys.token(existing.id), existingToken);
-            continue;
-          }
-          const rawToken = await rotateOperatorCheckinToken(existing.id);
-          queryClient.setQueryData(operatorCheckinKeys.token(existing.id), rawToken);
-          qrLinksReady += 1;
+          if (!isDuplicateOperatorCheckinAssignmentError(error)) failed.push(equipmentId);
         }
       }
 
-      if (assignedCount > 0) {
-        showSuccessToast({
-          description: `Checklist assigned to ${assignedCount} equipment record${assignedCount === 1 ? '' : 's'}. QR link${qrLinksReady === 1 ? '' : 's'} ready — open each equipment QR Code dialog to print.`,
+      if (failed.length > 0) {
+        const names = scopedEquipment.filter(item => failed.includes(item.id)).map(item => item.name);
+        showErrorToast({
+          description: `${equipmentIds.length - failed.length} of ${equipmentIds.length} assigned. Retry ${names.slice(0, 3).join(', ') || 'failed equipment'}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.`,
         });
-      } else if (qrLinksReady > 0) {
-        showSuccessToast({
-          description: `QR link${qrLinksReady === 1 ? '' : 's'} ready for ${qrLinksReady} equipment record${qrLinksReady === 1 ? '' : 's'}. Open QR Code on each equipment record to print.`,
-        });
-      } else {
-        showSuccessToast({ description: 'Selected equipment already has this checklist assigned.' });
+        throw new Error('Some equipment assignments failed');
       }
-    } catch {
-      showErrorToast({ description: 'Unable to assign checklist to equipment.' });
+      showSuccessToast({
+        description: assignedCount
+          ? `Checklist assigned to ${assignedCount} equipment record${assignedCount === 1 ? '' : 's'}. Open QR Code on each record to print.`
+          : 'Selected equipment already has this checklist assigned.',
+      });
     } finally {
       setAssigningTemplateId(null);
     }
@@ -261,6 +236,7 @@ export default function OperatorCheckInsPage() {
   if (!isAdmin) {
     return (
       <Page maxWidth="7xl" padding="responsive">
+        <h1 className="mb-4 text-2xl font-semibold">Daily Check-Ins</h1>
         <Alert>
           <AlertDescription>Only organization owners and administrators can manage operator daily check-ins.</AlertDescription>
         </Alert>
@@ -316,7 +292,11 @@ export default function OperatorCheckInsPage() {
         </div>
 
         <TabsContent value="templates" className="space-y-6">
-          {isLoading ? (
+          {assignmentsError && <LoadError label="checklist assignments" retry={reloadAssignments} />}
+          {equipmentError && <LoadError label="equipment" retry={reloadEquipment} />}
+          {isError ? (
+            <LoadError label="check-in templates" retry={refetch} />
+          ) : isLoading ? (
             <p className="text-muted-foreground text-sm">Loading templates…</p>
           ) : (
             <>
@@ -371,7 +351,7 @@ export default function OperatorCheckInsPage() {
                             {template.template_data.checklistItems.length} checklist item{template.template_data.checklistItems.length === 1 ? '' : 's'}
                           </span>
                           <div className="flex flex-wrap gap-2">
-                            <OperatorTemplateEquipmentAssignmentMenu
+                            {!equipmentError && !assignmentsError && <OperatorTemplateEquipmentAssignmentMenu
                               templateId={template.id}
                               templateName={template.name}
                               equipment={scopedEquipment}
@@ -380,9 +360,9 @@ export default function OperatorCheckInsPage() {
                               isAssignmentsLoading={assignmentsLoading}
                               isAssigning={assigningTemplateId === template.id}
                               onAssignEquipmentIds={(equipmentIds) =>
-                                void handleAssignTemplateToEquipment(template, equipmentIds)
+                                handleAssignTemplateToEquipment(template, equipmentIds)
                               }
-                            />
+                            />}
                             <Button
                               variant="outline"
                               size="sm"

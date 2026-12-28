@@ -108,7 +108,9 @@ function InventoryBulkListRow({
         'cursor-pointer hover:bg-muted/20'
       )}
       onClick={(e) => handleRowClick(row.id, e)}
-      onKeyDown={(e) => handleKeyboardActivation(e, () => onToggleSelected(row.id))}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget) handleKeyboardActivation(e, () => onToggleSelected(row.id));
+      }}
     >
       <div
         style={{ width: COL.select, flexShrink: 0 }}

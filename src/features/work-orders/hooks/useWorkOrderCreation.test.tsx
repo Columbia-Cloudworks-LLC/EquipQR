@@ -115,6 +115,19 @@ describe('useCreateWorkOrder', () => {
     mockAttachWorkOrderCreationImages.mockResolvedValue({ primaryImageId: null });
   });
 
+  it.each(['unavailable template', 'failed insert'])('reports a partial save for %s', async failure => {
+    mockCreateWorkOrder.mockResolvedValueOnce({ data: { id: 'wo-1' }, queuedOffline: false });
+    const { result } = renderHook(() => useCreateWorkOrder(), { wrapper: createRouterQueryClientWrapper() });
+    await result.current.mutateAsync(makeCreateData({
+      hasPM: true, pmTemplateId: failure === 'unavailable template' ? 'requested' : undefined,
+    }));
+    if (failure === 'unavailable template') expect(mockCreatePM).not.toHaveBeenCalled();
+    else expect(mockCreatePM).toHaveBeenCalledOnce();
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('without its maintenance checklist'), expect.anything());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('/dashboard/work-orders/wo-1');
+  });
+
   it('surfaces the real PostgREST-style create error message', async () => {
     const createError = {
       message: 'new row for relation "work_orders" violates check constraint "uzvt_work_orders_team_scope"',

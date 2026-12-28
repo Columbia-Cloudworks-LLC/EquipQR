@@ -350,6 +350,7 @@ describe('teamFleetService', () => {
 
       expect(result.hasLocationData).toBe(false);
       expect(result.totalLocatedCount).toBe(0);
+      expect(result.teamEquipmentData[0].unlocated).toMatchObject([{ id: 'eq-1', name: 'Equipment 1' }]);
     });
   });
 });

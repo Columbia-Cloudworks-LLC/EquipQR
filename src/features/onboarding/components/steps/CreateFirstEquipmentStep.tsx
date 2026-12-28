@@ -23,20 +23,20 @@ import TeamPickerWithCreate from '@/features/teams/components/TeamPickerWithCrea
 interface CreateFirstEquipmentStepProps {
   defaultTeamId?: string;
   onEquipmentCreated: (equipmentId: string, equipmentName: string) => void;
-  onBack: () => void;
 }
 
 export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> = ({
   defaultTeamId = '',
   onEquipmentCreated,
-  onBack,
 }) => {
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [teamId, setTeamId] = useState(defaultTeamId);
+  const [chosenTeam, setTeamId] = useState<string>();
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  const teamId = chosenTeam ?? defaultTeamId;
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -58,7 +58,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate() || !currentOrganization?.id || !user?.id) {
+    if (creatingTeam || isSubmitting || !validate() || !currentOrganization?.id || !user?.id) {
       return;
     }
 
@@ -117,6 +117,8 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
       <TeamPickerWithCreate
         value={teamId}
         onChange={setTeamId}
+        onCreateModeChange={setCreatingTeam}
+        disabled={isSubmitting}
         requireTeam
         showBillingCallout
         id="onboarding-equipment-team"
@@ -180,12 +182,12 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
         </div>
       </div>
 
-      <div className="flex justify-between">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating equipment...' : 'Continue'}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {creatingTeam ? 'Create and select the team or cancel before continuing.' : 'You can change the team above without losing these details.'}
+        </p>
+        <Button type="submit" disabled={isSubmitting || creatingTeam}>
+          {isSubmitting ? 'Saving…' : 'Save machine'}
         </Button>
       </div>
     </form>

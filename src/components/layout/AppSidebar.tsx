@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Home,
   Forklift,
+  ScanLine,
   ClipboardList,
   Users,
   Map,
@@ -67,6 +68,7 @@ const navigationGroups: NavigationGroup[] = [
   {
     label: "Fleet & parts",
     items: [
+      { title: "Scan QR", url: "/dashboard/scan", icon: ScanLine },
       { title: "Fleet Map", url: "/dashboard/fleet-map", icon: Map },
       { title: "Part Lookup", url: "/dashboard/part-lookup", icon: Search, inventoryAccessRequired: true },
       { title: "Part Alternates", url: "/dashboard/alternate-groups", icon: Layers, inventoryAccessRequired: true },

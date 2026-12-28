@@ -103,6 +103,11 @@ vi.mock('@/features/pm-templates/services/preventativeMaintenanceService', async
   };
 });
 
+const loadTemplate = vi.hoisted(() => vi.fn());
+vi.mock('@/features/pm-templates/services/pmChecklistTemplatesService', () => ({
+  pmChecklistTemplatesService: { getTemplate: loadTemplate },
+}));
+
 vi.mock('@/services/offlineQueueProcessorImages', () => ({
   loadQueueItemImageFiles: (...args: unknown[]) => mockLoadQueueItemImageFiles(...args),
   cleanupQueueItemBlobs: vi.fn(async () => undefined),
@@ -1067,6 +1072,28 @@ describe('OfflineQueueProcessor', () => {
     expect(query.eq).toHaveBeenCalledWith('organization_id', ORG_ID);
     expect(result.conflicts).toMatchObject([{ type: 'status_conflict', workOrderId: 'wo-1' }]);
     expect(result.remaining).toBe(0);
+  });
+
+  it('retries a selected checklist after a lookup failure without substituting forklift items', async () => {
+    queueService.enqueue({
+      type: 'work_order_create', organizationId: ORG_ID, userId: USER_ID,
+      payload: { title: 'Pump service', description: 'Quarterly', equipmentId: 'pump',
+        priority: 'medium', hasPM: true, pmTemplateId: 'pump-inspection' },
+    });
+    mockCreate.mockResolvedValueOnce({ success: true, data: { id: 'pump-job' } });
+    loadTemplate.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({
+      id: 'pump-inspection', organization_id: ORG_ID, name: 'Pump',
+      template_data: [{ id: 'valve', title: 'Check pressure' }],
+    });
+    await processor.processAll();
+    expect(mockCreatePM).not.toHaveBeenCalled();
+    expect(queueService.getAll()).toMatchObject([{ type: 'pm_init', payload: { templateId: 'pump-inspection' } }]);
+    mockCreatePM.mockResolvedValueOnce({ id: 'pump-checklist' });
+    await processor.processAll();
+    expect(mockCreate).toHaveBeenCalledOnce();
+    expect(mockCreatePM).toHaveBeenCalledWith(expect.objectContaining({
+      templateId: 'pump-inspection', checklistData: [expect.objectContaining({ id: 'valve' })],
+    }));
   });
 
   it('resolves queued PM edits after the PM init is retried separately', async () => {

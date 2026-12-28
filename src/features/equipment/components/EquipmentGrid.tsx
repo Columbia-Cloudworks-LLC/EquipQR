@@ -22,6 +22,8 @@ interface Equipment {
 
 interface EquipmentGridProps {
   equipment: Equipment[];
+  hasLocalFilters?: boolean;
+  teamScoped?: boolean;
   searchQuery: string;
   statusFilter: string;
   organizationName: string;
@@ -40,6 +42,8 @@ interface EquipmentGridProps {
 const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   equipment,
   searchQuery,
+  hasLocalFilters,
+  teamScoped,
   statusFilter,
   organizationName,
   canCreate,
@@ -55,6 +59,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   if (equipment.length === 0) {
     return (
       <EquipmentEmptyState
+        hasLocalFilters={hasLocalFilters}
+        teamScoped={teamScoped}
         searchQuery={searchQuery}
         statusFilter={statusFilter}
         organizationName={organizationName}

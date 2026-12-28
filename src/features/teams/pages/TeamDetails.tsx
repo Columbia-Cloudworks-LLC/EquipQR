@@ -294,7 +294,7 @@ const TeamDetails = () => {
       <header className="space-y-4">
         {/* Breadcrumbs + Actions */}
         <div className="flex items-center justify-between">
-          <nav className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
+          <nav className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
             <Link
               to="/dashboard/teams"
               className="hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
@@ -307,7 +307,7 @@ const TeamDetails = () => {
             </span>
           </nav>
           
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {canEdit && (
               <Button
                 variant="outline"
@@ -344,7 +344,7 @@ const TeamDetails = () => {
         
         {/* Team title - centered on mobile, left-aligned on desktop */}
         <div className="text-center sm:text-left">
-          <div className="inline-flex items-center gap-3 mb-1">
+          <div className="inline-flex max-w-full items-center gap-3 mb-1">
             {team.image_url ? (
               <img
                 src={team.image_url}
@@ -358,7 +358,7 @@ const TeamDetails = () => {
                 <Users className="h-6 w-6 sm:h-7 sm:w-7 text-primary" />
               </div>
             )}
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+            <h1 className="min-w-0 wrap-anywhere font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
               {team.name}
             </h1>
           </div>

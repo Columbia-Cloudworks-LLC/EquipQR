@@ -48,6 +48,18 @@ beforeEach(() => {
 });
 
 describe('useEquipmentFiltering (server-paginated)', () => {
+  it('preserves the global team after presets, toggling off and clearing local filters', () => {
+    const { result } = renderHook(() => useEquipmentFiltering('org-1'), { wrapper });
+    act(() => result.current.updateFilter('team', 'team-1'));
+    act(() => result.current.applyQuickFilter('active-only'));
+    expect(result.current.serverFilters).toMatchObject({ team: 'team-1', status: 'active' });
+    act(() => result.current.applyQuickFilter('active-only'));
+    expect(result.current.serverFilters.team).toBe('team-1');
+    act(() => result.current.clearFilters());
+    expect(result.current.serverFilters.team).toBe('team-1');
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
   it('passes status filter to server-side useEquipmentList', () => {
     const { result } = renderHook(() => useEquipmentFiltering('org-1'), { wrapper });
     act(() => result.current.updateFilter('status', 'active'));

@@ -583,7 +583,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   label={isLogMode ? 'Performed by' : 'Assignee'}
                   hint={
                     isLogMode && !form.values.assigneeId
-                      ? 'Choose the technician named on the sheet. If unknown, save a draft in Finished paperwork.'
+                      ? 'Choose who did the work. If unknown, keep this form open and ask your team. Closing it discards these entries.'
                       : undefined
                   }
                   labelAction={

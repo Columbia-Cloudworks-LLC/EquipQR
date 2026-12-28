@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import { saveSlip } from './api';
 import type { Paper, Slip } from './contract';
 
@@ -9,7 +10,11 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
   const current = useRef(initial);
   const previous = useRef(initial.paper);
   const inFlight = useRef<Promise<void> | undefined>(undefined);
-  const discard = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const dirty = saved !== slip.paper;
 
   const replace = useCallback(
@@ -35,11 +40,12 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
   // A save may finish after more keystrokes. Use its server revision with the
   // newer edits, and drain the queue before review, switching slips or posting.
   const flush = useCallback(async () => {
-    while (current.current.paper !== previous.current) {
+    while (mounted.current && current.current.paper !== previous.current) {
       if (!inFlight.current) {
         const { id, revision, paper } = current.current;
         inFlight.current = saveSlip(org, id, revision, paper)
           .then((result) => {
+            if (!mounted.current) return;
             const pending = current.current.paper;
             const updated = pending === paper ? result : { ...result, paper: pending };
             current.current = updated;
@@ -50,7 +56,7 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
             onSaved(result);
           })
           .catch((cause: unknown) => {
-            setError(cause instanceof Error ? cause.message : 'Check your connection and retry.');
+            if (mounted.current) setError(cause instanceof Error ? cause.message : 'Check your connection and retry.');
             throw cause;
           })
           .finally(() => {
@@ -70,26 +76,7 @@ export function useSlipDraft(org: string, initial: Slip, onSaved: (slip: Slip) =
     return () => window.clearTimeout(timer);
   }, [dirty, error, flush, slip.paper]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = true;
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-
-  // A link elsewhere in the dashboard can unmount the editor before debounce.
-  // Drain only this slip's queue. An explicit discard must never trigger a save.
-  useEffect(
-    () => () => {
-      if (!discard.current) void flush().catch(() => undefined);
-    },
-    [flush],
-  );
-  function discardChanges() {
-    discard.current = true;
-  }
-  return { slip, patch, dirty, flush, error, replace, saved, discardChanges };
+  // Never attempt a final, unobservable save after an explicit discard.
+  useUnsavedChanges(dirty);
+  return { slip, patch, dirty, flush, error, replace, saved };
 }

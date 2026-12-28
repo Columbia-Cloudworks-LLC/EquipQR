@@ -285,6 +285,15 @@ describe('ContextBreadcrumb', () => {
     expect(setSelectedTeamId).toHaveBeenCalledWith(UNASSIGNED_TEAM_ID);
   });
 
+  it('allows resetting an unassigned filter after the last membership disappears', async () => {
+    const user = userEvent.setup();
+    const setSelectedTeamId = vi.fn();
+    renderWithTeamContext({ selectedTeamId: UNASSIGNED_TEAM_ID, setSelectedTeamId });
+    await user.click(screen.getByRole('button', { name: /switch team/i }));
+    await user.click(screen.getByRole('menuitem', { name: /all teams/i }));
+    expect(setSelectedTeamId).toHaveBeenCalledWith(null);
+  });
+
   it('shows "Unassigned" as the trigger label when the unassigned sentinel is current', () => {
     renderWithTeamContext({
       teamMemberships: [
@@ -431,10 +440,6 @@ describe('ContextBreadcrumb', () => {
   it('omits the brand-icon row on mobile H1 routes (logo lives in the sidebar trigger slot now)', () => {
     mockIsMobileRef.current = true;
 
-    // /dashboard is a ROUTES_WITH_PAGE_H1 entry, so the section row used to
-    // render the EquipQR brand icon as a third stacked row. After the fix,
-    // the row should be omitted entirely — the page H1 already shows the
-    // title and the logo lives in the sidebar-trigger slot.
     renderWithTeamContext({
       teamMemberships: [
         { team_id: 't1', team_name: 'Service', role: 'manager', joined_date: '2026-01-01' },

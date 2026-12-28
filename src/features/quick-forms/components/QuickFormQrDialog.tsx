@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -49,7 +50,9 @@ export function QuickFormQrDialog({
   onRotateToken,
   isRotating,
 }: QuickFormQrDialogProps) {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [rotateInFlight, setRotateInFlight] = useState(false);
@@ -59,6 +62,7 @@ export function QuickFormQrDialog({
     async function loadToken() {
       if (!open || !form) return;
       setLoading(true);
+      setFailed(false);
       setPublicUrl(null);
       try {
         const rawToken = await getQuickFormToken(form.id, form.organization_id);
@@ -70,7 +74,7 @@ export function QuickFormQrDialog({
         setPublicUrl(qrFullUrl(quickFormQRPath(rawToken)));
       } catch (error) {
         logger.error('Failed to load quick form token', error);
-        if (!cancelled) toast.error('Unable to load the QR link.');
+        if (!cancelled) setFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -79,7 +83,7 @@ export function QuickFormQrDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, form]);
+  }, [open, form, attempt]);
 
   const dismissGuardActive = confirmRotate || isRotating || rotateInFlight;
 
@@ -120,6 +124,20 @@ export function QuickFormQrDialog({
     );
   }
 
+  if (failed || !form) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Quick form QR link</DialogTitle>
+            <DialogDescription>Existing links have not been changed.</DialogDescription>
+          </DialogHeader>
+          <LoadError label="the QR link" retry={() => setAttempt(value => value + 1)} />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   if (!publicUrl) {
     return (
       <>
@@ -138,7 +156,7 @@ export function QuickFormQrDialog({
               </DialogDescription>
             </DialogHeader>
             <p className="text-sm text-muted-foreground text-center px-4">
-              Rotate the link to mint a new public URL and QR code for this form.
+              Generating a new link replaces any earlier QR codes for this form.
             </p>
             <Button
               variant="outline"
@@ -160,7 +178,7 @@ export function QuickFormQrDialog({
               <AlertDialogDescription>
                 A new public link and QR code will be created for{' '}
                 <strong>{form?.name}</strong>. Anyone with the link can submit
-                without signing in.
+                without signing in. Previously printed codes and links will stop working.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

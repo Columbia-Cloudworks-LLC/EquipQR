@@ -4,6 +4,7 @@
  * Compact horizontal-row layout showing connection status and actions.
  */
 
+import { LoadError } from '@/components/common/LoadError';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -52,7 +53,7 @@ export const QuickBooksIntegration = ({
   const queryClient = useQueryClient();
   const [isConnecting, setIsConnecting] = useState(false);
 
-  const { data: canManage = false, isLoading: permissionLoading } = useQuickBooksAccess();
+  const { data: canManage = false, isLoading: permissionLoading, isError: permissionError, refetch: retryAccess } = useQuickBooksAccess();
 
   const isConfigured = isQuickBooksConfigured();
 
@@ -60,6 +61,7 @@ export const QuickBooksIntegration = ({
     data: connectionStatus,
     isLoading: statusLoading,
     error: statusError,
+    refetch: retryConnection,
   } = useQuery({
     queryKey: ['quickbooks', 'connection', currentOrganization?.id],
     queryFn: () => getConnectionStatus(currentOrganization!.id),
@@ -101,6 +103,8 @@ export const QuickBooksIntegration = ({
     }
   };
 
+  if (permissionError) return <LoadError label="QuickBooks access" retry={retryAccess} />;
+
   if (!permissionLoading && !canManage) {
     return null;
   }
@@ -127,10 +131,7 @@ export const QuickBooksIntegration = ({
           description="Export work orders as unsent invoices"
           icon={quickBooksMark}
         />
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>Failed to check connection status.</AlertDescription>
-        </Alert>
+        <LoadError label="the QuickBooks connection" retry={retryConnection} />
       </IntegrationCardLayout>
     );
   }

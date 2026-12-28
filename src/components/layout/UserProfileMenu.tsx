@@ -1,3 +1,4 @@
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Settings, HelpCircle, Bug, LogOut, BookOpen, PackagePlus } from 'lucide-react';
@@ -38,11 +39,11 @@ const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ className }) => {
   const { openBugReport } = useBugReport();
   // Checked only once the menu opens; the server enforces operator access.
   const { data: isDfyOperator = false } = useIsDfyOperator(menuOpen);
-  const { notifications, unreadCount } = useOrganizationNotifications(organizationId);
+  const { notifications, unreadCount, isError, isLoading } = useOrganizationNotifications(organizationId);
   const { data: resolvedAvatarUrl } = useResolvedAvatarUrl(currentUser?.avatar_url);
 
   const handleSignOut = async () => {
-    await signOut();
+    if (confirmSettingsNavigation()) await signOut();
   };
 
   const displayName = currentUser?.name?.trim() || 'User';
@@ -83,7 +84,7 @@ const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ className }) => {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        className={cn('rounded-lg', organizationId ? 'w-80' : 'w-56')}
+        className={cn('rounded-lg max-w-[calc(100vw-1rem)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain', organizationId ? 'w-80' : 'w-56')}
         side="bottom"
         align="end"
         sideOffset={8}
@@ -124,6 +125,8 @@ const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ className }) => {
           <NotificationMenuSection
             organizationId={organizationId}
             notifications={notifications}
+            isError={isError}
+            isLoading={isLoading}
             onClose={() => setMenuOpen(false)}
           />
         ) : (

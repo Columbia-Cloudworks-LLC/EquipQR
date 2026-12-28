@@ -126,6 +126,18 @@ describe('InventoryBulkGrid — row selection', () => {
     return row as HTMLElement;
   }
 
+  it('leaves spaces in child editors alone and supports space on the row', () => {
+    const onToggleSelected = vi.fn();
+    renderGrid({ onToggleSelected });
+    const row = getRowFor('i-1');
+    const editor = document.createElement('input');
+    row.appendChild(editor);
+    expect(fireEvent.keyDown(editor, { key: ' ' })).toBe(true);
+    expect(onToggleSelected).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: ' ' });
+    expect(onToggleSelected).toHaveBeenCalledOnce();
+  });
+
   it('row click toggles selection after the 250ms debounce window', () => {
     const onToggleSelected = vi.fn();
     renderGrid({ onToggleSelected });

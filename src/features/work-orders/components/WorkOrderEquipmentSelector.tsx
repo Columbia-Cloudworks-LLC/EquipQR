@@ -82,8 +82,7 @@ const EquipmentOptionDetails: React.FC<{ equipment: EquipmentSelectorItem }> = (
 
 const WorkingHoursSection: React.FC<{
   equipmentId: string;
-  setValue: <K extends keyof WorkOrderFormData>(field: K, value: WorkOrderFormData[K]) => void;
-}> = ({ equipmentId, setValue }) => {
+}> = ({ equipmentId }) => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [newHours, setNewHours] = useState('');
 
@@ -97,8 +96,8 @@ const WorkingHoursSection: React.FC<{
 
   const handleSave = () => {
     const hoursValue = parseFloat(newHours);
-    if (!isNaN(hoursValue) && hoursValue >= 0) {
-      setValue('equipmentWorkingHours', hoursValue);
+    if (Number.isFinite(hoursValue) && hoursValue >= 0) {
+      // This control saves immediately. Do not write the reading a second time on submit.
       updateWorkingHours.mutate({
         equipmentId,
         newHours: hoursValue,
@@ -122,6 +121,7 @@ const WorkingHoursSection: React.FC<{
         </div>
         {!isUpdating && (
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={handleUpdateClick}
@@ -148,17 +148,17 @@ const WorkingHoursSection: React.FC<{
           />
           <HoursQuickDeltas value={newHours} currentHours={currentHours} onChange={setNewHours} />
           <div className="flex gap-2">
-            <Button size="sm" onClick={handleSave} disabled={updateWorkingHours.isPending}>
+            <Button type="button" size="sm" onClick={handleSave} disabled={updateWorkingHours.isPending}>
               Save
             </Button>
-            <Button size="sm" variant="outline" onClick={handleCancel}>
+            <Button type="button" size="sm" variant="outline" onClick={handleCancel}>
               Cancel
             </Button>
           </div>
         </div>
       ) : (
         <div className="mt-1 text-sm text-muted-foreground">
-          Current: {currentHours ? `${currentHours} hours` : '—'}
+          Current: {currentHours != null ? `${currentHours} hours` : '—'}
         </div>
       )}
     </div>
@@ -190,6 +190,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
   );
 
   const handleEquipmentCreated = (equipmentId: string) => {
+    if (equipmentId !== values.equipmentId) setValue('equipmentWorkingHours', undefined);
     setValue('equipmentId', equipmentId);
     setMode('select');
     onEquipmentCreated?.(equipmentId);
@@ -203,6 +204,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
   };
 
   const handleSearchSelect = (equipmentId: string) => {
+    if (equipmentId !== values.equipmentId) setValue('equipmentWorkingHours', undefined);
     setValue('equipmentId', equipmentId);
     handleSearchDialogOpenChange(false);
   };
@@ -234,7 +236,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             {equipment.team?.name || 'No team'} • {locationDisplay}
           </div>
         </div>
-        {!hideWorkingHours && <WorkingHoursSection equipmentId={equipment.id} setValue={setValue} />}
+        {!hideWorkingHours && <WorkingHoursSection key={equipment.id} equipmentId={equipment.id} />}
       </div>
     );
   }
@@ -343,7 +345,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             <p className="text-sm text-destructive">{errors.equipmentId}</p>
           )}
           {values.equipmentId && !hideWorkingHours && (
-            <WorkingHoursSection equipmentId={values.equipmentId} setValue={setValue} />
+            <WorkingHoursSection key={values.equipmentId} equipmentId={values.equipmentId} />
           )}
         </div>
       )}

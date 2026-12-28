@@ -1,10 +1,9 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
+import { readPages } from '@/features/dashboard/utils/readPages';
 import {
   applySelectedTeamFilter,
-  isAllTeamsScope,
-  resolveDashboardEquipmentIdScope,
+  canReadDashboardTeam,
   selectedTeamIdToRpcParams,
 } from '@/features/dashboard/utils/dashboardTeamScope';
 
@@ -34,114 +33,46 @@ export async function fetchPMComplianceData(
   twoYearsAgo.setFullYear(twoYearsAgo.getFullYear() - 2);
   const cutoff = twoYearsAgo.toISOString();
 
-  const equipmentScope = await resolveDashboardEquipmentIdScope(
-    organizationId,
-    selectedTeamId,
-    userTeamIds,
-    isOrgAdmin,
-  );
-
-  if (equipmentScope.type === 'none') {
-    return { rows: [], overdueRows: [] };
-  }
-
-  let pmQuery = supabase
-    .from('preventative_maintenance')
-    .select('id, status, work_order_id, equipment_id')
+  if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return { rows: [], overdueRows: [] };
+  const pmQuery = supabase.from('preventative_maintenance')
+    .select('id, status, work_order_id, equipment_id, equipment!fk_pm_equipment!inner(team_id), work_orders!fk_pm_work_order(due_date)')
     .eq('organization_id', organizationId)
     .not('template_id', 'is', null)
-    .gte('created_at', cutoff);
-
-  if (equipmentScope.type === 'ids') {
-    pmQuery = pmQuery.in('equipment_id', equipmentScope.ids);
-  }
-
-  const { data: pmRows, error: pmError } = await pmQuery;
-
-  if (pmError) throw pmError;
-
-  const allRows = pmRows ?? [];
-  const activePMs = allRows.filter(r =>
-    r.status === 'pending' || r.status === 'in_progress'
-  );
-
-  let overdueRows: PMOverdueRow[] = [];
-
-  if (activePMs.length > 0) {
-    const { data: pastDueWOs, error: woError } = await supabase
-      .from('work_orders')
-      .select('id')
-      .eq('organization_id', organizationId)
-      .in('id', activePMs.map(r => r.work_order_id))
-      .not('due_date', 'is', null)
-      .lt('due_date', new Date().toISOString());
-
-    if (woError) throw woError;
-
-    const pastDueIds = new Set((pastDueWOs ?? []).map(r => r.id));
-    overdueRows = activePMs
-      .filter(pm => pastDueIds.has(pm.work_order_id))
-      .map(pm => ({ id: pm.id }));
-  }
+    .gte('created_at', cutoff)
+    .order('id');
+  const allRows = await readPages(applySelectedTeamFilter(
+    pmQuery, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id',
+  ));
+  const now = Date.now();
+  const overdueRows: PMOverdueRow[] = allRows.filter(row =>
+    (row.status === 'pending' || row.status === 'in_progress') &&
+    row.work_orders?.due_date && Date.parse(row.work_orders.due_date) < now,
+  ).map(row => ({ id: row.id }));
 
   return {
-    rows: allRows.map(r => ({ id: r.id, status: r.status })),
+    rows: allRows.map(r => ({ id: r.id, status: r.status, workOrderId: r.work_order_id, equipmentId: r.equipment_id })),
     overdueRows,
   };
 }
 
 // ─── Equipment by Status ────────────────────────────────────────────────────
 
-export interface EquipmentStatusRow {
-  status: string;
-}
-
-/**
- * Fetch the `status` column for all equipment in the given org.
- * Note: fetches only the `status` column (minimal payload). A server-side
- * aggregate (RPC/view with GROUP BY + COUNT) would further reduce transfer
- * for very large fleets — tracked for future optimization.
- */
-export async function fetchEquipmentByStatus(
+/** A single scoped list backs the status chart, recent machines and maintenance alerts. */
+export async function fetchDashboardEquipment(
   organizationId: string,
   selectedTeamId: SelectedTeamId | undefined = null,
   userTeamIds: string[] = [],
   isOrgAdmin: boolean = false,
-): Promise<EquipmentStatusRow[]> {
-  if (!isOrgAdmin) {
-    if (selectedTeamId === UNASSIGNED_TEAM_ID) {
-      return [];
-    }
-    if (isAllTeamsScope(selectedTeamId) && userTeamIds.length === 0) {
-      return [];
-    }
-    if (
-      selectedTeamId &&
-      selectedTeamId !== UNASSIGNED_TEAM_ID &&
-      !userTeamIds.includes(selectedTeamId)
-    ) {
-      return [];
-    }
-  }
-
-  let query = supabase
+) {
+  if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
+  const query = supabase
     .from('equipment')
-    .select('status')
+    .select('id, name, manufacturer, model, status, created_at')
     .is('service_released_at', null)
-    .eq('organization_id', organizationId);
-
-  if (isAllTeamsScope(selectedTeamId)) {
-    if (!isOrgAdmin) {
-      query = query.in('team_id', userTeamIds);
-    }
-  } else {
-    query = applySelectedTeamFilter(query, selectedTeamId);
-  }
-
-  const { data: rows, error } = await query;
-
-  if (error) throw error;
-  return rows ?? [];
+    .eq('organization_id', organizationId)
+    .order('created_at', { ascending: false })
+    .order('id');
+  return readPages(applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds));
 }
 
 // ─── Cost Trend ─────────────────────────────────────────────────────────────
@@ -164,31 +95,17 @@ export async function fetchCostTrendData(
   const twelveMonthsAgo = new Date();
   twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
 
-  const equipmentScope = await resolveDashboardEquipmentIdScope(
-    organizationId,
-    selectedTeamId,
-    userTeamIds,
-    isOrgAdmin,
-  );
-
-  if (equipmentScope.type === 'none') {
-    return [];
-  }
-
-  let query = supabase
+  if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
+  const query = supabase
     .from('work_order_costs')
-    .select('total_price_cents, created_at, work_orders!inner(organization_id, equipment_id)')
+    .select('total_price_cents, created_at, work_orders!inner(organization_id, equipment!work_orders_equipment_id_fkey!inner(team_id))')
     .eq('work_orders.organization_id', organizationId)
     .gte('created_at', twelveMonthsAgo.toISOString())
-    .order('created_at', { ascending: true });
-
-  if (equipmentScope.type === 'ids') {
-    query = query.in('work_orders.equipment_id', equipmentScope.ids);
-  }
-
-  const { data, error } = await query;
-
-  if (error) throw error;
+    .order('created_at', { ascending: true })
+    .order('id');
+  const data = await readPages(applySelectedTeamFilter(
+    query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'work_orders.equipment.team_id',
+  ));
 
   return (data ?? []).map((row) => ({
     totalPriceCents: row.total_price_cents ?? 0,

@@ -68,7 +68,11 @@ export function MultiSelectActionMenu({
 }: MultiSelectActionMenuProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selection, setSelectedIds] = useState<string[]>([]);
+  const selectedIds = useMemo(() => {
+    const available = new Set(options.filter(option => !option.lockedNote).map(option => option.id));
+    return selection.filter(id => available.has(id));
+  }, [options, selection]);
 
   const filteredOptions = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -131,9 +135,13 @@ export function MultiSelectActionMenu({
   return (
     // Non-modal: menus open inside Sheets/Dialogs (e.g. Parts Access). Radix
     // Popover ≥1.1.19 focus-traps by default and blocks nested open otherwise.
-    <Popover open={open} onOpenChange={setOpen} modal={false}>
+    <Popover open={open} onOpenChange={next => {
+      if (!next && isPending) return;
+      if (!next) { setSelectedIds([]); setSearch(''); }
+      setOpen(next);
+    }} modal={false}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className="w-80 p-0">
+      <PopoverContent align={align} className="w-80 max-w-[calc(100vw-1rem)] p-0">
         <div className="space-y-3 p-4">
           <div className="space-y-1">
             <p className="text-sm font-medium">{title}</p>

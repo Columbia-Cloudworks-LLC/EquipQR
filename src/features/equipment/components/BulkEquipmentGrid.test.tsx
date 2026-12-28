@@ -45,6 +45,8 @@ function renderGrid(props: Partial<React.ComponentProps<typeof BulkEquipmentGrid
   const utils = render(
     <MemoryRouter>
       <BulkEquipmentGrid
+        sort={props.sort ?? { field: 'name', direction: 'asc' }}
+        onSort={props.onSort ?? vi.fn()}
         rows={rows}
         dirtyRows={dirtyRows}
         selectedRowIds={selectedRowIds}
@@ -74,6 +76,13 @@ describe('BulkEquipmentGrid — row-level selection', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('requests a sort across all pages when the user clicks Hours', () => {
+    const onSort = vi.fn();
+    renderGrid({ onSort, sort: { field: 'working_hours', direction: 'asc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours' }));
+    expect(onSort).toHaveBeenCalledWith('working_hours', 'desc');
   });
 
   function getRowFor(id: string): HTMLElement {

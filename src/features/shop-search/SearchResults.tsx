@@ -1,6 +1,7 @@
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowLeft, Building2, ClipboardList, Forklift, Package, Users } from 'lucide-react';
 import { z } from 'zod';
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
@@ -26,20 +27,38 @@ async function find(org: string, text: string, signal: AbortSignal) {
   return z.array(hit).parse(data);
 }
 
+// Keep literal matches (a SKU can also start with WO-) alongside the
+// number on the work order header or a printed worksheet.
+async function searchPage(org: string, term: string, signal: AbortSignal) {
+  const job = term.replace(/^WO-([a-f0-9]{8})$/i, '$1')
+    .replace(/^([a-f0-9]{4})(?:\.\.\.|…)([a-f0-9]{4})$/i, '$1*$2');
+  const rows = await find(org, term, signal);
+  if (term !== job) {
+    const extra = await find(org, job, signal);
+    for (const row of extra) {
+      if (row.kind === 'work_order' && !rows.some(r => r.kind === row.kind && r.id === row.id)) rows.push(row);
+    }
+  }
+  return { rows, more: false };
+}
+
+const pageSize = 12;
+
 // Customer records may not be linked to a team yet. Show the contact and
 // only the related records this user can navigate to in the current shop.
-async function related(org: string, id: string, signal: AbortSignal): Promise<Hit[]> {
+async function related(org: string, id: string, offset: number, signal: AbortSignal) {
   const [teams, machines] = await Promise.all([
     supabase.from('teams').select('id,name').eq('organization_id', org).eq('customer_id', id)
-      .order('name').limit(12).abortSignal(signal),
+      .order('name').order('id').range(offset, offset + pageSize).abortSignal(signal),
     supabase.from('equipment').select('id,name,serial_number').eq('organization_id', org).eq('customer_id', id)
-      .order('name').limit(12).abortSignal(signal),
+      .order('name').order('id').range(offset, offset + pageSize).abortSignal(signal),
   ]);
   if (teams.error || machines.error) throw teams.error ?? machines.error;
-  return [
-    ...teams.data.map(t => ({ kind: 'team' as const, id: t.id, label: t.name, detail: '' })),
-    ...machines.data.map(e => ({ kind: 'equipment' as const, id: e.id, label: e.name, detail: e.serial_number ?? '' })),
+  const rows: Hit[] = [
+    ...teams.data.slice(0, pageSize).map(t => ({ kind: 'team' as const, id: t.id, label: t.name, detail: '' })),
+    ...machines.data.slice(0, pageSize).map(e => ({ kind: 'equipment' as const, id: e.id, label: e.name, detail: e.serial_number ?? '' })),
   ];
+  return { rows, more: teams.data.length > pageSize || machines.data.length > pageSize };
 }
 
 export default function SearchResults({ org, close }: { org: string; close: () => void }) {
@@ -58,20 +77,25 @@ export default function SearchResults({ org, close }: { org: string; close: () =
   const debounced = useDebounced(term, 240);
   const enough = term.replace(/[*\s]/g, '').length >= 2;
   const ready = enough && debounced === term;
-  const result = useQuery({
+  const result = useInfiniteQuery({
     queryKey: ['shop-search', org, customer?.id, debounced],
-    queryFn: ({ signal }) => customer ? related(org, customer.id, signal) : find(org, debounced, signal),
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => customer
+      ? related(org, customer.id, pageParam, signal)
+      : searchPage(org, debounced, signal),
+    getNextPageParam: (last, pages) => last.more ? pages.length * pageSize : undefined,
     enabled: online && ready,
     retry: false,
     gcTime: 0,
   });
-  const rows = ready && online ? result.data ?? [] : [];
+  const rows = ready && online ? result.data?.pages.flatMap(page => page.rows) ?? [] : [];
 
   function select(row: Hit) {
     if (row.kind === 'customer') {
       setCustomer(row);
       return;
     }
+    if (!confirmSettingsNavigation()) return;
     close();
     navigate('/dashboard/' + group[row.kind].path + '/' + row.id);
   }
@@ -79,7 +103,7 @@ export default function SearchResults({ org, close }: { org: string; close: () =
   const hint = !online ? 'Reconnect to search your shop.'
     : !enough ? 'Enter at least two characters.'
     : !ready || result.isPending ? 'Searching…'
-    : result.isError ? 'Search could not load.'
+    : result.isError && !result.isFetchNextPageError ? 'Search could not load.'
     : !rows.length ? customer ? 'No linked teams or machines.' : 'No matches. Try a shorter number or a name.'
     : '';
 
@@ -88,7 +112,7 @@ export default function SearchResults({ org, close }: { org: string; close: () =
       {customer ? (
         <div className="flex min-w-0 items-center gap-2 border-b p-3">
           <Button type="button" size="icon" variant="ghost" aria-label="Back to search"
-            ref={back} onClick={() => setCustomer(undefined)}><ArrowLeft /></Button>
+            ref={back} onKeyDown={event => event.stopPropagation()} onClick={() => setCustomer(undefined)}><ArrowLeft /></Button>
           <div className="min-w-0 break-words text-sm">
             <p className="font-semibold">{customer.label}</p>
             <p className="text-muted-foreground">{customer.detail || 'No phone or email on file'}</p>
@@ -105,6 +129,9 @@ export default function SearchResults({ org, close }: { org: string; close: () =
             <Button variant="link" type="button" onClick={() => void result.refetch()}>Retry</Button>
           )}
         </div>}
+        {!customer && kinds.some(kind => rows.filter(r => r.kind === kind).length >= 6) && (
+          <p className="px-3 py-2 text-xs text-muted-foreground">Showing top matches in each category. Type more to narrow the results.</p>
+        )}
         {kinds.map(kind => {
           const matches = rows.filter(row => row.kind === kind);
           if (!matches.length) return null;
@@ -116,7 +143,9 @@ export default function SearchResults({ org, close }: { org: string; close: () =
                   className="min-h-12 cursor-pointer gap-3 px-3 py-2">
                   <Icon className="size-4 shrink-0" aria-hidden />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{row.label}</span>
+                    <span className="block truncate font-medium">
+                      {row.kind === 'work_order' && `WO-${row.id.slice(0, 8).toUpperCase()} · `}{row.label}
+                    </span>
                     {row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}
                   </span>
                 </CommandItem>
@@ -125,6 +154,12 @@ export default function SearchResults({ org, close }: { org: string; close: () =
           );
         })}
       </CommandList>
+      {customer && online && result.hasNextPage && (
+        <Button type="button" variant="ghost" disabled={result.isFetchingNextPage}
+          onKeyDown={event => event.stopPropagation()} onClick={() => void result.fetchNextPage()}>
+          {result.isFetchingNextPage ? 'Loading…' : result.isFetchNextPageError ? 'Retry loading more' : 'Show more linked records'}
+        </Button>
+      )}
     </Command>
   );
 }

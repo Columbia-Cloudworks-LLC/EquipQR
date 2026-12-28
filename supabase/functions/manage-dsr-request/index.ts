@@ -12,6 +12,7 @@ import {
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
+  withCorrelationId,
 } from "../_shared/supabase-clients.ts";
 import {
   areRequiredChecklistStepsComplete,
@@ -59,7 +60,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       summary,
       details,
       expected_updated_at,
-      noticeShouldFail,
     } = body as {
       dsrRequestId?: string;
       organizationId?: string;
@@ -69,7 +69,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       summary?: string;
       details?: Record<string, unknown>;
       expected_updated_at?: string;
-      noticeShouldFail?: boolean;
     };
 
     if (!action || !isValidAction(action)) {
@@ -122,7 +121,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       verificationMethod,
       summary,
       details,
-      noticeShouldFail,
     });
 
     if (earlyResponse) {
@@ -142,5 +140,5 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
 }
 
 if (import.meta.main) {
-  Deno.serve(handleManageDsrRequest);
+  Deno.serve(withCorrelationId(handleManageDsrRequest));
 }

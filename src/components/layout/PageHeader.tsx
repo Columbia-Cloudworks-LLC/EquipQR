@@ -75,16 +75,16 @@ const PageHeader: React.FC<PageHeaderProps> = ({
 
       {/* Breadcrumbs */}
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
+        <nav className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
           {breadcrumbs.map((item, index) => (
-            <div key={`${item.label}-${index}`} className="flex items-center gap-1.5">
+            <div key={`${item.label}-${index}`} className="flex min-w-0 max-w-full items-center gap-1.5">
               {index > 0 && (
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
               )}
               {item.href ? (
                 <Link
                   to={item.href}
-                  className="hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
+                  className="wrap-anywhere hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
                 >
                   {item.label}
                 </Link>
@@ -104,7 +104,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           {/* Title row with inline meta on desktop */}
           <div className="flex flex-wrap items-center gap-2">
             <h1
-              className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+              className="min-w-0 wrap-anywhere text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
               data-route-heading="true"
               tabIndex={-1}
               style={titleStyle}
@@ -113,7 +113,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
             </h1>
             {/* Meta badges/labels - inline with title on desktop (and mobile when inlineMetaOnMobile) */}
             {meta && (
-              <div className={cn('flex items-center gap-2', !inlineMetaOnMobile && 'hidden sm:flex')}>
+              <div className={cn('flex max-w-full flex-wrap items-center gap-2', !inlineMetaOnMobile && 'hidden sm:flex')}>
                 {meta}
               </div>
             )}
@@ -121,7 +121,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           
           {/* Meta badges/labels - below title on mobile unless inlineMetaOnMobile */}
           {meta && !inlineMetaOnMobile && (
-            <div className="flex items-center gap-2 sm:hidden">
+            <div className="flex flex-wrap items-center gap-2 sm:hidden">
               {meta}
             </div>
           )}
@@ -129,7 +129,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           {description && (
             <p
               className={cn(
-                "text-sm text-muted-foreground line-clamp-2",
+                "text-sm text-muted-foreground wrap-anywhere",
                 hideDescriptionOnMobile && "hidden md:block"
               )}
               style={descriptionStyle}

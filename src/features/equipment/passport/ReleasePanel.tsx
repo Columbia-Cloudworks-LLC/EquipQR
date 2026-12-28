@@ -63,7 +63,7 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
         void client.invalidateQueries({ queryKey: keys.list(machine.organization_id) });
         if (action === 'release') {
           void client.invalidateQueries({ queryKey: ['equipment-access', machine.organization_id] });
-          for (const key of ['first-job', 'team-based-dashboard-stats', 'team-based-equipment', 'dashboard-equipment-by-status']) {
+          for (const key of ['first-job', 'team-based-dashboard-stats', 'team-based-equipment']) {
             void client.invalidateQueries({ queryKey: [key, machine.organization_id] });
           }
         }

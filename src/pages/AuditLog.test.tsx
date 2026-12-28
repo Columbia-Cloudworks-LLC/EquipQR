@@ -9,22 +9,13 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 }));
 
 vi.mock('@/hooks/useAuditLog', () => ({
-  useAuditStats: () => ({
-    data: {
-      totalEntries: 42,
-      byEntityType: {},
-      byAction: { INSERT: 10, UPDATE: 25, DELETE: 7 },
-      topActors: [],
-    },
-    isLoading: false,
-  }),
   useOrganizationAuditLog: () => ({
-    data: { data: [], totalCount: 0, hasMore: false },
+    data: { data: [], totalCount: 42, hasMore: false },
     isLoading: false,
     error: null,
   }),
   useAuditTimeline: () => ({
-    data: [],
+    data: [{ bucket: '2026-04-01T00:00:00Z', action: 'UPDATE', count: 42 }],
     isLoading: false,
     error: null,
   }),
@@ -78,7 +69,7 @@ describe('AuditLog page', () => {
     expect(screen.getByRole('heading', { name: /Audit Log/i })).toBeInTheDocument();
     // Stats cards render with the mocked totals.
     expect(screen.getByText(/Total Entries/i)).toBeInTheDocument();
-    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText(/Total Entries/i).nextElementSibling).toHaveTextContent('42');
     // The explorer is mounted.
     expect(screen.getByTestId('audit-explorer')).toBeInTheDocument();
     // Legacy table is gone — sentinel headers from the old design must not appear.

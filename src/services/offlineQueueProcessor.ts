@@ -68,10 +68,8 @@ import {
   isPMTemplateReset,
   updatePM,
   deletePM,
-  defaultForkliftChecklist,
-  type PMChecklistItem,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
 import { requireAuthClaims } from '@/lib/authClaims';
 import { insertOfflineScan } from '@/features/equipment/services/equipmentQRPermissions';
 import { OfflineReplayContext } from './offlineQueueReplayContext';
@@ -324,35 +322,10 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       savePhotoProgress(item, queueService, { creationImagesSynced: true });
     }
 
-    // Initialize the PM record alongside the work order. This used to be a
-    // logged-and-skipped no-op; without it, queued work orders with
-    // `hasPM: true` would sync the work order but leave technicians without
-    // a PM checklist to fill out, which is the field-critical path. Pull
-    // the template's checklist if one was provided, otherwise fall back to
-    // the default forklift checklist (matching the online path's behavior
-    // in `useInitializePMChecklist.ts`).
+    // A template failure retries the checklist without creating the order twice.
     if (payload.hasPM && resolvedEquipmentId) {
       try {
-        let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
-        let notes = 'PM checklist initialized from queued offline work order.';
-
-        if (payload.pmTemplateId) {
-          try {
-            const template = await pmChecklistTemplatesService.getTemplate(payload.pmTemplateId);
-            if (template && Array.isArray(template.template_data)) {
-              const items = template.template_data as unknown as PMChecklistItem[];
-              checklistData = items.map((checklistItem) => ({
-                ...checklistItem,
-                condition: null,
-                notes: '',
-              }));
-              notes = `PM checklist initialized from template: ${template.name}`;
-            }
-          } catch (templateError) {
-            logger.warn('Failed to fetch PM template during offline sync; using default', templateError);
-          }
-        }
-
+        const { checklistData, notes } = await initialChecklist(item.organizationId, payload.pmTemplateId);
         const pmRecord = await createPM({
           workOrderId,
           equipmentId: resolvedEquipmentId,
@@ -597,32 +570,18 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       );
     }
 
-    let resolvedChecklist: PMChecklistItem[] = checklistData ?? defaultForkliftChecklist;
-    let resolvedNotes = notes ?? 'PM checklist initialized from queued offline session.';
-
-    if (!checklistData && templateId) {
-      try {
-        const template = await pmChecklistTemplatesService.getTemplate(templateId);
-        if (template && Array.isArray(template.template_data)) {
-          const items = template.template_data as unknown as PMChecklistItem[];
-          resolvedChecklist = items.map((checklistItem) => ({
-            ...checklistItem,
-            condition: null,
-            notes: '',
-          }));
-          resolvedNotes = `PM checklist initialized from template: ${template.name}`;
-        }
-      } catch (templateError) {
-        logger.warn('Failed to fetch PM template during pm_init sync; using default', templateError);
-      }
-    }
+    // Older queue entries could contain default forklift items for a selected template.
+    const hasSnapshot = checklistData?.length && !(templateId && notes?.includes('default forklift'));
+    const resolved = hasSnapshot
+      ? { checklistData, notes }
+      : await initialChecklist(item.organizationId, templateId);
 
     const pmRecord = await createPM({
       workOrderId: resolvedWorkOrderId,
       equipmentId: resolvedEquipmentId,
       organizationId: item.organizationId,
-      checklistData: resolvedChecklist,
-      notes: resolvedNotes,
+      checklistData: resolved.checklistData,
+      notes: resolved.notes,
       templateId,
     });
 

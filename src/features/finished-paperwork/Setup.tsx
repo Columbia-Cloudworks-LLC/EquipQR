@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import { ShopReadiness } from './Readiness';
 import { ShopRecords } from './ShopRecords';
 import { useId, useState } from 'react';
@@ -208,6 +209,7 @@ export function Setup({ org, desk, onSaved }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  useUnsavedChanges(desk.admin && !saved && JSON.stringify(draft) !== JSON.stringify(desk.settings));
   if (!desk.admin) return null;
   const update = (next: Partial<Settings>) => {
     setSaved(false);

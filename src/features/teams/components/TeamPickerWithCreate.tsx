@@ -26,6 +26,7 @@ const CREATE_NEW_VALUE = '__create_new__';
 export interface TeamPickerWithCreateProps {
   value: string;
   onChange: (teamId: string) => void;
+  onCreateModeChange?: (open: boolean) => void;
   requireTeam?: boolean;
   showBillingCallout?: boolean;
   allowUnassigned?: boolean;
@@ -38,6 +39,7 @@ export interface TeamPickerWithCreateProps {
 const TeamPickerWithCreate: React.FC<TeamPickerWithCreateProps> = ({
   value,
   onChange,
+  onCreateModeChange,
   requireTeam = false,
   showBillingCallout = false,
   allowUnassigned = false,
@@ -57,7 +59,11 @@ const TeamPickerWithCreate: React.FC<TeamPickerWithCreateProps> = ({
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [showInlineCreate, setShowInlineCreate] = useState(false);
+  const [showInlineCreate, setCreateOpen] = useState(false);
+  const setShowInlineCreate = (open: boolean) => {
+    setCreateOpen(open);
+    onCreateModeChange?.(open);
+  };
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamDescription, setNewTeamDescription] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -150,7 +156,7 @@ const TeamPickerWithCreate: React.FC<TeamPickerWithCreateProps> = ({
         <Label htmlFor={id}>
           Assign to Team{requireTeam ? ' *' : ''}
         </Label>
-        <Select value={selectValue} onValueChange={handleSelectChange} disabled={disabled}>
+        <Select value={selectValue} onValueChange={handleSelectChange} disabled={disabled || isCreating}>
           <SelectTrigger id={id}>
             <SelectValue
               placeholder={requireTeam ? 'Select a team' : 'Select a team (recommended)'}
@@ -199,12 +205,12 @@ const TeamPickerWithCreate: React.FC<TeamPickerWithCreateProps> = ({
               placeholder="Optional"
             />
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
               onClick={handleInlineCreate}
-              disabled={!newTeamName.trim() || isCreating}
+              disabled={disabled || !newTeamName.trim() || isCreating}
             >
               {isCreating ? 'Creating...' : 'Create & select'}
             </Button>
@@ -212,6 +218,7 @@ const TeamPickerWithCreate: React.FC<TeamPickerWithCreateProps> = ({
               type="button"
               size="sm"
               variant="ghost"
+              disabled={disabled || isCreating}
               onClick={() => {
                 setShowInlineCreate(false);
                 setNewTeamName('');

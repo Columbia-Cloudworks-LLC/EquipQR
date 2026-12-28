@@ -1,3 +1,6 @@
+import { LoadError } from '@/components/common/LoadError';
+import { BulkSaveErrors } from '@/components/bulk-edit/BulkSaveErrors';
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import React from 'react';
 import {
   Navigate,
@@ -24,7 +27,7 @@ const BulkInventory: React.FC = () => {
   const isOnline = useBrowserOnline();
   const isMobile = useIsMobile();
 
-  const { data: inventoryItems = [], isLoading } = useInventoryItems(
+  const { data: inventoryItems = [], isLoading, isError, refetch } = useInventoryItems(
     currentOrganization?.id,
     {},
     { staleTime: 0 }
@@ -34,6 +37,7 @@ const BulkInventory: React.FC = () => {
     dirtyRows,
     selectedRowIds,
     dirtyCount,
+    failures,
     selectedCount,
     isPending,
     setCellValue,
@@ -47,7 +51,8 @@ const BulkInventory: React.FC = () => {
 
   // Desktop-only surface — redirect mobile to the standard inventory list.
   // Placed after hook calls to keep React's hook ordering stable.
-  if (isMobile) {
+  useUnsavedChanges(dirtyCount > 0 || isPending);
+  if (isMobile && !dirtyCount && !isPending) {
     return <Navigate to="/dashboard/inventory" replace />;
   }
 
@@ -88,6 +93,15 @@ const BulkInventory: React.FC = () => {
     );
   }
 
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Bulk Edit Inventory" className="mb-4" />
+        <LoadError label="inventory" retry={refetch} />
+      </Page>
+    );
+  }
+
   if (isLoading) {
     return (
       <Page maxWidth="full" padding="responsive">
@@ -111,6 +125,7 @@ const BulkInventory: React.FC = () => {
           actions={<BulkEditBackButton to="/dashboard/inventory" />}
         />
 
+        <BulkSaveErrors failures={failures} rows={inventoryItems} />
         <InventoryBulkGrid
           rows={inventoryItems}
           dirtyRows={dirtyRows}

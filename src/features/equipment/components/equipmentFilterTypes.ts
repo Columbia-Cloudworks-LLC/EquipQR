@@ -1,7 +1,7 @@
 import type React from 'react';
 import type { EquipmentFilterState, SortConfig } from '@/features/equipment/hooks/useEquipmentFiltering';
 import type { EquipmentViewMode } from '@/features/equipment/components/EquipmentCard';
-import type { EquipmentExportRow } from '@/features/equipment/components/EquipmentDownloadMenu';
+import type { EquipmentListFilters } from '@/features/equipment/services/EquipmentService';
 
 /** Team scope is owned by TopBar `useSelectedTeam`, not page filters. */
 export type EquipmentFilterOptions = {
@@ -30,6 +30,6 @@ export type EquipmentListToolbarProps = {
   canImport?: boolean;
   canExport?: boolean;
   onImportCsv?: () => void;
-  equipment?: EquipmentExportRow[];
+  exportFilters?: EquipmentListFilters;
   columnPicker?: React.ReactNode;
 };

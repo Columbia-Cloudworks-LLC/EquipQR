@@ -63,6 +63,7 @@ function SettingsSearch() {
         aria-label="Search settings"
       >
         <Search size={16} aria-hidden />
+        <span className="sm:hidden">Settings</span>
         <span className="hidden sm:block">Search settings</span>
         <kbd className="ml-auto hidden rounded border border-white/15 px-1.5 md:block">/</kbd>
       </button>
@@ -142,12 +143,7 @@ export default function SettingsFrame({ children }: PropsWithChildren) {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
         const link = event.target instanceof Element ? event.target.closest('a') : null;
         if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
-        if (link.href !== window.location.href && !confirmSettingsNavigation()) {
-          event.preventDefault();
-          event.stopPropagation();
-        } else {
-          setMenuOpen(false);
-        }
+        setMenuOpen(false);
       }}
     >
       {isMobile && <AppSidebar />}
@@ -173,7 +169,7 @@ export default function SettingsFrame({ children }: PropsWithChildren) {
           <Logo title="" size="sm" className="text-[#ffbf19] [&_*]:fill-current" />
           <span className="hidden md:block">EquipQR</span>
         </Link>
-        <span className="border-white/20 text-sm md:border-l md:pl-4">Settings</span>
+        <span className="hidden border-white/20 text-sm sm:block md:border-l md:pl-4">Settings</span>
         <div className="ml-auto flex items-center gap-1 sm:gap-3 lg:flex-1">
           <SettingsSearch key={key} />
           <button

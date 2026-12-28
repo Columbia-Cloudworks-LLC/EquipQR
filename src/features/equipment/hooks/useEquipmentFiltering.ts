@@ -77,8 +77,9 @@ const initialSort: SortConfig = {
 export const useEquipmentFiltering = (
   organizationId?: string,
   viewMode: EquipmentViewMode = 'grid',
+  initialTeam = 'all',
 ) => {
-  const [filters, setFilters] = useState<EquipmentFilterState>(initialFilters);
+  const [filters, setFilters] = useState<EquipmentFilterState>(() => ({ ...initialFilters, team: initialTeam }));
   const [sortConfig, setSortConfig] = useState<SortConfig>(initialSort);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [cardPage, setCardPage] = useState(1);
@@ -213,14 +214,14 @@ export const useEquipmentFiltering = (
 
   const applyQuickFilter = useCallback((type: string) => {
     if (activeQuickFilter === type) {
-      setFilters(initialFilters);
+      setFilters(prev => ({ ...initialFilters, team: prev.team }));
       setSortConfig(initialSort);
       setActiveQuickFilter(null);
       resetPagination();
       return;
     }
 
-    setFilters(initialFilters);
+    setFilters(prev => ({ ...initialFilters, team: prev.team }));
     setSortConfig(initialSort);
 
     switch (type) {
@@ -261,7 +262,7 @@ export const useEquipmentFiltering = (
   }, [resetPagination]);
 
   const clearFilters = useCallback(() => {
-    setFilters(initialFilters);
+    setFilters(prev => ({ ...initialFilters, team: prev.team }));
     setSortConfig(initialSort);
     setActiveQuickFilter(null);
     resetPagination();
@@ -269,6 +270,7 @@ export const useEquipmentFiltering = (
 
   const hasActiveFilters = useMemo(() => {
     return Object.entries(filters).some(([key, value]) => {
+      if (key === 'team') return false;
       if (key === 'search' || key === 'maintenanceDateFrom' || key === 'maintenanceDateTo' ||
           key === 'installationDateFrom' || key === 'installationDateTo') {
         return value !== '';
@@ -308,6 +310,10 @@ export const useEquipmentFiltering = (
     filters,
     sortConfig,
     showAdvancedFilters,
+    serverFilters,
+    isPlaceholderData: listQuery.isPlaceholderData,
+    listError: !offlineEquipment && (listQuery.isError || (listQuery.isPaused && (!listQuery.data || listQuery.isPlaceholderData))),
+    retryList: listQuery.refetch,
     filteredAndSortedEquipment,
     paginatedEquipment,
     filterOptions,

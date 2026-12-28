@@ -1,9 +1,12 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ClipboardCheck, AlertTriangle, CheckCircle, Clock, Info } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useEquipmentByStatus, usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
+import { usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
 import { useTeamBasedEquipment } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { useOrgEquipmentPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { getPMComplianceLevel } from '@/features/equipment/hooks/useEquipmentPMStatus';
@@ -15,7 +18,6 @@ import {
   DonutWidgetMobileBreakdown,
 } from './dashboardDonutChartShared';
 import {
-  useDonutSliceNavigate,
   useDonutStatusChartData,
   useDonutStatusCountTotal,
   useDonutTooltipFormatter,
@@ -54,10 +56,11 @@ const PMComplianceWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
 
-  const { data, isLoading } = usePMCompliance(organizationId);
-  const { data: equipmentByStatus } = useEquipmentByStatus(organizationId);
-  const { data: pmStatusesRaw } = useOrgEquipmentPMStatuses(organizationId);
-  const { data: scopedEquipment } = useTeamBasedEquipment(organizationId);
+  const { data, isLoading, isError, refetch } = usePMCompliance(organizationId);
+  const statuses = useOrgEquipmentPMStatuses(organizationId);
+  const equipment = useTeamBasedEquipment(organizationId);
+  const pmStatusesRaw = statuses.data;
+  const scopedEquipment = equipment.data;
   const scopedEquipmentIds = React.useMemo(
     () => new Set((scopedEquipment ?? []).map((item) => item.id)),
     [scopedEquipment],
@@ -88,20 +91,21 @@ const PMComplianceWidget: React.FC = () => {
     return { current, dueSoon, overdue, total: current + dueSoon + overdue };
   }, [pmStatuses]);
 
-  const totalEquipmentCount = React.useMemo(
-    () => (equipmentByStatus ?? []).reduce((sum, item) => sum + item.count, 0),
-    [equipmentByStatus]
-  );
+  const totalEquipmentCount = scopedEquipment?.length ?? 0;
   const nonIntervalTrackedCount = Math.max((totalEquipmentCount || 0) - (intervalSummary?.total || 0), 0);
 
   const chartData = useDonutStatusChartData(data, (_status, entry) => entry.color ?? 'hsl(var(--muted))');
-  const handleSliceClick = useDonutSliceNavigate((status) =>
-    status === 'overdue' ? '/dashboard/work-orders?date=overdue' : `/dashboard/work-orders?status=${status}`,
-  );
+  const [selection, setSelection] = React.useState<string>();
+  const selected = data?.find(item => item.status === selection);
+  const machines = React.useMemo(() => new Map(scopedEquipment?.map(item => [item.id, item.name])), [scopedEquipment]);
   const tooltipContent = useDonutTooltipFormatter(
     totalCount,
-    (count, percentage) => `${count} work orders (${percentage}%)`,
+    (count, percentage) => `${count} checklists (${percentage}%)`,
   );
+
+  if (statuses.isError) return <LoadError label="maintenance intervals" retry={statuses.refetch} />;
+  if (equipment.isError) return <LoadError label="equipment" retry={equipment.refetch} />;
+  if (isError) return <LoadError label="preventive maintenance" retry={refetch} />;
 
   return (
     <Card className="h-full">
@@ -112,7 +116,7 @@ const PMComplianceWidget: React.FC = () => {
         </CardTitle>
       </CardHeader>
       <CardContent className="pb-4">
-        {isLoading ? (
+        {isLoading || statuses.isLoading || equipment.isLoading ? (
           <DonutWidgetChartSkeleton />
         ) : chartData && chartData.length > 0 ? (
           <div aria-label="Preventive maintenance compliance distribution chart">
@@ -120,7 +124,7 @@ const PMComplianceWidget: React.FC = () => {
               data={chartData}
               totalCount={totalCount}
               mobileTestId="pm-compliance-mobile-summary"
-              onSliceClick={handleSliceClick}
+              onSliceClick={setSelection}
               labelClassName="text-foreground"
               mobileSummary={
                 <p className="text-sm text-muted-foreground">
@@ -132,11 +136,31 @@ const PMComplianceWidget: React.FC = () => {
               data={chartData}
               totalCount={totalCount}
               tooltipContent={tooltipContent}
-              onSliceClick={handleSliceClick}
+              onSliceClick={setSelection}
               legendLabelClassName="truncate text-muted-foreground"
               cellStrokeDasharray={(index) => (index % 2 === 0 ? '0' : '3 2')}
               centerLabel={<CenterLabel cx={80} cy={80} pct={compliancePct} />}
             />
+            <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelection(undefined); }}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>{selected?.label} maintenance</DialogTitle>
+                  <DialogDescription>Template checklists from the last two years. Open a work order to see the checklist.</DialogDescription>
+                </DialogHeader>
+                <ol className="max-h-[55dvh] divide-y overflow-y-auto">
+                  {selected?.records.map(({ id, workOrderId, equipmentId }) => (
+                    <li key={id}>
+                      {workOrderId ? (
+                        <Link to={'/dashboard/work-orders/' + workOrderId} className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 py-2 text-sm underline">
+                          <span className="wrap-anywhere">{machines.get(equipmentId ?? '') ?? 'Work order'}</span>
+                          <span className="font-mono text-xs">#{workOrderId.slice(0, 8)}</span>
+                        </Link>
+                      ) : <span className="text-sm">No linked work order</span>}
+                    </li>
+                  ))}
+                </ol>
+              </DialogContent>
+            </Dialog>
             <p className="sr-only">
               PM compliance summary: {chartData.map((entry) => `${entry.label} ${entry.count}`).join(', ')}.
             </p>
@@ -162,7 +186,7 @@ const PMComplianceWidget: React.FC = () => {
                     </button>
                   </TooltipTrigger>
                   <TooltipContent className="max-w-xs text-xs">
-                    Equipment with hour or mileage-based PM schedules. Equipment without interval tracking typically follows date-based PM schedules.
+                    Machines with maintenance due by calendar days or operating hours.
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -188,7 +212,7 @@ const PMComplianceWidget: React.FC = () => {
             )}
             {nonIntervalTrackedCount > 0 && (
               <p className="pt-1 text-[11px] text-muted-foreground">
-                {nonIntervalTrackedCount} equipment use date-based tracking.
+                {nonIntervalTrackedCount} machines have no tracked interval.
               </p>
             )}
           </div>

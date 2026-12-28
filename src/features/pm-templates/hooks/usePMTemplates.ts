@@ -47,10 +47,14 @@ export const usePMTemplates = (options: { enabled?: boolean } = {}) => {
 
 // Query hook for fetching a specific template
 export const usePMTemplate = (templateId: string) => {
+  const organizationId = useOrganization().currentOrganization?.id;
   return useQuery({
-    queryKey: queryKeys.pmTemplates.byId(templateId),
-    queryFn: () => pmChecklistTemplatesService.getTemplate(templateId),
-    enabled: !!templateId,
+    queryKey: [...queryKeys.pmTemplates.byId(templateId), organizationId],
+    queryFn: async () => {
+      const template = await pmChecklistTemplatesService.getTemplate(templateId);
+      return template?.organization_id && template.organization_id !== organizationId ? null : template;
+    },
+    enabled: !!templateId && !!organizationId,
     staleTime: 30 * 60 * 1000, // 30 min — templates change rarely, keep for offline
     gcTime: 60 * 60 * 1000,    // 1 hr
   });

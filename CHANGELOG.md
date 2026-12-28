@@ -52,6 +52,28 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.
+
+- **Equipment** — Sort across all pages in bulk edit. Review conflicts before saving over a newer change. Pending machines now appear once in the matching team and search.
+
+- **Shop navigation** — Search for a job number from a worksheet, see more records linked to a customer and open the scanner from the sidebar. Long workspace menus now scroll on phones.
+
+- **Finished paperwork** — Reconfirm the payer after a rejected invoice without changing recorded visits or stock. Open the original work order from its receipt.
+
+- **Privacy requests** — Record required steps, download case evidence and see whether a status notice was accepted. Reports distinguish failed counts from empty results. Mark All Read includes account-wide notifications.
+
+- **Settings and audit log** — Team notifications start with all statuses selected. Failed member and connection checks offer a retry. Audit totals, timelines and downloads now follow the selected records.
+
+- **Checklists and QR links** — Assign templates within the selected team, retry failed assignments and upload another scan after an unrelated QR code. Quick Forms now offers a retry when an existing QR link cannot load.
+
+- **Inventory and bulk edits** — Keep stock filters in exports, look up parts for machines you haven’t added and see which rows need another try after a bulk save.
+
+- **Shop records** — Equipment downloads respect your filters and released archive. Changing machines clears the previous reading. A work order now warns you if its maintenance checklist could not be attached.
+
+- **Phone layouts** — Read work order invoice details, team views and organization settings on narrow screens without scrolling sideways.
+
+- **Dashboard and setup** — Open the right form from Quick Actions, follow maintenance alerts to the affected machines, and return to your original page after setup. Mobile navigation now warns before discarding settings edits.
+
 - **Small screens** — Verification now fits narrow phones on sign-in, recovery and public forms.
 - **Privacy requests** — Save a reference after submitting. Sharing your request with a shop is optional.
 - **Public QR forms** — Choose whether to share your location for each submission. Daily check-ins now tell you when someone else finished first.

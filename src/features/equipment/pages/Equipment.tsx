@@ -89,6 +89,9 @@ const Equipment = () => {
     filters,
     sortConfig,
     paginatedEquipment,
+    listError,
+    retryList,
+    serverFilters,
     filterOptions,
     isLoading,
     hasActiveFilters,
@@ -104,10 +107,13 @@ const Equipment = () => {
     applyQuickFilter,
     setCurrentPage,
     setPageSize,
-  } = useEquipmentFiltering(currentOrganization?.id, viewMode);
+  } = useEquipmentFiltering(currentOrganization?.id, viewMode, selectedTeamId ?? 'all');
 
   // Merge server equipment with pending offline queue items
-  const mergedEquipment = useOfflineMergedEquipment(paginatedEquipment);
+  const mergedEquipment = useOfflineMergedEquipment(
+    listError ? [] : paginatedEquipment, currentOrganization?.id, serverFilters, currentPage,
+  );
+  const pendingCount = mergedEquipment.filter(row => row._isPendingSync).length;
 
   // Per-org column visibility for the dense table view (issue #633).
   const {
@@ -285,7 +291,7 @@ const Equipment = () => {
           canImport={canImport}
           canExport={canExport}
           onImportCsv={() => setShowImportCsv(true)}
-          equipment={equipment}
+          exportFilters={serverFilters}
           columnPicker={
             viewMode === 'table' ? (
               <EquipmentColumnPicker
@@ -304,7 +310,21 @@ const Equipment = () => {
         {filters.status === 'archived' && (
           <p className="text-sm text-muted-foreground">Released archive · Select a machine to see the history your shop kept when it released the tag.</p>
         )}
+        {pendingCount > 0 && (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+            {pendingCount} {pendingCount === 1 ? 'machine is' : 'machines are'} waiting to sync. These appear first and are counted separately.
+          </p>
+        )}
+        {listError && (
+          <div role="alert" className="space-y-3 rounded-lg border p-5">
+            <p>Equipment couldn’t load. Check your connection and try again.</p>
+            <Button variant="outline" onClick={() => void retryList()}>Retry loading equipment</Button>
+          </div>
+        )}
+        {(!listError || pendingCount > 0) && (
         <EquipmentGrid
+          hasLocalFilters={hasActiveFilters}
+          teamScoped={filters.team !== 'all'}
           equipment={filters.status === 'archived' ? paginatedEquipment : mergedEquipment}
           searchQuery={filters.search}
           statusFilter={filters.status}
@@ -319,14 +339,15 @@ const Equipment = () => {
           onSortChange={updateSort}
           visibleColumns={visibleColumns}
         />
+        )}
 
         <div data-equipment-list-chrome="">
           <EquipmentPaginationFooter
-            totalItems={totalFilteredCount}
+            totalItems={listError ? 0 : totalFilteredCount}
             page={currentPage}
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}
-            itemLabel="result"
+            itemLabel={pendingCount ? "saved result" : "result"}
             onPageChange={setCurrentPage}
             onPageSizeChange={setPageSize}
           />
@@ -335,7 +356,7 @@ const Equipment = () => {
 
       {/* Equipment Form Modal */}
       <EquipmentForm 
-        open={showForm} 
+        open={showForm && canCreate}
         onClose={handleCloseForm}
         equipment={editingEquipment ?? undefined}
         onCreated={editingEquipment ? undefined : handleEquipmentCreated}

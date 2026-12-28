@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronLeft, Clock3, RefreshCw } from 'lucide-react';
@@ -237,7 +238,11 @@ function Receipt({
       )}
       {!inv && !waiting && <p>No new customer invoice. No email sent.</p>}
       {slip.workOrderId && (
-        <p className="text-sm">Service recorded · WO-{slip.workOrderId.slice(0, 8).toUpperCase()}</p>
+        <p className="text-sm">Service recorded ·{' '}
+          <Link className="text-primary underline" to={`/dashboard/work-orders/${slip.workOrderId}`}>
+            Open work order WO-{slip.workOrderId.slice(0, 8).toUpperCase()}
+          </Link>
+        </p>
       )}
       <Breakdown slip={slip} desk={desk} />
       {waiting && (
@@ -259,7 +264,6 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
     error,
     replace,
     saved: savedPaper,
-    discardChanges,
   } = useSlipDraft(org, initial, onSaved);
   const [message, setMessage] = useState('');
   const [confirmedEvidence, setConfirmedEvidence] = useState<string>();
@@ -278,17 +282,18 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
   const stockErrors = readiness(slip, desk, true);
   const pendingStock = movements(slip, desk).some((m) => !m.recorded);
   const owner = reviewerName(desk, slip);
+  const recorded = slip.state === 'ready';
   const canEditBilling =
     editable &&
     slip.revision > 0 &&
-    slip.state !== 'ready' &&
+    (!recorded || !!slip.workOrderId) &&
     paper.disposition === 'invoice' &&
     (desk.admin || !!desk.grant?.invoice);
   const payerConfirmed = !!confirmedEvidence && confirmedEvidence === paper.matchEvidence;
   const payerWarning = /connected payer or company changed/i;
-  const showPayerHelp = canEditBilling && (payerWarning.test(message) || payerWarning.test(slip.failure ?? ''));
+  const showPayerHelp = !recorded && canEditBilling && (payerWarning.test(message) || payerWarning.test(slip.failure ?? ''));
   const billingProblem = message || slip.failure || '';
-  const taxHold = canEditBilling && !error ? billingHold(billingProblem) : undefined;
+  const taxHold = !recorded && canEditBilling && !error ? billingHold(billingProblem) : undefined;
 
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
@@ -522,7 +527,6 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                   if (window.confirm('Discard unsaved changes and reload the stack?'))
                     void run(async () => {
                       await refresh();
-                      discardChanges();
                       navigate('stack');
                     });
                 }}
@@ -542,7 +546,6 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
             disabled={busy}
             onClick={() => {
               if (!dirty || window.confirm('Discard unsaved changes and open the existing slip?')) {
-                discardChanges();
                 navigate(duplicate);
               }
             }}
@@ -566,14 +569,28 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
           className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]"
         >
           <div className="min-w-0 space-y-4">
+            {recorded && <div className="space-y-2 rounded-lg border p-4 text-sm">
+              <p>The visit and charges are recorded. You can review billing without recording stock again.</p>
+              {slip.workOrderId && <Link className="text-primary underline"
+                to={`/dashboard/work-orders/${slip.workOrderId}`}>Open work order</Link>}
+              {canEditBilling && (verifiedPayer(desk, paper) ? (
+                <div className="space-y-2">
+                  <p>Check that {paper.customer} should be billed to <strong>{verifiedPayer(desk, paper)?.payer}</strong>.</p>
+                  {payerConfirmed && <p role="status">Payer saved. Review the invoice to check the company and total.</p>}
+                  <Button variant="outline" onClick={reconfirm} disabled={payerConfirmed}>Reconfirm payer</Button>
+                </div>
+              ) : <p>Ask the shop owner to verify the customer match and QuickBooks link in Shop setup.</p>)}
+            </div>}
+            <fieldset disabled={recorded} className="min-w-0 space-y-4">
             <ShopEvidence desk={desk} paper={paper} />
             <DispatchDetails {...{ desk, paper, frozen, patch }} />
             <Source {...{ desk, paper, patch, frozen, duplicate }} />
             <Match
               {...{ desk, paper, patch, frozen, payerConfirmed }}
-              reconfirm={canEditBilling ? reconfirm : undefined}
+              reconfirm={!recorded && canEditBilling ? reconfirm : undefined}
             />
             <Charges {...{ desk, slip, patch }} />
+            </fieldset>
           </div>
           <aside
             id="paperwork-review"
@@ -667,10 +684,10 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                 disabled={!dirty && !slip.revision}
                 onClick={() => go('new')}
               >
-                {held ? 'Set aside & next' : 'Save draft & next'}
+                {recorded ? 'Next slip' : held ? 'Set aside & next' : 'Save draft & next'}
               </Button>
             </div>
-            <HoldPanel paper={paper} saved={savedPaper} patch={patch} owner={owner} />
+            {!recorded && <HoldPanel paper={paper} saved={savedPaper} patch={patch} owner={owner} />}
             {!!slip.corrections?.length && !slip.moves?.length && (
               <p role="status" className="rounded-md border p-3 text-sm">
                 Stock usage reversed. Check each part and review the corrected quantities before recording them.
@@ -681,7 +698,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                 Correct recorded stock
               </Button>
             )}
-            {held && pendingStock && (
+            {!recorded && held && pendingStock && (
               <div className="space-y-2 rounded-lg border bg-card p-3">
                 <p className="text-sm">Billing can wait. Record only verified stock usage.</p>
                 {stockErrors.length > 0 && <p className="text-sm text-muted-foreground">{stockErrors[0]}</p>}

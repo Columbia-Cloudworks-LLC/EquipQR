@@ -84,8 +84,6 @@ export const usePMByWorkOrderAndEquipment = (workOrderId: string, equipmentId: s
     retryOnMount: true, // Refetch on mount to ensure we have latest data
     // Prevent clearing data on refetch failure
     refetchOnWindowFocus: false,
-    // Keep previous data when query fails - prevents clearing on 406 errors
-    placeholderData: (previousData) => previousData,
     persister: fieldReadPersister(),
     select: withQueuedUpdates,
   });

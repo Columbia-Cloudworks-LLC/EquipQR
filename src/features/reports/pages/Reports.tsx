@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -41,20 +42,21 @@ const Reports: React.FC = () => {
 
   const scopedTeamFilter = isOrgAdmin ? undefined : scopedTeamIds;
 
-  const equipmentCount = useReportRecordCount('equipment', currentOrganization?.id, filters);
-  const inventoryCount = useReportRecordCount('inventory', currentOrganization?.id, filters);
-  const scansCount = useReportRecordCount('scans', currentOrganization?.id, filters);
-  const operatorCheckinsCount = useReportRecordCount('operator-check-ins', currentOrganization?.id, filters);
-  const quickFormsCount = useReportRecordCount('quick-forms', currentOrganization?.id, filters);
-  const alternateGroupsCount = useReportRecordCount('alternate-groups', currentOrganization?.id, filters);
+  const adminOrgId = isOrgAdmin && canAccessReports ? currentOrganization?.id : undefined;
+  const equipmentCount = useReportRecordCount('equipment', adminOrgId, filters);
+  const inventoryCount = useReportRecordCount('inventory', adminOrgId, filters);
+  const scansCount = useReportRecordCount('scans', adminOrgId, filters);
+  const operatorCheckinsCount = useReportRecordCount('operator-check-ins', adminOrgId, filters);
+  const quickFormsCount = useReportRecordCount('quick-forms', adminOrgId, filters);
+  const alternateGroupsCount = useReportRecordCount('alternate-groups', adminOrgId, filters);
   const workOrdersCount = useReportRecordCount(
     'work-orders',
     currentOrganization?.id,
     filters,
     scopedTeamFilter,
-    { scopeReady },
+    { scopeReady: scopeReady && canAccessReports },
   );
-  const workOrdersDetailedCount = useWorkOrderExcelCount(currentOrganization?.id, excelFilters);
+  const workOrdersDetailedCount = useWorkOrderExcelCount(adminOrgId, excelFilters);
 
   const { bulkExport, isBulkExporting } = useWorkOrderExcelExport(
     currentOrganization?.id,
@@ -75,48 +77,17 @@ const Reports: React.FC = () => {
     [reportAudience],
   );
 
-  const getCountForType = useCallback(
-    (type: ReportType) => {
-      switch (type) {
-        case 'equipment':
-          return { count: equipmentCount.data ?? 0, isLoading: equipmentCount.isLoading };
-        case 'work-orders':
-          return { count: workOrdersCount.data ?? 0, isLoading: workOrdersCount.isLoading };
-        case 'work-orders-detailed':
-          return { count: workOrdersDetailedCount.data ?? 0, isLoading: workOrdersDetailedCount.isLoading };
-        case 'inventory':
-          return { count: inventoryCount.data ?? 0, isLoading: inventoryCount.isLoading };
-        case 'scans':
-          return { count: scansCount.data ?? 0, isLoading: scansCount.isLoading };
-        case 'operator-check-ins':
-          return { count: operatorCheckinsCount.data ?? 0, isLoading: operatorCheckinsCount.isLoading };
-        case 'quick-forms':
-          return { count: quickFormsCount.data ?? 0, isLoading: quickFormsCount.isLoading };
-        case 'alternate-groups':
-          return { count: alternateGroupsCount.data ?? 0, isLoading: alternateGroupsCount.isLoading };
-        default:
-          return { count: 0, isLoading: false };
-      }
-    },
-    [
-      equipmentCount.data,
-      equipmentCount.isLoading,
-      workOrdersCount.data,
-      workOrdersCount.isLoading,
-      workOrdersDetailedCount.data,
-      workOrdersDetailedCount.isLoading,
-      inventoryCount.data,
-      inventoryCount.isLoading,
-      scansCount.data,
-      scansCount.isLoading,
-      operatorCheckinsCount.data,
-      operatorCheckinsCount.isLoading,
-      quickFormsCount.data,
-      quickFormsCount.isLoading,
-      alternateGroupsCount.data,
-      alternateGroupsCount.isLoading,
-    ],
-  );
+  const counts = {
+    equipment: equipmentCount,
+    'work-orders': workOrdersCount,
+    'work-orders-detailed': workOrdersDetailedCount,
+    inventory: inventoryCount,
+    scans: scansCount,
+    'operator-check-ins': operatorCheckinsCount,
+    'quick-forms': quickFormsCount,
+    'alternate-groups': alternateGroupsCount,
+    kpis: undefined,
+  };
 
   const handleFeaturedExcelExport = useCallback(
     (worksheets: WorksheetKey[]) => {
@@ -137,6 +108,8 @@ const Reports: React.FC = () => {
 
       try {
         await handleExport(reportType, filters, columns);
+      } catch {
+        // The export hook has already updated the progress toast with the error.
       } finally {
         setExportingReportType(null);
       }
@@ -170,7 +143,12 @@ const Reports: React.FC = () => {
   };
 
   const renderExportModule = (card: (typeof REPORT_CARDS)[number], featured = false) => {
-    const { count, isLoading } = getCountForType(card.type);
+    const query = counts[card.type];
+    if (query?.isError) {
+      return <LoadError key={card.type} label={`the record count for ${card.title}`} retry={query.refetch} />;
+    }
+    const count = query?.data ?? 0;
+    const isLoading = query?.isLoading ?? false;
     const isFeaturedExcel = featured && card.type === 'work-orders-detailed';
     const isCsv = card.format === 'csv';
 
@@ -183,7 +161,7 @@ const Reports: React.FC = () => {
         onCsvExport={isCsv ? (columns) => handleCsvExport(card.type, columns) : undefined}
         onExcelExport={isFeaturedExcel ? handleFeaturedExcelExport : undefined}
         isExporting={isFeaturedExcel ? isBulkExporting : exportingReportType === card.type}
-        canExport={canAccessReports}
+        canExport={canAccessReports && !exportingReportType}
         featured={featured}
       />
     );

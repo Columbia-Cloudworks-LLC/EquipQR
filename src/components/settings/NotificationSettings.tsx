@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import { LoadError } from '@/components/common/LoadError';
+import React, { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,20 +27,24 @@ const WORK_ORDER_STATUSES = [
 interface TeamNotificationSettingProps {
   team: UserTeamForNotifications;
   setting: NotificationSetting | undefined;
+  isSaving: boolean;
   onUpdate: (organizationId: string, teamId: string, enabled: boolean, statuses: string[]) => void;
 }
 
 const TeamNotificationSetting: React.FC<TeamNotificationSettingProps> = ({
   team,
   setting,
+  isSaving,
   onUpdate
 }) => {
-  const [isEnabled, setIsEnabled] = useState(setting?.enabled || false);
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(setting?.statuses || []);
+  const isEnabled = !!setting?.enabled && setting.statuses.length > 0;
+  const selectedStatuses = setting?.statuses ?? [];
 
   const handleEnabledChange = (enabled: boolean) => {
-    setIsEnabled(enabled);
-    onUpdate(team.organization_id, team.team_id, enabled, selectedStatuses);
+    const statuses = enabled && selectedStatuses.length === 0
+      ? WORK_ORDER_STATUSES.map(status => status.value)
+      : selectedStatuses;
+    onUpdate(team.organization_id, team.team_id, enabled, statuses);
   };
 
   const handleStatusChange = (status: string, checked: boolean) => {
@@ -47,15 +52,14 @@ const TeamNotificationSetting: React.FC<TeamNotificationSettingProps> = ({
       ? [...selectedStatuses, status]
       : selectedStatuses.filter(s => s !== status);
 
-    setSelectedStatuses(newStatuses);
-    onUpdate(team.organization_id, team.team_id, isEnabled, newStatuses);
+    onUpdate(team.organization_id, team.team_id, newStatuses.length > 0, newStatuses);
   };
 
   return (
     <Card className="mb-4">
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2 wrap-anywhere">
             <Users className="h-4 w-4" />
             <div>
               <CardTitle className="text-sm font-medium">{team.team_name}</CardTitle>
@@ -66,6 +70,7 @@ const TeamNotificationSetting: React.FC<TeamNotificationSettingProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <Switch
+              disabled={isSaving}
               checked={isEnabled}
               onCheckedChange={handleEnabledChange}
               aria-label={`Enable notifications for ${team.team_name}`}
@@ -78,16 +83,17 @@ const TeamNotificationSetting: React.FC<TeamNotificationSettingProps> = ({
         <CardContent className="pt-0">
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground mb-3">
-              Notify me when work orders are:
+              Choose which status changes to receive. Clearing the last status turns off notifications for this team.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {WORK_ORDER_STATUSES.map((status) => (
                 <div key={status.value} className="flex items-center space-x-2">
                   <Checkbox
                     id={`${team.team_id}-${status.value}`}
+                    disabled={isSaving}
                     checked={selectedStatuses.includes(status.value)}
                     onCheckedChange={(checked) =>
-                      handleStatusChange(status.value, checked as boolean)
+                      handleStatusChange(status.value, checked === true)
                     }
                   />
                   <label
@@ -107,8 +113,8 @@ const TeamNotificationSetting: React.FC<TeamNotificationSettingProps> = ({
 };
 
 const NotificationSettings: React.FC = () => {
-  const { data: userTeams = [], isLoading: teamsLoading } = useUserTeamsForNotifications();
-  const { data: notificationSettings = [], isLoading: settingsLoading } = useNotificationSettings();
+  const { data: userTeams = [], isLoading: teamsLoading, isError: teamsError, refetch: retryTeams } = useUserTeamsForNotifications();
+  const { data: notificationSettings = [], isLoading: settingsLoading, isError: settingsError, refetch: retrySettings } = useNotificationSettings();
   const updateSettingsMutation = useUpdateNotificationSettings();
 
   const teamsByOrganization = useMemo(() => {
@@ -130,29 +136,21 @@ const NotificationSettings: React.FC = () => {
     return map;
   }, [notificationSettings]);
 
-  const handleUpdateSetting = async (
-    organizationId: string,
-    teamId: string,
-    enabled: boolean,
-    statuses: string[]
-  ) => {
-    try {
-      await updateSettingsMutation.mutateAsync({
-        organizationId,
-        teamId,
-        enabled,
-        statuses
-      });
-    } catch (error) {
-      console.error('Error updating notification setting:', error);
-    }
+  const handleUpdateSetting = (organizationId: string, teamId: string, enabled: boolean, statuses: string[]) => {
+    updateSettingsMutation.mutate({ organizationId, teamId, enabled, statuses });
   };
 
-  const enabledTeamsCount = notificationSettings.filter(s => s.enabled).length;
+  const enabledTeamsCount = userTeams.filter(team => {
+    const setting = settingsMap[`${team.organization_id}-${team.team_id}`];
+    return setting?.enabled && setting.statuses.length > 0;
+  }).length;
 
   if (teamsLoading || settingsLoading) {
     return <div className="h-32 bg-muted animate-pulse rounded" />;
   }
+
+  if (teamsError) return <LoadError label="your teams" retry={retryTeams} />;
+  if (settingsError) return <LoadError label="notification preferences" retry={retrySettings} />;
 
   if (userTeams.length === 0) {
     return (
@@ -183,6 +181,7 @@ const NotificationSettings: React.FC = () => {
                 key={team.team_id}
                 team={team}
                 setting={settingsMap[`${team.organization_id}-${team.team_id}`]}
+                isSaving={updateSettingsMutation.isPending}
                 onUpdate={handleUpdateSetting}
               />
             ))}
@@ -197,7 +196,7 @@ const NotificationSettings: React.FC = () => {
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="mt-2 pl-6 border-l-2 border-muted text-xs text-muted-foreground space-y-1">
-            <p>You&apos;ll only receive notifications for teams you enable</p>
+            <p>When you enable a team for the first time, all work order statuses are selected. You can narrow the list below the team name.</p>
             <p>Choose which work order status changes trigger notifications</p>
             <p>Organization admins and owners can see all teams but can still customize preferences</p>
             <p>Notifications appear in real-time and are kept for 30 days</p>

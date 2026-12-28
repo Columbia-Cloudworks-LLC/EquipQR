@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { defaultForkliftChecklist, PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
+import type { PMTemplate } from '@/features/pm-templates/services/pmChecklistTemplatesService';
+import { queryKeys } from '@/lib/queryKeys';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
 import { useAuth } from '@/hooks/useAuth';
@@ -23,32 +25,10 @@ export const useInitializePMChecklist = () => {
       organizationId: string;
       templateId?: string;
     }) => {
-      // Initializing PM checklist for work order
-
-      let checklistData = defaultForkliftChecklist;
-      let notes = 'PM checklist initialized with default forklift maintenance items.';
-
-      // If templateId provided, try to fetch template data
-      if (templateId) {
-        try {
-          const { pmChecklistTemplatesService } = await import('@/features/pm-templates/services/pmChecklistTemplatesService');
-          const template = await pmChecklistTemplatesService.getTemplate(templateId);
-
-          if (template && Array.isArray(template.template_data)) {
-            // Safely convert JSON to PMChecklistItem[] and sanitize
-            const templateItems = template.template_data as unknown as PMChecklistItem[];
-            checklistData = templateItems.map(item => ({
-              ...item,
-              condition: null,
-              notes: ''
-            }));
-            notes = `PM checklist initialized from template: ${template.name}`;
-          }
-        } catch (error) {
-          logger.warn('Failed to fetch PM template, using default', error);
-          // Fall back to default checklist
-        }
-      }
+      const cached = templateId && !navigator.onLine
+        ? queryClient.getQueryData<PMTemplate[]>(queryKeys.pmTemplates.list(organizationId))?.find(t => t.id === templateId)
+        : undefined;
+      const { checklistData, notes } = await initialChecklist(organizationId, templateId, cached);
 
       // Route through the offline-aware service so a flaky cellular link
       // (or `!navigator.onLine`) queues the init for replay rather than
@@ -133,7 +113,7 @@ export const useInitializePMChecklist = () => {
     },
     onError: (error) => {
       logger.error('Error initializing PM checklist', error);
-      toast.error('Failed to initialize PM checklist');
+      toast.error('Could not load the maintenance checklist. Check your connection and try again.');
     }
   });
 };

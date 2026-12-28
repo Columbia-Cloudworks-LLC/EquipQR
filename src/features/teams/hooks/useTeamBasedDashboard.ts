@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getTeamBasedDashboardStats } from '@/features/teams/services/teamBasedDashboardService';
 import { getFleetEfficiency } from '@/features/teams/services/teamFleetEfficiencyService';
-import { EquipmentService } from '@/features/equipment/services/EquipmentService';
+import { fetchDashboardEquipment } from '@/features/dashboard/services/dashboardWidgetService';
 import { getTeamBasedWorkOrders } from '@/features/teams/services/teamBasedWorkOrderService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { dashboard as dashboardKeys } from '@/lib/queryKeys/dashboard';
@@ -48,13 +48,7 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
       if (!organizationId) {
         return [];
       }
-      const result = await EquipmentService.getTeamAccessibleEquipment(
-        organizationId,
-        userTeamIds,
-        isManager,
-        selectedTeamId,
-      );
-      return result.success && result.data ? result.data : [];
+      return fetchDashboardEquipment(organizationId, selectedTeamId, userTeamIds, isManager);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,
@@ -63,18 +57,19 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
   });
 };
 
-export const useTeamBasedRecentWorkOrders = (organizationId?: string) => {
+export const useTeamBasedRecentWorkOrders = (organizationId?: string, highPriority = false) => {
   const { userTeamIds, isManager, selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
 
   return useQuery({
     queryKey: organizationId
-      ? dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager)
+      ? [...dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager),
+          ...(highPriority ? ['open-high-priority'] : [])]
       : ['team-based-recent-work-orders', organizationId],
     queryFn: () => {
       if (!organizationId) {
         return [];
       }
-      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, {}, selectedTeamId);
+      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, highPriority ? { priority: 'high', openOnly: true } : {}, selectedTeamId);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,

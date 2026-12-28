@@ -1,3 +1,4 @@
+import { downloadBlob } from '@/utils/exportUtils';
 import { supabase } from '@/integrations/supabase/client';
 
 export type DsrStatus = 'received' | 'verifying' | 'processing' | 'completed' | 'denied';
@@ -90,12 +91,24 @@ export async function mutateDsrRequest(
   payload: Record<string, unknown> = {},
 ): Promise<DsrRequest> {
   const data = await invokeManageDsr({
+    ...payload,
     organizationId,
     dsrRequestId,
     action,
     expected_updated_at: expectedUpdatedAt,
-    ...payload,
   });
 
+  if (action === 'request_export' || action === 'retry_export') {
+    const artifact = data.artifact;
+    if (!artifact || typeof artifact !== 'object' || !('content' in artifact) ||
+      typeof artifact.content !== 'string' || !('checksum' in artifact)) {
+      throw new Error('No evidence was returned. Generate the export again.');
+    }
+    const bytes = new TextEncoder().encode(artifact.content);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (checksum !== artifact.checksum) throw new Error('Evidence verification failed. Generate the export again.');
+    downloadBlob(new Blob([bytes], { type: 'application/json' }), `case-${dsrRequestId}.json`);
+  }
   return data.request as DsrRequest;
 }

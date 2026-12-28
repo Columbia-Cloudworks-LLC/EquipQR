@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronsUpDown, Building } from 'lucide-react';
@@ -43,10 +44,11 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
   const [logoError, setLogoError] = useState(false);
 
   const handleOrganizationSwitch = async (organizationId: string) => {
-    if (currentOrganization?.id === organizationId && variant === 'settings') return;
+    if (currentOrganization?.id === organizationId) return;
     if (beforeSwitch && !beforeSwitch()) return;
     const switched = await switchOrganization(organizationId);
     if (switched === false) {
+      toast.error('Could not switch organizations. Please try again.');
       return;
     }
     if (variant === 'settings') {
@@ -141,7 +143,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 sm:w-64" align="start" side="bottom">
+      <DropdownMenuContent className="w-56 sm:w-64 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain" align="start" side="bottom">
         <DropdownMenuLabel className="text-xs sm:text-sm">Switch Organization</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {userOrganizations.map((organization) => (

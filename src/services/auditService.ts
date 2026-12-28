@@ -9,7 +9,7 @@ import { arrayToCsv } from '@/utils/exportUtils';
 import { supabase } from '@/integrations/supabase/client';
 import { formatIsoZulu } from '@/utils/dateFormatter';
 import { buildAuditLogQueryResult, resolveAuditPagination } from '@/services/auditPagination';
-import { normalizeAuditDateTo } from '@/services/auditFilters';
+import { applyAuditFilters } from '@/services/auditFilters';
 import type { ApiResponse } from '@/services/base/BaseService';
 import {
   fetchAuditLogExportEntries,
@@ -24,8 +24,6 @@ import {
   AuditLogFilters,
   AuditLogPagination,
   AuditLogQueryResult,
-  AuditEntityType,
-  AuditAction,
   AuditLogCsvRow,
   AuditLogTimelineBucket,
   AuditLogTimelineRow,
@@ -135,39 +133,12 @@ export const auditService = {
         .select('*', { count: 'exact' })
         .eq('organization_id', organizationId);
       
-      // Apply filters
-      if (filters?.entityType && filters.entityType !== 'all') {
-        query = query.eq('entity_type', filters.entityType);
-      }
-      
-      if (filters?.action && filters.action !== 'all') {
-        query = query.eq('action', filters.action);
-      }
-      
-      if (filters?.actorId) {
-        query = query.eq('actor_id', filters.actorId);
-      }
-      
-      if (filters?.entityId) {
-        query = query.eq('entity_id', filters.entityId);
-      }
-      
-      if (filters?.dateFrom) {
-        query = query.gte('created_at', filters.dateFrom);
-      }
-      
-      if (filters?.dateTo) {
-        query = query.lt('created_at', normalizeAuditDateTo(filters.dateTo));
-      }
-      
-      if (filters?.search) {
-        const searchTerm = `%${filters.search}%`;
-        query = query.or(`entity_name.ilike.${searchTerm},actor_name.ilike.${searchTerm}`);
-      }
-      
+      query = applyAuditFilters(query, filters);
+
       // Apply pagination and ordering
       query = query
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(offset, offset + pageSize - 1);
       
       const { data, error, count } = await query;
@@ -257,6 +228,25 @@ export const auditService = {
     try {
       const { bucket, dateFrom, dateTo, filters } = params;
 
+      // The timeline RPC has no entity ID parameter. For a record-specific
+      // link, read only timestamps and actions with the same filters as Events.
+      if (filters?.entityId) {
+        const entries = await fetchAuditLogExportEntries({
+          organizationId, filters: { ...filters, dateFrom, dateTo }, select: 'id, created_at, action',
+        });
+        const grouped = new Map<string, AuditLogTimelineRow>();
+        const interval = { minute: 60_000, hour: 3_600_000, day: 86_400_000 }[bucket];
+        for (const entry of entries) {
+          const time = Date.parse(entry.created_at);
+          const start = new Date(Math.floor(time / interval) * interval).toISOString();
+          const key = start + entry.action;
+          const row = grouped.get(key) ?? { bucket: start, action: entry.action, count: 0 };
+          row.count++;
+          grouped.set(key, row);
+        }
+        return createServiceSuccessResponse([...grouped.values()].reverse());
+      }
+
       const { data, error } = await supabase.rpc('get_audit_log_timeline', {
         p_organization_id: organizationId,
         p_bucket: bucket,
@@ -281,67 +271,6 @@ export const auditService = {
     }
   },
 
-  /**
-   * Get summary statistics for audit log
-   */
-  async getAuditStats(
-    organizationId: string,
-    dateFrom?: string,
-    dateTo?: string
-  ): Promise<ServiceResponse<{
-    totalEntries: number;
-    byEntityType: Record<AuditEntityType, number>;
-    byAction: Record<AuditAction, number>;
-    topActors: Array<{ name: string; count: number }>;
-  }>> {
-    try {
-      // Build base query
-      let query = supabase
-        .from('audit_log')
-        .select('entity_type, action, actor_name')
-        .eq('organization_id', organizationId);
-      
-      if (dateFrom) {
-        query = query.gte('created_at', dateFrom);
-      }
-      
-      if (dateTo) {
-        query = query.lt('created_at', normalizeAuditDateTo(dateTo));
-      }
-      
-      const { data, error } = await query;
-      
-      if (error) throw error;
-      
-      // Calculate statistics
-      const entries = data as Array<{ entity_type: AuditEntityType; action: AuditAction; actor_name: string }>;
-      
-      const byEntityType: Record<string, number> = {};
-      const byAction: Record<string, number> = {};
-      const actorCounts: Record<string, number> = {};
-      
-      for (const entry of entries) {
-        byEntityType[entry.entity_type] = (byEntityType[entry.entity_type] || 0) + 1;
-        byAction[entry.action] = (byAction[entry.action] || 0) + 1;
-        actorCounts[entry.actor_name] = (actorCounts[entry.actor_name] || 0) + 1;
-      }
-      
-      // Get top 5 actors
-      const topActors = Object.entries(actorCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([name, count]) => ({ name, count }));
-      
-      return createServiceSuccessResponse({
-        totalEntries: entries.length,
-        byEntityType: byEntityType as Record<AuditEntityType, number>,
-        byAction: byAction as Record<AuditAction, number>,
-        topActors,
-      });
-    } catch (error) {
-      return createServiceErrorResponse(error, 'AuditService error');
-    }
-  },
 };
 
 // Export helper functions for use in components

@@ -232,16 +232,16 @@ vi.mock('@/features/inventory/hooks/useAlternateGroups', () => ({
   useAddInventoryItemToGroup: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-const setupMocks = (options: { rules?: PartCompatibilityRule[]; itemLoading?: boolean } = {}) => {
+const setupMocks = (options: { rules?: PartCompatibilityRule[]; itemLoading?: boolean; retry?: () => void } = {}) => {
   const rules = options.rules ?? mockRules;
   const itemLoading = options.itemLoading ?? false;
 
   vi.mocked(useInventoryModule.useInventoryItem).mockReturnValue({
-    data: itemLoading ? null : mockItem,
+    data: itemLoading || options.retry ? null : mockItem,
     isLoading: itemLoading,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
+    isError: !!options.retry,
+    error: options.retry ? new Error('Unable to load item') : null,
+    refetch: options.retry ?? vi.fn(),
   } as unknown as ReturnType<typeof useInventoryModule.useInventoryItem>);
 
   vi.mocked(useInventoryModule.useInventoryTransactions).mockReturnValue({
@@ -629,12 +629,21 @@ describe('InventoryItemDetail - alternateAction query param', () => {
 });
 
 describe('InventoryItemDetail - No Item Found', () => {
-  it('shows error state when item is not found', () => {
+  it('offers a retry after a failed request', () => {
+    const retry = vi.fn();
+    setupMocks({ retry });
+    renderDetail();
+    expect(screen.getByRole('alert')).toHaveTextContent(/this inventory item/);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('shows the missing item message after a successful empty result', () => {
     vi.mocked(useInventoryModule.useInventoryItem).mockReturnValue({
       data: null,
       isLoading: false,
-      isError: true,
-      error: new Error('Item not found'),
+      isError: false,
+      error: null,
       refetch: vi.fn(),
     } as unknown as ReturnType<typeof useInventoryModule.useInventoryItem>);
 

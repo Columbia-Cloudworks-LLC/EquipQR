@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedRecentWorkOrders } from '@/features/teams/hooks/useTeamBasedDashboard';
@@ -12,7 +13,9 @@ import { CheckCircle2 } from 'lucide-react';
 const HighPriorityWOWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: workOrders, isLoading } = useTeamBasedRecentWorkOrders(organizationId);
+  const { data: workOrders, isLoading, isError, refetch } = useTeamBasedRecentWorkOrders(organizationId, true);
+
+  if (isError) return <LoadError label="high priority work orders" retry={refetch} />;
 
   const highPriorityWorkOrders = workOrders?.filter(
     (wo) => wo.priority === 'high' && !isTerminalStatus(wo.status)

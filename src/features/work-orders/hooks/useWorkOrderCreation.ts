@@ -2,11 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import {
-  createPM,
-  defaultForkliftChecklist,
-  type PMChecklistItem,
-} from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { createPM } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
@@ -41,6 +38,7 @@ interface CreateWorkOrderResult {
   workOrder: WorkOrder | null;
   queuedOffline: boolean;
   creationPhotoFailure?: boolean;
+  checklistFailure?: boolean;
 }
 
 export const useCreateWorkOrder = (options?: {
@@ -82,6 +80,7 @@ export const useCreateWorkOrder = (options?: {
       const workOrder = result.data!;
 
       let creationPhotoFailure = false;
+      let checklistFailure = false;
 
       // ── Side-effects (only when online create succeeds) ──
 
@@ -108,20 +107,8 @@ export const useCreateWorkOrder = (options?: {
       // Create PM if required
       if (data.hasPM && data.equipmentId) {
         try {
-          let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
-          let notes = '';
-          if (data.pmTemplateId) {
-            const { data: template } = await supabase
-              .from('pm_checklist_templates')
-              .select('template_data, description')
-              .eq('id', data.pmTemplateId)
-              .single();
-            if (template && Array.isArray(template.template_data)) {
-              checklistData = template.template_data as unknown as PMChecklistItem[];
-              notes = template.description || '';
-            }
-          }
-          await createPM({
+          const { checklistData, notes } = await initialChecklist(currentOrganization.id, data.pmTemplateId);
+          const maintenance = await createPM({
             workOrderId: workOrder.id,
             equipmentId: data.equipmentId,
             organizationId: currentOrganization.id,
@@ -129,9 +116,10 @@ export const useCreateWorkOrder = (options?: {
             notes,
             templateId: data.pmTemplateId,
           });
+          if (!maintenance) throw new Error('Checklist was not saved');
         } catch (error) {
           logger.error('Failed to create PM for equipment', error);
-          toast.error('Work order created but PM initialization failed');
+          checklistFailure = true;
         }
       }
 
@@ -160,7 +148,7 @@ export const useCreateWorkOrder = (options?: {
         }
       }
 
-      return { workOrder, queuedOffline: false, creationPhotoFailure };
+      return { workOrder, queuedOffline: false, creationPhotoFailure, checklistFailure };
     },
     onSuccess: (result) => {
       if (result.queuedOffline) {
@@ -174,7 +162,13 @@ export const useCreateWorkOrder = (options?: {
       }
 
       // Normal success
-      toast.success(options?.successMessage ?? 'Work order created successfully');
+      if (result.checklistFailure) {
+        toast.warning('Work order created without its maintenance checklist', {
+          description: 'Open the work order and add the checklist before starting service.',
+        });
+      } else {
+        toast.success(options?.successMessage ?? 'Work order created successfully');
+      }
       if (result.creationPhotoFailure) {
         toast.warning(
           'Work order created, but photos did not attach. Open the work order to retry.',

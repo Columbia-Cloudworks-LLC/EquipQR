@@ -7,13 +7,14 @@ import { hasAccess } from './api';
 
 export function PaperworkLink({ org }: { org: string }) {
   const { user } = useAuth();
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['finished-paperwork-access', org, user?.id],
     enabled: Boolean(user?.id && org),
     queryFn: () => hasAccess(org),
     staleTime: 30_000,
     retry: false,
   });
+  if (isError) return <Button variant="outline" onClick={() => void refetch()}>Retry paperwork access check</Button>;
   if (!data) return null;
   return (
     <Button variant="outline" asChild className="w-full justify-start sm:w-auto">

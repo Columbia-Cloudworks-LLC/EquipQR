@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -49,6 +49,17 @@ export const useBulkEditEquipment = (
   const rowState = useBulkEditRowState<EquipmentListRow, EquipmentRowDelta>(initialRows);
   const { dirtyRows, clearSucceededDirtyFields } = rowState;
 
+  // A background refetch must not advance the version of an unfinished edit.
+  const versions = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const id of versions.current.keys()) {
+      if (!dirtyRows.has(id)) versions.current.delete(id);
+    }
+    for (const row of initialRows) {
+      if (dirtyRows.has(row.id) && !versions.current.has(row.id)) versions.current.set(row.id, row.updated_at);
+    }
+  }, [dirtyRows, initialRows]);
+
   const partialSchema = useMemo(() => equipmentFormSchema.partial(), []);
 
   const commitMutation = useMutation({
@@ -58,10 +69,16 @@ export const useBulkEditEquipment = (
         throw new Error('Organization not selected');
       }
 
-      const validUpdates: Array<{ id: string; data: EquipmentUpdateData }> = [];
+      const validUpdates: Array<{ id: string; data: EquipmentUpdateData; version: string }> = [];
       const validationFailures: Array<{ id: string; error: string }> = [];
 
+      const visible = new Set(initialRows.filter(row => row.organization_id === orgId).map(row => row.id));
       for (const [id, delta] of dirtyRows) {
+        const version = versions.current.get(id);
+        if (!visible.has(id) || !version) {
+          validationFailures.push({ id, error: 'This machine is no longer on this page. Discard the edit and reopen the machine.' });
+          continue;
+        }
         const parsed = partialSchema.safeParse(delta);
         if (!parsed.success) {
           const message = parsed.error.issues
@@ -76,11 +93,13 @@ export const useBulkEditEquipment = (
           // grid evolves independently of the wire schema and we want the
           // validation layer to be the single source of truth on what fields
           // are allowed in a row update.
-          validUpdates.push({ id, data: parsed.data as EquipmentUpdateData });
+          validUpdates.push({ id, version, data: parsed.data as EquipmentUpdateData });
         }
       }
 
-      const result = await EquipmentService.batchUpdate(orgId, validUpdates);
+      const result = validUpdates.length
+        ? await EquipmentService.batchUpdate(orgId, validUpdates)
+        : { success: true, data: { succeeded: [], failed: [], versions: {} }, error: null };
       if (!result.success || !result.data) {
         throw new Error(result.error ?? 'Bulk update failed');
       }
@@ -90,6 +109,7 @@ export const useBulkEditEquipment = (
       );
 
       return {
+        nextVersions: result.data.versions,
         succeeded: result.data.succeeded,
         failed: [...validationFailures, ...result.data.failed],
         attempted: dirtyRows.size,
@@ -109,11 +129,16 @@ export const useBulkEditEquipment = (
       }
 
       if (succeeded.length > 0) {
+        // Continue edits made during our own request from the version it returned.
+        for (const id of succeeded) {
+          const version = summary.nextVersions?.[id];
+          if (version) versions.current.set(id, version);
+        }
         clearSucceededDirtyFields(succeeded, submittedById);
       }
 
       const orgId = currentOrganization?.id;
-      if (orgId && succeeded.length > 0) {
+      if (orgId && attempted > 0) {
         queryClient.invalidateQueries({ queryKey: equipmentKeys.list(orgId) });
         for (const id of succeeded) {
           queryClient.invalidateQueries({ queryKey: equipmentKeys.byId(orgId, id) });

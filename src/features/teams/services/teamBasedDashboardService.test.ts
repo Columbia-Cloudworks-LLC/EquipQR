@@ -49,13 +49,6 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-vi.mock('@/features/equipment/services/EquipmentService', () => ({
-  EquipmentService: {
-    getAccessibleEquipmentIds: vi.fn(),
-    getTeamAccessibleEquipment: vi.fn(),
-  },
-}));
-
 describe('dashboard team scope (#1075)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -77,6 +70,14 @@ describe('dashboard team scope (#1075)', () => {
     expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: false });
   });
 
+  it('keeps archived machines out of exact counts when the equipment response is capped', async () => {
+    equipmentChain = createQueryChain({ data: [{ status: 'active' }], count: 1234, error: null });
+    const stats = await getTeamBasedDashboardStats('org-1', [], true);
+    expect(stats.totalEquipment).toBe(1234);
+    expect(equipmentChain.select).toHaveBeenCalledWith('status', { count: 'exact', head: true });
+    expect(equipmentChain.is).toHaveBeenCalledWith('service_released_at', null);
+  });
+
   it('counts work orders beyond a capped API response in the selected team', async () => {
     equipmentChain = createQueryChain({ data: [{ id: 'eq-1' }], error: null });
     const capped = Array.from({ length: 1000 }, () => ({ status: 'completed', due_date: null }));
@@ -91,10 +92,10 @@ describe('dashboard team scope (#1075)', () => {
     });
     for (const query of calls) {
       expect(query.eq).toHaveBeenCalledWith('organization_id', 'org-1');
-      expect(query.in).toHaveBeenCalledWith('equipment_id', ['eq-1']);
+      expect(query.eq).toHaveBeenCalledWith('equipment.team_id', 'team-a');
     }
     for (const query of [open, overdue, completed]) {
-      expect(query.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: true });
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining('!inner(team_id)'), { count: 'exact', head: true });
     }
     for (const query of [open, overdue]) {
       expect(query.in).toHaveBeenCalledWith('status', ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold']);
@@ -131,6 +132,7 @@ describe('dashboard team scope (#1075)', () => {
 
     await getTeamBasedDashboardStats('org-1', ['team-cs'], false, null);
 
+    expect(workOrderChain.in).toHaveBeenCalledWith('equipment.team_id', ['team-cs']);
     expect(equipmentChain.in).toHaveBeenCalledWith('team_id', ['team-cs']);
     expect(teamChain.in).toHaveBeenCalledWith('id', ['team-cs']);
   });

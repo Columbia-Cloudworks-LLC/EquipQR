@@ -9,12 +9,16 @@ import TeamPickerWithCreate from '@/features/teams/components/TeamPickerWithCrea
 
 interface TeamSelectionSectionProps {
   form: UseFormReturn<import('@/features/equipment/types/equipment').EquipmentFormData>;
+  onCreateModeChange?: (open: boolean) => void;
+  disabled?: boolean;
   onRequestUnassignedConfirm?: () => void;
 }
 
 const TeamSelectionSection: React.FC<TeamSelectionSectionProps> = ({
   form,
   onRequestUnassignedConfirm,
+  onCreateModeChange,
+  disabled,
 }) => {
   const { teams, isLoading } = useTeams();
   const { hasRole, canCreateEquipmentForTeam } = usePermissions();
@@ -52,6 +56,8 @@ const TeamSelectionSection: React.FC<TeamSelectionSectionProps> = ({
           render={({ field }) => (
             <FormItem>
               <TeamPickerWithCreate
+                disabled={disabled}
+                onCreateModeChange={onCreateModeChange}
                 value={field.value && field.value !== 'unassigned' ? field.value : ''}
                 onChange={(teamId) => field.onChange(teamId)}
                 requireTeam={!isAdmin}

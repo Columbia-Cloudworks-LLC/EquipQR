@@ -71,7 +71,7 @@ export async function handleReadAction(
   return createJsonResponse({
     success: true,
     action,
-    request,
+    request: { ...request, sla_bucket: buildSlaBucket(request) },
     events: events ?? [],
   });
 }

@@ -1,4 +1,4 @@
-import { Route } from 'react-router-dom';
+import { Link, Route } from 'react-router-dom';
 import { LegacyAuditLog } from './LegacyAuditLog';
 import {
   Dashboard,
@@ -81,5 +81,12 @@ export const dashboardRouteElements = (
     <Route path="/audit-log" element={<LegacyAuditLog />} />
     <Route path="/dsr" element={<DSRCockpitPage />} />
     <Route path="/dsr/:requestId" element={<DSRCasePage />} />
+    <Route path="*" element={
+      <section className="mx-auto max-w-lg space-y-4 px-5 py-16">
+        <h1 className="text-2xl font-semibold" tabIndex={-1} data-route-heading="true">Page not found</h1>
+        <p className="text-muted-foreground">This link may be out of date. Check the address or start again from your dashboard.</p>
+        <Link className="inline-flex min-h-11 items-center font-medium underline underline-offset-4" to="/dashboard">Return to dashboard</Link>
+      </section>
+    } />
   </>
 );

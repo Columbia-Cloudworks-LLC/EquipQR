@@ -27,6 +27,7 @@ type CardTrendProps = {
     | {
         direction: 'up' | 'down' | 'flat';
         delta: number;
+        lowerIsBetter: boolean;
       }
     | undefined;
   trendNote: string | undefined;
@@ -39,24 +40,16 @@ type CardTrendProps = {
  */
 function toCardProps(
   trend: StatTrend | undefined,
-  options?: { invertDirection?: boolean }
+  lowerIsBetter = false,
 ): CardTrendProps {
   if (!trend) return { sparkline: undefined, trend: undefined, trendNote: undefined };
 
   const hasSeries = trend.sparkline.length > 1;
-  const invertDirection = options?.invertDirection === true;
-  const direction =
-    invertDirection && trend.direction !== 'flat'
-      ? trend.direction === 'up'
-        ? 'down'
-        : 'up'
-      : trend.direction;
-
   return {
     sparkline: hasSeries ? trend.sparkline : undefined,
     trend:
       trend.delta !== null && trend.delta !== undefined
-        ? { direction, delta: Math.abs(trend.delta) }
+        ? { direction: trend.direction, delta: Math.abs(trend.delta), lowerIsBetter }
         : undefined,
     trendNote: undefined,
   };
@@ -78,9 +71,9 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
   const totalWorkOrders = stats?.totalWorkOrders ?? 0;
 
   const teProps = toCardProps(trends?.totalEquipment);
-  const owProps = toCardProps(trends?.overdueWorkOrders, { invertDirection: true });
+  const owProps = toCardProps(trends?.overdueWorkOrders, true);
   const twoProps = toCardProps(trends?.totalWorkOrders);
-  const naProps = toCardProps(trends?.needsAttention, { invertDirection: true });
+  const naProps = toCardProps(trends?.needsAttention, true);
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">

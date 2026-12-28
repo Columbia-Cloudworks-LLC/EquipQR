@@ -4,6 +4,7 @@
  * This component displays organization members and invitations in a unified view.
  */
 
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -59,16 +60,20 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     enabled: canInviteMembers,
   });
 
-  const { data: invitations = [] } = useOrganizationInvitations(organizationId);
-  const { data: gwsClaims = [] } = useGoogleWorkspaceMemberClaims(organizationId);
+  const invitationsQuery = useOrganizationInvitations(organizationId);
+  const claimsQuery = useGoogleWorkspaceMemberClaims(organizationId);
+  const { data: invitations = [] } = invitationsQuery;
+  const { data: gwsClaims = [] } = claimsQuery;
   const resendInvitation = useResendInvitation(organizationId);
   const cancelInvitation = useCancelInvitation(organizationId);
   const updateMemberRole = useUpdateMemberRole(organizationId);
   const removeMember = useRemoveMember(organizationId);
   const revokeGwsClaim = useRevokeGoogleWorkspaceMemberClaim(organizationId);
   const updateQuickBooksPermission = useUpdateQuickBooksPermission(organizationId);
-  const { data: partsManagers = [] } = usePartsManagers(organizationId);
-  const { data: partsConsumers = [] } = usePartsConsumers(organizationId);
+  const managersQuery = usePartsManagers(organizationId);
+  const consumersQuery = usePartsConsumers(organizationId);
+  const { data: partsManagers = [] } = managersQuery;
+  const { data: partsConsumers = [] } = consumersQuery;
   const addPartsManager = useAddPartsManager();
   const removePartsManager = useRemovePartsManager();
   const addPartsConsumer = useAddPartsConsumer();
@@ -98,12 +103,8 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
   );
 
   const handleRoleChange = async (memberId: string, newRole: 'admin' | 'member') => {
-    try {
-      await updateMemberRole.mutateAsync({ memberId, newRole });
-      toast.success('Member role updated successfully');
-    } catch {
-      toast.error('Failed to update member role');
-    }
+    // The mutation reports the result and reconciles the roster.
+    await updateMemberRole.mutateAsync({ memberId, newRole }).catch(() => undefined);
   };
 
   const handleRemoveMember = async (memberId: string, memberName: string) => {
@@ -211,7 +212,15 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     });
   };
 
-  if (isLoading) {
+  const rosterQueries = [invitationsQuery, claimsQuery, managersQuery, consumersQuery];
+  const failed = rosterQueries.filter(query => query.isError);
+  if (failed.length > 0) {
+    return <LoadError label="invitations and member permissions" retry={() => {
+      failed.forEach(query => void query.refetch());
+    }} />;
+  }
+
+  if (isLoading || rosterQueries.some(query => query.isLoading)) {
     return (
       <Card>
         <CardContent className="pt-4">

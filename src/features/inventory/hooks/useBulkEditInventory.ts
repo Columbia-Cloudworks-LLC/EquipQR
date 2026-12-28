@@ -87,7 +87,8 @@ export const useBulkEditInventory = (
         const parsed = bulkEditSchema.safeParse(delta as BulkEditSchemaInput);
         const initial = initialById.get(id);
         if (!parsed.success || !initial) {
-          failed.push({ id, error: parsed.success ? 'Row not found' : parsed.error.message });
+          failed.push({ id, error: parsed.success ? 'Row not found' : parsed.error.issues.map(issue =>
+            [issue.path.join('.'), issue.message].filter(Boolean).join(' — ')).join('. ') });
           continue;
         }
         if (Object.entries(parsed.data).every(([field, value]) => initial[field as BulkEditableField] === value)) {

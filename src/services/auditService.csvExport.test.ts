@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { applyAuditFilters } from '@/services/auditFilters';
 import {
   auditJson,
   convertToCsvRows,
@@ -25,6 +26,13 @@ function makeEntry(created_at: string): AuditLogEntry {
     created_at,
   };
 }
+
+it('keeps a record-specific audit link scoped in count and export queries', () => {
+  const query = { eq: vi.fn().mockReturnThis() };
+  applyAuditFilters(query, { entityType: 'equipment', entityId: 'eq-1' });
+  expect(query.eq).toHaveBeenCalledWith('entity_type', 'equipment');
+  expect(query.eq).toHaveBeenCalledWith('entity_id', 'eq-1');
+});
 
 describe('audit CSV export timestamps (#772)', () => {
   it('maps created_at to ISO-8601 Zulu independent of source offset notation', () => {
