@@ -5,6 +5,7 @@
  * notice attempts, and evidence export state handling.
  */
 
+import { getCorsHeaders } from "../_shared/cors.ts";
 import {
   createAdminSupabaseClient,
   createUserSupabaseClient,
@@ -32,7 +33,7 @@ export const __testables = {
   buildSlaBucket,
 };
 
-export async function handleManageDsrRequest(req: Request): Promise<Response> {
+async function dispatchManageDsrRequest(req: Request): Promise<Response> {
   const corsResponse = handleCorsPreflightIfNeeded(req);
   if (corsResponse) return corsResponse;
 
@@ -139,6 +140,19 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
   }
 }
 
+const dispatchWithCorrelation = withCorrelationId(dispatchManageDsrRequest);
+
+export async function handleManageDsrRequest(req: Request): Promise<Response> {
+  // Nested read and write handlers also produce responses. Apply the same
+  // origin allowlist as preflight after all success and error paths converge.
+  const response = await dispatchWithCorrelation(req);
+  for (const [name, value] of Object.entries(getCorsHeaders(req))) {
+    response.headers.set(name, value);
+  }
+  response.headers.append("Vary", "Origin");
+  return response;
+}
+
 if (import.meta.main) {
-  Deno.serve(withCorrelationId(handleManageDsrRequest));
+  Deno.serve(handleManageDsrRequest);
 }

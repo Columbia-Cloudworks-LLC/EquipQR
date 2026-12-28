@@ -1,5 +1,33 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { __testables } from "./index.ts";
+import { __testables, handleManageDsrRequest } from "./index.ts";
+
+Deno.test("privacy responses keep the same approved origin as the preflight", async () => {
+  for (const origin of ["https://preview.equipqr.app", "https://equipqr.app"]) {
+    const request = (method: string) => new Request("http://localhost/manage-dsr-request", {
+      method,
+      headers: { Origin: origin },
+    });
+    const preflight = await handleManageDsrRequest(request("OPTIONS"));
+    // Use a method error to exercise the real response path without credentials.
+    const response = await handleManageDsrRequest(request("GET"));
+    assertEquals(preflight.status, 200);
+    assertEquals(response.status, 405);
+    assertEquals(preflight.headers.get("Access-Control-Allow-Origin"), origin);
+    assertEquals(response.headers.get("Access-Control-Allow-Origin"), origin);
+    assertEquals(response.headers.get("Vary"), "Origin");
+    assertEquals(response.headers.has("X-Correlation-Id"), true);
+  }
+});
+
+Deno.test("privacy responses do not reflect an untrusted origin", async () => {
+  for (const method of ["OPTIONS", "GET"]) {
+    const response = await handleManageDsrRequest(new Request("http://localhost/manage-dsr-request", {
+      method,
+      headers: { Origin: "https://unrelated.invalid" },
+    }));
+    assertEquals(response.headers.get("Access-Control-Allow-Origin"), "https://equipqr.app");
+  }
+});
 
 Deno.test("isMutatingAction flags read-only actions correctly", () => {
   assertEquals(__testables.isMutatingAction("list_queue"), false);
