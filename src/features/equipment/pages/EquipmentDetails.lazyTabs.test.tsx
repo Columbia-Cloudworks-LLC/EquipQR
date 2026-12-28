@@ -49,7 +49,8 @@ vi.mock('@/features/equipment/components/EquipmentDetailsTab', () => ({
 // The passport panel fetches through auth and React Query independently of tabs.
 vi.mock('@/features/pm-templates/automation/PMAutomation', () => ({ EquipmentAutomation: () => null }));
 vi.mock('../passport/AccessRequests', () => ({ AccessRequests: () => null }));
-vi.mock('../passport/useServiceTag', () => ({ useServiceTag: () => ({ data: undefined }) }));
+const tagStatus = vi.hoisted(() => vi.fn(() => ({ data: undefined, isLoading: false })));
+vi.mock('../passport/useServiceTag', () => ({ useServiceTag: tagStatus }));
 
 // Page chrome that is not under test.
 vi.mock('@/features/equipment/components/EquipmentDetailsDesktopSummary', () => ({
@@ -86,10 +87,10 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
   useTeamMembership: () => ({ getUserTeamIds: () => [], isLoading: false }),
 }));
-const machine = vi.hoisted(() => ({ id: 'eq-1' }));
+const machine = vi.hoisted(() => ({ id: 'eq-1', missing: false }));
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentById: () => ({
-    data: {
+    data: machine.missing ? undefined : {
       id: machine.id,
       name: 'Forklift A1',
       manufacturer: 'Toyota',
@@ -158,6 +159,17 @@ const expectOnlyLazyTabMounted = (mounted: (typeof LAZY_TAB_TEST_IDS)[number] | 
 };
 
 describe('EquipmentDetails lazy-tab gating (issue #694)', () => {
+  it('skips the owner tag lookup when the machine no longer exists', async () => {
+    machine.missing = true;
+    try {
+      renderPage();
+      expect(await screen.findByRole('heading', { name: 'Equipment not found' })).toBeInTheDocument();
+      expect(tagStatus).toHaveBeenLastCalledWith('org-1', undefined);
+    } finally {
+      machine.missing = false;
+    }
+  });
+
   it('blocks a QR deep link until a queued machine has a permanent ID', async () => {
     machine.id = 'offline-equip-123';
     try {

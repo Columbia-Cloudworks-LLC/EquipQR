@@ -250,13 +250,9 @@ export const getInventoryItemById = async (
       .select('*')
       .eq('id', itemId)
       .eq('organization_id', organizationId)
-      .single();
+      .maybeSingle();
 
-    if (error) {
-      if (error.code === 'PGRST116') return null; // Not found
-      throw error;
-    }
-
+    if (error) throw error;
     if (!data) return null;
 
     return {

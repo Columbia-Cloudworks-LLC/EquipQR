@@ -335,12 +335,10 @@ export const getAlternateGroupById = async (
       .select('*')
       .eq('id', groupId)
       .eq('organization_id', organizationId)
-      .single();
+      .maybeSingle();
 
-    if (groupError) {
-      if (groupError.code === 'PGRST116') return null; // Not found
-      throw groupError;
-    }
+    if (groupError) throw groupError;
+    if (!group) return null;
 
     // Get members with joined data
     const { data: members, error: membersError } = await supabase

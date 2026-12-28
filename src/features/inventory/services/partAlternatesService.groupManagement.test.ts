@@ -96,7 +96,7 @@ describe('Alternate Group Management', () => {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: mockGroup, error: null }),
+              maybeSingle: vi.fn().mockResolvedValue({ data: mockGroup, error: null }),
             }),
           }),
         }),
@@ -125,9 +125,9 @@ describe('Alternate Group Management', () => {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({
+              maybeSingle: vi.fn().mockResolvedValue({
                 data: null,
-                error: { code: 'PGRST116', message: 'Not found' },
+                error: null,
               }),
             }),
           }),
@@ -144,7 +144,7 @@ describe('Alternate Group Management', () => {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({
+              maybeSingle: vi.fn().mockResolvedValue({
                 data: null,
                 error: { code: '500', message: 'Server error' },
               }),

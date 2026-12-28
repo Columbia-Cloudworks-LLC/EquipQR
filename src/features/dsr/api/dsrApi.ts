@@ -41,10 +41,16 @@ interface FunctionErrorPayload {
   error?: string;
 }
 
-async function invokeManageDsr(body: Record<string, unknown>) {
+async function invokeManageDsr(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { data, error } = await supabase.functions.invoke('manage-dsr-request', { body });
 
   if (error) {
+    // Only the case endpoint's explicit missing-record response is final.
+    // A gateway 404 or a failed mutation still needs the normal error path.
+    if (body.action === 'get_case' && error.context instanceof Response && error.context.status === 404) {
+      const payload: FunctionErrorPayload | null = await error.context.json().catch(() => null);
+      if (payload?.error === 'Not found') return { request: null, events: [] };
+    }
     throw new Error(error.message || 'Failed to invoke manage-dsr-request');
   }
 
@@ -65,7 +71,7 @@ export async function fetchDsrQueue(organizationId: string): Promise<DsrQueueIte
   return (data.requests ?? []) as DsrQueueItem[];
 }
 
-export async function fetchDsrCase(organizationId: string, dsrRequestId: string): Promise<{ request: DsrRequest; events: DsrRequestEvent[] }> {
+export async function fetchDsrCase(organizationId: string, dsrRequestId: string): Promise<{ request: DsrRequest | null; events: DsrRequestEvent[] }> {
   const data = await invokeManageDsr({
     action: 'get_case',
     organizationId,
@@ -73,7 +79,7 @@ export async function fetchDsrCase(organizationId: string, dsrRequestId: string)
   });
 
   return {
-    request: data.request as DsrRequest,
+    request: (data.request ?? null) as DsrRequest | null,
     events: (data.events ?? []) as DsrRequestEvent[],
   };
 }

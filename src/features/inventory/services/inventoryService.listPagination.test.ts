@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getInventoryItems,
+  getInventoryItemById,
   INVENTORY_LIST_BATCH_SIZE,
 } from '@/features/inventory/services/inventoryService';
 
@@ -74,6 +75,23 @@ function createRangeMock(rows: InventoryRow[]) {
 
   return { mockQuery, rangeCalls };
 }
+
+describe('getInventoryItemById', () => {
+  it('treats a missing item as empty while preserving organization scope and database errors', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: null, error: new Error('Network') }),
+    };
+    vi.mocked(supabase.from).mockReturnValue(query as never);
+    await expect(getInventoryItemById(organizationId, 'missing')).resolves.toBeNull();
+    expect(query.eq).toHaveBeenCalledWith('id', 'missing');
+    expect(query.eq).toHaveBeenCalledWith('organization_id', organizationId);
+    await expect(getInventoryItemById(organizationId, 'missing')).rejects.toThrow('Network');
+  });
+});
 
 describe('getInventoryItems list pagination', () => {
   beforeEach(() => {

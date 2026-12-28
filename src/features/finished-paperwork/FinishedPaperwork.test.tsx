@@ -8,6 +8,7 @@ import {
   commitSlip,
   exportInvoice,
   getDesk,
+  hasAccess,
   issueStock,
   matchPapers,
   reverseStock,
@@ -30,6 +31,7 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
 }));
 vi.mock('./api', () => ({
   getDesk: vi.fn(),
+  hasAccess: vi.fn(),
   saveSlip: vi.fn(),
   reviewInvoice: vi.fn(),
   exportInvoice: vi.fn(),
@@ -145,6 +147,7 @@ const change = (name: string, value: string) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(hasAccess).mockResolvedValue(true);
   vi.mocked(saveSlip).mockImplementation(async (_org, id, revision, paper) => ({
     id,
     paper,
@@ -156,6 +159,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Finished paperwork desk', () => {
+  it('checks direct links before requesting a restricted paperwork stack', async () => {
+    vi.mocked(hasAccess).mockResolvedValue(false);
+    renderDesk(desk());
+    expect(await screen.findByText(/ask your shop owner/i)).toBeInTheDocument();
+    expect(hasAccess).toHaveBeenCalledWith('org');
+    expect(getDesk).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('can retry an interrupted access check before loading paperwork', async () => {
+    vi.mocked(hasAccess).mockRejectedValueOnce(new Error('Network'));
+    renderDesk(desk());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not check your paperwork access');
+    expect(getDesk).not.toHaveBeenCalled();
+    await click('Retry');
+    await waitFor(() => expect(getDesk).toHaveBeenCalledWith('org'));
+  });
+
   it('locks recorded charges while allowing a rejected invoice payer to be reconfirmed', async () => {
     const slip = fixture();
     slip.state = 'ready';

@@ -82,8 +82,6 @@ const EquipmentDetails = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
-  const { data: serviceTag } = useServiceTag(currentOrganization?.id, equipmentId);
-  const archived = serviceTag?.state === 'archived';
   const { getUserTeamIds, isLoading: teamsLoading } = useTeamMembership();
   const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
   const teamsReady = isOrgAdmin || !teamsLoading;
@@ -96,6 +94,13 @@ const EquipmentDetails = () => {
       enabled: teamsReady,
     },
   );
+  // Admins can read released equipment. Other members need the tag lookup
+  // even when the equipment row is hidden to reach its released history.
+  const { data: serviceTag, isLoading: tagLoading } = useServiceTag(
+    currentOrganization?.id,
+    isOrgAdmin ? equipment?.id : equipmentId,
+  );
+  const archived = serviceTag?.state === 'archived';
   // Equipment created offline is shown under a placeholder id. Once it syncs
   // that id is gone, so return to the list, where it now appears for real.
   const placeholderGone =
@@ -158,7 +163,7 @@ const EquipmentDetails = () => {
   ]);
 
   useEffect(() => {
-    if (!equipment || archived) return;
+    if (!equipment || tagLoading || archived) return;
 
     if (searchParams.get('showQR') === 'true') {
       setIsQRCodeOpen(!isOfflineEquipmentId(equipment.id));
@@ -175,7 +180,7 @@ const EquipmentDetails = () => {
     const nextSearchParams = new URLSearchParams(searchParams);
     nextSearchParams.delete('createWorkOrder');
     setSearchParams(nextSearchParams, { replace: true });
-  }, [equipment, searchParams, setSearchParams, archived]);
+  }, [equipment, searchParams, setSearchParams, tagLoading, archived]);
 
   useEquipmentScanLogger({
     equipmentId,
@@ -200,7 +205,7 @@ const EquipmentDetails = () => {
     ? canCreateEquipmentForTeam(equipment.team_id)
     : canCreateEquipment();
   const handleOpenCloneForm = canCreateEquipmentHere ? () => setIsCloneFormOpen(true) : undefined;
-  const isLoading = orgLoading || equipmentLoading || (!isOrgAdmin && teamsLoading);
+  const isLoading = orgLoading || equipmentLoading || tagLoading || (!isOrgAdmin && teamsLoading);
   const isAdmin =
     currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin';
 

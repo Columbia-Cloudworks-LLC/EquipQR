@@ -37,8 +37,20 @@ describe('dsr cockpit api flow', () => {
     });
 
     const result = await fetchDsrCase('org-1', 'r1');
-    expect(result.request.id).toBe('r1');
+    expect(result.request?.id).toBe('r1');
     expect(result.events).toHaveLength(1);
+  });
+
+  it('distinguishes a missing case from an unavailable function', async () => {
+    const missing = (body: object) => ({
+      error: { context: new Response(JSON.stringify(body), { status: 404 }), message: 'Unavailable' },
+    });
+    invokeMock.mockResolvedValueOnce(missing({ error: 'Not found' }));
+    await expect(fetchDsrCase('org-1', 'r1')).resolves.toEqual({ request: null, events: [] });
+    invokeMock.mockResolvedValueOnce(missing({ code: 'NOT_FOUND' }));
+    await expect(fetchDsrCase('org-1', 'r1')).rejects.toThrow('Unavailable');
+    invokeMock.mockResolvedValueOnce(missing({ error: 'Not found' }));
+    await expect(mutateDsrRequest('org-1', 'r1', 'verify', 'previous')).rejects.toThrow('Unavailable');
   });
 
   it('submits mutation with optimistic concurrency', async () => {

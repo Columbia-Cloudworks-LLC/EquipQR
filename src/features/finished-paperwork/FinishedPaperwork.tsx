@@ -10,6 +10,7 @@ import Page from '@/components/layout/Page';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useUser } from '@/contexts/useUser';
 import { getDesk } from './api';
+import { usePaperworkAccess } from './usePaperworkAccess';
 import type { Desk, Slip } from './contract';
 import { Editor } from './Editor';
 import { Setup } from './Setup';
@@ -480,7 +481,25 @@ function Workspace({ org, user }: { org: string; user: string }) {
 export default function FinishedPaperwork() {
   const { currentOrganization } = useOrganization();
   const { currentUser } = useUser();
-  return currentOrganization && currentUser ? (
+  const access = usePaperworkAccess(currentOrganization?.id, currentUser?.id);
+  if (access.data === false || (access.isError && access.data === undefined)) {
+    return (
+      <Page>
+        <PageHeader title="Finished paperwork" />
+        {access.data === false ? (
+          <p className="mt-4">Ask your shop owner to give you access to finished paperwork.</p>
+        ) : (
+          <div role="alert" className="mt-4 space-y-3">
+            <p>Could not check your paperwork access.</p>
+            <Button variant="outline" onClick={() => void access.refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+      </Page>
+    );
+  }
+  return currentOrganization && currentUser && access.data ? (
     <Workspace key={currentOrganization.id + currentUser.id} org={currentOrganization.id} user={currentUser.id} />
   ) : (
     <Page>
