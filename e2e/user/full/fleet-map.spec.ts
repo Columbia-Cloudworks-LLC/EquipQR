@@ -8,6 +8,10 @@ import {
 const INTERACTIVE_EQUIPMENT_MARKER_TITLE = 'Portable Generator';
 
 test.describe('fleet map @full', () => {
+  // The shared map helper signs in explicitly. A stored owner session would
+  // redirect /auth to the dashboard before the persona picker appears.
+  test.use({ storageState: { cookies: [], origins: [] } });
+
   test('fleet map page loads map shell', async ({ page, assertHealthyShell }) => {
     await openFleetMapWithInterceptedMapsKey(page);
     await assertHealthyShell();
