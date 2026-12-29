@@ -1,3 +1,4 @@
+import { RentalLink } from '@/features/rentals/RentalLink';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -672,6 +673,7 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
               </Alert>
             ) : null}
             <QrPendingSyncNotice />
+            {!isOfflineView && user && <RentalLink org={organization.id} equipment={equipment.id} />}
             <dl className="flex flex-wrap gap-x-5 gap-y-2 border-y py-3 text-sm">
               <div>
                 <dt className="flex items-center gap-2 text-muted-foreground">

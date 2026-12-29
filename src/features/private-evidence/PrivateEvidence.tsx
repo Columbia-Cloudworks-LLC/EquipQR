@@ -56,7 +56,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   const [creating, setCreating] = useState(false);
   const [params, setParams] = useSearchParams();
   const [opened, setId] = useState('');
-  const linkedDocument = context?.subject === 'acquisition' ? params.get('document') : null;
+  const linkedDocument = context && ['acquisition', 'rental'].includes(context.subject) ? params.get('document') : null;
   const id = linkedDocument || opened;
   const back = () => {
     if (linkedDocument && context) setParams(new URLSearchParams(context), { replace: true });
@@ -112,6 +112,9 @@ function Register({ org, context, user }: { org: string; context?: Context; user
           {context ? (
             <>
               <p className="break-words font-medium">{subjects[context.subject]} · {data.context}</p>
+              {context.subject === 'rental' &&
+                <Link className="mr-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                  to={'/dashboard/rentals?id=' + encodeURIComponent(context.subjectId)}>Back to rental <ArrowRight className="size-4" /></Link>}
               {context.subject === 'acquisition' &&
                 <Link className="mr-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"
                   to={'/dashboard/acquisitions?id=' + encodeURIComponent(context.subjectId)}>Back to acquisition &amp; sale <ArrowRight className="size-4" /></Link>}
@@ -163,7 +166,8 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              {context?.subject === 'acquisition' ? 'Verify a version here, then select it in the purchase or sale checklist. ' :
+              {context?.subject === 'rental' ? 'Verify a version here, then select it on the rental. Check the document history for return links. ' :
+                context?.subject === 'acquisition' ? 'Verify a version here, then select it in the purchase or sale checklist. ' :
                 context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}
               Upcoming includes dates within 30 days and coverage that starts later.
             </p>

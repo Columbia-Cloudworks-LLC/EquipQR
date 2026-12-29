@@ -9,6 +9,7 @@ const store = vi.hoisted(() => ({
   org: { id: 'org', userRole: 'owner', userStatus: 'active', isSupportAccess: false },
   rpc: vi.fn(),
 }));
+vi.mock('@/features/rentals/RentalLink', () => ({ RentalLink: () => null }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrganization: store.org }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }));
 vi.mock('@/hooks/useFormatTimestamp', () => ({ useFormatTimestamp: () => ({ formatDateTime: (at: string) => at }) }));

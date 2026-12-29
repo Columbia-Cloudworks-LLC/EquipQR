@@ -44,7 +44,7 @@ export function RecordPicker({ org, owner, usage = false, onSubject }: {
           const value = subjectSchema.parse(e.target.value);
           setSubject(value); onSubject?.(value); setSearch(''); setTerm('');
         }}>
-          {subjectSchema.options.filter(t => t !== 'acquisition' && (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
+          {subjectSchema.options.filter(t => t !== 'acquisition' && t !== 'rental' && (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
             .map(t => <option key={t} value={t}>{subjects[t]}</option>)}
         </select>
       </label>
@@ -92,7 +92,7 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
           <label className={label}><span>Document type</span>
             <select name="kind" className={control} required defaultValue="">
               <option value="" disabled>Choose a type</option>
-              {Object.entries(documentKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              {Object.entries(documentKinds).filter(([key]) => key !== 'rental_photo').map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </label>
           <label htmlFor="private-title" className={label}><span>Title</span>

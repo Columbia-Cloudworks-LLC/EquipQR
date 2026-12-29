@@ -33,6 +33,8 @@ Select **Add cost** for each parts, labor, or outside charge. Enter your actual 
 
 The cost sheet adds purchase price, premium, fees, freight, and purchase tax to get landed cost. Total investment includes reconditioning. Financing stays separate.
 
+Check the [rental history](./rent-and-return-equipment) before selling. Cancel any unused reservation or finish the return and inspection first. Rental receipts stay separate from the sale margin.
+
 Choose **Start sale** for resale inventory or equipment for both rental and resale. For other uses, review the classification on the equipment page first.
 
 Enter the agreement, buyer, payment, meter, and handoff details. Use the tax treatment and amounts your shop reviewed. A trade credit reduces cash due. Gross margin equals selling price less total investment.

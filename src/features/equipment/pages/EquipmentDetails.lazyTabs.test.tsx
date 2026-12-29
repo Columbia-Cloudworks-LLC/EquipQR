@@ -23,6 +23,8 @@ const LAZY_TAB_TEST_IDS = [
   'scan-history-tab',
 ] as const;
 
+vi.mock('@/features/rentals/RentalLink', () => ({ RentalNotice: () => null }));
+vi.mock('@/features/rentals/useRentalStatus', () => ({ useRentalStatus: () => undefined }));
 vi.mock('@/features/private-evidence/EvidenceLink', () => ({ EvidenceLink: () => null }));
 vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));
 vi.mock('@/features/equipment/components/EquipmentNotesTab', () => ({

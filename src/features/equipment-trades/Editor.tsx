@@ -1,3 +1,4 @@
+import { RentalLink } from '@/features/rentals/RentalLink';
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, CircleAlert, LockKeyhole } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -86,6 +87,7 @@ export function Editor({ org, file, unit, start, saved }: Props) {
       void cache.invalidateQueries({ queryKey: ['equipment-trade', org], refetchType: 'none' });
       void cache.invalidateQueries({ queryKey: ['private-evidence', org] });
       void cache.invalidateQueries({ queryKey: ['service-tag'] });
+      void cache.invalidateQueries({ queryKey: ['rental-status', org] });
       if (op === 'receive' || op === 'close') {
         void cache.invalidateQueries({ queryKey: equipment.list(org) });
         for (const key of ['equipment-classification', 'equipment-status-counts', 'team-based-equipment',
@@ -124,6 +126,8 @@ export function Editor({ org, file, unit, start, saved }: Props) {
       {(file?.equipment || unit) && <Link className="text-sm font-medium text-primary hover:underline" onClick={guarded}
         to={machineUrl}>{sold ? 'View equipment and Service Passport' : 'Open equipment'} →</Link>}
     </header>
+
+    {file?.equipment && <RentalLink org={org} equipment={file.equipment} onClick={guarded} />}
 
     {start && (start.owner !== 'shop' || !start.kind || !start.use) ?
       <p className="rounded-xl border bg-card p-5">Start from shop-owned equipment with a confirmed class and intended use. Check ownership on the equipment page first.</p> :

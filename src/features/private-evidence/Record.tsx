@@ -211,7 +211,8 @@ export function RecordView(props: Props) {
               )}
               {v.decision === 'verify' && (
                 <div className="flex flex-wrap gap-2">
-                  {!doc.archived && doc.subject !== 'acquisition' && props.context?.subject !== 'acquisition' &&
+                  {!doc.archived && !['acquisition', 'rental'].includes(doc.subject) &&
+                  !['acquisition', 'rental'].includes(props.context?.subject ?? '') &&
                     <Button size="sm" variant="outline"
                     disabled={doc.uses.some(use => !use.withdrawnAt && use.version === v.version && use.target === props.context?.subject &&
                       use.id === props.context.subjectId)} onClick={() => open('link', v)}><Link2 />Link v{v.version}</Button>}
@@ -224,7 +225,9 @@ export function RecordView(props: Props) {
         <div className="min-w-0 space-y-4">
           <section className={panel}>
             <h3 className="text-base font-semibold">Where this was used</h3>
-            {!doc.uses.length && <p className="text-muted-foreground">{doc.subject === 'acquisition'
+            {!doc.uses.length && <p className="text-muted-foreground">{doc.subject === 'rental'
+              ? 'Choose the verified version on the rental. Dispatch and return closeout record the evidence links here.'
+              : doc.subject === 'acquisition'
               ? 'Select a verified version on the acquisition or sale checklist. Confirmation records the link here.'
               : 'Link a verified version to a specific use. Renewals keep earlier links intact.'}</p>}
             {doc.uses.map(use => (

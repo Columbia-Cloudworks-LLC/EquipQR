@@ -1,3 +1,5 @@
+import { useRentalStatus } from '@/features/rentals/useRentalStatus';
+import { RentalNotice } from '@/features/rentals/RentalLink';
 import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { LoadError } from '@/components/common/LoadError';
@@ -102,6 +104,8 @@ const EquipmentDetails = () => {
     currentOrganization?.id,
     isOrgAdmin ? equipment?.id : equipmentId,
   );
+  const rental = useRentalStatus(currentOrganization?.id,
+    equipment && !isOfflineEquipmentId(equipment.id) && !currentOrganization?.isSupportAccess ? equipment.id : undefined);
   const archived = serviceTag?.state === 'archived';
   // Equipment created offline is shown under a placeholder id. Once it syncs
   // that id is gone, so return to the list, where it now appears for real.
@@ -453,6 +457,7 @@ const EquipmentDetails = () => {
           </>
         )}
 
+        <RentalNotice data={rental} equipment={equipment.id} />
         <ResponsiveEquipmentTabs
           activeTab={activeTab}
           onTabChange={tab => {
@@ -464,6 +469,7 @@ const EquipmentDetails = () => {
           <TabsContent value="details">
             <EquipmentDetailsTab
               trade={serviceTag?.trade}
+              rentalActive={!!rental?.stage}
               equipment={equipment}
               assignedTeam={assignedTeam}
             />

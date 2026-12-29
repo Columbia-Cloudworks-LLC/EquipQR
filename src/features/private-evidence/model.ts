@@ -17,14 +17,18 @@ export const documentKinds = {
   repair_approval: 'Repair authorization',
   purchase_order: 'Purchase order',
   rental: 'Rental agreement',
+  waiver: 'Signed damage waiver',
+  rental_consent: 'Lender rental permission',
+  rental_photo: 'Rental inspection photo',
+  return_receipt: 'Signed return inspection',
   inspection: 'Inspection or safety record',
   training: 'Training record',
   other: 'Other document',
 };
 export const subjects = {
-  acquisition: 'Acquisition', sale: 'Sale', shop: 'Shop', customer: 'Customer', equipment: 'Equipment', ticket: 'Work order', paper: 'Finished paperwork',
+  rental: 'Rental', rental_return: 'Rental return', acquisition: 'Acquisition', sale: 'Sale', shop: 'Shop', customer: 'Customer', equipment: 'Equipment', ticket: 'Work order', paper: 'Finished paperwork',
 };
-export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition']);
+export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition', 'rental']);
 export type Subject = z.infer<typeof subjectSchema>;
 export type Context = { subject: Subject; subjectId: string };
 export type Choice = { id: string; name: string; owner?: boolean };
@@ -64,7 +68,7 @@ export const detailSchema = summary.extend({
     action: z.string(), actor: z.string(), version: z.number().nullable(), note: z.string().nullable(), at: z.string(),
   })),
   uses: z.array(pin.extend({
-    target: z.union([subjectSchema, z.literal('sale')]), id: z.string(), name: z.string(), actor: z.string(), at: z.string(), reason: z.string(),
+    target: z.union([subjectSchema, z.literal('sale'), z.literal('rental_return')]), id: z.string(), name: z.string(), actor: z.string(), at: z.string(), reason: z.string(),
     useId: z.string(), withdrawnAt: z.string().nullable(), withdrawnBy: z.string().nullable(), withdrawalReason: z.string().nullable(),
   })),
 });

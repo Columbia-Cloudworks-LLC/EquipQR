@@ -39,6 +39,7 @@ const WorkingHoursTimelineModal = lazy(() =>
 
 interface EquipmentDetailsTabProps {
   trade?: TagStatus['trade'];
+  rentalActive?: boolean;
   equipment: Equipment;
   assignedTeam?: EquipmentTeamSummary | null;
 }
@@ -47,6 +48,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
   equipment,
   assignedTeam,
   trade,
+  rentalActive = false,
 }) => {
   const purchased = trade === 'stock' || trade === 'selling' || trade === 'sold' || trade === 'released';
   const [showWorkingHoursModal, setShowWorkingHoursModal] = useState(false);
@@ -172,7 +174,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
 
       <div className={isMobile ? 'space-y-6' : 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'}>
         <EquipmentBasicInfoCard
-          identityLocked={purchased}
+          identityLocked={purchased || rentalActive}
           equipment={equipment}
           canEdit={canEdit}
           canAssignTeams={canAssignTeams}
@@ -212,7 +214,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
         machine={equipment}
         org={organizationId}
         purchased={purchased}
-        save={canEdit && organizationId === equipment.organization_id && !equipment.service_released_at && trade !== 'sold'
+        save={canEdit && !rentalActive && organizationId === equipment.organization_id && !equipment.service_released_at && trade !== 'sold'
           ? data => updateEquipmentMutation.mutateAsync({ id: equipment.id, data })
           : undefined}
       />

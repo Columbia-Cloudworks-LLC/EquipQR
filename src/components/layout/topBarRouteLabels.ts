@@ -9,6 +9,7 @@
 export const ROUTE_LABELS: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/dashboard/acquisitions': 'Acquisitions & sales',
+  '/dashboard/rentals': 'Rentals & returns',
   '/dashboard/private-evidence': 'Private documents',
   '/dashboard/finished-paperwork': 'Finished paperwork',
   '/dashboard/quick-forms': 'Quick Forms',

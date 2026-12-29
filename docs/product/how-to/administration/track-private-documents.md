@@ -33,6 +33,8 @@ For a renewal, correction, or scheduled review, select **Add new version** and r
 
 ## Link a version to the work
 
+For [rentals and returns](../equipment/rent-and-return-equipment), start from the rental. Verify the agreement, coverage, and signed inspections here. Choose those versions and add inspection photos on the rental. Dispatch and return each keep their own links in the document history.
+
 For [purchases and sales](../equipment/acquire-and-sell-equipment), open **Private documents** from the purchase. Verify the files here, then choose the versions on the purchase or sale checklist.
 
 Open the work order, machine, or saved visit and select **View private documents**. Open the related document. For a shop policy, open the policy from **All documents**.

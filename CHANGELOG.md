@@ -17,6 +17,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Equipment rentals and returns** — Reserve shop equipment, check coverage, record call-off and pickup, and compare photos, hours, fuel, and attachments before the next rental or sale.
 - **Equipment purchases and sales** — Track costs from purchase through resale, check the documents behind each transfer, and preview the service history a buyer can see.
 - **Private documents** — Track missing files and review dates, keep originals through renewals, and see which version supported each job. Ask the crew to check with the office without sharing the file.
 - **Repair approvals** — Compare charges with the signed estimate on work orders and finished paperwork. Review differences before invoicing and keep a record of separate customer approval.

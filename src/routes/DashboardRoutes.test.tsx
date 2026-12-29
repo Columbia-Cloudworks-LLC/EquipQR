@@ -8,6 +8,7 @@ vi.mock('@/routes/lazyDashboardPages', () => {
 
   return {
     Acquisitions: stub('Acquisitions and sales'),
+    Rentals: stub('Rentals and returns'),
     PrivateEvidence: stub('Private documents'),
     FinishedPaperwork: stub('Finished Paperwork Route'),
     Dashboard: stub('Dashboard Route'),
@@ -74,6 +75,15 @@ describe('dashboardRouteElements', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Acquisitions and sales')).toBeInTheDocument();
+  });
+
+  it('opens rentals and returns inside the dashboard', () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard/rentals']}>
+        <Routes><Route path="/dashboard/*" element={<DashboardRoutesHarness />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Rentals and returns')).toBeInTheDocument();
   });
 
   it('opens the private document register', () => {

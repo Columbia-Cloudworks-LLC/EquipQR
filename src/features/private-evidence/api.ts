@@ -45,13 +45,19 @@ export async function upload(org: string, id: string, revision: number, file: Fi
   body.set('file', file, 'document');
   const { data, error } = await supabase.functions.invoke<{ versionId: string }>('private-evidence-file', { body });
   if (error || !data?.versionId) throw new Error('Upload unconfirmed. Check the file and dates, then refresh the versions before retrying.');
+  return data.versionId;
 }
 
-export async function download(org: string, id: string, version: Version) {
+export async function originalBlob(org: string, id: string, version: Pick<Version, 'id' | 'contentType' | 'bytes'>) {
   const body = new FormData();
   for (const [key, value] of Object.entries({ org, id, action: 'download', versionId: version.id })) body.set(key, value);
   const { data, error } = await supabase.functions.invoke<Blob>('private-evidence-file', { body });
   if (error || !(data instanceof Blob) || data.size !== version.bytes) throw new Error('Could not retrieve this private file.');
+  return new Blob([data], { type: version.contentType });
+}
+
+export async function download(org: string, id: string, version: Version) {
+  const blob = await originalBlob(org, id, version);
   const extension = version.contentType === 'application/pdf' ? 'pdf' : version.contentType === 'image/png' ? 'png' : 'jpg';
-  downloadBlob(new Blob([data], { type: version.contentType }), 'document-' + id.slice(-8) + '-v' + version.version + '.' + extension);
+  downloadBlob(blob, 'document-' + id.slice(-8) + '-v' + version.version + '.' + extension);
 }
