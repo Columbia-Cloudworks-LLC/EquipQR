@@ -23,6 +23,7 @@ import {
 import { formatStatusLabel } from '@/features/work-orders/utils/workOrderTimelineLabels';
 import { reviewableStatus } from '@/services/offlineQueueService';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { WifiOff, Wifi, RefreshCw, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
 import { useOfflineQueue } from '@/contexts/OfflineQueueContext';
 import { OfflineCopyStatus } from '@/features/offline-queue/components/OfflineCopyStatus';
@@ -108,7 +109,7 @@ export const PendingSyncBanner: React.FC = () => {
           {change && queueServiceInstance && (
             <AlertDialog key={change.id}>
               <AlertDialogTrigger className="py-1 text-xs font-medium underline">Review change</AlertDialogTrigger>
-              <AlertDialogContent>
+              <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
                 <AlertDialogHeader>
                   <AlertDialogTitle>Review WO-{change.payload.workOrderId.slice(0, 8).toUpperCase()}</AlertDialogTitle>
                   <AlertDialogDescription>
@@ -119,7 +120,8 @@ export const PendingSyncBanner: React.FC = () => {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Keep change</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => queueServiceInstance.discardFailedStatus(change.id)}>
+                  <AlertDialogAction className={buttonVariants({ variant: 'destructive' })}
+                    onClick={() => queueServiceInstance.discardFailedStatus(change.id)}>
                     Discard status change
                   </AlertDialogAction>
                 </AlertDialogFooter>
