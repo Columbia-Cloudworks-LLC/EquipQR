@@ -1,4 +1,5 @@
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   apexOrgId,
@@ -31,7 +32,11 @@ function resolveLocalServiceRoleKey(): string {
 
   if (isLocalSupabaseUrl(LOCAL_SUPABASE_URL)) {
     try {
-      const statusJson = execSync('npx supabase status -o json', {
+      // The Linux launcher uses its own local project, distinct from the
+      // repository config. Standalone Supabase starts still use the root.
+      const runtime = 'tmp/linux-stack/runtime';
+      const workdir = existsSync(`${runtime}/supabase/config.toml`) ? ['--workdir', runtime] : [];
+      const statusJson = execFileSync('npx', ['supabase', 'status', '-o', 'json', ...workdir], {
         cwd: process.cwd(),
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -46,7 +51,7 @@ function resolveLocalServiceRoleKey(): string {
         return key;
       }
     } catch {
-      // Fall through to explicit env when local stack status is unavailable.
+      // Fail closed when the local test stack is unavailable.
     }
   }
 

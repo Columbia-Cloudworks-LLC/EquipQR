@@ -68,6 +68,19 @@ describe('EquipmentCard', () => {
       expect(screen.getAllByText('Forklift A1')[0]).toBeInTheDocument();
     });
 
+    it('announces pending sync on the equipment button until the record syncs', () => {
+      const { rerender } = render(
+        <EquipmentCard equipment={{ ...mockEquipment, _isPendingSync: true }} onShowQRCode={mockOnShowQRCode} />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Open equipment Forklift A1, Pending sync' })).toBeVisible();
+      expect(screen.getAllByText('Pending sync')).toHaveLength(2);
+
+      rerender(<EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} />);
+      expect(screen.getByRole('button', { name: 'Open equipment Forklift A1' })).toBeVisible();
+      expect(screen.queryByText('Pending sync')).not.toBeInTheDocument();
+    });
+
     it('renders the unit number in both the mobile row and the desktop card', () => {
       render(
         <EquipmentCard

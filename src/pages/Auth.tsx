@@ -310,7 +310,7 @@ const Auth = () => {
           </CardHeader>
           <CardContent className="px-6 pb-8 sm:px-7 sm:pb-8">
             {success ? (
-              <div className="space-y-5 text-center">
+              <div data-testid="signup-success-page" className="space-y-5 text-center">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-success/15">
                   <CheckCircle className="h-7 w-7 text-success" aria-hidden />
                 </div>

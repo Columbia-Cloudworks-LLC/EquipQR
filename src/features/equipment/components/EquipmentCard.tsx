@@ -16,7 +16,6 @@ import PMStatusIndicator from './PMStatusIndicator';
 import { EquipmentCardGridView } from './EquipmentCardGridView';
 import { EquipmentCardWorkOrderMenu } from './EquipmentCardWorkOrderMenu';
 import type { EquipmentPMStatus } from '@/features/equipment/hooks/useEquipmentPMStatus';
-import type { MergedEquipment } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import { isOfflineEquipmentId } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import { toast } from 'sonner';
 import { displayableImageSrc } from '@/services/imageUploadService';
@@ -24,6 +23,7 @@ import { getEquipmentViewTransitionStyle } from '@/features/equipment/transition
 import { useEquipmentCardTransition } from '@/features/equipment/transitions/useEquipmentCardTransition';
 
 interface Equipment extends EquipmentClassification {
+  _isPendingSync?: boolean;
   id: string;
   name: string;
   manufacturer: string;
@@ -67,6 +67,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
   const { beginTransition, activeEquipmentId } = useEquipmentCardTransition();
   const { settings } = useUserSettings();
   const display = getEquipmentCardDisplayModel(equipment, settings);
+  const isPendingSync = equipment._isPendingSync;
   const pmReadout = getEquipmentCardPmReadout(pmStatus);
   const statusRailClass = getEquipmentStatusRailClass(equipment.status);
   const statusTintClass = viewMode === 'grid' ? getEquipmentStatusBackgroundTint(equipment.status) : '';
@@ -125,7 +126,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
       <button
         type="button"
         className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-label={`Open equipment ${equipment.name}`}
+        aria-label={`Open equipment ${equipment.name}${isPendingSync ? ', Pending sync' : ''}`}
       />
       {statusRailClass ? (
         <div
@@ -172,7 +173,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
                 Unit #{display.unitNumber}
               </Badge>
             ) : null}
-            {(equipment as MergedEquipment)._isPendingSync && (
+            {isPendingSync && (
               <PendingSyncBadge className="flex-shrink-0" />
             )}
           </div>
@@ -236,7 +237,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
           display={display}
           pmReadout={pmReadout}
           pmStatus={pmStatus}
-          isPendingSync={(equipment as MergedEquipment)._isPendingSync}
+          isPendingSync={isPendingSync}
           onQRClick={handleQRClick}
           onQuickAction={handleQuickAction}
           imageLoading={imageLoading}

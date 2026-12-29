@@ -90,6 +90,10 @@ function prepare() {
     config = config.replace(/(\[auth\.external\.google\][\s\S]*?)(?=\n\[|$)/, section => section.replace('enabled = true', 'enabled = false'));
     console.log('Google sign-in is disabled until development OAuth credentials are provided.');
   }
+  // Match the verification step in signup. Only the local inbox receives mail.
+  if (!/^\[auth\.email\]/m.test(config)) {
+    config += '\n[auth.email]\nenable_confirmations = true\n';
+  }
   fs.writeFileSync(path.join(dir, 'config.toml'), config);
   const edgeEnv = readEnv(path.join(root, 'supabase/functions/.env'));
   // Supabase injects its local URL and keys; never copy hosted credentials into the runtime.

@@ -32,7 +32,13 @@ test.describe('signup success UX @full', () => {
       .click();
 
     await expect(page.getByTestId('signup-success-page')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText(/check your email/i).first()).toBeVisible({ timeout: 30_000 });
+    const success = page.getByTestId('signup-success-page');
+    await expect(success.getByRole('heading', { name: 'Check your email', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(success.getByText(uniqueEmail, { exact: true })).toBeVisible();
+    await expect(success.getByRole('alert')).toContainText('Signup was accepted');
+    await expect(success.getByRole('button', { name: 'I verified my email - sign in', exact: true })).toBeVisible();
     await expect(page.getByLabel(/^email/i)).toHaveCount(0);
   });
 });
