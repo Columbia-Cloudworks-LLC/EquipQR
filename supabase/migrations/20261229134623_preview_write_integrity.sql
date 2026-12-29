@@ -117,6 +117,9 @@ begin
   return prior.result;
 end $$;
 revoke all on function maintenance.previous(uuid,text,uuid,jsonb) from public,anon;
+-- The client RPCs call this invoker as the authenticated user under receipt RLS.
+-- rpc-authenticated-grant-allowed: previous
+-- rpc-allowlist: invokerClientRpc
 grant execute on function maintenance.previous(uuid,text,uuid,jsonb) to authenticated;
 
 create function public.record_meter_once(p_org uuid,p_key uuid,p_body jsonb)

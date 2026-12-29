@@ -27,8 +27,8 @@ The following functions export work order and report data:
 | `export-work-orders-excel` | Off | Generates an Excel workbook with several worksheets for work orders and their related data. |
 | `export-work-orders-docx-download` | Off | Builds the internal packet in a temporary Google Doc, exports the packet as DOCX, deletes the temporary file, and returns the download. |
 | `export-work-orders-to-google-docs` | Off | Creates an editable Google Doc for one work order packet. |
-| `export-work-orders-to-google-sheets` | Default | Creates a Google Sheets spreadsheet with work order data for an organization with a connected Google Workspace. |
-| `upload-to-google-drive` | Default | Uploads a file, typically a work order PDF, to Google Drive. |
+| `export-work-orders-to-google-sheets` | Required | Creates a Google Sheets spreadsheet with work order data for an organization with a connected Google Workspace. |
+| `upload-to-google-drive` | Required | Uploads a file, typically a work order PDF, to Google Drive. |
 | `process-export-job` | Required | Processes one message from the `exports` queue. The `queue-worker` function invokes this function. |
 
 ## Google Workspace and Google Maps

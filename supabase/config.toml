@@ -196,6 +196,13 @@ verify_jwt = false
 verify_jwt = false
 # JWT verification disabled at runtime level - function performs its own auth via supabase.auth.getUser()
 
+# List both handlers explicitly so Supabase branch deployments update their shared Google code.
+[functions.export-work-orders-to-google-sheets]
+verify_jwt = true
+
+[functions.upload-to-google-drive]
+verify_jwt = true
+
 [functions.export-work-orders-to-google-docs]
 verify_jwt = false
 # JWT verification disabled at runtime level - function performs its own auth via supabase.auth.getUser()

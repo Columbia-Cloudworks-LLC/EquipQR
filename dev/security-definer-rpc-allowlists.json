@@ -179,6 +179,7 @@
     "manage_service_tag",
     "monitoring_healthcheck",
     "part_activity",
+    "previous",
     "record_historical_once",
     "record_meter_once",
     "request_equipment_access",

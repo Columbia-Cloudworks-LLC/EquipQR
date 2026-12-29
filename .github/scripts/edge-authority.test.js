@@ -43,3 +43,13 @@ test('gateway JWT exceptions stay limited to reviewed endpoints', () => {
     'manage-dsr-request', 'delete-account',
   ].sort());
 });
+
+test('Google file creators are included in Supabase branch deployments', () => {
+  const config = readFileSync('supabase/config.toml', 'utf8').replace(/#.*$/gm, '');
+  const sections = new Map(Array.from(config.matchAll(/^\[functions\.([^\]]+)\]([^\[]*)/gm), m => [m[1], m[2]]));
+  for (const name of ['export-work-orders-to-google-sheets', 'upload-to-google-drive']) {
+    const settings = sections.get(name) ?? '';
+    assert.match(settings, /^verify_jwt\s*=\s*true\s*$/m, name);
+    assert.doesNotMatch(settings, /^enabled\s*=\s*false\s*$/m, name);
+  }
+});
