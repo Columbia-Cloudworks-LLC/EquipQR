@@ -1286,6 +1286,29 @@ describe('Sales tax evidence', () => {
     expect(screen.getByRole('button', { name: /WO-106/ })).toHaveTextContent('$102.00 last verified');
     expect(screen.getByText('$95.15')).toBeVisible();
   });
+  it.each([
+    ['partially_paid', 6400, 'Partially paid'],
+    ['overdue', 6400, 'Overdue'],
+    ['voided', 0, 'Voided'],
+    ['paid', 6400, 'Check in QuickBooks'],
+    [undefined, 6400, 'Check in QuickBooks'],
+  ] as const)('honors the current %s invoice over an earlier payment date', async (status, balanceCents, label) => {
+    const paidAt = '2026-12-20T10:00:00Z';
+    open(posted('REVISED-1', { ...verified, status, balanceCents, paidAt }));
+    const balance = balanceCents ? '$64.00' : '$0.00';
+    expect(await screen.findByText(label + ' · Balance ' + balance)).toBeVisible();
+    expect(screen.queryByText('Paid ' + paidAt)).toBeNull();
+    await click(/My stack/);
+    const card = screen.getByRole('button', { name: /REVISED-1/ });
+    expect(card).toHaveTextContent(label + ' · Balance ' + balance);
+  });
+
+  it('uses the current open status for pending amount verification after a historical payment', async () => {
+    open(posted('REOPENED', { status: 'partially_paid', balanceCents: 6400, paidAt: '2026-12-20T10:00:00Z' }));
+    expect(await screen.findByText('Partially paid · Balance $64.00')).toBeVisible();
+    expect(screen.getByText('Pending QuickBooks verification')).toBeVisible();
+  });
+
   function posted(reference: string, record: Partial<NonNullable<Slip['invoice']>>): Slip {
     const s = fixture();
     return {

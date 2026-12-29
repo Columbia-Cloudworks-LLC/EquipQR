@@ -16,20 +16,28 @@
 
 import React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { formatStatusLabel } from '@/features/work-orders/utils/workOrderTimelineLabels';
+import { reviewableStatus } from '@/services/offlineQueueService';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { WifiOff, Wifi, RefreshCw, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
 import { useOfflineQueue } from '@/contexts/OfflineQueueContext';
 import { OfflineCopyStatus } from '@/features/offline-queue/components/OfflineCopyStatus';
 
 export const PendingSyncBanner: React.FC = () => {
   const {
+    queuedItems,
+    queueServiceInstance,
     pendingCount,
     failedCount,
     isOnline,
     isSyncing,
     syncNow,
     retryFailed,
-    clearQueue,
   } = useOfflineQueue();
 
   const totalActionable = pendingCount + failedCount;
@@ -63,7 +71,7 @@ export const PendingSyncBanner: React.FC = () => {
           <AlertTitle className="text-sm font-medium">You are offline</AlertTitle>
           <AlertDescription className="text-xs">
             {totalActionable} item{totalActionable !== 1 ? 's' : ''} saved locally.
-            They will sync automatically when your connection returns.
+            {failedCount ? ' Check failed items when you reconnect.' : ' They will sync automatically when your connection returns.'}
             <OfflineCopyStatus />
           </AlertDescription>
         </div>
@@ -88,35 +96,43 @@ export const PendingSyncBanner: React.FC = () => {
 
   // ── Failed items ───────────────────────────────────────────────────────
   if (failedCount > 0) {
+    const change = reviewableStatus(queuedItems);
     return (
       <BannerWrapper variant="destructive">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <div className="flex-1 min-w-0">
           <AlertTitle className="text-sm font-medium">Sync issue</AlertTitle>
           <AlertDescription className="text-xs">
-            {failedCount} item{failedCount !== 1 ? 's' : ''} failed to sync after retries.
+            {failedCount} item{failedCount !== 1 ? 's' : ''} failed to sync. Your changes are still on this device.
             {pendingCount > 0 && ` ${pendingCount} more pending.`}
           </AlertDescription>
+          {change && queueServiceInstance && (
+            <AlertDialog key={change.id}>
+              <AlertDialogTrigger className="py-1 text-xs font-medium underline">Review change</AlertDialogTrigger>
+              <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Review WO-{change.payload.workOrderId.slice(0, 8).toUpperCase()}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This device could not sync the change to {formatStatusLabel(change.payload.newStatus)}.
+                    {change.payload.assigneeId !== undefined && ' This change includes the assignment.'}
+                    {' '}Discarding it keeps the server record and your other offline changes intact.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep change</AlertDialogCancel>
+                  <AlertDialogAction className={buttonVariants({ variant: 'destructive' })}
+                    onClick={() => queueServiceInstance.discardFailedStatus(change.id)}>
+                    Discard status change
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
-        <div className="flex gap-2 shrink-0">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => retryFailed()}
-          >
-            <RefreshCw className="h-3 w-3 mr-1" />
-            Retry
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={clearQueue}
-          >
-            Dismiss
-          </Button>
-        </div>
+        <Button variant="outline" size="sm" className="h-7 shrink-0 text-xs" onClick={() => retryFailed()}>
+          <RefreshCw className="h-3 w-3 mr-1" />
+          Retry
+        </Button>
       </BannerWrapper>
     );
   }

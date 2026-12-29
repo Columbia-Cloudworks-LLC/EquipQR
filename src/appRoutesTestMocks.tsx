@@ -140,7 +140,6 @@ vi.mock('@/contexts/OfflineQueueContext', () => ({
     enqueue: vi.fn(),
     syncNow: vi.fn(),
     removeItem: vi.fn(),
-    clearQueue: vi.fn(),
     retryFailed: vi.fn(),
   }),
 }));

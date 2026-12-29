@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { OfflineQueueService } from '@/services/offlineQueueService';
 import { PendingSyncBanner } from './PendingSyncBanner';
 
 // Mock the offline queue context
@@ -9,8 +10,10 @@ const mockSyncNow = vi.fn().mockResolvedValue({ succeeded: 1, failed: 0, remaini
 const mockRetryFailed = vi.fn().mockResolvedValue({ succeeded: 1, failed: 0, remaining: 0 });
 const mockClearQueue = vi.fn();
 
+const queue = new OfflineQueueService('user', 'shop');
 let mockContextValue = {
-  queuedItems: [],
+  queueServiceInstance: queue,
+  queuedItems: queue.getAll(),
   pendingCount: 0,
   failedCount: 0,
   isOnline: true,
@@ -34,8 +37,10 @@ vi.mock('@/contexts/OfflineQueueContext', () => ({
 describe('PendingSyncBanner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mockContextValue = {
-      queuedItems: [],
+      queueServiceInstance: queue,
+      queuedItems: queue.getAll(),
       pendingCount: 0,
       failedCount: 0,
       isOnline: true,
@@ -99,14 +104,14 @@ describe('PendingSyncBanner', () => {
     expect(screen.getByText(/3 offline item/i)).toBeInTheDocument();
   });
 
-  it('shows failed items with Retry and Dismiss buttons', () => {
+  it('offers a retry without a destructive dismissal', () => {
     mockContextValue.failedCount = 2;
     render(<PendingSyncBanner />);
 
     expect(screen.getByText(/sync issue/i)).toBeInTheDocument();
     expect(screen.getByText(/2 items failed to sync/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /dismiss/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /dismiss/i })).not.toBeInTheDocument();
   });
 
   it('calls retryFailed when Retry is clicked', async () => {
@@ -119,14 +124,41 @@ describe('PendingSyncBanner', () => {
     expect(mockRetryFailed).toHaveBeenCalledOnce();
   });
 
-  it('calls clearQueue when Dismiss is clicked', async () => {
+  it('preserves pending and failed work when the user handles a sync issue', async () => {
     mockContextValue.failedCount = 1;
+    mockContextValue.pendingCount = 1;
+    render(<PendingSyncBanner />);
+
+    expect(screen.getByText(/1 more pending/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    for (const action of screen.getAllByRole('button')) await user.click(action);
+    expect(mockRetryFailed).toHaveBeenCalledOnce();
+    expect(mockClearQueue).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('confirms only the named failed status and protects a concurrent retry (%s)', async retrying => {
+    const scope = { organizationId: 'shop', userId: 'user' };
+    const failed = queue.enqueue({ ...scope, type: 'work_order_status',
+      payload: { workOrderId: 'abcd1234-1234', newStatus: 'in_progress', serverUpdatedAt: 'v1' } });
+    queue.updateStatus(failed.id, 'failed', 'Conflict');
+    const pending = queue.enqueue({ ...scope, type: 'equipment_hours', payload: { equipmentId: 'lift', newHours: 2 } });
+    mockContextValue.queuedItems = queue.getAll();
+    mockContextValue.failedCount = 1;
+    mockContextValue.pendingCount = 1;
     render(<PendingSyncBanner />);
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /dismiss/i }));
+    await user.click(screen.getByRole('button', { name: /review change/i }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('WO-ABCD1234');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('In Progress');
+    await user.click(screen.getByRole('button', { name: /keep change/i }));
+    expect(queue.getCount()).toBe(2);
 
-    expect(mockClearQueue).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: /review change/i }));
+    if (retrying) queue.retryFailedItems();
+    await user.click(screen.getByRole('button', { name: /discard status change/i }));
+    expect(queue.getAll().map(item => item.id)).toEqual(retrying ? [failed.id, pending.id] : [pending.id]);
+    expect(mockClearQueue).not.toHaveBeenCalled();
   });
 
   it('shows singular text for 1 item', () => {

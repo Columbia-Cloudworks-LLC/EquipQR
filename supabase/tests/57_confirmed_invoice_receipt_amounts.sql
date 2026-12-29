@@ -116,5 +116,31 @@ reset role;
 select is((select count(*) from public.inventory_transactions where work_order_id=:'job'),0::bigint,'no stock writes');
 select is((select count(*) from public.quickbooks_export_logs where work_order_id=:'job'),0::bigint,'no second invoice');
 select is((select revision from repair_desk.slips where id=:'slip'),1,'no edit or claim revision');
+-- A later revision may reopen the balance without removing the original payment date.
+set local role service_role;
+select is(public.reflect_invoice(:'org','701','711',null,:'edited'::jsonb ||
+  jsonb_build_object('revision','3','modified',now()+interval '1 minute','status','paid','paid',now(),'balance',0)),
+  1,'record payment');
+select is(public.reflect_invoice(:'org','701','711',null,:'edited'::jsonb ||
+  jsonb_build_object('revision','4','modified',now()+interval '2 minutes')),
+  1,'reopen balance after payment');
+set local role authenticated;
+select public.finished_paperwork(:'org','desk')#>'{slips,0,invoice}' as reopened \gset
+select is(:'reopened'::jsonb->>'status','partially_paid','current payment status follows the new revision');
+select is(:'reopened'::jsonb->>'balanceCents','6400','current balance follows the new revision');
+select ok(:'reopened'::jsonb->>'paidAt' is not null,'first payment date remains historical');
+set local role service_role;
+select is(public.reflect_invoice(:'org','701','711',null,:'edited'::jsonb ||
+  jsonb_build_object('revision','5','modified',now()+interval '3 minutes','status','paid','balance',0)),
+  1,'record settlement of the reopened invoice');
+select is(public.reflect_invoice(:'org','701','711',null,:'edited'::jsonb ||
+  jsonb_build_object('revision','4','modified',now()+interval '2 minutes')),
+  0,'ignore a late partial payment update after settlement');
+set local role authenticated;
+select public.finished_paperwork(:'org','desk')#>'{slips,0,invoice}' as settled \gset
+select is(:'settled'::jsonb->>'id',:'reopened'::jsonb->>'id','settlement keeps the original invoice');
+select is(:'settled'::jsonb->>'status','paid','latest revision is paid again');
+select is(:'settled'::jsonb->>'balanceCents','0','latest revision has no remaining balance');
+reset role;
 select * from finish();
 rollback;

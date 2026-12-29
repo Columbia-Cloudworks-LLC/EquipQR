@@ -686,6 +686,17 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
 
 // ─── Service ─────────────────────────────────────────────────────────────────
 
+/** Only the last status for a job can be discarded. An earlier assignment may still have a dependent Start. */
+export function reviewableStatus(items: readonly OfflineQueueItem[]): OfflineQueueStatusItem | undefined {
+  const seen = new Set<string>();
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.type !== 'work_order_status' || seen.has(item.payload.workOrderId)) continue;
+    if (item.status === 'failed') return item;
+    seen.add(item.payload.workOrderId);
+  }
+}
+
 export class OfflineQueueService {
   private storageKey: string;
 
@@ -831,6 +842,14 @@ export class OfflineQueueService {
     return fullItem;
   }
 
+  /** Another tab may have retried the change while the confirmation was open. */
+  discardFailedStatus(id: string): void {
+    const queue = this.getAll();
+    const current = reviewableStatus(queue);
+    if (current?.id !== id) return;
+    this.persist(queue.filter(item => item !== current));
+  }
+
   /** Remove a single item by id. */
   remove(id: string): void {
     const queue = this.getAll().filter(i => i.id !== id);
@@ -838,15 +857,21 @@ export class OfflineQueueService {
   }
 
   /** Persist the acknowledgement and the new baseline together, even across a restart. */
-  acknowledgePM(item: OfflineQueuePMUpdateItem, revision: string): void {
+  acknowledgeRevision(item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem, revision: string): void {
     const queue = this.getAll();
     const index = queue.findIndex(entry => entry.id === item.id);
     if (index < 0) return;
     queue.splice(index, 1);
     for (const entry of queue.slice(index)) {
-      if (entry.type !== 'pm_update' || entry.status !== 'pending' ||
-          entry.payload.pmId !== item.payload.pmId ||
-          entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
+      if (entry.status !== 'pending') continue;
+      if (entry.type === 'pm_update') {
+        if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) continue;
+      } else if (entry.type === 'work_order_status') {
+        // A second explicit acceptance must still prove the originally reviewed state.
+        if (item.type !== 'work_order_status' || entry.payload.acceptance ||
+            entry.payload.workOrderId !== item.payload.workOrderId) continue;
+      } else continue;
+      if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
       entry.payload.serverUpdatedAt = revision;
       entry.payloadSizeBytes = payloadSizeBytes(entry);
     }

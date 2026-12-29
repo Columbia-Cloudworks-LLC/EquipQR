@@ -448,8 +448,9 @@ export function invoiceAmounts(inv: NonNullable<Slip['invoice']>) {
     inv.amountsCheckedAt == null &&
     inv.currentTotalCents == null &&
     inv.currentTaxCents == null &&
-    !inv.paidAt &&
-    (!inv.status || /^(draft|sent|viewed|partially_paid|overdue)$/i.test(inv.status.trim()));
+    (inv.status?.trim()
+      ? /^(draft|sent|viewed|partially_paid|overdue)$/i.test(inv.status.trim())
+      : !inv.paidAt);
   return { checked, changed, zeroTax, pending };
 }
 
@@ -469,7 +470,10 @@ export function awaitingVerification(s: Slip) {
 export function invoiceStatus(inv: NonNullable<Slip['invoice']>) {
   const state = inv.status?.replaceAll('_', ' ').trim();
   if (state?.toLowerCase() === 'voided') return 'Voided';
-  if (inv.paidAt || state?.toLowerCase() === 'paid') return 'Paid';
+  // QuickBooks preserves the first payment date even when a later revision reopens the invoice.
+  if (state?.toLowerCase() === 'paid' || (!state && inv.paidAt)) {
+    return (inv.balanceCents ?? 0) > 0 ? 'Check in QuickBooks' : 'Paid';
+  }
   if (inv.sentAt && (!state || /unsent|draft/i.test(state))) return 'Sent';
   if (state) return state.charAt(0).toUpperCase() + state.slice(1);
   const total = invoiceAmounts(inv).checked?.total ?? inv.totalCents;

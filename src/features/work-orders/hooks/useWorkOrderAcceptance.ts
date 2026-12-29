@@ -76,7 +76,7 @@ export const useWorkOrderAcceptance = () => {
     onSuccess: (data, { workOrderId, organizationId }) => {
       if (data === null) {
         toast.success('Saved offline', {
-          description: 'Acceptance is queued. Start the work separately after it syncs.',
+          description: 'Acceptance is queued. You can start the work offline.',
         });
         return;
       }

@@ -199,8 +199,8 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
               <AlertCircle className="h-4 w-4 text-accent-foreground" />
               <p className="text-sm">
                 {online
-                  ? 'Accept and start this order yourself. Queued changes require a separate start after sync.'
-                  : 'This assignment will sync when you reconnect. Start the order separately after sync.'}
+                  ? 'Accept and start this order yourself. If saved offline, choose Start Work separately.'
+                  : 'This assignment will sync when you reconnect. You can choose Start Work while offline.'}
               </p>
             </div>
           ) : (

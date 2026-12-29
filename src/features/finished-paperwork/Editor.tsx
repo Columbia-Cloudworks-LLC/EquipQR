@@ -176,9 +176,10 @@ function Receipt({
   const { formatDateTime } = useFormatTimestamp();
   const waiting = uncertain || slip.state === 'pending' || slip.state === 'check';
   const inv = slip.invoice;
+  const paymentStatus = inv && invoiceStatus(inv);
   const amounts = inv && invoiceAmounts(inv);
   const unverified = inv && !amounts?.checked && !amounts?.pending;
-  const attention = amounts?.zeroTax || amounts?.changed || unverified;
+  const attention = amounts?.zeroTax || amounts?.changed || unverified || paymentStatus === 'Check in QuickBooks';
   const Status = waiting ? Clock3 : attention ? AlertCircle : CheckCircle2;
   return (
     <article className="mx-auto max-w-2xl space-y-4 rounded-xl border bg-card p-4 sm:p-6">
@@ -236,12 +237,12 @@ function Receipt({
             </div>
           )}
           <p className="text-sm">
-            {invoiceStatus(inv)}
+            {paymentStatus}
             {inv.payer && ' · ' + inv.payer}
             {inv.balanceCents != null && ' · Balance ' + money(inv.balanceCents)}
           </p>
           {inv.sentAt && <p className="text-sm">Sent {formatDateTime(inv.sentAt)}</p>}
-          {inv.paidAt && <p className="text-sm">Paid {formatDateTime(inv.paidAt)}</p>}
+          {paymentStatus === 'Paid' && inv.paidAt && <p className="text-sm">Paid {formatDateTime(inv.paidAt)}</p>}
           {!amounts?.checked && !amounts?.pending && inv.lastCheck && (
             <p className="text-xs">QuickBooks checked status only · {formatDateTime(inv.lastCheck)}</p>
           )}
