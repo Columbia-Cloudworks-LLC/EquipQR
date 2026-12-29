@@ -25390,7 +25390,7 @@ begin
     delete from shop_floor.pm_settings where equipment_id=target and organization_id=org;
   elsif action='submit' then
     if info->>'draftId' is null or (params->>'draftId')::uuid is distinct from (info->>'draftId')::uuid
-       or nullif(btrim(params->>'title'),'') is null or length(params->>'title')>150
+       or nullif(btrim(params->>'title'),'') is null or length(params->>'title')>100
        or nullif(btrim(params->>'description'),'') is null or length(params->>'description')>2000 then
       raise exception 'This draft changed or is incomplete. Refresh the queue.';
     end if;
@@ -25519,7 +25519,7 @@ begin
       or d.cycle<>window_key or d.template_id is distinct from checklist.id or d.description<>reason);
   if cfg.equipment_id is not null and hold is null and existing is null and reason is not null then
     insert into shop_floor.pm_drafts (organization_id,equipment_id,template_id,cycle,title,description)
-      values(e.organization_id,target,checklist.id,window_key,left(checklist.name||' · '||e.name,150),reason)
+      values(e.organization_id,target,checklist.id,window_key,left(checklist.name||' · '||e.name,100),reason)
     on conflict do nothing;
     select * into pending from shop_floor.pm_drafts d where d.equipment_id=target and d.organization_id=e.organization_id
       and d.work_order_id is null;

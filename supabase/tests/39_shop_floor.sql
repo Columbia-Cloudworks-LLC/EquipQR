@@ -26,7 +26,7 @@ values (:'template',:'org','Engine service',:'owner',
   '[{"id":"filter","title":"Oil filter","section":"Engine","required":true,"condition":4,"notes":"SECRET","photos":["private"],"photo_url":"SECRET"}]',250,'hours');
 insert into public.equipment(id,organization_id,team_id,name,manufacturer,model,serial_number,location,installation_date,working_hours,default_pm_template_id)
 values (:'machine',:'org',:'team','Excavator','Test','ZX','TEST3901','Yard',current_date-500,249,:'template'),
-       (:'second',:'org',:'team','Backhoe','Test','ZY','TEST3902','Yard',current_date-500,120,:'template');
+       (:'second',:'org',:'team',repeat('B',94),'Test','ZY','TEST3902','Yard',current_date-500,120,:'template');
 select jsonb_build_object('baselineDate',(now() at time zone 'UTC')::date,'baselineHours',0,'templateId',:'template'::text,
   'intervalType','hours','intervalValue',250,'extraValue',90) as settings \gset
 select ok(not has_function_privilege('anon','public.machine_open_work(uuid,uuid,uuid)','execute'),'signed in users only');
@@ -56,6 +56,10 @@ set local role authenticated;
 select is(jsonb_array_length(public.manage_pm_drafts(:'org','inbox')),1,'queue has one item');
 select is(public.manage_pm_drafts(:'org','resume',:'second')->>'description','Calendar service due '||(now() at time zone 'UTC')::date,'resume rechecks calendar');
 select public.manage_pm_drafts(:'org','status',:'second') as calendar_draft \gset
+select is(length(:'calendar_draft'::jsonb->>'title'),100,'long equipment names produce a submittable title');
+select throws_ok(format('select public.manage_pm_drafts(%L,''submit'',%L,%L)',:'org',:'second',
+  (:'calendar_draft'::jsonb || jsonb_build_object('title',repeat('a',101)))::text),
+  'P0001','This draft changed or is incomplete. Refresh the queue.','reject 101 characters before inserting a work order');
 select public.manage_pm_drafts(:'org','submit',:'second',:'calendar_draft')->>'workOrderId' as cancelled \gset
 reset role;
 update public.work_orders set status='cancelled' where id=:'cancelled';
