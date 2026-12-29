@@ -113,8 +113,13 @@ jobs:
     - name: Verify AGENTS.md links and GitHub shortcut redirect
       run: npm run verify:docs-index
 
-    - name: Install ShellCheck
-      run: sudo apt-get update && sudo apt-get install -y shellcheck
+    - name: Ensure ShellCheck is available
+      run: |
+        if ! command -v shellcheck >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+        fi
+        shellcheck --version
 
     - name: Verify Linux workflow contracts
       run: npm run test:linux
@@ -176,17 +181,16 @@ jobs:
       run: npm run test:gh-scripts
 
   test:
-    # Four stable checks, each with two isolated file workers. All runners
+    # Eight balanced shards, each with two isolated file workers. All runners
     # partition the same Vitest discovery set using committed duration weights.
-    name: Test Suite (shard ${{ matrix.shard }}/${{ matrix.shard_total }})
+    name: Test Suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 10
 
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        shard_total: [4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
 
     steps:
     - name: Checkout code
@@ -232,8 +236,8 @@ jobs:
         retention-days: 1
         if-no-files-found: error
 
-    - name: Run shard ${{ matrix.shard }}/${{ matrix.shard_total }}
-      run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ matrix.shard_total }}
+    - name: Run shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       env:
         CI: 'true'
         NODE_OPTIONS: '--max-old-space-size=4096'
@@ -391,10 +395,12 @@ jobs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: node dev/vitest-perf/publish-duration-pr-comment.mjs
 
-  security:
-    name: Security Scan
+  dependency-audit:
+    name: Locked Dependency Audit
     runs-on: ubuntu-latest  # Keep security scans on GitHub-hosted for isolation
     timeout-minutes: 10
+    permissions:
+      contents: read
 
     steps:
     - name: Checkout code
@@ -418,6 +424,23 @@ jobs:
 
     - name: Audit the locked dependency graph
       run: npm audit --audit-level=moderate
+
+  # The JS/TS extractor needs Node, and analyzes the checked-out sources.
+  # Keep the locked install and audit independent and require both at the gate.
+  security:
+    name: Security Scan
+    runs-on: ubuntu-latest  # Keep security scans on GitHub-hosted for isolation
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+    - name: Setup Node.js
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        package-manager-cache: false
 
     - name: Initialize CodeQL
       uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
@@ -569,7 +592,7 @@ jobs:
   quality-gates:
     name: Quality Gates
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
-    needs: [lint-and-typecheck, edge-and-script-tests, coverage-merge, security, build]
+    needs: [lint-and-typecheck, edge-and-script-tests, coverage-merge, dependency-audit, security, build]
     if: ${{ !cancelled() }}
     timeout-minutes: 10
     permissions: {}
