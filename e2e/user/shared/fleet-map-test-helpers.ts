@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { parseEnv } from 'node:util';
 import { expect, type Page } from '@playwright/test';
 import {
   ensureCookieConsentAccepted,
@@ -14,16 +14,25 @@ const FLEET_MAP_ROOT_DATASET_KEY = 'e2eFleetMapRoot';
 const FLEET_MAP_ROOT_DATASET_VALUE = 'stable-root';
 
 function readLocalGoogleMapsApiKey(): string {
-  const envPath = path.resolve('.env');
-  const envContents = fs.readFileSync(envPath, 'utf8');
-  const match = envContents.match(/^GOOGLE_MAPS_API_KEY=(.+)$/m);
-  const apiKey = match?.[1]?.trim();
+  const exported = process.env.GOOGLE_MAPS_BROWSER_KEY?.trim();
+  if (exported) return exported;
 
-  if (!apiKey) {
-    throw new Error(`Fleet map E2E requires GOOGLE_MAPS_API_KEY in ${envPath}`);
+  const readEnv = (file: string): NodeJS.Dict<string> =>
+    fs.existsSync(file) ? parseEnv(fs.readFileSync(file, 'utf8')) : {};
+  const local = readEnv('.env');
+  const edge = readEnv('supabase/functions/.env');
+  // Only use browser settings from the Edge environment. Older test setups
+  // explicitly supplied GOOGLE_MAPS_API_KEY in the root .env.
+  const key = local.GOOGLE_MAPS_BROWSER_KEY?.trim()
+    || edge.GOOGLE_MAPS_BROWSER_KEY?.trim()
+    || edge.VITE_GOOGLE_MAPS_BROWSER_KEY?.trim()
+    || local.GOOGLE_MAPS_API_KEY?.trim();
+  if (!key) {
+    throw new Error(
+      'Fleet map E2E requires a localhost-enabled GOOGLE_MAPS_BROWSER_KEY in the environment, .env or supabase/functions/.env.',
+    );
   }
-
-  return apiKey;
+  return key;
 }
 
 /**
@@ -67,13 +76,12 @@ export async function markFleetMapRootAsStable(page: Page): Promise<void> {
 }
 
 export async function closeFleetMapPanelIfOpen(page: Page): Promise<void> {
-  const hidePanelButton = page.getByRole('button', { name: /hide panel/i });
-  if (await hidePanelButton.isVisible().catch(() => false)) {
-    await hidePanelButton.click();
-    await expect(page.getByRole('button', { name: /^equipment$/i })).toBeVisible({
-      timeout: 30_000,
-    });
+  const toggle = page.getByRole('button', { name: /^(show|hide) equipment panel$/i });
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute('aria-expanded') === 'true') {
+    await toggle.click();
   }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 }
 
 export async function expectFleetMapRootToStayMounted(page: Page): Promise<void> {
