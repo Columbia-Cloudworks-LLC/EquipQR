@@ -429,7 +429,7 @@ jobs:
   # Keep the locked install and audit independent and require both at the gate.
   security:
     name: Security Scan
-    runs-on: ubuntu-latest  # Keep security scans on GitHub-hosted for isolation
+    runs-on: ubuntu-24.04-arm  # Keep security scans on GitHub-hosted for isolation
     timeout-minutes: 10
 
     steps:
