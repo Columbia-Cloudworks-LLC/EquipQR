@@ -63,6 +63,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Offline equipment** — Screen readers announce when an equipment record is waiting to sync.
 - **Offline work orders** — Accept and start a job offline without losing the second change when you reconnect. Failed changes stay on your device for review.
 - **Finished Paperwork** — Receipts and the work list show the current QuickBooks payment status when a paid invoice has a balance again.
 - **Automatic PM drafts** — Long equipment names fit the work order title. The review form tells you when an edited title needs shortening.

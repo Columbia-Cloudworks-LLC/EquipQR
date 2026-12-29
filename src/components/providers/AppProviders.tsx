@@ -1,7 +1,6 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ThemeProvider } from 'next-themes';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { MFAProvider } from '@/contexts/MFAContext';
 import { UserProvider } from '@/contexts/UserContext';
@@ -87,45 +86,41 @@ export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
   if (isQrEntry) {
     return (
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider attribute="class" forcedTheme="dark">
-          <CookieConsentProvider>
-            <TooltipProvider>
-              <AuthProvider>
-                <SessionProvider>{children}</SessionProvider>
-              </AuthProvider>
-            </TooltipProvider>
-            <CookieConsentBanner />
-            <ClarityTelemetry />
-            <GoogleAnalyticsTelemetry />
-            <Toaster />
-            <AppSonnerToaster />
-          </CookieConsentProvider>
-        </ThemeProvider>
+        <CookieConsentProvider>
+          <TooltipProvider>
+            <AuthProvider>
+              <SessionProvider>{children}</SessionProvider>
+            </AuthProvider>
+          </TooltipProvider>
+          <CookieConsentBanner />
+          <ClarityTelemetry />
+          <GoogleAnalyticsTelemetry />
+          <Toaster />
+          <AppSonnerToaster />
+        </CookieConsentProvider>
       </QueryClientProvider>
     );
   }
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider attribute="class" forcedTheme="dark">
-        <CookieConsentProvider>
-          <TooltipProvider>
-            <AuthProvider preserveAuthForm={pathname === '/auth' || pathname === '/auth/reset-password'}>
-              <MFAProvider>
-                <UserProvider>
-                  <SessionProvider>{children}</SessionProvider>
-                </UserProvider>
-              </MFAProvider>
-            </AuthProvider>
-          </TooltipProvider>
-          <CookieConsentBanner />
-          <ClarityTelemetry />
-          <GoogleAnalyticsTelemetry />
-          <SpeedInsightsTelemetry />
-          <Toaster />
-          <AppSonnerToaster />
-        </CookieConsentProvider>
-      </ThemeProvider>
+      <CookieConsentProvider>
+        <TooltipProvider>
+          <AuthProvider preserveAuthForm={pathname === '/auth' || pathname === '/auth/reset-password'}>
+            <MFAProvider>
+              <UserProvider>
+                <SessionProvider>{children}</SessionProvider>
+              </UserProvider>
+            </MFAProvider>
+          </AuthProvider>
+        </TooltipProvider>
+        <CookieConsentBanner />
+        <ClarityTelemetry />
+        <GoogleAnalyticsTelemetry />
+        <SpeedInsightsTelemetry />
+        <Toaster />
+        <AppSonnerToaster />
+      </CookieConsentProvider>
     </QueryClientProvider>
   );
 };

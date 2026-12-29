@@ -20,11 +20,20 @@ test.describe('settings profile @full', () => {
   }) => {
     await gotoDashboard('/settings');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { name: /^privacy$/i })).toBeVisible({ timeout: 60_000 });
-    await page.getByRole('link', { name: /dsr cockpit/i }).click();
+    const data = page.getByRole('link', { name: 'Data & privacy', exact: true });
+    await expect(data).toHaveAttribute('href', '/dashboard/organization#data');
+    await data.click();
+    await expect(page).toHaveURL('/dashboard/organization#data');
+    await assertHealthyShell();
+    await expect(page.getByRole('heading', { name: 'Data & privacy', exact: true, level: 1 })).toBeVisible();
+    const requests = page.getByRole('link').filter({
+      has: page.getByRole('heading', { name: 'Privacy requests', exact: true, level: 2 }),
+    });
+    await expect(requests).toHaveAttribute('href', '/dashboard/dsr');
+    await requests.click();
     await expect(page).toHaveURL(/\/dashboard\/dsr\/?$/);
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { name: /^dsr cockpit$/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Privacy requests', exact: true, level: 1 })).toBeVisible({
       timeout: 60_000,
     });
   });

@@ -1,4 +1,5 @@
 import React from 'react';
+import appShell from '../../../index.html?raw';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -26,12 +27,6 @@ const mockAttachOfflineReadCache = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/queryPersistence', () => ({
   attachOfflineReadCache: mockAttachOfflineReadCache,
-}));
-
-vi.mock('next-themes', () => ({
-  ThemeProvider: vi.fn(({ children }: { children: React.ReactNode }) => (
-    <div data-testid="theme-provider">{children}</div>
-  )),
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -106,7 +101,7 @@ describe('AppProviders', () => {
       );
 
       expect(screen.getByTestId('query-client-provider')).toBeInTheDocument();
-      expect(screen.getByTestId('theme-provider')).toBeInTheDocument();
+      expect(screen.getByTestId('query-client-provider').querySelector('script')).toBeNull();
       expect(screen.getByTestId('auth-provider')).toBeInTheDocument();
       expect(screen.getByTestId('user-provider')).toBeInTheDocument();
       expect(screen.getByTestId('session-provider')).toBeInTheDocument();
@@ -128,7 +123,7 @@ describe('AppProviders', () => {
       );
 
       expect(screen.getByTestId('query-client-provider')).toBeInTheDocument();
-      expect(screen.getByTestId('theme-provider')).toBeInTheDocument();
+      expect(screen.getByTestId('query-client-provider').querySelector('script')).toBeNull();
       expect(screen.getByTestId('auth-provider')).toBeInTheDocument();
       expect(screen.getByTestId('session-provider')).toBeInTheDocument();
       expect(screen.getByTestId('test-child')).toBeInTheDocument();
@@ -176,24 +171,10 @@ describe('AppProviders', () => {
     });
   });
 
-  describe('ThemeProvider Configuration', () => {
-    it('configures ThemeProvider with correct attributes', async () => {
-      const { ThemeProvider } = await import('next-themes');
-
-      renderWithRouter(
-        <AppProviders>
-          <div>Test</div>
-        </AppProviders>,
-      );
-
-      expect(ThemeProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          attribute: 'class',
-          forcedTheme: 'dark',
-        }),
-        undefined,
-      );
-    });
+  it('sets the dark class and native control scheme in the app shell before React mounts', () => {
+    const shell = new DOMParser().parseFromString(appShell, 'text/html');
+    expect(shell.documentElement.classList.contains('dark')).toBe(true);
+    expect(shell.documentElement.style.colorScheme).toBe('dark');
   });
 
   describe('Toaster Integration', () => {

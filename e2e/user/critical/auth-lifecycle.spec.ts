@@ -15,9 +15,16 @@ test.describe('auth lifecycle @critical', () => {
     await expect(page).toHaveURL(/\/auth/i, { timeout: 60_000 });
   });
 
-  test('equipment QR scan redirects unauthenticated users to sign-in', async ({ page }) => {
-    await page.goto(`/qr/equipment/${seedEquipment.cat320.id}`);
-    await expect(page).toHaveURL(/\/auth\?tab=signin/i, { timeout: 60_000 });
+  test('private equipment QR sign-in preserves the scanned tag', async ({ page }) => {
+    const path = `/qr/equipment/${seedEquipment.cat320.id}`;
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: 'Private service records', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Request access', exact: true })).toBeVisible();
+    await expect(page.getByText(seedEquipment.cat320.name, { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(`/auth?tab=signin&next=${encodeURIComponent(path)}`, { timeout: 60_000 });
+    await expect(page.getByRole('heading', { name: 'Sign in to continue', exact: true })).toBeVisible();
+    await expect(page.getByText('Complete sign in to view scanned equipment', { exact: true })).toBeVisible();
   });
 
   test('pending redirect is restored after email sign-in', async ({ page }) => {
