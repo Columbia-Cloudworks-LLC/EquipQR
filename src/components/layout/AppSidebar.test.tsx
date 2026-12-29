@@ -45,6 +45,7 @@ describe('AppSidebar', () => {
   it('groups daily destinations first and keeps tools and management available', () => {
     renderAsPersona(<AppSidebar />, 'admin');
 
+    expect(screen.getByRole('link', { name: 'Acquisitions & sales' })).toHaveAttribute('href', '/dashboard/acquisitions');
     expect(screen.getAllByRole('link').slice(0, 5).map(link => link.textContent)).toEqual([
       'Dashboard', 'Work Orders', 'Equipment', 'Inventory', 'Reports',
     ]);

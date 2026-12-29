@@ -43,6 +43,8 @@ In **Ownership and classification**, choose **Customer-owned** or the shop's int
 
 To change these details later, open the machine and choose **Edit classification**. Select **Save classification**. To check the dated history, choose **View changes**. When you copy a machine, check ownership for the new unit. Only its equipment class carries over from this section.
 
+To [record a purchase or sale](./acquire-and-sell-equipment), open **Acquisition & resale** on a shop machine. Receipt locks the machine’s identity and equipment class. You can still change its intended use while you own the machine. Complete the sale to transfer ownership.
+
 ## Set the location
 
 To set where the equipment appears on the map, use the location card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.

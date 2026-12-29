@@ -27,6 +27,7 @@ import {
   ClipboardSignature,
   FileSignature,
   FolderLock,
+  ArrowLeftRight,
   Warehouse,
   Search,
   Layers,
@@ -85,6 +86,7 @@ const navigationGroups: NavigationGroup[] = [
     items: [
       { title: "PM Templates", url: "/dashboard/pm-templates", icon: ClipboardCheck, adminOnly: true },
       { title: "Daily Check-Ins", url: "/dashboard/operator-check-ins", icon: ClipboardSignature, adminOnly: true },
+      { title: "Acquisitions & sales", url: "/dashboard/acquisitions", icon: ArrowLeftRight, adminOnly: true },
       { title: "Private documents", url: "/dashboard/private-evidence", icon: FolderLock, adminOnly: true },
       { title: "Quick Forms", url: "/dashboard/quick-forms", icon: FileSignature, adminOnly: true },
     ],
@@ -159,7 +161,7 @@ const AppSidebar = () => {
       items: group.items.filter((item) => {
         if (item.url === ORGANIZATION_INTEGRATIONS_PATH && !showSettings) return false;
         if (item.url === '/dashboard/reports' && !showReports) return false;
-        if (item.url === '/dashboard/private-evidence' && !showSettings) return false;
+        if (['/dashboard/private-evidence', '/dashboard/acquisitions'].includes(item.url) && !showSettings) return false;
         if (item.adminOnly && !isAdmin) return false;
         if (item.inventoryAccessRequired && !canViewInventory && !retryAccess) return false;
         return true;

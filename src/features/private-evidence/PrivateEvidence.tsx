@@ -9,7 +9,7 @@ import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
-import { caption, kinds, subjects, subjectSchema, pathFor, track, type Context } from './model';
+import { caption, documentKinds, subjects, subjectSchema, pathFor, track, type Context } from './model';
 import { change, keys, list, live } from './api';
 import { control, CreateDocument, panel } from './Fields';
 import { RecordView } from './Record';
@@ -54,7 +54,14 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   const [linked, setLinked] = useState(false);
   const [limit, setLimit] = useState(25);
   const [creating, setCreating] = useState(false);
-  const [id, setId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [opened, setId] = useState('');
+  const linkedDocument = context?.subject === 'acquisition' ? params.get('document') : null;
+  const id = linkedDocument || opened;
+  const back = () => {
+    if (linkedDocument && context) setParams(new URLSearchParams(context), { replace: true });
+    setId('');
+  };
   const [busy, setBusy] = useState(false);
 
   async function create(fields: Record<string, string>) {
@@ -83,7 +90,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   const term = search.toLowerCase().trim();
   const rows = data.documents.filter(doc => (!mine || doc.assignedTo === user) && (!kind || kind === doc.kind) &&
       (!linked || doc.linked.length) &&
-      [doc.title, doc.subjectName, doc.assignedName, caption(kinds, doc.kind), doc.purpose].join(' ').toLowerCase().includes(term))
+      [doc.title, doc.subjectName, doc.assignedName, caption(documentKinds, doc.kind), doc.purpose].join(' ').toLowerCase().includes(term))
     .map(doc => {
       const status = track(doc, today);
       const assigned = data.reviewers.some(person => person.id === doc.assignedTo && (doc.subject !== 'paper' || person.owner));
@@ -105,6 +112,9 @@ function Register({ org, context, user }: { org: string; context?: Context; user
           {context ? (
             <>
               <p className="break-words font-medium">{subjects[context.subject]} · {data.context}</p>
+              {context.subject === 'acquisition' &&
+                <Link className="mr-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                  to={'/dashboard/acquisitions?id=' + encodeURIComponent(context.subjectId)}>Back to acquisition &amp; sale <ArrowRight className="size-4" /></Link>}
               <Link className="inline-flex items-center gap-1 text-sm text-primary hover:underline" to={pathFor()}>
                 All documents <ArrowRight className="size-4" />
               </Link>
@@ -122,7 +132,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
           </div>
         )}
       </header>
-      {id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={() => setId('')} /> :
+      {id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={back} /> :
         creating ? <CreateDocument {...details} user={user} recordName={data.context}
           save={fields => void create(fields)} cancel={() => setCreating(false)} busy={busy} /> :
         <>
@@ -136,7 +146,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               <select aria-label="Filter document type" className={control + ' flex-[1_1_13rem]'}
                 value={kind} onChange={e => setKind(e.target.value)}>
                 <option value="">All document types</option>
-                {Object.entries(kinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                {Object.entries(documentKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </select>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine}
                 onChange={e => setMine(e.target.checked)} />Assigned to me</label>
@@ -153,7 +163,8 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              {context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}
+              {context?.subject === 'acquisition' ? 'Verify a version here, then select it in the purchase or sale checklist. ' :
+                context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}
               Upcoming includes dates within 30 days and coverage that starts later.
             </p>
           </section>
@@ -169,7 +180,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
                 className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-3 p-4 text-left text-sm transition-colors hover:bg-muted/50 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_11rem_auto]">
                 <span className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                   <strong className="block">{doc.title}</strong>
-                  <span className="block text-muted-foreground">{caption(kinds, doc.kind)}{doc.version > 0 && ' · v' + doc.version}</span>
+                  <span className="block text-muted-foreground">{caption(documentKinds, doc.kind)}{doc.version > 0 && ' · v' + doc.version}</span>
                   {doc.flagged && <span className="block text-xs font-semibold">Team notice active</span>}
                   {doc.linked.map(pin => <span key={pin.version} className="block text-xs font-medium">
                     Linked here · v{pin.version} · {pin.usedOn}{pin.revoked && ' · Verification revoked'}

@@ -68,6 +68,18 @@ describe('private documents', () => {
       expect(screen.getByText(/require active owner/)).toBeInTheDocument();
       expect(api.list).not.toHaveBeenCalled();
     });
+  it('opens the original from the sale checklist and returns to the same purchase', async () => {
+    vi.mocked(api.detail).mockResolvedValue({
+      ...doc, subject: 'acquisition', subjectId: 'deal', kind: 'sale_bill', version: 1, versions: [first],
+    });
+    show(<PrivateEvidence />, pathFor({ subject: 'acquisition', subjectId: 'deal' }) + '&document=doc');
+    expect(await screen.findByRole('button', { name: 'Download v1' })).toBeEnabled();
+    expect(api.detail).toHaveBeenCalledWith('shop', 'doc');
+    expect(screen.queryByRole('button', { name: 'Link v1' })).toBeNull();
+    expect(screen.getByRole('link', { name: /Back to acquisition/ })).toHaveAttribute('href', '/dashboard/acquisitions?id=deal');
+    fireEvent.click(button('Documents'));
+    expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument();
+  });
   it('keeps the finished visit route owner-only', () => {
     store.org.userRole = 'admin';
     show(<PrivateEvidence />, pathFor({ subject: 'paper', subjectId: 'visit' }));

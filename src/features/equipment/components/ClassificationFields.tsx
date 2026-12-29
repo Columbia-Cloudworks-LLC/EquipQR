@@ -8,9 +8,10 @@ interface Props {
   value: EquipmentClassification;
   onChange: (next: EquipmentClassification) => void;
   disabled: boolean;
+  useOnly?: boolean;
 }
 
-export function ClassificationFields({ value, onChange, disabled }: Props) {
+export function ClassificationFields({ value, onChange, disabled, useOnly }: Props) {
   const id = useId();
   const { ownership_type: owner, asset_classification: use, equipment_kind: kind } = value;
   return (
@@ -29,15 +30,15 @@ export function ClassificationFields({ value, onChange, disabled }: Props) {
                 equipment_kind: kind,
               });
             }}>
-            <option value="">Unconfirmed</option>
-            <option value="customer">Customer-owned</option>
+            {!useOnly && <option value="">Unconfirmed</option>}
+            {!useOnly && <option value="customer">Customer-owned</option>}
             <optgroup label="Shop-owned">
               {Object.entries(uses).map(([value, label]) => <option key={value} value={value}>Shop · {label}</option>)}
             </optgroup>
           </select>
         </label>
         <label className="min-w-0 font-medium">Equipment class
-          <select className={selectClass} value={kind ?? ''} onChange={event => {
+          <select className={selectClass} disabled={useOnly} value={kind ?? ''} onChange={event => {
             const selected = Object.keys(kinds).find((key): key is keyof typeof kinds => key === event.target.value);
             onChange({ ownership_type: owner, asset_classification: use, equipment_kind: selected ?? null });
           }}>
@@ -47,7 +48,8 @@ export function ClassificationFields({ value, onChange, disabled }: Props) {
         </label>
       </div>
       <p className="text-xs text-muted-foreground" id={id}>
-        Changing ownership leaves the assigned team, billing customer and service status unchanged.
+        {useOnly ? 'Change the intended use here. Review the sale again after any change.' :
+          'Changing ownership leaves the assigned team, billing customer and service status unchanged.'}
       </p>
     </fieldset>
   );

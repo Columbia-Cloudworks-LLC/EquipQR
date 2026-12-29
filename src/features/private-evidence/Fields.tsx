@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { choices, keys, live, fileTypes } from './api';
-import { kinds, subjects, subjectSchema, type Context, type Choice, type Subject } from './model';
+import { documentKinds, subjects, subjectSchema, type Context, type Choice, type Subject } from './model';
 
 export const control = 'block h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm';
 export const label = 'block min-w-0 space-y-1.5 text-sm font-medium';
@@ -44,7 +44,7 @@ export function RecordPicker({ org, owner, usage = false, onSubject }: {
           const value = subjectSchema.parse(e.target.value);
           setSubject(value); onSubject?.(value); setSearch(''); setTerm('');
         }}>
-          {subjectSchema.options.filter(t => (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
+          {subjectSchema.options.filter(t => t !== 'acquisition' && (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
             .map(t => <option key={t} value={t}>{subjects[t]}</option>)}
         </select>
       </label>
@@ -92,7 +92,7 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
           <label className={label}><span>Document type</span>
             <select name="kind" className={control} required defaultValue="">
               <option value="" disabled>Choose a type</option>
-              {Object.entries(kinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              {Object.entries(documentKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </label>
           <label htmlFor="private-title" className={label}><span>Title</span>

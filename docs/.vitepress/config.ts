@@ -60,6 +60,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
       { text: "Attach a PDF to equipment", link: "attach-equipment-documents" },
       { text: "Add an equipment note", link: "add-equipment-notes" },
       { text: "Find equipment by serial number", link: "find-equipment" },
+      { text: "Acquire and sell equipment", link: "acquire-and-sell-equipment" },
       { text: "Add equipment", link: "add-equipment" },
       { text: "Print equipment QR", link: "print-equipment-qr" },
       { text: "Set display image", link: "set-equipment-display-image" },

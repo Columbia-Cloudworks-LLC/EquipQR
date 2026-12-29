@@ -13,6 +13,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useEquipmentPMStatus, getPMComplianceLevel } from "@/features/equipment/hooks/useEquipmentPMStatus";
 import { logger } from '@/utils/logger';
 import { EquipmentMobilePMStatusBanner } from "./EquipmentMobilePMStatusBanner";
+import type { TagStatus } from '../passport/servicePassport';
 import { ClassificationHistory } from './ClassificationHistory';
 import { EquipmentBasicInfoCard } from "./EquipmentBasicInfoCard";
 import { EquipmentLifecycleCard } from "./EquipmentLifecycleCard";
@@ -37,6 +38,7 @@ const WorkingHoursTimelineModal = lazy(() =>
 );
 
 interface EquipmentDetailsTabProps {
+  trade?: TagStatus['trade'];
   equipment: Equipment;
   assignedTeam?: EquipmentTeamSummary | null;
 }
@@ -44,7 +46,9 @@ interface EquipmentDetailsTabProps {
 const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
   equipment,
   assignedTeam,
+  trade,
 }) => {
+  const purchased = trade === 'stock' || trade === 'selling' || trade === 'sold' || trade === 'released';
   const [showWorkingHoursModal, setShowWorkingHoursModal] = useState(false);
   const [showAllBasicInfo, setShowAllBasicInfo] = useState(false);
   const [mediaExplorerOpen, setMediaExplorerOpen] = useState(false);
@@ -168,6 +172,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
 
       <div className={isMobile ? 'space-y-6' : 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'}>
         <EquipmentBasicInfoCard
+          identityLocked={purchased}
           equipment={equipment}
           canEdit={canEdit}
           canAssignTeams={canAssignTeams}
@@ -206,7 +211,8 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
         key={equipment.id}
         machine={equipment}
         org={organizationId}
-        save={canEdit && organizationId === equipment.organization_id && !equipment.service_released_at
+        purchased={purchased}
+        save={canEdit && organizationId === equipment.organization_id && !equipment.service_released_at && trade !== 'sold'
           ? data => updateEquipmentMutation.mutateAsync({ id: equipment.id, data })
           : undefined}
       />

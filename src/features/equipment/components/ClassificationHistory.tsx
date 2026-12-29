@@ -12,10 +12,11 @@ import { ClassificationFields } from './ClassificationFields';
 interface Props {
   machine: Tables<'equipment'>;
   org?: string;
+  purchased?: boolean;
   save?: (data: EquipmentClassification) => Promise<unknown>;
 }
 
-export function ClassificationHistory({ machine, org, save }: Props) {
+export function ClassificationHistory({ machine, org, save, purchased }: Props) {
   const { formatDateTime } = useFormatTimestamp();
   const [draft, setDraft] = useState<EquipmentClassification>();
   const [open, setOpen] = useState(false);
@@ -65,9 +66,12 @@ export function ClassificationHistory({ machine, org, save }: Props) {
           </Button>
         </div>
       </div>
+      {purchased && <p className="text-xs text-muted-foreground">
+        Acquisitions &amp; sales records ownership. The purchase locks the make, model, serial number and equipment class.
+      </p>}
       {draft && save && (
         <>
-          <ClassificationFields value={draft} onChange={setDraft} disabled={busy} />
+          <ClassificationFields useOnly={purchased} value={draft} onChange={setDraft} disabled={busy} />
           {failed && <p role="alert">Could not save classification. Check your connection and permissions.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</Button>

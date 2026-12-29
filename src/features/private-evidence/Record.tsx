@@ -10,7 +10,7 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { change, detail, download, keys, live, upload } from './api';
 import { label, panel, RecordPicker, Reviewer, UploadFields } from './Fields';
 import {
-  actions, canUse, caption, decisions, kinds, subjects, track,
+  actions, canUse, caption, decisions, documentKinds, subjects, track,
   type Change, type Choice, type Context, type DocumentDetail, type Version,
 } from './model';
 
@@ -158,7 +158,7 @@ export function RecordView(props: Props) {
       <header className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <p className="text-muted-foreground">{caption(kinds, doc.kind)} · {subjects[doc.subject]}</p>
+            <p className="text-muted-foreground">{caption(documentKinds, doc.kind)} · {subjects[doc.subject]}</p>
             <h2 className="text-xl font-semibold">{doc.title}</h2>
             <p>{doc.subjectName}</p>
           </div>
@@ -211,7 +211,8 @@ export function RecordView(props: Props) {
               )}
               {v.decision === 'verify' && (
                 <div className="flex flex-wrap gap-2">
-                  {!doc.archived && <Button size="sm" variant="outline"
+                  {!doc.archived && doc.subject !== 'acquisition' && props.context?.subject !== 'acquisition' &&
+                    <Button size="sm" variant="outline"
                     disabled={doc.uses.some(use => !use.withdrawnAt && use.version === v.version && use.target === props.context?.subject &&
                       use.id === props.context.subjectId)} onClick={() => open('link', v)}><Link2 />Link v{v.version}</Button>}
                   <Button size="sm" variant="ghost" onClick={() => open('revoke', v)}>Revoke verification</Button>
@@ -223,7 +224,9 @@ export function RecordView(props: Props) {
         <div className="min-w-0 space-y-4">
           <section className={panel}>
             <h3 className="text-base font-semibold">Where this was used</h3>
-            {!doc.uses.length && <p className="text-muted-foreground">Link a verified version to a specific use. Renewals keep earlier links intact.</p>}
+            {!doc.uses.length && <p className="text-muted-foreground">{doc.subject === 'acquisition'
+              ? 'Select a verified version on the acquisition or sale checklist. Confirmation records the link here.'
+              : 'Link a verified version to a specific use. Renewals keep earlier links intact.'}</p>}
             {doc.uses.map(use => (
               <div key={use.useId} className="space-y-1 border-t pt-3">
                 <strong>v{use.version} · {subjects[use.target]} · {use.name}</strong>

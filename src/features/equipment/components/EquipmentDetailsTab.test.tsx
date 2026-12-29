@@ -325,6 +325,28 @@ describe('EquipmentDetailsTab', () => {
       expect(saveButtons.length).toBeGreaterThan(0);
     });
 
+    it('keeps the purchased identity and permits a change of intended use in stock', async () => {
+      const save = vi.fn().mockResolvedValue(forkliftEquipment);
+      vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(save));
+      render(<EquipmentDetailsTab trade="stock" equipment={{ ...forkliftEquipment, ownership_type: 'shop',
+        asset_classification: 'rental_fleet', equipment_kind: 'off_road' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit classification' }));
+      expect(screen.getByRole('combobox', { name: 'Equipment class' })).toBeDisabled();
+      expect(screen.queryByRole('option', { name: 'Customer-owned' })).toBeNull();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ownership and use' }), { target: { value: 'rental_and_resale' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save classification' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        id: forkliftEquipment.id,
+        data: { ownership_type: 'shop', asset_classification: 'rental_and_resale', equipment_kind: 'off_road' },
+      }));
+    });
+
+    it('shows the classification history without editing the transferred owner', () => {
+      render(<EquipmentDetailsTab trade="sold" equipment={{ ...forkliftEquipment, ownership_type: 'customer' }} />);
+      expect(screen.queryByRole('button', { name: 'Edit classification' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'View changes' })).toBeEnabled();
+    });
+
     it('saves classification independently and clears shop use for a customer machine', async () => {
       const save = vi.fn().mockResolvedValue(forkliftEquipment);
       vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(save));

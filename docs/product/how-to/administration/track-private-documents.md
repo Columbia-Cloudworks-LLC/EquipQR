@@ -33,6 +33,8 @@ For a renewal, correction, or scheduled review, select **Add new version** and r
 
 ## Link a version to the work
 
+For [purchases and sales](../equipment/acquire-and-sell-equipment), open **Private documents** from the purchase. Verify the files here, then choose the versions on the purchase or sale checklist.
+
 Open the work order, machine, or saved visit and select **View private documents**. Open the related document. For a shop policy, open the policy from **All documents**.
 
 Select **Link** beside the verified version that covers this work. Check the record in the link window. Enter the date of use and a supporting reference. Select **Link this version**.

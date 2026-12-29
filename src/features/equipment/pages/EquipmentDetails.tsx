@@ -1,9 +1,10 @@
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { LoadError } from '@/components/common/LoadError';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { TabsContent } from '@/components/ui/tabs';
@@ -462,6 +463,7 @@ const EquipmentDetails = () => {
         >
           <TabsContent value="details">
             <EquipmentDetailsTab
+              trade={serviceTag?.trade}
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
@@ -479,6 +481,14 @@ const EquipmentDetails = () => {
                 equipment={equipment.id}
                 prior={archived ? serviceTag?.chapters.slice(0, -1) : serviceTag?.chapters}
               />
+            )}
+            {isShopAdmin(currentOrganization) && !isOfflineEquipmentId(equipment.id) &&
+              (equipment.ownership_type === 'shop' || serviceTag?.trade) && (
+              <Link to={'/dashboard/acquisitions?equipment=' + equipment.id}
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-4 text-sm font-medium hover:bg-muted/50">
+                <span>Acquisition &amp; resale</span>
+                <span className="text-primary">{serviceTag?.trade && serviceTag.trade !== 'inventory' ? 'Open private record' : 'Review purchase and costs'} →</span>
+              </Link>
             )}
             {isAdmin && !isOfflineEquipmentId(equipment.id) && !archived && (
               <EquipmentAutomation key={equipment.id} org={currentOrganization.id} id={equipment.id} />

@@ -366,6 +366,10 @@ export const useUpdateEquipment = (organizationId: string | undefined) => {
       queryClient.invalidateQueries({ queryKey: ['equipment-notes', organizationId, variables.id] });
       queryClient.invalidateQueries({ queryKey: ['equipment-scans', organizationId, variables.id] });
       queryClient.invalidateQueries({ queryKey: ['equipment-work-orders', organizationId, variables.id] });
+      if ('ownership_type' in variables.data || 'asset_classification' in variables.data) {
+        void queryClient.invalidateQueries({ queryKey: ['service-tag', user?.id, organizationId, variables.id] });
+        void queryClient.invalidateQueries({ queryKey: ['equipment-trade', organizationId] });
+      }
       toast({
         title: 'Equipment Updated',
         description: `${data.name} has been updated successfully`,

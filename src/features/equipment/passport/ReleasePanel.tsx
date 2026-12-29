@@ -28,6 +28,38 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
   const [showShop, setShowShop] = useState(!!status.badge);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<{ key: string; chapters: TagStatus['chapters'] }>();
+  const forSale = status.trade === 'sold' && !cancel;
+  const previewKey = JSON.stringify([machine.id, since, mode, due, shareInspection, showShop]);
+  const reviewed = preview?.key === previewKey && preview.chapters.length > 0;
+  const startTime = () => status.since && since === localInputTime(status.since)
+    ? status.since : new Date(since).toISOString();
+
+  async function previewRelease() {
+    if (busy) return;
+    if (!(Date.parse(since) <= Date.now())) {
+      setError('Check when the tag was placed.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setPreview(undefined);
+    setApproved(false);
+    setCustomerApproved(false);
+    try {
+      const result = await manageTag({
+        p_equipment: machine.id, p_org: machine.organization_id, p_action: 'preview',
+        p_expected_due: status.due ?? undefined, p_since: startTime(), p_badge: showShop, p_inspection: shareInspection,
+      });
+      if (!result.chapters.length) throw Error('Missing preview');
+      setPreview({ key: previewKey, chapters: result.chapters });
+    } catch {
+      setError('Could not preview this history. Refresh the record and check your access.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const action = cancel ? 'cancel' : mode;
   const labels = {
     cancel: 'Cancel release',
@@ -39,7 +71,7 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
   return (
     <form className="space-y-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy) return;
+      if (busy || (forSale && !reviewed)) return;
       if (!cancel && mode === 'schedule' && !(Date.parse(due) > Date.now())) {
         setError('Select a release time in the future.');
         return;
@@ -55,12 +87,12 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
           p_expected_due: status.due ?? undefined, p_approved: approved,
           p_customer_approved: customerApproved, p_badge: showShop, p_inspection: shareInspection,
           p_due: action === 'schedule' ? new Date(due).toISOString() : undefined,
-          p_since: cancel ? undefined : status.since && since === localInputTime(status.since)
-            ? status.since : new Date(since).toISOString(),
+          p_since: cancel ? undefined : startTime(),
         });
         toast.success(cancel ? 'Release cancelled' : mode === 'release' ? 'Tag released' : 'Release scheduled');
         close();
         void client.invalidateQueries({ queryKey: keys.list(machine.organization_id) });
+        void client.invalidateQueries({ queryKey: ['equipment-trade', machine.organization_id] });
         if (action === 'release') {
           void client.invalidateQueries({ queryKey: ['equipment-access', machine.organization_id] });
           for (const key of ['first-job', 'team-based-dashboard-stats', 'team-based-equipment']) {
@@ -68,7 +100,9 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
           }
         }
       } catch {
-        setError('Could not change the release. Refresh the record and check the schedule and your permissions.');
+        setError(forSale
+          ? 'Check the sale checklist, open work and lender clearance for this date. Refresh the record before retrying.'
+          : 'Could not change the release. Refresh the record and check the schedule and your permissions.');
       } finally {
         setBusy(false);
         void client.invalidateQueries({ queryKey: ['service-tag'] });
@@ -114,6 +148,13 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
               }} />
             Include PM inspection counts by rating, including repair and unsafe findings. Checklist text stays private.
           </label>
+          {forSale && <div className="space-y-3 rounded-lg border p-3">
+            <p>Review what the buyer can see. Scheduled releases include completed work through the release time.</p>
+            <Button type="button" variant="outline" disabled={busy || !validSerial} onClick={() => void previewRelease()}>
+              {reviewed ? 'Refresh buyer preview' : 'Preview buyer history'}
+            </Button>
+            {reviewed && <PassportHistory preview chapters={[...status.chapters, ...preview.chapters]} />}
+          </div>}
           {status.customer && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" required
             checked={customerApproved} onChange={event => setCustomerApproved(event.target.checked)} />
             The customer authorized release of this machine’s service history.</label>}
@@ -126,7 +167,7 @@ function ReleaseForm({ machine, shop, status, close, cancel }: Props & { close: 
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" onClick={close}>Go back</Button>
         <Button type="submit" variant={action === 'release' ? 'destructive' : 'default'}
-          disabled={busy || (!cancel && (!validSerial || !approved || (status.customer && !customerApproved)))}>
+          disabled={busy || (forSale && !reviewed) || (!cancel && (!validSerial || !approved || (status.customer && !customerApproved)))}>
           {busy ? 'Saving…' : labels[action]}
         </Button>
       </div>
@@ -138,6 +179,7 @@ export function ReleasePanel(props: Props) {
   const { status, admin } = props;
   const [dialog, setDialog] = useState<'manage' | 'cancel' | null>(null);
   const archived = status.state === 'archived';
+  const inventory = !!status.trade && status.trade !== 'sold' && !archived;
   if (!admin && !status.due && !status.chapters.length) return null;
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4" aria-label="QR tag and history">
@@ -152,18 +194,21 @@ export function ReleasePanel(props: Props) {
         </div>
         {admin && !archived && <div className="flex flex-wrap gap-2">
           {status.due && <Button variant="ghost" size="sm" onClick={() => setDialog('cancel')}>Cancel release</Button>}
-          <Button variant="outline" size="sm" onClick={() => setDialog('manage')}>
+          {!inventory && <Button variant="outline" size="sm" onClick={() => setDialog('manage')}>
             {status.due ? 'Reschedule' : 'Release tag'}
-          </Button>
+          </Button>}
         </div>}
       </div>
+      {admin && inventory && <p className="text-sm text-muted-foreground">
+        Complete a sale in Acquisitions &amp; sales before releasing this tag. Keep tracking the machine during rentals.
+      </p>}
       {status.chapters.length > 0 && <details className="space-y-3 border-t pt-3">
         <summary className="cursor-pointer font-medium"><History className="mr-2 inline h-4 w-4" />
           {archived ? 'Released service history' : 'Previous service history'} · Read only</summary>
         <PassportHistory chapters={status.chapters} />
       </details>}
       <Dialog open={dialog !== null && !archived} onOpenChange={open => { if (!open) setDialog(null); }}>
-        <DialogContent>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto" data-clarity-mask="true">
           {dialog && <ReleaseForm key={status.due ?? "immediate"} {...props} cancel={dialog === 'cancel'} close={() => setDialog(null)} />}
         </DialogContent>
       </Dialog>
