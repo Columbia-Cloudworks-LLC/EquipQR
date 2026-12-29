@@ -64,19 +64,41 @@ The pipeline deploys to the following environments:
 
 | Job | Runner | Purpose |
 |-----|--------|---------|
-| `lint-and-typecheck` | Self-hosted | ESLint + TypeScript type checking |
-| `test` | Self-hosted | Vitest tests with coverage (Node 24.x LTS, matches `ci.yml`) |
-| `security` | GitHub-hosted | npm audit + CodeQL security scan |
-| `build` | Self-hosted | Production build + bundle analysis |
-| `quality-gates` | Self-hosted | Final checks (bundle size limits, gzip size) |
+| `lint-and-typecheck` | Linux | ESLint and TypeScript checks |
+| `test` | Linux | Four Vitest shards with two isolated file workers each |
+| `coverage-merge` | GitHub-hosted | Merge all four reports and enforce coverage thresholds |
+| `security` | GitHub-hosted | npm audit and CodeQL security scan |
+| `build` | Linux | Build the app and check routing, scripts and bundle sizes |
+| `quality-gates` | Linux | Require lint, edge and script tests, merged coverage, security and build checks to pass |
 | `report-coverage` | GitHub-hosted | Post coverage report to PRs |
 | `preview-release-metadata` | CI | PRs into **`preview`**: Unreleased-only; forbid package version bump |
 | `release-metadata` | CI | PRs into **`main`**: empty Unreleased + semver bump when release-relevant |
 
-**Quality Gates:**
-- Build size must be < 13MB total
-- Individual JS bundles must be < 500KB gzipped
-- Test coverage must meet baseline (70%)
+The build runs alongside lint and tests and checks the files it uploads.
+The total limit is 13 MiB. Each JavaScript bundle must fit within 500 KiB after gzip compression.
+
+The first shard publishes the Istanbul packages from its locked installation.
+The merge job downloads those packages and all four coverage reports.
+Minimum coverage is 47% for branches, 50% for functions, 55% for lines and 54% for statements.
+
+#### Test distribution
+
+Each shard uses the same list of files and duration estimates from
+`dev/vitest-perf/shard-durations.json`. The scheduler assigns the most expensive files
+first to the shard with the least estimated work. Every file includes a setup
+estimate for its test environment. New files run even when they have no recorded duration.
+
+The initial estimates come from [preview run 52576700087](https://github.com/Columbia-Cloudworks-LLC/EquipQR/actions/runs/52576700087).
+If shard times drift apart, refresh the estimates from one successful run with all four artifacts.
+Use the Actions run ID for `RUN_ID`. Review the resulting change before committing it.
+
+```bash
+results=$(mktemp -d)
+gh run download "$RUN_ID" -p 'vitest-results-shard-*' --dir "$results"
+node dev/vitest-perf/report-vitest-durations.mjs --top-files=100 "$results"
+jq -S '.topFiles | map(select(.ms >= 1000) | {key:.file, value:.ms}) | from_entries' \
+  tmp/vitest-perf/latest-report.json > dev/vitest-perf/shard-durations.json
+```
 
 ### 2. Deploy workflow (`deploy.yml`)
 

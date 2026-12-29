@@ -26,8 +26,9 @@ permissions:
 env:
   # Node 24.x LTS is the supported runtime (aligned with @types/node 24.x). See
   # https://nodejs.org/en/about/releases/ for the current release line status.
+  # Cache npm's download store via setup-node only. npm ci replaces
+  # node_modules, including any restored Vite transform directories.
   NODE_VERSION: 24.17.0
-  CACHE_VERSION: v3
 
 jobs:
   release-metadata:
@@ -94,16 +95,6 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
-
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
 
     - name: Enforce npm usage (Linux)
       shell: bash
@@ -185,10 +176,8 @@ jobs:
       run: npm run test:gh-scripts
 
   test:
-    # Sharded test execution. Each shard runs roughly 1/N of the suite in
-    # parallel. Per-shard Vitest also uses up to 2 file workers on Linux CI
-    # (see vitest.config.ts; #1199). Coverage ratchet stays on the merged
-    # report for every PR — do not defer floors to main-only.
+    # Four stable checks, each with two isolated file workers. All runners
+    # partition the same Vitest discovery set using committed duration weights.
     name: Test Suite (shard ${{ matrix.shard }}/${{ matrix.shard_total }})
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 10
@@ -209,26 +198,6 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Cache Vite/SWC transform output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          node_modules/.vite
-          node_modules/.cache
-        key: ${{ runner.os }}-vite-${{ env.CACHE_VERSION }}-${{ hashFiles('vite.config.ts', 'vitest.config.ts', 'package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-vite-${{ env.CACHE_VERSION }}-
-
     - name: Enforce npm usage
       shell: bash
       run: |
@@ -239,6 +208,29 @@ jobs:
 
     - name: Install locked dependencies
       run: bash dev/ci/install-locked.sh
+
+    # Reuse only Istanbul and its transitive dependencies from the reviewed
+    # install. The common parent of these paths is node_modules.
+    - name: Locate locked coverage tools
+      id: coverage-tools
+      if: matrix.shard == 1
+      shell: bash
+      run: |
+        {
+          echo 'paths<<EOF'
+          npm query ':is(#istanbul-lib-coverage, #istanbul-lib-report, #istanbul-reports), :is(#istanbul-lib-coverage, #istanbul-lib-report, #istanbul-reports) *' |
+            jq -er '.[].location'
+          echo 'EOF'
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Stage coverage tools for the merge
+      if: matrix.shard == 1
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: coverage-tools
+        path: ${{ steps.coverage-tools.outputs.paths }}
+        retention-days: 1
+        if-no-files-found: error
 
     - name: Run shard ${{ matrix.shard }}/${{ matrix.shard_total }}
       run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ matrix.shard_total }}
@@ -282,20 +274,12 @@ jobs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
       with:
         node-version: ${{ env.NODE_VERSION }}
-        cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - name: Restore locked coverage tools
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Install locked dependencies
-      run: bash dev/ci/install-locked.sh
+        name: coverage-tools
+        path: node_modules
 
     - name: Download shard coverage artifacts
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -422,16 +406,6 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
     - name: Enforce npm usage
       run: |
         if [ -f "yarn.lock" ] || [ -f "pnpm-lock.yaml" ]; then
@@ -460,7 +434,6 @@ jobs:
     name: Build & Bundle Analysis
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 15
-    needs: [lint-and-typecheck]
 
     steps:
     - name: Checkout code
@@ -472,26 +445,6 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Cache Vite build output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          node_modules/.vite
-          node_modules/.cache
-        key: ${{ runner.os }}-vite-build-${{ env.CACHE_VERSION }}-${{ hashFiles('vite.config.ts', 'package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-vite-build-${{ env.CACHE_VERSION }}-
-
     - name: Enforce npm usage (Linux)
       shell: bash
       run: |
@@ -502,12 +455,6 @@ jobs:
 
     - name: Install locked dependencies
       run: bash dev/ci/install-locked.sh
-
-    - name: Cache build output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: dist
-        key: ${{ runner.os }}-build-${{ github.sha }}
 
     - name: Read app version from package.json (Linux)
       id: ver
@@ -562,60 +509,10 @@ jobs:
         path: dist/
         retention-days: 7
 
-  quality-gates:
-    name: Quality Gates
-    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
-    needs: [coverage-merge, security, build]
-    timeout-minutes: 10
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-    - name: Setup Node.js
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-        cache: 'npm'
-
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Enforce npm usage (Linux)
-      shell: bash
-      run: |
-        if [ -f "yarn.lock" ] || [ -f "pnpm-lock.yaml" ]; then
-          echo "Detected non-npm lockfile. This project uses npm only."
-          exit 1
-        fi
-
-    - name: Install locked dependencies
-      run: bash dev/ci/install-locked.sh
-
-    - name: Restore build cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: dist
-        key: ${{ runner.os }}-build-${{ github.sha }}
-
-    # Note: Test coverage is already validated in the Coverage Merge job.
-    # Quality Gates validates build artifacts and bundle sizes only.
-
+    # Validate the exact directory that produced build-files on this runner.
     - name: Check bundle size limits (Linux)
       shell: bash
       run: |
-        if [ ! -d "dist" ]; then
-          echo "Build directory not found, running build..."
-          npm run build
-        fi
-
         build_size=$(du -sb dist/ | cut -f1)
         max_size=$((13 * 1024 * 1024)) # 13MB in bytes
 
@@ -629,9 +526,6 @@ jobs:
           exit 1
         fi
         echo "✅ Build size within limits!"
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
     - name: Performance budget check (Linux)
       shell: bash
@@ -647,11 +541,6 @@ jobs:
     - name: Check gzipped JS bundle sizes (Linux)
       shell: bash
       run: |
-        if [ ! -d "dist" ]; then
-          echo "Build directory not found, running build..."
-          npm run build
-        fi
-
         echo "📦 Checking gzipped JavaScript bundle sizes:"
         max_gzip_size=512000 # 500KB in bytes
         failed=false
@@ -676,9 +565,18 @@ jobs:
           exit 1
         fi
         echo "✅ All JS bundles within 500KB gzipped limit"
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+  quality-gates:
+    name: Quality Gates
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
+    needs: [lint-and-typecheck, edge-and-script-tests, coverage-merge, security, build]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+    - name: Require every prerequisite
+      if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped')
+      run: exit 1
 
     - name: Success notification
       run: |

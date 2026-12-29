@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Changed
+
+- **Preview updates** — Run more checks in parallel so fixes can reach preview sooner.
+
 ### Security
 
 - **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
