@@ -486,6 +486,74 @@ describe('OfflineQueueProcessor', () => {
     }
   });
 
+  describe('offline accept and start', () => {
+    function queueBoth() {
+      const base = { type: 'work_order_status' as const, organizationId: ORG_ID, userId: USER_ID };
+      const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };
+      queueService.enqueue({ ...base, payload: {
+        ...job, newStatus: 'assigned', assigneeId: USER_ID, acceptance: { expectedAssigneeId: null },
+      } });
+      queueService.enqueue({ ...base, payload: { ...job, newStatus: 'in_progress' } });
+    }
+
+    function server() {
+      let revision = 'v1';
+      let expected: string | undefined;
+      const writes = vi.fn();
+      const query = {
+        update: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+        eq(column: string, value: string) {
+          if (column === 'updated_at') expected = value;
+          return query;
+        },
+        async maybeSingle() {
+          writes(expected);
+          if (expected !== revision) return { data: null, error: null };
+          revision = revision === 'v1' ? 'v2' : 'v3';
+          return { data: { id: 'wo-123', updated_at: revision }, error: null };
+        },
+      };
+      mockSupabaseFrom.mockReturnValue(query);
+      return { writes, query, dispatchEdit: () => { revision = 'dispatcher'; } };
+    }
+
+    it('uses the revision returned by Accept for Start in the same sync', async () => {
+      queueBoth();
+      const db = server();
+      expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(db.query.select).toHaveBeenCalledWith(expect.stringContaining('updated_at'));
+      expect(queueService.getCount()).toBe(0);
+    });
+
+    it.each([true, false])('persists Start across restart and respects a later dispatch edit (%s)', async edited => {
+      queueBoth();
+      const db = server();
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => !db.writes.mock.calls.length);
+      expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(reopened.getAll()).toMatchObject([{ payload: { newStatus: 'in_progress', serverUpdatedAt: 'v2' } }]);
+      if (edited) db.dispatchEdit();
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(result.conflicts).toHaveLength(edited ? 1 : 0);
+      if (edited) expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { serverUpdatedAt: 'v2' } }]);
+      else expect(reopened.getCount()).toBe(0);
+    });
+
+    it('keeps Start behind a retrying or rejected acceptance', async () => {
+      queueBoth();
+      const db = server();
+      const send = vi.spyOn(db.query, 'maybeSingle').mockRejectedValueOnce(new Error('Write rejected'));
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, remaining: 2 });
+      expect(queueService.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0 }]);
+      db.dispatchEdit();
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, failed: 2 });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(queueService.getAll()).toMatchObject([{ status: 'failed' }, { status: 'failed' }]);
+    });
+  });
+
   it('P4 retains a parent when storing its checklist retry fails', async () => {
     const order = queueService.enqueue({
       type: 'work_order_create', organizationId: ORG_ID, userId: USER_ID,

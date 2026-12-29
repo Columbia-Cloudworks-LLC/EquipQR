@@ -78,7 +78,9 @@ describe('accepting a submitted order', () => {
     await act(async () => { await result.current.mutateAsync(input); });
     expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'assigned', 'seen', 'me', { expectedAssigneeId: null });
     expect(mocks.success).toHaveBeenCalledOnce();
-    expect(mocks.success).toHaveBeenCalledWith('Saved offline', expect.anything());
+    expect(mocks.success).toHaveBeenCalledWith('Saved offline', {
+      description: 'Acceptance is queued. You can start the work offline.',
+    });
     expect(mocks.update).not.toHaveBeenCalled();
   });
 });

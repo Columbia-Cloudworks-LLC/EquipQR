@@ -253,7 +253,7 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   success: boolean;
   conflict?: ConflictInfo;
   followUpItems?: OfflineQueueEnqueueInput[];
-  pmRevision?: string;
+  revision?: string;
 }>;
 
 const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | OfflineQueueEquipmentCreateFullItem> =
@@ -455,9 +455,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       if (acceptance.expectedAssigneeId) update.eq('assignee_id', acceptance.expectedAssigneeId);
       else update.is('assignee_id', null);
     }
-    const { data: changed, error } = await update.select('id').maybeSingle();
+    const { data: changed, error } = await update.select('id, updated_at').maybeSingle();
     if (error) throw error;
-    return changed ? { success: true } : conflict;
+    return changed ? { success: true, revision: changed.updated_at } : conflict;
   }) as QueueItemHandler<never>,
 
   work_order_note: (async (item: OfflineQueueWorkOrderNoteItem, replay, queueService) => {
@@ -639,7 +639,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       throw new Error(`Sync failed: PM update returned null for ${resolvedPmId}`);
     }
 
-    return { success: true, pmRevision: updated.updated_at };
+    return { success: true, revision: updated.updated_at };
   }) as QueueItemHandler<never>,
 
   pm_delete: (async (item: OfflineQueuePMDeleteItem, replay) => {
@@ -836,6 +836,15 @@ export class OfflineQueueProcessor {
             isPMTemplateReset(earlier.payload)) return earlier;
       }
     }
+    // A queued Start must not jump an assignment that failed or is still retrying.
+    if (item.type === 'work_order_status' && !item.payload.acceptance) {
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (earlier.type === 'work_order_status' &&
+            earlier.payload.workOrderId === item.payload.workOrderId &&
+            earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt) return earlier;
+      }
+    }
     // A close locks charges. Don't let it jump a rejected part or labor line.
     if (item.type === 'work_order_status' &&
         (item.payload.newStatus === 'completed' || item.payload.newStatus === 'cancelled')) {
@@ -870,7 +879,7 @@ export class OfflineQueueProcessor {
 
     // The run works through a list taken when it started. While earlier
     // items were being sent, the user may have changed this one or removed
-    // it (a pending part, an item cleared from the pending banner). Send
+    // it (for example, a pending part). Send
     // what is stored now, and nothing if it is gone.
     const item = this.queueService.getById(listed.id);
     if (!item || item.status !== 'pending') {
@@ -901,8 +910,8 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if (item.type === 'pm_update' && result.pmRevision) {
-        this.queueService.acknowledgePM(item, result.pmRevision);
+      if ((item.type === 'pm_update' || item.type === 'work_order_status') && result.revision) {
+        this.queueService.acknowledgeRevision(item, result.revision);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.
         this.queueService.replaceWithFollowUps(item.id, result.followUpItems);
