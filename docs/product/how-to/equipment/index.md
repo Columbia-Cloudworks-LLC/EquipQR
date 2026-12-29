@@ -18,6 +18,7 @@ This category contains the following guides:
 - [Acquire and sell equipment](./acquire-and-sell-equipment)
 - [Rent and return equipment](./rent-and-return-equipment)
 - [Deliver and transport equipment](./deliver-and-transport-equipment)
+- [Track equipment financing and liens](./track-equipment-financing-and-liens)
 - [Add a piece of equipment](./add-equipment): create an equipment record and assign the record to a team.
 - [Generate and print an equipment QR code](./print-equipment-qr): produce a durable sticker that opens the equipment record.
 - [Set the equipment display image](./set-equipment-display-image): pick the photo that represents a machine on cards and lists.

@@ -113,7 +113,7 @@ export function Purchase(form: Form & { existing: boolean }) {
         </>}
       </div>
       {values.financed === 'yes' && <p className="text-sm text-muted-foreground">
-        Financing stays separate from cost. A sale needs a verified payoff letter and lender release.</p>}
+        Receiving stock opens a private financing record. Payoff and release evidence stay separate from purchase cost.</p>}
     </section>
     <section className={card}>
       <h2 className="text-lg font-semibold">Physical intake</h2>

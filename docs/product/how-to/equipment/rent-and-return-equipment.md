@@ -31,7 +31,7 @@ Enter the legal renter, contact, jobsite, operator limits, agreement number, rat
 
 Record the recipient and the machine’s condition, fuel percentage, and meter reading. Separate attachment IDs with commas. For a broken or missing meter, choose its condition and explain the problem.
 
-Select **Save changes**, then **Open private documents**. [Upload and verify](../administration/track-private-documents) the agreement, liability insurance, and equipment coverage or waiver. Include permission to rent if the purchase shows financing. Check that coverage lasts through the expected return. Select **Back to rental**. Choose each verified version on the rental.
+Select **Save changes**, then **Open private documents**. [Upload and verify](../administration/track-private-documents) the agreement, liability insurance, and equipment coverage or waiver. Select the lender’s permission here if the checklist asks for it. For claims in [Financing & liens](./track-equipment-financing-and-liens), check each lender’s conditions on the financing record. Check that coverage lasts through the expected return. Select **Back to rental**. Choose each verified version on the rental.
 
 Select **Add photo**. Review the image before you select **Verify and use**. Capture the front, rear, and any attachments. Optional side views need matching photos at return. Save changes and resolve each item on the checklist. Select **Dispatch equipment** at handoff. The machine keeps its owner, team, and QR tag.
 

@@ -56,7 +56,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   const [creating, setCreating] = useState(false);
   const [params, setParams] = useSearchParams();
   const [opened, setId] = useState('');
-  const linkedDocument = context && ['acquisition', 'rental', 'transport'].includes(context.subject) ? params.get('document') : null;
+  const linkedDocument = context && ['acquisition', 'rental', 'transport', 'finance'].includes(context.subject) ? params.get('document') : null;
   const id = linkedDocument || opened;
   const back = () => {
     if (linkedDocument && context) setParams(new URLSearchParams(context), { replace: true });
@@ -112,6 +112,9 @@ function Register({ org, context, user }: { org: string; context?: Context; user
           {context ? (
             <>
               <p className="break-words font-medium">{subjects[context.subject]} · {data.context}</p>
+              {context.subject === 'finance' &&
+                <Link className="inline-flex items-center gap-1 font-medium text-primary"
+                  to={'/dashboard/financing?id=' + encodeURIComponent(context.subjectId)}>Back to financing <ArrowRight className="size-4" /></Link>}
               {context.subject === 'transport' &&
                 <Link className="mr-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"
                   to={'/dashboard/transport?id=' + encodeURIComponent(context.subjectId)}>Back to trip <ArrowRight className="size-4" /></Link>}
@@ -156,7 +159,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               </select>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine}
                 onChange={e => setMine(e.target.checked)} />Assigned to me</label>
-              {context && ['equipment','ticket','paper','transport'].includes(context.subject) &&
+              {context && ['equipment','ticket','paper','transport','finance'].includes(context.subject) &&
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linked}
                   onChange={e => setLinked(e.target.checked)} />Linked here</label>}
             </div>
@@ -169,7 +172,8 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              {context?.subject === 'transport' ? 'Verify the original here, then choose the version on the trip. ' :
+              {context?.subject === 'finance' ? 'Verify the original here and link the version on the financing record. ' :
+                context?.subject === 'transport' ? 'Verify the original here, then choose the version on the trip. ' :
                 context?.subject === 'rental' ? 'Verify a version here, then select it on the rental. Check the document history for return links. ' :
                 context?.subject === 'acquisition' ? 'Verify a version here, then select it in the purchase or sale checklist. ' :
                 context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}

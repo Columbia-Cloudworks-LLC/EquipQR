@@ -12,7 +12,13 @@ export const transportKinds = {
   transport_exception: 'Transport exception report',
 };
 
+const financingOnly = {
+  finance_agreement: 'Financing agreement',
+  financing_statement: 'Financing statement or title filing',
+  payment_confirmation: 'Lender payment confirmation',
+};
 export const documentKinds = {
+  ...financingOnly,
   ownership: 'Title, origin or bill of sale',
   serial_plate: 'Serial or PIN plate photo',
   lien_release: 'Written lender release',
@@ -38,10 +44,18 @@ export const documentKinds = {
   training: 'Training record',
   other: 'Other document',
 };
+export function creationKinds(subject?: Subject) {
+  return Object.entries(documentKinds).filter(([key]) => {
+    if (subject === 'finance') return key in financingOnly || ['lien', 'payoff', 'lien_release', 'rental_consent', 'other'].includes(key);
+    if (subject === 'transport') return key in transportKinds || key === 'other';
+    return key !== 'rental_photo' && !(key in transportKinds) && !(key in financingOnly);
+  });
+}
 export const subjects = {
+  finance: 'Financing',
   transport: 'Transport', rental: 'Rental', rental_return: 'Rental return', acquisition: 'Acquisition', sale: 'Sale', shop: 'Shop', customer: 'Customer', equipment: 'Equipment', ticket: 'Work order', paper: 'Finished paperwork',
 };
-export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition', 'rental', 'transport']);
+export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition', 'rental', 'transport', 'finance']);
 export type Subject = z.infer<typeof subjectSchema>;
 export type Context = { subject: Subject; subjectId: string };
 export type Choice = { id: string; name: string; owner?: boolean };

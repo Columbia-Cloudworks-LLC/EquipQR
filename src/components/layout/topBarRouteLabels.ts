@@ -11,6 +11,7 @@ export const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/acquisitions': 'Acquisitions & sales',
   '/dashboard/rentals': 'Rentals & returns',
   '/dashboard/transport': 'Delivery & transport',
+  '/dashboard/financing': 'Financing & liens',
   '/dashboard/private-evidence': 'Private documents',
   '/dashboard/finished-paperwork': 'Finished paperwork',
   '/dashboard/quick-forms': 'Quick Forms',

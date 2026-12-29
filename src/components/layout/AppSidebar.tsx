@@ -30,6 +30,7 @@ import {
   ArrowLeftRight,
   KeyRound,
   Truck,
+  Landmark,
   Warehouse,
   Search,
   Layers,
@@ -91,6 +92,7 @@ const navigationGroups: NavigationGroup[] = [
       { title: "Acquisitions & sales", url: "/dashboard/acquisitions", icon: ArrowLeftRight, adminOnly: true },
       { title: "Rentals & returns", url: "/dashboard/rentals", icon: KeyRound, adminOnly: true },
       { title: "Delivery & transport", url: "/dashboard/transport", icon: Truck, adminOnly: true },
+      { title: "Financing & liens", url: "/dashboard/financing", icon: Landmark, adminOnly: true },
       { title: "Private documents", url: "/dashboard/private-evidence", icon: FolderLock, adminOnly: true },
       { title: "Quick Forms", url: "/dashboard/quick-forms", icon: FileSignature, adminOnly: true },
     ],
@@ -165,7 +167,7 @@ const AppSidebar = () => {
       items: group.items.filter((item) => {
         if (item.url === ORGANIZATION_INTEGRATIONS_PATH && !showSettings) return false;
         if (item.url === '/dashboard/reports' && !showReports) return false;
-        if (['/dashboard/private-evidence', '/dashboard/acquisitions', '/dashboard/rentals', '/dashboard/transport'].includes(item.url) && !showSettings) return false;
+        if (['/dashboard/private-evidence', '/dashboard/acquisitions', '/dashboard/rentals', '/dashboard/transport', '/dashboard/financing'].includes(item.url) && !showSettings) return false;
         if (item.adminOnly && !isAdmin) return false;
         if (item.inventoryAccessRequired && !canViewInventory && !retryAccess) return false;
         return true;

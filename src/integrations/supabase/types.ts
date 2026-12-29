@@ -6148,6 +6148,10 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: string
       }
+      equipment_financing: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
       equipment_rental: {
         Args: { p_action: string; p_org: string; p_params?: Json }
         Returns: Json

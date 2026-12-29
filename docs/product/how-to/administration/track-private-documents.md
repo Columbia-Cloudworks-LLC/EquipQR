@@ -37,6 +37,8 @@ For [rentals and returns](../equipment/rent-and-return-equipment), start from th
 
 For a [delivery or pickup](../equipment/deliver-and-transport-equipment), open private documents from that trip. Verify the ticket, photos, and other requested records. Return to the trip to select each version for loadout or receipt.
 
+For a [loan or lien](../equipment/track-equipment-financing-and-liens), open private documents from the lender record. Verify the agreement, filing, permission, payoff, payment confirmation, or release. Select **Back to financing** to link the version to the right claim.
+
 For [purchases and sales](../equipment/acquire-and-sell-equipment), open **Private documents** from the purchase. Verify the files here, then choose the versions on the purchase or sale checklist.
 
 Open the work order, machine, or saved visit and select **View private documents**. Open the related document. For a shop policy, open the policy from **All documents**.

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { choices, keys, live, fileTypes } from './api';
-import { documentKinds, transportKinds, subjects, subjectSchema, type Context, type Choice, type Subject } from './model';
+import { creationKinds, subjects, subjectSchema, type Context, type Choice, type Subject } from './model';
 
 export const control = 'block h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm';
 export const label = 'block min-w-0 space-y-1.5 text-sm font-medium';
@@ -44,7 +44,7 @@ export function RecordPicker({ org, owner, usage = false, onSubject }: {
           const value = subjectSchema.parse(e.target.value);
           setSubject(value); onSubject?.(value); setSearch(''); setTerm('');
         }}>
-          {subjectSchema.options.filter(t => !['acquisition', 'rental', 'transport'].includes(t) && (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
+          {subjectSchema.options.filter(t => !['acquisition', 'rental', 'transport', 'finance'].includes(t) && (owner || t !== 'paper') && (!usage || (t !== 'shop' && t !== 'customer')))
             .map(t => <option key={t} value={t}>{subjects[t]}</option>)}
         </select>
       </label>
@@ -92,8 +92,7 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
           <label className={label}><span>Document type</span>
             <select name="kind" className={control} required defaultValue="">
               <option value="" disabled>Choose a type</option>
-              {Object.entries(subject === 'transport' ? { ...transportKinds, other: documentKinds.other } : documentKinds)
-                .filter(([key]) => key !== 'rental_photo' && (subject === 'transport' || !(key in transportKinds))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              {creationKinds(subject).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </select>
           </label>
           <label htmlFor="private-title" className={label}><span>Title</span>

@@ -5,6 +5,7 @@ import {
   Acquisitions,
   Rentals,
   Transport,
+  Financing,
   PrivateEvidence,
   FinishedPaperwork,
   Equipment,
@@ -53,6 +54,7 @@ export const dashboardRouteElements = (
     <Route path="/acquisitions" element={<Acquisitions />} />
     <Route path="/rentals" element={<Rentals />} />
     <Route path="/transport" element={<Transport />} />
+    <Route path="/financing" element={<Financing />} />
     <Route path="/private-evidence" element={<PrivateEvidence />} />
     <Route path="/finished-paperwork" element={<FinishedPaperwork />} />
     <Route path="/work-orders" element={<WorkOrders />} />

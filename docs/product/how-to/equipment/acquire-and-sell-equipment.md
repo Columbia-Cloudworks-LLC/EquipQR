@@ -29,6 +29,8 @@ Select **Open private documents**. [Upload and verify](../administration/track-p
 
 Return to the purchase. Choose the verified version of each original and save. Check the amounts and select **Receive into stock**. This step locks the purchase details and adds a new machine as shop-owned or links the existing record.
 
+For a financed purchase, review the [loan and lien record](./track-equipment-financing-and-liens) after receipt. Keep the seller’s prior release on the purchase.
+
 ## Track costs and prepare a sale
 
 Select **Add cost** for each parts, labor, or outside charge. Enter your actual cost once. A work order reference helps you trace a cost. EquipQR keeps customer charges and parts stock unchanged.
@@ -41,7 +43,7 @@ Choose **Start sale** for resale inventory or equipment for both rental and resa
 
 Enter the agreement, buyer, payment, meter, and handoff details. Use the tax treatment and amounts your shop reviewed. A trade credit reduces cash due. Gross margin equals selling price less total investment.
 
-Save the sale. Verify and select the signed agreement and any buyer certificate. For financed equipment, confirm settlement and select a payoff letter and lender release. Resolve open work orders and office notices.
+Save the sale. Verify and select the signed agreement and any buyer certificate. For financed equipment, confirm settlement. Select a payoff letter and release if the checklist asks for them. If you track payments in **Financing & liens**, verify the payoff and release there for each lender. Resolve open work orders and office notices.
 
 ## Transfer ownership and review the tag
 

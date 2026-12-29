@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { financeRows } from '@/features/financing/model';
 import { linkedTrips } from '@/features/transport/model';
 
 export const path = '/dashboard/rentals';
@@ -26,6 +27,7 @@ const proof = z.object({
   contentType: z.string(), valid: z.boolean(), pinned: z.boolean(), expires: optional, review: optional,
 });
 export const rentalSchema = summary.extend({
+  financing: financeRows.optional(),
   trips: linkedTrips,
   terms: values, outbound: values, inbound: values, settlement: values, proofs: values,
   holds: z.array(z.string()), warnings: z.array(z.string()), jobStatus: optional, currentHours: z.number().nullable(),

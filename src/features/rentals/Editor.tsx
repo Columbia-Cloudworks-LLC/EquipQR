@@ -1,3 +1,4 @@
+import { FinanceLink } from '@/features/financing/FinanceLink';
 import { TransportLink } from '@/features/transport/TransportLink';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useState } from 'react';
@@ -134,6 +135,7 @@ export function Editor({ org, file, saved, refresh }: {
         {machine.trade && <Link onClick={guard} to={'/dashboard/acquisitions?id=' + machine.trade}>Acquisition &amp; resale</Link>}
       </nav>
     </header>
+    <FinanceLink equipment={file.equipment} rows={file.financing} guard={guard} />
     <TransportLink scope="rental" id={file.id} trips={file.trips} guard={guard}
       label={preparing ? 'Book or review delivery' : file.stage === 'out' || file.stage === 'called'
         ? 'Delivery proof and pickup' : 'Trips and receipts'} />

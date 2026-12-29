@@ -63,6 +63,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
       { text: "Acquire and sell equipment", link: "acquire-and-sell-equipment" },
       { text: "Rent and return equipment", link: "rent-and-return-equipment" },
       { text: "Deliver and transport equipment", link: "deliver-and-transport-equipment" },
+      { text: "Track equipment financing and liens", link: "track-equipment-financing-and-liens" },
       { text: "Add equipment", link: "add-equipment" },
       { text: "Print equipment QR", link: "print-equipment-qr" },
       { text: "Set display image", link: "set-equipment-display-image" },

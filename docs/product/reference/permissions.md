@@ -22,6 +22,7 @@ The following table lists the organization actions for each role:
 | Switch organizations | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Manage rentals, returns, and inspections](../how-to/equipment/rent-and-return-equipment) | Yes | Yes | No | No | No | No | No |
 | [Manage transport and delivery receipts](../how-to/equipment/deliver-and-transport-equipment) | Yes | Yes | No | No | No | No | No |
+| [Manage equipment financing and liens](../how-to/equipment/track-equipment-financing-and-liens) | Yes | Yes | No | No | No | No | No |
 | [Record purchases and sales](../how-to/equipment/acquire-and-sell-equipment) and review costs | Yes | Yes | No | No | No | No | No |
 | Review [private documents](../how-to/administration/track-private-documents) and download originals | Yes | Yes | No | No | No | No | No |
 | Review private documents for finished paperwork | Yes | No | No | No | No | No | No |

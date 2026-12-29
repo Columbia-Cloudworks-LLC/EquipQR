@@ -17,6 +17,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Equipment financing and liens** — Track principal, check lender permission before a rental, and verify payoff and written releases before resale.
 - **Delivery and transport** — Book equipment trips, check load and arrival photos, and match freight charges to purchases, sales, and rentals.
 - **Equipment rentals and returns** — Reserve shop equipment, check coverage, record call-off and pickup, and compare photos, hours, fuel, and attachments before the next rental or sale.
 - **Equipment purchases and sales** — Track costs from purchase through resale, check the documents behind each transfer, and preview the service history a buyer can see.

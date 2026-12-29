@@ -25,6 +25,8 @@ Book an incoming purchase before you receive it into stock. The trip follows the
 
 Book a buyer delivery after you start a sale.
 
+Check [financing and liens](./track-equipment-financing-and-liens) before departure. Review releases for a buyer delivery or permission through the expected return for a rental delivery.
+
 Book a rental delivery on the reservation. Book the pickup once the equipment is out and the delivery has arrived.
 
 For a move between sites, choose an available shop machine with a class and intended use. Finish the move before a new rental or sale.

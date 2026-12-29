@@ -1,3 +1,4 @@
+import { FinanceLink } from '@/features/financing/FinanceLink';
 import { TransportLink } from '@/features/transport/TransportLink';
 import { useTransportStatus } from '@/features/transport/useTransportStatus';
 import { useRentalStatus } from '@/features/rentals/useRentalStatus';
@@ -460,6 +461,8 @@ const EquipmentDetails = () => {
           </>
         )}
 
+        {liveUnit && isShopAdmin(currentOrganization) && (equipment.ownership_type === 'shop' || serviceTag?.trade) &&
+          <FinanceLink equipment={liveUnit} />}
         <RentalNotice data={rental} equipment={equipment.id} />
         {liveUnit && (transport || equipment.ownership_type === 'shop' || serviceTag?.trade) &&
           <TransportLink scope="equipment" id={liveUnit} office={isShopAdmin(currentOrganization)} stage={transport} />}

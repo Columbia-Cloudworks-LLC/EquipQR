@@ -20,6 +20,12 @@ CREATE EXTENSION IF NOT EXISTS "pg_cron" WITH SCHEMA "pg_catalog";
 
 
 
+CREATE SCHEMA IF NOT EXISTS "equipment_finance";
+
+
+ALTER SCHEMA "equipment_finance" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "equipment_rental";
 
 
@@ -263,21 +269,522 @@ CREATE TYPE "public"."work_order_status" AS ENUM (
 
 ALTER TYPE "public"."work_order_status" OWNER TO "postgres";
 
-
-CREATE OR REPLACE FUNCTION "equipment_rental"."busy"("org" "uuid", "unit" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE
-    SET "search_path" TO ''
-    AS $$
-  select exists(select from equipment_rental.files where organization_id=org and equipment_id=unit
-    and stage not in ('closed','cancelled'))
-$$;
-
-
-ALTER FUNCTION "equipment_rental"."busy"("org" "uuid", "unit" "uuid") OWNER TO "postgres";
-
 SET default_tablespace = '';
 
 SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "equipment_finance"."files" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "equipment_id" "uuid" NOT NULL,
+    "purchase_id" "uuid",
+    "mode" "text" NOT NULL,
+    "stage" "text" NOT NULL,
+    "revision" integer DEFAULT 1 NOT NULL,
+    "terms" "jsonb" NOT NULL,
+    "balance" bigint NOT NULL,
+    "quote" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "settlement" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "clearance" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "proofs" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "files_balance_check" CHECK (("balance" >= 0)),
+    CONSTRAINT "files_check" CHECK ((("mode" = 'ledger'::"text") OR ("purchase_id" IS NOT NULL))),
+    CONSTRAINT "files_check1" CHECK ((("stage" <> ALL (ARRAY['paid'::"text", 'released'::"text"])) OR ("balance" = 0))),
+    CONSTRAINT "files_mode_check" CHECK (("mode" = ANY (ARRAY['intake'::"text", 'ledger'::"text", 'sale'::"text"]))),
+    CONSTRAINT "files_stage_check" CHECK (("stage" = ANY (ARRAY['open'::"text", 'quoted'::"text", 'paid'::"text", 'released'::"text", 'void'::"text"])))
+);
+
+
+ALTER TABLE "equipment_finance"."files" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."alerts"("f" "equipment_finance"."files") RETURNS "text"[]
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  a text[]:='{}';
+  n text;
+begin
+  if f.stage='void' then return a; end if;
+  if f.stage='released' then
+    if not equipment_finance.cleared(f,current_date) then a:=array_append(a,'Review withdrawn, revoked or outdated clearance evidence.'); end if;
+    return a;
+  end if;
+  if f.mode='intake' then a:=array_append(a,'Review the imported purchase terms.'); end if;
+  if f.stage='paid' then a:=array_append(a,'Awaiting written release.'); end if;
+  if f.stage='quoted' and ((f.quote->>'until')::date<current_date or
+    not equipment_finance.usable(f,'quote',(f.quote->>'day')::date,current_date)) then
+    a:=array_append(a,'Renew the payoff letter.'); end if;
+  if f.stage='paid' and (not equipment_finance.usable(f,'settlement',(f.settlement->>'day')::date,(f.settlement->>'day')::date)
+      or not equipment_finance.usable(f,'quote',(f.quote->>'day')::date,(f.settlement->>'day')::date))
+    then a:=array_append(a,'Check the payoff letter and settlement evidence.'); end if;
+  if f.mode='ledger' then
+    if f.terms->>'kind'<>'lien' and not equipment_finance.usable(f,'contract',current_date,current_date)
+      then a:=array_append(a,'Review the financing agreement.'); end if;
+    if f.terms ? 'filing' and not equipment_finance.usable(f,'filing',current_date,current_date)
+      then a:=array_append(a,'Review filing evidence.'); end if;
+    if f.terms->>'rental'='permission' and not equipment_finance.usable(f,'permission',current_date,current_date)
+      then a:=array_append(a,'Rental permission needs verification.'); end if;
+  end if;
+  foreach n in array array['next','due','review'] loop
+    if (n='review' or f.stage<>'paid') and (f.terms->>n)::date<current_date then
+      a:=array_append(a,case n when 'next' then 'Payment overdue.' when 'due' then 'Payoff overdue.' else 'Filing review overdue.' end);
+    end if;
+  end loop;
+  return a;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."alerts"("f" "equipment_finance"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."attach"("f" "equipment_finance"."files", "slot" "text", "version_" "text", "first_day" "date", "last_day" "date") RETURNS "equipment_finance"."files"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare v record;
+begin
+  select * into v from equipment_finance.options(f) o where o.version_id::text=version_
+      and o.kind=equipment_finance.category(slot) and o.valid;
+  if not found or first_day is null or last_day<first_day or v.starts>first_day or v.expires<last_day or v.review<=last_day
+    then raise exception 'Verify the correct document on this financing record and check its coverage dates.'; end if;
+  if not v.pinned then
+    insert into private_evidence.uses(organization_id,document_id,version_id,target,target_id,target_name,used_on,reason,linked_by)
+      values(f.organization_id,v.doc,v.version_id,'finance',f.id,private_evidence.label(f.organization_id,'finance',f.id),
+        first_day,'Financing · '||slot,auth.uid());
+    insert into private_evidence.events(organization_id,document_id,version_id,action,actor,note)
+      values(f.organization_id,v.doc,v.version_id,'link',auth.uid(),'Financing · '||slot);
+    update private_evidence.documents set revision=revision+1 where organization_id=f.organization_id and id=v.doc;
+  end if;
+  f.proofs:=f.proofs||jsonb_build_object(slot,version_);
+  return f;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."attach"("f" "equipment_finance"."files", "slot" "text", "version_" "text", "first_day" "date", "last_day" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."audit"("f" "equipment_finance"."files", "op" "text", "entry" "jsonb") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  insert into equipment_finance.events(organization_id,file_id,revision,actor,action,entry,snapshot)
+    values(f.organization_id,f.id,f.revision,auth.uid(),op,entry,to_jsonb(f))
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."audit"("f" "equipment_finance"."files", "op" "text", "entry" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."category"("slot" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select case slot when 'contract' then 'finance_agreement' when 'filing' then 'financing_statement'
+    when 'permission' then 'rental_consent' when 'quote' then 'payoff'
+    when 'settlement' then 'payment_confirmation' when 'release' then 'lien_release' end
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."category"("slot" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."cleared"("f" "equipment_finance"."files", "through_day" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select f.stage='released' and (f.mode='sale' or (
+    equipment_finance.usable(f,'release',(f.clearance->>'day')::date,through_day)
+    and (f.terms->>'kind'='lien' or (
+      equipment_finance.usable(f,'quote',(f.quote->>'day')::date,(f.settlement->>'day')::date)
+      and equipment_finance.usable(f,'settlement',(f.settlement->>'day')::date,(f.settlement->>'day')::date)))))
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."cleared"("f" "equipment_finance"."files", "through_day" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."day"("s" "text") RETURNS "date"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $_$
+begin
+  if s is null then return null; end if;
+  if s !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or not isfinite(s::date) then raise exception 'Check the dates.'; end if;
+  return s::date;
+end $_$;
+
+
+ALTER FUNCTION "equipment_finance"."day"("s" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."details"("f" "equipment_finance"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_finance.summary(f)||jsonb_build_object(
+    'terms',f.terms,'quote',f.quote,'settlement',f.settlement,'clearance',f.clearance,'proofs',f.proofs,
+    'options',coalesce((select jsonb_agg(o.info||jsonb_build_object('valid',o.valid) order by o.kind,o.doc,o.version_id)
+      from equipment_finance.options(f) o where o.valid or o.pinned
+        or exists(select from equipment_finance.events h where h.organization_id=f.organization_id and h.file_id=f.id
+          and h.entry->>'version'=o.version_id::text)),'[]'),
+    'events',coalesce((select jsonb_agg(jsonb_build_object('revision',e.revision,'action',e.action,'actor',
+      case when e.actor is null then 'Purchase history' else private_evidence.person(e.actor) end,'at',e.happened_at,
+      'entry',e.entry,'balance',(e.snapshot->>'balance')::bigint) order by e.revision desc)
+      from equipment_finance.events e where e.organization_id=f.organization_id and e.file_id=f.id),'[]'))
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."details"("f" "equipment_finance"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."dispatch"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  f equipment_finance.files;
+  v record;
+  ids jsonb:='[]';
+begin
+  if old.stage<>'draft' or new.stage<>'out' then return new; end if;
+  perform equipment_finance.lock_docs(new.organization_id,new.equipment_id);
+  if cardinality(equipment_finance.rental_checks(old))>0 then raise exception 'Recheck lender permission before dispatch.'; end if;
+  if not exists(select from equipment_rental.requirements(old) where slot='consent') then new.proofs:=new.proofs-'consent'; end if;
+  for f in select * from equipment_finance.files where organization_id=new.organization_id and equipment_id=new.equipment_id
+    and mode='ledger' and stage not in ('released','void') order by id loop
+    select * into strict v from equipment_finance.options(f) where version_id::text=f.proofs->>'permission' and valid and pinned;
+    insert into private_evidence.uses(organization_id,document_id,version_id,target,target_id,target_name,used_on,reason,linked_by)
+      values(f.organization_id,v.doc,v.version_id,'rental',new.id,private_evidence.label(f.organization_id,'rental',new.id),
+        current_date,'Lender permission at dispatch',auth.uid());
+    insert into private_evidence.events(organization_id,document_id,version_id,action,actor,note)
+      values(f.organization_id,v.doc,v.version_id,'link',auth.uid(),'Lender permission at dispatch');
+    update private_evidence.documents set revision=revision+1 where id=v.doc and organization_id=f.organization_id;
+    ids:=ids||jsonb_build_array(v.version_id);
+  end loop;
+  new.identity_at_start:=new.identity_at_start||jsonb_build_object('financeVersions',ids,'financed',
+    jsonb_array_length(ids)>0 or new.proofs ? 'consent');
+  return new;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."dispatch"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."guard_unit"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if row(new.organization_id,new.ownership_type,new.equipment_kind,new.serial_number,new.manufacturer,new.model,new.service_released_at)
+    is distinct from row(old.organization_id,old.ownership_type,old.equipment_kind,old.serial_number,old.manufacturer,old.model,old.service_released_at)
+    and exists(select from equipment_finance.files f where f.organization_id=old.organization_id and f.equipment_id=old.id
+      and (new.organization_id<>old.organization_id or (f.stage<>'void' and not equipment_finance.cleared(f,current_date)))) then
+    raise exception 'Review financing and written releases before changing equipment identity or ownership.';
+  end if;
+  return new;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."guard_unit"() OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "equipment_trade"."files" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "equipment_id" "uuid",
+    "existing" boolean NOT NULL,
+    "stage" "text" DEFAULT 'draft'::"text" NOT NULL,
+    "revision" integer DEFAULT 1 NOT NULL,
+    "intake" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "costs" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "sale" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "proofs" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "received_at" timestamp with time zone,
+    "sold_at" timestamp with time zone,
+    "updated_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "files_check" CHECK ((("stage" = ANY (ARRAY['draft'::"text", 'cancelled'::"text"])) OR ("equipment_id" IS NOT NULL))),
+    CONSTRAINT "files_stage_check" CHECK (("stage" = ANY (ARRAY['draft'::"text", 'stock'::"text", 'selling'::"text", 'sold'::"text", 'released'::"text", 'cancelled'::"text"])))
+);
+
+
+ALTER TABLE "equipment_trade"."files" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."import_purchase"("t" "equipment_trade"."files") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  f equipment_finance.files;
+  b jsonb:=t.intake;
+  sold boolean:=t.stage in ('sold','released');
+begin
+  if b->>'financed' is distinct from 'yes' or t.stage not in ('stock','selling','sold','released') then return; end if;
+  insert into equipment_finance.files(organization_id,equipment_id,purchase_id,mode,stage,terms,balance,clearance)
+  values(t.organization_id,t.equipment_id,t.id,case when sold then 'sale' else 'intake' end,
+    case when sold then 'released' else 'open' end,
+    jsonb_strip_nulls(jsonb_build_object('lender',coalesce(b->>'lender','Review lender'),'kind','loan',
+      'reference',b->>'reference','opened',b->>'day','opening',coalesce(b->>'balance','0'),
+      'advance',b->>'advance','due',b->>'payoffDue')),
+    case when sold then 0 else equipment_trade.cents(b->>'balance') end,
+    case when sold then jsonb_strip_nulls(jsonb_build_object('day',t.sale->>'day','reference',t.sale->>'settlement')) else '{}' end)
+  on conflict (organization_id,purchase_id) do nothing returning * into f;
+  if found then perform equipment_finance.audit(f,case when sold then 'sale' else 'import' end,f.terms); end if;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."import_purchase"("t" "equipment_trade"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."linked"("org" "uuid", "unit" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object('financing',coalesce(jsonb_agg(equipment_finance.summary(f) order by f.updated_at desc),'[]'::jsonb))
+    from equipment_finance.files f where f.organization_id=org and f.equipment_id=unit and f.stage<>'void'
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."linked"("org" "uuid", "unit" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."lock_docs"("org" "uuid", "unit" "uuid") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select 1 from private_evidence.documents d join equipment_finance.files a on a.id=d.subject_id and a.organization_id=d.organization_id
+    where a.organization_id=org and a.equipment_id=unit and d.subject='finance' and a.stage<>'void'
+    order by d.id for update of d
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."lock_docs"("org" "uuid", "unit" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."manage"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  f equipment_finance.files;
+  old_event equipment_finance.events;
+  key_id uuid:=(p->>'id')::uuid;
+  unit uuid:=(p->>'equipment')::uuid;
+  e public.equipment;
+  entry jsonb;
+  b jsonb;
+  kind text;
+  slot text;
+  n bigint;
+  d date;
+  last_day date;
+  end_day date;
+  proof text:=p->>'version';
+  reason text:=nullif(btrim(p->>'reason'),'');
+  term text:=lower(btrim(coalesce(p->>'search','')));
+begin
+  if auth.uid() is null or not public.is_org_admin(auth.uid(),org) or not public.is_org_member(auth.uid(),org)
+    then raise exception 'Active administrator required' using errcode='42501'; end if;
+  if jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>24000 or length(reason)>350
+    then raise exception 'Check the financing fields.'; end if;
+  if op='list' then
+    return coalesce((select jsonb_agg(equipment_finance.summary(a) order by a.updated_at desc,a.id)
+      from equipment_finance.files a where a.organization_id=org and (unit is null or a.equipment_id=unit)),'[]');
+  elsif op='units' then
+    return coalesce((select jsonb_agg(to_jsonb(x) order by x.name) from (
+      select m.id,m.name,m.serial_number as serial from public.equipment m where m.organization_id=org
+        and (unit is null or m.id=unit) and m.ownership_type='shop' and m.equipment_kind is not null
+        and m.asset_classification is not null and m.service_released_at is null and nullif(btrim(m.serial_number),'') is not null
+        and not exists(select from equipment_trade.files t where t.organization_id=org and t.equipment_id=m.id and t.stage in ('draft','sold','released'))
+        and position(term in lower(concat_ws(' ',m.name,m.serial_number)))>0 order by m.name,m.id limit 60) x),'[]');
+  elsif op='open' then
+    select * into f from equipment_finance.files where organization_id=org and id=key_id;
+    if not found then raise exception 'Financing record unavailable.'; end if;
+    return equipment_finance.details(f);
+  end if;
+  if op<>'create' then
+    select equipment_id into unit from equipment_finance.files where organization_id=org and id=key_id;
+    if not found then raise exception 'Financing record unavailable.'; end if;
+  end if;
+  if unit is null or key_id is null then raise exception 'Choose a machine.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(unit::text,0));
+  select * into e from public.equipment where id=unit and organization_id=org for update;
+  if not found or e.service_released_at is not null or
+    exists(select from service_passport.custody c where c.equipment_id=unit and c.scheduled_at is not null)
+    then raise exception 'Check machine access and pending tag release.'; end if;
+  if op='create' then
+    if e.ownership_type is distinct from 'shop' or e.equipment_kind is null or e.asset_classification is null
+      or nullif(btrim(e.serial_number),'') is null or exists(select from equipment_trade.files t
+        where t.organization_id=org and t.equipment_id=unit and t.stage in ('draft','sold','released'))
+      then raise exception 'Choose classified shop equipment with a serial number. Finish any pending acquisition first.'; end if;
+    b:=equipment_finance.profile(p->'terms',null);
+    insert into equipment_finance.files(id,organization_id,equipment_id,mode,stage,terms,balance)
+      values(key_id,org,unit,'ledger','open',b,equipment_trade.cents(b->>'opening')) returning * into f;
+    perform equipment_finance.audit(f,op,b);
+    return equipment_finance.details(f);
+  end if;
+  select * into strict f from equipment_finance.files where organization_id=org and id=key_id for update;
+  if f.revision is distinct from (p->>'revision')::int then raise exception 'Refresh before changing this record.'; end if;
+  if f.mode='sale' or f.stage='void' or (f.stage='released' and op<>'replace')
+    or (f.mode='intake' and op<>'terms') then raise exception 'Review the record stage and terms.'; end if;
+  if op in ('void','replace','reverse','terms') and coalesce(length(reason),0)<3
+    then raise exception 'Include the reason for this change.'; end if;
+  if op in ('settle','release','payment','reverse','void') and p->>'confirmed' is distinct from 'yes'
+    then raise exception 'Confirm the reviewed transaction.'; end if;
+  perform equipment_finance.lock_docs(org,unit);
+  kind:=f.terms->>'kind';
+  if op='terms' and f.stage in ('open','quoted','paid') then
+    b:=equipment_finance.profile(p->'terms',f.terms);
+    if (b->>'lender' is distinct from f.terms->>'lender' and f.purchase_id is not null) or f.mode='ledger' and (b->>'lender',b->>'reference',b->>'debtor') is distinct from
+       (f.terms->>'lender',f.terms->>'reference',f.terms->>'debtor') then
+      raise exception 'Keep the original lender, debtor and agreement reference.'; end if;
+    if (b->>'filing',b->>'filed',b->>'jurisdiction') is distinct from
+       (f.terms->>'filing',f.terms->>'filed',f.terms->>'jurisdiction') then f.proofs:=f.proofs-'filing'; end if;
+    if b->>'rental' is distinct from f.terms->>'rental' or b->>'scope' is distinct from f.terms->>'scope'
+      or b->>'collateral' is distinct from f.terms->>'collateral' then f.proofs:=f.proofs-'permission'; end if;
+    f.terms:=b; f.mode:='ledger';
+    entry:=b||jsonb_build_object('reason',reason);
+  elsif op='void' and f.purchase_id is null and f.revision=1 then
+    f.stage:='void';entry:=jsonb_build_object('reason',reason);
+  elsif op='attach' or op='replace' then
+    slot:=p->>'slot';
+    if slot is null or equipment_finance.category(slot) is null or
+        (op='attach' and (slot not in ('contract','filing','permission') or f.proofs ? slot)) or
+        (op='replace' and not f.proofs ? slot) or
+        (slot='permission' and f.terms->>'rental' is distinct from 'permission') or
+        (slot='filing' and not f.terms ? 'filing') then raise exception 'Choose a matching document purpose.'; end if;
+    d:=case slot when 'quote' then (f.quote->>'day')::date when 'settlement' then (f.settlement->>'day')::date
+        when 'release' then (f.clearance->>'day')::date else current_date end;
+    end_day:=case slot when 'quote' then coalesce((f.settlement->>'day')::date,(f.quote->>'until')::date)
+        when 'release' then current_date else d end;
+    f:=equipment_finance.attach(f,slot,proof,d,end_day);
+    entry:=jsonb_strip_nulls(jsonb_build_object('slot',slot,'version',proof,'reason',reason));
+  elsif op='reverse' and f.stage='open' then
+    select * into old_event from equipment_finance.events where file_id=f.id and organization_id=org
+      and action in ('payment','reverse','quote') order by revision desc limit 1;
+    if not found or old_event.action<>'payment' then raise exception 'Only the latest principal payment can be reversed.'; end if;
+    f.balance:=f.balance+equipment_trade.cents(old_event.entry->>'principal');
+    f.terms:=(f.terms-'next')||jsonb_strip_nulls(jsonb_build_object('next',old_event.entry->>'previousDue'));
+    entry:=jsonb_build_object('reason',reason,'reference',old_event.entry->>'reference','principal',old_event.entry->>'principal');
+  elsif op in ('quote','payment','settle','release') then
+    entry:=equipment_trade.fields(p->'entry',case op
+      when 'quote' then array['day','amount','until','reference','note']
+      when 'payment' then array['day','principal','fees','reference','next','note']
+      when 'settle' then array['day','amount','reference','note']
+      else array['day','reference','note'] end);
+    if not entry ?& array['day','reference'] then raise exception 'Add a date and reference.'; end if;
+    d:=equipment_finance.day(entry->>'day');
+    select max((x.entry->>'day')::date) into last_day from equipment_finance.events x
+      where x.organization_id=org and x.file_id=key_id and x.action in ('payment','settle');
+    if d>current_date or d<greatest((f.terms->>'opened')::date,last_day) then
+      raise exception 'Use a date from opening or the latest payment through today.'; end if;
+    if kind='lien' and op<>'release' then raise exception 'This lien has no shop loan.'; end if;
+    if op='release' then
+      if not (f.stage='paid' or (kind='lien' and f.stage='open')) then raise exception 'Record payoff before release.'; end if;
+      f.clearance:=entry;
+      f:=equipment_finance.attach(f,'release',proof,d,current_date);
+      f.stage:='released';
+      if not equipment_finance.cleared(f,current_date) then raise exception 'Review settlement and release documents.'; end if;
+    elsif f.stage not in ('open','quoted') then raise exception 'This balance is already settled.';
+    elsif op='quote' then
+      end_day:=equipment_finance.day(entry->>'until');
+      if end_day is null or end_day<current_date or not entry ? 'amount' then raise exception 'Record the payoff amount and a current good-through date.'; end if;
+      if exists(select from equipment_finance.events x where x.organization_id=org and x.file_id=f.id
+        and x.action='quote' and x.entry->>'version'=proof) then raise exception 'Choose a fresh payoff letter.'; end if;
+      f:=equipment_finance.attach(f,'quote',proof,d,end_day);
+      f.quote:=entry;f.stage:='quoted';
+    elsif op='payment' then
+      n:=equipment_trade.cents(entry->>'principal');
+      perform equipment_trade.cents(entry->>'fees');
+      if n=0 or n>=f.balance then raise exception 'Use a positive principal reduction below the balance. For final payment use the payoff letter.'; end if;
+      if equipment_finance.day(entry->>'next')<=d then raise exception 'The next payment must follow this one.'; end if;
+      if exists(select from equipment_finance.events x where x.organization_id=org and x.file_id=f.id and x.action='payment'
+        and lower(x.entry->>'reference')=lower(btrim(p#>>'{entry,reference}'))) then raise exception 'Payment reference already used.'; end if;
+      entry:=entry||jsonb_strip_nulls(jsonb_build_object('previousDue',f.terms->>'next'));
+      f.terms:=(f.terms-'next')||jsonb_strip_nulls(jsonb_build_object('next',entry->>'next'));
+      f.balance:=f.balance-n;
+      f.stage:='open';f.quote:='{}';f.proofs:=f.proofs-'quote';
+    else
+      if f.stage<>'quoted' or d<(f.quote->>'day')::date or d>(f.quote->>'until')::date
+        or not equipment_finance.usable(f,'quote',(f.quote->>'day')::date,d)
+        then raise exception 'Obtain a verified payoff letter covering the payment date.'; end if;
+      n:=equipment_trade.cents(entry->>'amount');
+      if not entry ? 'amount' or n<>equipment_trade.cents(f.quote->>'amount')
+        then raise exception 'Match the payment to the payoff letter.'; end if;
+      if n<>f.balance and not entry ? 'note' then raise exception 'Explain the difference between principal and settlement.'; end if;
+      f:=equipment_finance.attach(f,'settlement',proof,d,d);
+      f.settlement:=entry;f.stage:='paid';f.balance:=0;
+    end if;
+    if op<>'payment' then entry:=entry||jsonb_build_object('version',proof); end if;
+  else raise exception 'Action unavailable for this financing record.'; end if;
+  update equipment_finance.files set revision=f.revision+1,stage=f.stage,mode=f.mode,terms=f.terms,
+    balance=f.balance,quote=f.quote,settlement=f.settlement,clearance=f.clearance,proofs=f.proofs,updated_at=clock_timestamp()
+    where id=key_id and organization_id=org returning * into f;
+  perform equipment_finance.audit(f,op,entry);
+  return equipment_finance.details(f);
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."manage"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."options"("f" "equipment_finance"."files") RETURNS TABLE("version_id" "uuid", "doc" "uuid", "kind" "text", "valid" boolean, "pinned" boolean, "starts" "date", "expires" "date", "review" "date", "info" "jsonb")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select v.id,d.id,d.kind,coalesce((d.archived_at is null or u.id is not null)
+    and private_evidence.decision(v.id)='verify',false),u.id is not null,v.valid_from,v.expires_on,v.review_on,
+    jsonb_build_object('title',d.title,'version',v.version,'id',v.id,'document',d.id,'kind',d.kind,
+      'expires',v.expires_on,'review',v.review_on,'starts',v.valid_from,'pinned',u.id is not null)
+  from private_evidence.documents d join private_evidence.versions v on v.document_id=d.id and v.organization_id=d.organization_id
+  left join private_evidence.uses u on u.organization_id=f.organization_id and u.target='finance'
+    and u.target_id=f.id and u.version_id=v.id and u.withdrawn_at is null
+  where d.organization_id=f.organization_id and d.subject='finance' and d.subject_id=f.id
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."options"("f" "equipment_finance"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."profile"("body" "jsonb", "previous" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  b jsonb:=equipment_trade.fields(body-'kind',array['lender','reference','debtor','scope','collateral','opened',
+    'advance','opening','due','next','rental','filing','filed','jurisdiction','review','notes'])
+    ||jsonb_strip_nulls(jsonb_build_object('kind',body->>'kind'));
+  n text;
+begin
+  if not (b ?& array['kind','lender','reference','debtor','scope','opened','rental'])
+    or b->>'kind' not in ('loan','floorplan','lien') or b->>'scope' not in ('unit','blanket','title')
+    or b->>'rental' not in ('prohibited','permission') then
+    raise exception 'Complete the lender, debtor, reference, type, opening date, scope and rental terms.'; end if;
+  if b->>'scope'='blanket' and not b ? 'collateral' then raise exception 'Explain how this machine is covered.'; end if;
+  if b->>'kind'='lien' then b:=b-array['advance','opening','due','next'];
+  elsif not b ?& array['opening','due'] then raise exception 'Record opening principal and payoff due date.'; end if;
+  perform equipment_trade.cents(b->>'opening'),equipment_trade.cents(b->>'advance');
+  if previous is not null and (b->>'opened' is distinct from previous->>'opened' or
+    equipment_trade.cents(b->>'opening')<>equipment_trade.cents(previous->>'opening') or
+    equipment_trade.cents(b->>'advance')<>equipment_trade.cents(previous->>'advance') or
+    (b->>'kind'='lien')<>(previous->>'kind'='lien')) then raise exception 'Keep the original date and amounts.'; end if;
+  if (b ?| array['filing','filed','jurisdiction']) and not b ?& array['filing','filed','jurisdiction']
+    then raise exception 'Record the filing number, jurisdiction and filing date together.'; end if;
+  foreach n in array array['filed','opened','review','next','due'] loop
+    perform equipment_finance.day(b->>n);
+  end loop;
+  if (b->>'opened')::date>current_date or (b->>'filed')::date>current_date or
+    (b->>'due')::date<(b->>'opened')::date or (b->>'next')::date<(b->>'opened')::date or
+    (b->>'review')::date<(b->>'filed')::date then raise exception 'Check the opening, filing and due dates.'; end if;
+  return b;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."profile"("body" "jsonb", "previous" "jsonb") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "equipment_rental"."files" (
@@ -307,7 +814,108 @@ CREATE TABLE IF NOT EXISTS "equipment_rental"."files" (
 ALTER TABLE "equipment_rental"."files" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "equipment_finance"."rental_checks"("f" "equipment_rental"."files") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(array_agg(case
+    when a.stage='released' then 'Review the lender release'
+    when a.terms->>'rental'='prohibited' then 'Rental prohibited by lender'
+    else 'Verify lender permission through the expected return' end ||' · '|| (a.terms->>'lender') order by a.id),'{}')
+  from equipment_finance.files a where a.organization_id=f.organization_id and a.equipment_id=f.equipment_id
+    and a.mode='ledger' and a.stage<>'void' and case when a.stage='released' then not equipment_finance.cleared(a,current_date)
+      else a.terms->>'rental' is distinct from 'permission' or not equipment_finance.usable(a,'permission',current_date,
+        greatest(current_date,(f.terms->>'due')::date)) end
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."rental_checks"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."summary"("f" "equipment_finance"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object('id',f.id,'equipment',e.id,'name',e.name,'serial',e.serial_number,
+    'trade',t.id,'mode',f.mode,'stage',f.stage,'revision',f.revision,'balance',f.balance,
+    'lender',f.terms->>'lender','reference',f.terms->>'reference','kind',f.terms->>'kind',
+    'filing',f.terms->>'filing','due',f.terms->>'due','next',f.terms->>'next','review',f.terms->>'review',
+    'until',f.quote->>'until','rental',f.terms->>'rental','alerts',equipment_finance.alerts(f),'updated',f.updated_at)
+  from public.equipment e left join equipment_trade.files t on t.organization_id=e.organization_id and t.equipment_id=e.id and t.stage<>'cancelled'
+  where e.id=f.equipment_id and e.organization_id=f.organization_id
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."summary"("f" "equipment_finance"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."sync_purchase"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare f equipment_finance.files;
+begin
+  if tg_op='INSERT' or old.stage='draft' then
+    perform equipment_finance.import_purchase(new);
+  elsif old.stage='selling' and new.stage='sold' then
+    -- An untouched intake still supports the existing verified settlement at sale.
+    update equipment_finance.files set stage='released',mode='sale',balance=0,
+      clearance=jsonb_build_object('day',new.sale->>'day','reference',new.sale->>'settlement'),
+      revision=revision+1,updated_at=clock_timestamp()
+      where organization_id=new.organization_id and purchase_id=new.id and mode='intake' returning * into f;
+    if found then perform equipment_finance.audit(f,'sale',f.clearance); end if;
+  end if;
+  return new;
+end $$;
+
+
+ALTER FUNCTION "equipment_finance"."sync_purchase"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_finance"."usable"("f" "equipment_finance"."files", "slot" "text", "first_day" "date", "last_day" "date") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists(select from equipment_finance.options(f) v where v.version_id::text=f.proofs->>slot
+    and v.valid and v.pinned and v.kind=equipment_finance.category(slot)
+    and (v.starts is null or v.starts<=first_day) and (v.expires is null or v.expires>=last_day)
+    and (v.review is null or v.review>last_day))
+$$;
+
+
+ALTER FUNCTION "equipment_finance"."usable"("f" "equipment_finance"."files", "slot" "text", "first_day" "date", "last_day" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."busy"("org" "uuid", "unit" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select exists(select from equipment_rental.files where organization_id=org and equipment_id=unit
+    and stage not in ('closed','cancelled'))
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."busy"("org" "uuid", "unit" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "equipment_rental"."details"("f" "equipment_rental"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select (case when f.stage='draft' then jsonb_set(equipment_rental.details_before_finance(f),'{machine,financed}',
+    to_jsonb(exists(select from equipment_finance.files a where a.organization_id=f.organization_id
+      and a.equipment_id=f.equipment_id and a.stage not in ('void','released'))))
+    -- A draft can predate adoption of the ledger. Do not resubmit a retired consent slot.
+    ||jsonb_build_object('proofs',case when exists(select from equipment_rental.requirements(f) where slot='consent')
+        then f.proofs else f.proofs-'consent' end)
+    else equipment_rental.details_before_finance(f) end)||equipment_finance.linked(f.organization_id,f.equipment_id)
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."details"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."details_before_finance"("f" "equipment_rental"."files") RETURNS "jsonb"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -315,7 +923,7 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."details"("f" "equipment_rental"."
 $$;
 
 
-ALTER FUNCTION "equipment_rental"."details"("f" "equipment_rental"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."details_before_finance"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."details_before_transport"("f" "equipment_rental"."files") RETURNS "jsonb"
@@ -475,7 +1083,7 @@ end $_$;
 ALTER FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "equipment_rental"."holds_before_transport"("f" "equipment_rental"."files") RETURNS "text"[]
+CREATE OR REPLACE FUNCTION "equipment_rental"."holds_before_finance"("f" "equipment_rental"."files") RETURNS "text"[]
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -536,6 +1144,18 @@ begin
   end if;
   return h;
 end $$;
+
+
+ALTER FUNCTION "equipment_rental"."holds_before_finance"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."holds_before_transport"("f" "equipment_rental"."files") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_rental.holds_before_finance(f)||
+    case when f.stage='draft' then equipment_finance.rental_checks(f) else '{}'::text[] end
+$$;
 
 
 ALTER FUNCTION "equipment_rental"."holds_before_transport"("f" "equipment_rental"."files") OWNER TO "postgres";
@@ -851,6 +1471,21 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."requirements"("f" "equipment_rent
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+  select r.* from equipment_rental.requirements_before_finance(f) r
+    where r.slot<>'consent' or case when f.stage='draft' then not exists(
+      select from equipment_finance.files a where a.organization_id=f.organization_id and a.equipment_id=f.equipment_id
+        and a.purchase_id is not null and a.mode='ledger')
+      else not f.identity_at_start ? 'financeVersions' or f.proofs ? 'consent' end
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."requirements"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."requirements_before_finance"("f" "equipment_rental"."files") RETURNS TABLE("slot" "text", "label" "text", "kind" "text", "incoming" boolean, "needed" boolean)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   select key,title,category,false,required from (values
     ('agreement','Signed rental agreement','rental',true),
     ('liability','Liability coverage','liability',true),
@@ -872,7 +1507,7 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."requirements"("f" "equipment_rent
 $$;
 
 
-ALTER FUNCTION "equipment_rental"."requirements"("f" "equipment_rental"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."requirements_before_finance"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."files") RETURNS "jsonb"
@@ -894,6 +1529,26 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."warnings"("f" "equipment_rental".
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+  select equipment_rental.warnings_before_finance(f)||
+    case when f.stage in ('out','called','picked') and cardinality(equipment_finance.rental_checks(f))>0 then
+      array['Review current lender conditions while the equipment is out.'] else '{}'::text[] end||
+    case when exists(select from jsonb_array_elements_text(f.identity_at_start->'financeVersions') x
+        where not exists(select from private_evidence.uses u join private_evidence.versions v on v.id=u.version_id
+          where u.organization_id=f.organization_id and u.target_id=f.id and u.target='rental'
+            and u.version_id::text=x.value and u.withdrawn_at is null and private_evidence.decision(v.id)='verify'
+            and (v.expires_on is null or v.expires_on>=coalesce(f.returned_at::date,current_date))
+            and (v.review_on is null or v.review_on>coalesce(f.returned_at::date,current_date))))
+      then array['Review lender permission used at dispatch.'] else '{}'::text[] end
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."warnings"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."warnings_before_finance"("f" "equipment_rental"."files") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   select coalesce(array_agg('Review dispatch evidence · '||r.label),'{}') from equipment_rental.requirements(f) r
     left join equipment_rental.options(f) o on o.slot=r.slot and o.version_id::text=f.proofs->>r.slot
     left join private_evidence.versions v on v.id=o.version_id
@@ -903,29 +1558,7 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."warnings"("f" "equipment_rental".
 $$;
 
 
-ALTER FUNCTION "equipment_rental"."warnings"("f" "equipment_rental"."files") OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "equipment_trade"."files" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "organization_id" "uuid" NOT NULL,
-    "equipment_id" "uuid",
-    "existing" boolean NOT NULL,
-    "stage" "text" DEFAULT 'draft'::"text" NOT NULL,
-    "revision" integer DEFAULT 1 NOT NULL,
-    "intake" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "costs" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
-    "sale" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "proofs" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "received_at" timestamp with time zone,
-    "sold_at" timestamp with time zone,
-    "updated_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
-    CONSTRAINT "files_check" CHECK ((("stage" = ANY (ARRAY['draft'::"text", 'cancelled'::"text"])) OR ("equipment_id" IS NOT NULL))),
-    CONSTRAINT "files_stage_check" CHECK (("stage" = ANY (ARRAY['draft'::"text", 'stock'::"text", 'selling'::"text", 'sold'::"text", 'released'::"text", 'cancelled'::"text"])))
-);
-
-
-ALTER TABLE "equipment_trade"."files" OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."warnings_before_finance"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_trade"."audit"("f" "equipment_trade"."files", "op" "text", "why" "text" DEFAULT NULL::"text") RETURNS "void"
@@ -1097,11 +1730,22 @@ CREATE OR REPLACE FUNCTION "equipment_trade"."details"("f" "equipment_trade"."fi
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select equipment_trade.details_before_transport(f)||equipment_transport.file_trips(f.organization_id,f.id,null)
+  select equipment_trade.details_before_finance(f)||equipment_finance.linked(f.organization_id,f.equipment_id)
 $$;
 
 
 ALTER FUNCTION "equipment_trade"."details"("f" "equipment_trade"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_trade"."details_before_finance"("f" "equipment_trade"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_trade.details_before_transport(f)||equipment_transport.file_trips(f.organization_id,f.id,null)
+$$;
+
+
+ALTER FUNCTION "equipment_trade"."details_before_finance"("f" "equipment_trade"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_trade"."details_before_transport"("f" "equipment_trade"."files") RETURNS "jsonb"
@@ -1222,6 +1866,20 @@ end $_$;
 ALTER FUNCTION "equipment_trade"."holds"("f" "equipment_trade"."files", "handoff" "date") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "equipment_trade"."holds_before_finance"("f" "equipment_trade"."files", "handoff" "date" DEFAULT NULL::"date") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_trade.holds_before_rental(f,handoff) ||
+    case when equipment_rental.busy(f.organization_id,f.equipment_id)
+      then array['Finish rental return and turnaround or cancel the rental draft before transfer.']
+      else '{}'::text[] end
+$$;
+
+
+ALTER FUNCTION "equipment_trade"."holds_before_finance"("f" "equipment_trade"."files", "handoff" "date") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "equipment_trade"."holds_before_rental"("f" "equipment_trade"."files", "handoff" "date" DEFAULT NULL::"date") RETURNS "text"[]
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
@@ -1316,10 +1974,12 @@ CREATE OR REPLACE FUNCTION "equipment_trade"."holds_before_transport"("f" "equip
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select equipment_trade.holds_before_rental(f,handoff) ||
-    case when equipment_rental.busy(f.organization_id,f.equipment_id)
-      then array['Finish rental return and turnaround or cancel the rental draft before transfer.']
-      else '{}'::text[] end
+  select equipment_trade.holds_before_finance(f,handoff) ||
+    case when f.stage in ('selling','sold') and exists(
+      select from equipment_finance.files a where a.organization_id=f.organization_id and a.equipment_id=f.equipment_id
+        and a.mode='ledger' and a.stage<>'void' and not equipment_finance.cleared(a,coalesce(handoff,current_date)))
+    then array['Resolve outstanding financing and verify written releases for every lien before handoff.']
+    else '{}'::text[] end
 $$;
 
 
@@ -1338,7 +1998,7 @@ $$;
 ALTER FUNCTION "equipment_trade"."identity_fields"("e" "public"."equipment") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "equipment_trade"."lock_proof"("f" "equipment_trade"."files") RETURNS "void"
+CREATE OR REPLACE FUNCTION "equipment_trade"."lock_before_finance"("f" "equipment_trade"."files") RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $$
@@ -1347,6 +2007,19 @@ begin
     select from private_evidence.versions v join jsonb_each_text(f.proofs) kv on v.id::text=kv.value
       where v.organization_id=d.organization_id and v.document_id=d.id)
     order by d.id for update;
+end $$;
+
+
+ALTER FUNCTION "equipment_trade"."lock_before_finance"("f" "equipment_trade"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_trade"."lock_proof"("f" "equipment_trade"."files") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform equipment_trade.lock_before_finance(f);
+  perform equipment_finance.lock_docs(f.organization_id,f.equipment_id);
 end $$;
 
 
@@ -1593,6 +2266,19 @@ ALTER FUNCTION "equipment_trade"."record_release"("unit" "uuid", "op" "text") OW
 
 
 CREATE OR REPLACE FUNCTION "equipment_trade"."requirements"("f" "equipment_trade"."files") RETURNS TABLE("slot" "text", "label" "text", "kinds" "text"[], "side" "text")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select r.* from equipment_trade.requirements_before_finance(f) r
+  where r.slot not in ('payoff','clearance') or not exists(
+    select from equipment_finance.files a where a.organization_id=f.organization_id and a.purchase_id=f.id and a.mode='ledger')
+$$;
+
+
+ALTER FUNCTION "equipment_trade"."requirements"("f" "equipment_trade"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_trade"."requirements_before_finance"("f" "equipment_trade"."files") RETURNS TABLE("slot" "text", "label" "text", "kinds" "text"[], "side" "text")
     LANGUAGE "sql" IMMUTABLE
     SET "search_path" TO ''
     AS $$
@@ -1611,10 +2297,24 @@ CREATE OR REPLACE FUNCTION "equipment_trade"."requirements"("f" "equipment_trade
 $$;
 
 
-ALTER FUNCTION "equipment_trade"."requirements"("f" "equipment_trade"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_trade"."requirements_before_finance"("f" "equipment_trade"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_trade"."summary"("f" "equipment_trade"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_trade.summary_before_finance(f)||case when f.stage in ('stock','selling') then
+    jsonb_build_object('payoffDue',(select min(a.terms->>'due') from equipment_finance.files a
+      where a.organization_id=f.organization_id and a.equipment_id=f.equipment_id and a.stage in ('open','quoted')))
+    else '{}'::jsonb end
+$$;
+
+
+ALTER FUNCTION "equipment_trade"."summary"("f" "equipment_trade"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_trade"."summary_before_finance"("f" "equipment_trade"."files") RETURNS "jsonb"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -1625,7 +2325,7 @@ CREATE OR REPLACE FUNCTION "equipment_trade"."summary"("f" "equipment_trade"."fi
 $$;
 
 
-ALTER FUNCTION "equipment_trade"."summary"("f" "equipment_trade"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_trade"."summary_before_finance"("f" "equipment_trade"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_trade"."totals"("f" "equipment_trade"."files") RETURNS "jsonb"
@@ -2400,9 +3100,9 @@ CREATE TABLE IF NOT EXISTS "private_evidence"."documents" (
     "revision" integer DEFAULT 1 NOT NULL,
     "archived_at" timestamp with time zone,
     "flagged" boolean DEFAULT false NOT NULL,
-    CONSTRAINT "documents_kind_check" CHECK (("kind" = ANY (ARRAY['ownership'::"text", 'lien'::"text", 'payoff'::"text", 'liability'::"text", 'property'::"text", 'resale'::"text", 'exemption'::"text", 'agriculture'::"text", 'timber'::"text", 'warranty'::"text", 'repair_approval'::"text", 'purchase_order'::"text", 'rental'::"text", 'inspection'::"text", 'training'::"text", 'other'::"text", 'serial_plate'::"text", 'lien_release'::"text", 'sale_bill'::"text", 'rental_photo'::"text", 'waiver'::"text", 'rental_consent'::"text", 'return_receipt'::"text", 'gate_pass'::"text", 'lading'::"text", 'carrier_cover'::"text", 'haul_permit'::"text", 'load_photo'::"text", 'delivery_photo'::"text", 'delivery_receipt'::"text", 'freight_invoice'::"text", 'transport_exception'::"text"]))),
+    CONSTRAINT "documents_kind_check" CHECK (("kind" = ANY (ARRAY['ownership'::"text", 'lien'::"text", 'payoff'::"text", 'liability'::"text", 'property'::"text", 'resale'::"text", 'exemption'::"text", 'agriculture'::"text", 'timber'::"text", 'warranty'::"text", 'repair_approval'::"text", 'purchase_order'::"text", 'rental'::"text", 'inspection'::"text", 'training'::"text", 'other'::"text", 'serial_plate'::"text", 'lien_release'::"text", 'sale_bill'::"text", 'rental_photo'::"text", 'waiver'::"text", 'rental_consent'::"text", 'return_receipt'::"text", 'gate_pass'::"text", 'lading'::"text", 'carrier_cover'::"text", 'haul_permit'::"text", 'load_photo'::"text", 'delivery_photo'::"text", 'delivery_receipt'::"text", 'freight_invoice'::"text", 'transport_exception'::"text", 'finance_agreement'::"text", 'financing_statement'::"text", 'payment_confirmation'::"text"]))),
     CONSTRAINT "documents_purpose_check" CHECK (("length"("purpose") <= 600)),
-    CONSTRAINT "documents_subject_check" CHECK (("subject" = ANY (ARRAY['shop'::"text", 'customer'::"text", 'equipment'::"text", 'ticket'::"text", 'paper'::"text", 'acquisition'::"text", 'rental'::"text", 'transport'::"text"]))),
+    CONSTRAINT "documents_subject_check" CHECK (("subject" = ANY (ARRAY['shop'::"text", 'customer'::"text", 'equipment'::"text", 'ticket'::"text", 'paper'::"text", 'acquisition'::"text", 'rental'::"text", 'transport'::"text", 'finance'::"text"]))),
     CONSTRAINT "documents_title_check" CHECK ((("length"("title") >= 1) AND ("length"("title") <= 120)))
 );
 
@@ -2446,13 +3146,28 @@ CREATE OR REPLACE FUNCTION "private_evidence"."label"("org" "uuid", "subject" "t
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+  select case when subject='finance' then (
+    select concat_ws(' · ',e.name,e.serial_number,f.terms->>'lender',right(f.id::text,8))
+    from equipment_finance.files f join public.equipment e on e.id=f.equipment_id and e.organization_id=f.organization_id
+    where f.organization_id=org and f.id=item)
+    else private_evidence.label_before_finance(org,subject,item) end
+$$;
+
+
+ALTER FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."label_before_finance"("org" "uuid", "subject" "text", "item" "uuid") RETURNS "text"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   select case when subject='transport' then (select concat_ws(' · ',manifest->>'name',leg,right(id::text,8))
     from equipment_transport.trips where organization_id=org and id=item)
     else private_evidence.label_before_transport(org,subject,item) end
 $$;
 
 
-ALTER FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "private_evidence"."label_before_finance"("org" "uuid", "subject" "text", "item" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."label_before_rental"("org" "uuid", "subject" "text", "item" "uuid") RETURNS "text"
@@ -2705,6 +3420,21 @@ CREATE OR REPLACE FUNCTION "private_evidence"."related"("org" "uuid", "target" "
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+  select * from private_evidence.related_before_finance(org,target,item)
+  union select 'finance',f.id from equipment_finance.files f where f.organization_id=org and
+    ((target='equipment' and f.equipment_id=item)
+      or (target='acquisition' and exists(select from equipment_trade.files t where t.organization_id=org and t.id=item and t.equipment_id=f.equipment_id))
+      or (target='rental' and exists(select from equipment_rental.files r where r.organization_id=org and r.id=item and r.equipment_id=f.equipment_id)))
+$$;
+
+
+ALTER FUNCTION "private_evidence"."related"("org" "uuid", "target" "text", "item" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."related_before_finance"("org" "uuid", "target" "text", "item" "uuid") RETURNS TABLE("kind" "text", "entity" "uuid")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   select * from private_evidence.related_before_transport(org,target,item)
   union select 'transport',t.id from equipment_transport.routes t where t.organization_id=org and
     ((target='equipment' and t.equipment_id=item) or (target='acquisition' and t.trade_id=item)
@@ -2712,7 +3442,7 @@ CREATE OR REPLACE FUNCTION "private_evidence"."related"("org" "uuid", "target" "
 $$;
 
 
-ALTER FUNCTION "private_evidence"."related"("org" "uuid", "target" "text", "item" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "private_evidence"."related_before_finance"("org" "uuid", "target" "text", "item" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."related_before_rental"("org" "uuid", "target" "text", "item" "uuid") RETURNS TABLE("kind" "text", "entity" "uuid")
@@ -8912,6 +9642,17 @@ ALTER FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") OWNER
 
 COMMENT ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") IS 'Creates the user''s personal "My Organization" when they have none. Internal: used when a Done-For-You staged row that suppressed the personal org was revoked before the user verified.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select equipment_finance.manage(p_org,p_action,p_params)
+$$;
+
+
+ALTER FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."equipment_rental"("p_org" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
@@ -24596,6 +25337,21 @@ CREATE FOREIGN DATA WRAPPER "stripe_wrapper" HANDLER "extensions"."stripe_fdw_ha
 
 
 
+CREATE TABLE IF NOT EXISTS "equipment_finance"."events" (
+    "organization_id" "uuid" NOT NULL,
+    "file_id" "uuid" NOT NULL,
+    "revision" integer NOT NULL,
+    "actor" "uuid",
+    "action" "text" NOT NULL,
+    "happened_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    "entry" "jsonb" NOT NULL,
+    "snapshot" "jsonb" NOT NULL
+);
+
+
+ALTER TABLE "equipment_finance"."events" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "equipment_rental"."history" (
     "organization_id" "uuid" NOT NULL,
     "file_id" "uuid" NOT NULL,
@@ -24715,7 +25471,7 @@ CREATE TABLE IF NOT EXISTS "private_evidence"."uses" (
     "withdrawal_reason" "text",
     CONSTRAINT "uses_check" CHECK (("num_nonnulls"("withdrawn_at", "withdrawn_by", "withdrawal_reason") = ANY (ARRAY[0, 3]))),
     CONSTRAINT "uses_reason_check" CHECK ((("length"("reason") >= 3) AND ("length"("reason") <= 500))),
-    CONSTRAINT "uses_target_check" CHECK (("target" = ANY (ARRAY['equipment'::"text", 'ticket'::"text", 'paper'::"text", 'acquisition'::"text", 'sale'::"text", 'rental'::"text", 'rental_return'::"text", 'transport'::"text"]))),
+    CONSTRAINT "uses_target_check" CHECK (("target" = ANY (ARRAY['equipment'::"text", 'ticket'::"text", 'paper'::"text", 'acquisition'::"text", 'sale'::"text", 'rental'::"text", 'rental_return'::"text", 'transport'::"text", 'finance'::"text"]))),
     CONSTRAINT "uses_withdrawal_reason_check" CHECK ((("length"("withdrawal_reason") >= 3) AND ("length"("withdrawal_reason") <= 500)))
 );
 
@@ -27208,6 +27964,26 @@ CREATE TABLE IF NOT EXISTS "shop_floor"."pm_settings" (
 ALTER TABLE "shop_floor"."pm_settings" OWNER TO "postgres";
 
 
+ALTER TABLE ONLY "equipment_finance"."events"
+    ADD CONSTRAINT "events_pkey" PRIMARY KEY ("organization_id", "file_id", "revision");
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_organization_id_id_key" UNIQUE ("organization_id", "id");
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_organization_id_purchase_id_key" UNIQUE ("organization_id", "purchase_id");
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "equipment_rental"."files"
     ADD CONSTRAINT "files_organization_id_id_key" UNIQUE ("organization_id", "id");
 
@@ -27970,6 +28746,18 @@ ALTER TABLE ONLY "shop_floor"."pm_drafts"
 
 ALTER TABLE ONLY "shop_floor"."pm_settings"
     ADD CONSTRAINT "pm_settings_pkey" PRIMARY KEY ("equipment_id");
+
+
+
+CREATE UNIQUE INDEX "finance_live_reference" ON "equipment_finance"."files" USING "btree" ("organization_id", "equipment_id", "lower"(("terms" ->> 'lender'::"text")), "lower"(("terms" ->> 'reference'::"text"))) WHERE ("stage" <> ALL (ARRAY['released'::"text", 'void'::"text"]));
+
+
+
+CREATE INDEX "finance_machine" ON "equipment_finance"."files" USING "btree" ("equipment_id", "organization_id");
+
+
+
+CREATE INDEX "finance_register" ON "equipment_finance"."files" USING "btree" ("organization_id", "updated_at" DESC);
 
 
 
@@ -29145,7 +29933,15 @@ CREATE INDEX "pm_settings_by_shop" ON "shop_floor"."pm_settings" USING "btree" (
 
 
 
+CREATE OR REPLACE TRIGGER "finance_dispatch" BEFORE UPDATE OF "stage" ON "equipment_rental"."files" FOR EACH ROW EXECUTE FUNCTION "equipment_finance"."dispatch"();
+
+
+
 CREATE OR REPLACE TRIGGER "transport_rental" BEFORE INSERT OR UPDATE ON "equipment_rental"."files" FOR EACH ROW EXECUTE FUNCTION "equipment_transport"."rental_event"();
+
+
+
+CREATE OR REPLACE TRIGGER "finance_purchase" AFTER INSERT OR UPDATE OF "stage" ON "equipment_trade"."files" FOR EACH ROW EXECUTE FUNCTION "equipment_finance"."sync_purchase"();
 
 
 
@@ -29262,6 +30058,10 @@ CREATE OR REPLACE TRIGGER "expire_invitations_trigger" AFTER INSERT OR UPDATE ON
 
 
 CREATE OR REPLACE TRIGGER "expire_old_invitations_trigger" AFTER INSERT ON "public"."organization_invitations" FOR EACH STATEMENT EXECUTE FUNCTION "public"."expire_old_invitations"();
+
+
+
+CREATE OR REPLACE TRIGGER "finance_custody" BEFORE UPDATE OF "organization_id", "ownership_type", "equipment_kind", "serial_number", "manufacturer", "model", "service_released_at" ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "equipment_finance"."guard_unit"();
 
 
 
@@ -29682,6 +30482,26 @@ CREATE OR REPLACE TRIGGER "work_order_images_storage_trigger" AFTER INSERT OR DE
 
 
 CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER UPDATE ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."log_work_order_status_change"();
+
+
+
+ALTER TABLE ONLY "equipment_finance"."events"
+    ADD CONSTRAINT "events_organization_id_file_id_fkey" FOREIGN KEY ("organization_id", "file_id") REFERENCES "equipment_finance"."files"("organization_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") DEFERRABLE INITIALLY DEFERRED;
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "equipment_finance"."files"
+    ADD CONSTRAINT "files_organization_id_purchase_id_fkey" FOREIGN KEY ("organization_id", "purchase_id") REFERENCES "equipment_trade"."files"("organization_id", "id");
 
 
 
@@ -30862,6 +31682,12 @@ ALTER TABLE ONLY "shop_floor"."pm_settings"
 ALTER TABLE ONLY "shop_floor"."pm_settings"
     ADD CONSTRAINT "pm_settings_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
+
+
+ALTER TABLE "equipment_finance"."events" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "equipment_finance"."files" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "equipment_rental"."files" ENABLE ROW LEVEL SECURITY;
@@ -32591,6 +33417,10 @@ ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."profiles";
 
 
 
+GRANT USAGE ON SCHEMA "equipment_finance" TO "authenticated";
+
+
+
 GRANT USAGE ON SCHEMA "equipment_rental" TO "authenticated";
 
 
@@ -32663,11 +33493,92 @@ GRANT USAGE ON SCHEMA "shop_floor" TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "equipment_finance"."alerts"("f" "equipment_finance"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."attach"("f" "equipment_finance"."files", "slot" "text", "version_" "text", "first_day" "date", "last_day" "date") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."audit"("f" "equipment_finance"."files", "op" "text", "entry" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."category"("slot" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."cleared"("f" "equipment_finance"."files", "through_day" "date") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."day"("s" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."details"("f" "equipment_finance"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."dispatch"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."guard_unit"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."import_purchase"("t" "equipment_trade"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."linked"("org" "uuid", "unit" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."lock_docs"("org" "uuid", "unit" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."manage"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "equipment_finance"."manage"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."options"("f" "equipment_finance"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."profile"("body" "jsonb", "previous" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."rental_checks"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."summary"("f" "equipment_finance"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."sync_purchase"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_finance"."usable"("f" "equipment_finance"."files", "slot" "text", "first_day" "date", "last_day" "date") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_rental"."busy"("org" "uuid", "unit" "uuid") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "equipment_rental"."details"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_rental"."details_before_finance"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
 
@@ -32692,6 +33603,10 @@ REVOKE ALL ON FUNCTION "equipment_rental"."guard_unit"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_rental"."holds_before_finance"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
 
@@ -32737,11 +33652,19 @@ REVOKE ALL ON FUNCTION "equipment_rental"."requirements"("f" "equipment_rental".
 
 
 
+REVOKE ALL ON FUNCTION "equipment_rental"."requirements_before_finance"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "equipment_rental"."warnings"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_rental"."warnings_before_finance"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
 
@@ -32769,6 +33692,10 @@ REVOKE ALL ON FUNCTION "equipment_trade"."details"("f" "equipment_trade"."files"
 
 
 
+REVOKE ALL ON FUNCTION "equipment_trade"."details_before_finance"("f" "equipment_trade"."files") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_trade"."details_before_transport"("f" "equipment_trade"."files") FROM PUBLIC;
 
 
@@ -32785,6 +33712,10 @@ REVOKE ALL ON FUNCTION "equipment_trade"."holds"("f" "equipment_trade"."files", 
 
 
 
+REVOKE ALL ON FUNCTION "equipment_trade"."holds_before_finance"("f" "equipment_trade"."files", "handoff" "date") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_trade"."holds_before_rental"("f" "equipment_trade"."files", "handoff" "date") FROM PUBLIC;
 
 
@@ -32794,6 +33725,10 @@ REVOKE ALL ON FUNCTION "equipment_trade"."holds_before_transport"("f" "equipment
 
 
 REVOKE ALL ON FUNCTION "equipment_trade"."identity_fields"("e" "public"."equipment") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_trade"."lock_before_finance"("f" "equipment_trade"."files") FROM PUBLIC;
 
 
 
@@ -32822,7 +33757,15 @@ REVOKE ALL ON FUNCTION "equipment_trade"."requirements"("f" "equipment_trade"."f
 
 
 
+REVOKE ALL ON FUNCTION "equipment_trade"."requirements_before_finance"("f" "equipment_trade"."files") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_trade"."summary"("f" "equipment_trade"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_trade"."summary_before_finance"("f" "equipment_trade"."files") FROM PUBLIC;
 
 
 
@@ -33278,6 +34221,10 @@ REVOKE ALL ON FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text"
 
 
 
+REVOKE ALL ON FUNCTION "private_evidence"."label_before_finance"("org" "uuid", "subject" "text", "item" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private_evidence"."label_before_rental"("org" "uuid", "subject" "text", "item" "uuid") FROM PUBLIC;
 
 
@@ -33296,6 +34243,10 @@ REVOKE ALL ON FUNCTION "private_evidence"."person"("actor" "uuid") FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private_evidence"."related"("org" "uuid", "target" "text", "item" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."related_before_finance"("org" "uuid", "target" "text", "item" "uuid") FROM PUBLIC;
 
 
 
@@ -33936,6 +34887,12 @@ GRANT ALL ON FUNCTION "public"."ensure_operator_template_active_for_enabled_assi
 
 REVOKE ALL ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
 
 
 
