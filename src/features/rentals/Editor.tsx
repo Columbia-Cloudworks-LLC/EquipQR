@@ -1,3 +1,4 @@
+import { TransportLink } from '@/features/transport/TransportLink';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -101,10 +102,10 @@ export function Editor({ org, file, saved, refresh }: {
     try {
       const record = await manage(org, action, { id: file.id, revision: file.revision,
         ...(action === 'save' ? draft : { note: note || undefined, confirmed: 'yes' }) });
-      for (const key of ['rentals', 'equipment-trade']) {
+      for (const key of ['rentals', 'equipment-trade', 'transport']) {
         void cache.invalidateQueries({ queryKey: [key, org], refetchType: 'none' });
       }
-      for (const queryKey of [['rental-status', org], ['private-evidence', org], ['service-tag'], equipment.list(org),
+      for (const queryKey of [['transport-status', org], ['rental-status', org], ['private-evidence', org], ['service-tag'], equipment.list(org),
         equipmentWorkingHours.current(file.equipment), equipmentWorkingHours.historyRoot(file.equipment), workOrders.list(org)]) {
         void cache.invalidateQueries({ queryKey });
       }
@@ -133,6 +134,11 @@ export function Editor({ org, file, saved, refresh }: {
         {machine.trade && <Link onClick={guard} to={'/dashboard/acquisitions?id=' + machine.trade}>Acquisition &amp; resale</Link>}
       </nav>
     </header>
+    <TransportLink scope="rental" id={file.id} trips={file.trips} guard={guard}
+      label={preparing ? 'Book or review delivery' : file.stage === 'out' || file.stage === 'called'
+        ? 'Delivery proof and pickup' : 'Trips and receipts'} />
+    {file.trips?.some(t => t.leg === 'pickup' && t.stage === 'planned') &&
+      <p className="text-sm">Release the booked pickup from its trip. For a direct drop-off, receive at the yard to cancel the unused pickup.</p>}
     {file.out && <Timeline file={file} />}
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <aside className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkedTrips } from '@/features/transport/model';
 
 export const path = '/dashboard/acquisitions';
 export const stages = {
@@ -25,6 +26,7 @@ const summary = z.object({
 });
 export const tradeList = z.array(summary);
 export const tradeDetail = summary.extend({
+  trips: linkedTrips,
   intake: fields, sale: fields, costs: z.array(fields), proofs: fields,
   machine: machine.nullable(), holds: z.array(z.string()), scheduled: z.string().nullable(), openJobs: z.number(),
   requirements: z.array(z.object({

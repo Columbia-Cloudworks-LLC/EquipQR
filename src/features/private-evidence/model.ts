@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+export const transportKinds = {
+  gate_pass: 'Gate release or loadout pass',
+  lading: 'Bill of lading or dispatch ticket',
+  carrier_cover: 'Carrier insurance',
+  haul_permit: 'Transport permit',
+  load_photo: 'Loaded equipment photo',
+  delivery_photo: 'Arrival condition photo',
+  delivery_receipt: 'Signed proof of delivery',
+  freight_invoice: 'Freight invoice',
+  transport_exception: 'Transport exception report',
+};
+
 export const documentKinds = {
   ownership: 'Title, origin or bill of sale',
   serial_plate: 'Serial or PIN plate photo',
@@ -21,14 +33,15 @@ export const documentKinds = {
   rental_consent: 'Lender rental permission',
   rental_photo: 'Rental inspection photo',
   return_receipt: 'Signed return inspection',
+  ...transportKinds,
   inspection: 'Inspection or safety record',
   training: 'Training record',
   other: 'Other document',
 };
 export const subjects = {
-  rental: 'Rental', rental_return: 'Rental return', acquisition: 'Acquisition', sale: 'Sale', shop: 'Shop', customer: 'Customer', equipment: 'Equipment', ticket: 'Work order', paper: 'Finished paperwork',
+  transport: 'Transport', rental: 'Rental', rental_return: 'Rental return', acquisition: 'Acquisition', sale: 'Sale', shop: 'Shop', customer: 'Customer', equipment: 'Equipment', ticket: 'Work order', paper: 'Finished paperwork',
 };
-export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition', 'rental']);
+export const subjectSchema = z.enum(['shop', 'customer', 'equipment', 'ticket', 'paper', 'acquisition', 'rental', 'transport']);
 export type Subject = z.infer<typeof subjectSchema>;
 export type Context = { subject: Subject; subjectId: string };
 export type Choice = { id: string; name: string; owner?: boolean };

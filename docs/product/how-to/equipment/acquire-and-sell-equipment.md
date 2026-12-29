@@ -21,6 +21,8 @@ For equipment already in the shop’s fleet, open the machine and select **Acqui
 
 ## Receive the machine
 
+If you [book a pickup or buyer delivery](./deliver-and-transport-equipment), finish the trip receipt before you receive stock or complete a sale. Match shop-paid inbound freight to the reviewed cost.
+
 Enter the seller, purchase reference, costs, tax treatment, and financing details. At delivery, record the arrival date, location, serial or PIN, and meter condition. Leave unknown hours blank. Confirm the physical checks and save.
 
 Select **Open private documents**. [Upload and verify](../administration/track-private-documents) the purchase document, a JPEG or PNG photo of the plate, and the lien search. Include a previous lender release or resale certificate when the checklist asks for one.

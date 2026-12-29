@@ -24,6 +24,7 @@ const LAZY_TAB_TEST_IDS = [
 ] as const;
 
 vi.mock('@/features/rentals/RentalLink', () => ({ RentalNotice: () => null }));
+vi.mock('@/features/transport/useTransportStatus', () => ({ useTransportStatus: () => undefined }));
 vi.mock('@/features/rentals/useRentalStatus', () => ({ useRentalStatus: () => undefined }));
 vi.mock('@/features/private-evidence/EvidenceLink', () => ({ EvidenceLink: () => null }));
 vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));

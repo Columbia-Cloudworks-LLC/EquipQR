@@ -6156,6 +6156,10 @@ export type Database = {
         Args: { p_action: string; p_org: string; p_params?: Json }
         Returns: Json
       }
+      equipment_transport: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
       export_equipment_csv_rows: {
         Args: {
           p_columns?: string[]

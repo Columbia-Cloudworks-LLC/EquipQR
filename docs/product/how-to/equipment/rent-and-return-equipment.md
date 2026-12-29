@@ -25,6 +25,8 @@ The reservation blocks another rental, a sale, and changes to ownership or use. 
 
 ## Prepare the handoff
 
+For [booked deliveries and pickups](./deliver-and-transport-equipment), finish the checklist here and select **Release load** on the trip. This records dispatch or pickup. When you record arrival at the yard on a pickup trip, the return inspection opens.
+
 Enter the legal renter, contact, jobsite, operator limits, agreement number, rate, and expected return date. Record included hours and any deposit separately. Choose equipment insurance or a signed waiver. To reuse an insurance policy, select the customer under **Use an existing customer’s insurance**.
 
 Record the recipient and the machine’s condition, fuel percentage, and meter reading. Separate attachment IDs with commas. For a broken or missing meter, choose its condition and explain the problem.

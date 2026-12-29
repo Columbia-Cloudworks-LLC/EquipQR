@@ -52,6 +52,12 @@ describe('rentals and returns', () => {
     expect(store.rpc).not.toHaveBeenCalled();
   });
 
+  it('leaves call-off and yard receipt available when the truck is booked', () => {
+    const trips = [{ id: 'run', leg: 'pickup', stage: 'planned', ticket: null, cost: null, charge: null, review: false }] as const;
+    expect(allowed({ ...onRent, trips: [...trips] })).toEqual(['call', 'return']);
+    expect(allowed({ ...onRent, stage: 'called', trips: [...trips] })).toEqual(['return']);
+  });
+
   it('renders only a custody notice from the crew status response', async () => {
     reply({ stage: 'called' });
     show('', true);

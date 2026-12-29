@@ -1,3 +1,4 @@
+import { TransportLink } from '@/features/transport/TransportLink';
 import { RentalLink } from '@/features/rentals/RentalLink';
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, CircleAlert, LockKeyhole } from 'lucide-react';
@@ -87,6 +88,8 @@ export function Editor({ org, file, unit, start, saved }: Props) {
       void cache.invalidateQueries({ queryKey: ['equipment-trade', org], refetchType: 'none' });
       void cache.invalidateQueries({ queryKey: ['private-evidence', org] });
       void cache.invalidateQueries({ queryKey: ['service-tag'] });
+      void cache.invalidateQueries({ queryKey: ['transport', org], refetchType: 'none' });
+      void cache.invalidateQueries({ queryKey: ['transport-status', org] });
       void cache.invalidateQueries({ queryKey: ['rental-status', org] });
       if (op === 'receive' || op === 'close') {
         void cache.invalidateQueries({ queryKey: equipment.list(org) });
@@ -127,6 +130,8 @@ export function Editor({ org, file, unit, start, saved }: Props) {
         to={machineUrl}>{sold ? 'View equipment and Service Passport' : 'Open equipment'} →</Link>}
     </header>
 
+    {file && <TransportLink scope="trade" id={file.id} trips={file.trips} guard={guarded}
+      label={incoming ? 'Inbound pickup and freight' : selling ? 'Buyer delivery and receipt' : 'Transport history'} />}
     {file?.equipment && <RentalLink org={org} equipment={file.equipment} onClick={guarded} />}
 
     {start && (start.owner !== 'shop' || !start.kind || !start.use) ?

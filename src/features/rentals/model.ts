@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkedTrips } from '@/features/transport/model';
 
 export const path = '/dashboard/rentals';
 export const stages = {
@@ -25,6 +26,7 @@ const proof = z.object({
   contentType: z.string(), valid: z.boolean(), pinned: z.boolean(), expires: optional, review: optional,
 });
 export const rentalSchema = summary.extend({
+  trips: linkedTrips,
   terms: values, outbound: values, inbound: values, settlement: values, proofs: values,
   holds: z.array(z.string()), warnings: z.array(z.string()), jobStatus: optional, currentHours: z.number().nullable(),
   delta: z.object({ hours: z.number().nullable(), over: z.number().nullable(), fuel: z.number().nullable(),
@@ -68,11 +70,12 @@ export const rentalActions = {
   call: 'Called off', pickup: 'Picked up', return: 'Returned to yard', repair: 'Work order created', close: 'Turnaround complete',
 };
 export type Action = Exclude<keyof typeof rentalActions, 'create' | 'save'>;
-export function allowed(file: Pick<Rental, 'stage' | 'job' | 'inbound'>): Action[] {
+export function allowed(file: Pick<Rental, 'stage' | 'job' | 'inbound' | 'trips'>): Action[] {
+  const pickupBooked = file.trips?.some(t => t.leg === 'pickup' && t.stage === 'planned');
   switch (file.stage) {
     case 'draft': return ['dispatch', 'cancel'];
-    case 'out': return ['call', 'pickup', 'return'];
-    case 'called': return ['pickup', 'return'];
+    case 'out': return pickupBooked ? ['call', 'return'] : ['call', 'pickup', 'return'];
+    case 'called': return pickupBooked ? ['return'] : ['pickup', 'return'];
     case 'picked': return ['return'];
     case 'returned': return !file.job && file.inbound.damage === 'yes' ? ['repair', 'close'] : ['close'];
     default: return [];
