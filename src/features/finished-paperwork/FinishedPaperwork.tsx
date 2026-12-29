@@ -284,6 +284,7 @@ function Stack({
                   {!!s.corrections?.length && <span className="block">{s.corrections.length} corrections</span>}
                   <span className="block text-muted-foreground">
                     {s.invoice ? invoiceStatus(s.invoice) : 'No email sent'}
+                    {s.invoice?.balanceCents != null && ' · Balance ' + money(s.invoice.balanceCents)}
                   </span>
                 </span>
               </button>
