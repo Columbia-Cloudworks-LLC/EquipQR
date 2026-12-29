@@ -114,30 +114,10 @@ export const createTeamWithCreator = async (
   teamData: TeamInsert, 
   creatorId: string
 ): Promise<TeamWithMembers> => {
-  // Start a transaction-like operation
-  const { data: team, error: teamError } = await supabase
-    .from('teams')
-    .insert(teamData)
-    .select()
-    .single();
-
-  if (teamError) throw teamError;
-
-  // Add creator as manager
-  const { error: memberError } = await supabase
-    .from('team_members')
-    .insert({
-      team_id: team.id,
-      user_id: creatorId,
-      role: 'manager'
-    });
-
-  if (memberError) {
-    // If adding member fails, we should ideally rollback the team creation
-    // For now, we'll throw the error and let the caller handle cleanup
-    throw memberError;
-  }
-
+  const { data: team, error } = await supabase.rpc('create_team_with_manager', {
+    p_team: { ...teamData, id: teamData.id ?? crypto.randomUUID() },
+  });
+  if (error) throw error;
   return teamWithCreator(team, creatorId);
 };
 

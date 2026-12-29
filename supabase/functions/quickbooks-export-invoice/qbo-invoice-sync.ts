@@ -13,12 +13,13 @@ import type {
   QuickBooksInvoice,
   VerifiedTaxState,
 } from "./qbo-invoice-payload.ts";
-import { updateWorkOrderInvoiceMirror } from "./work-order-invoice-mirror.ts";
+import { finishInvoice } from "./work-order-invoice-mirror.ts";
+import { invoiceMirrorArgs } from "../quickbooks-sync-invoice-status/mirror-work-orders.ts";
 import { getClientIpAddress } from "./qbo-work-order-gate.ts";
 import {
   createPendingExportLog,
   markExportError,
-  markExportSuccess,
+
 } from "./qbo-export-log.ts";
 import { logInvoiceExportAudit } from "./qbo-invoice-audit.ts";
 import {
@@ -83,8 +84,11 @@ export async function syncInvoiceToQuickBooks(
   let isUpdate = false;
   let intuitTid: string | null = null;
 
-  // Scope the claim to the reviewed invoice. Two operators reviewing the same
-  // source revision must not each submit it. Replacements get their own key.
+  const pending = await supabaseClient.from("mutation_receipts").select("request_key")
+    .eq("kind", "qbo").eq("scope_id", params.organizationId).eq("actor_id", params.workOrderId)
+    .eq("result->>state", "confirmed").limit(1).maybeSingle();
+  if (pending.error) throw pending.error;
+  if (pending.data) throw new InvoiceReviewError("Invoice confirmed. Local update pending.");
   const history = await supabaseClient.from("quickbooks_export_logs").select("id,quickbooks_invoice_id")
     .eq("organization_id", params.organizationId).eq("work_order_id", params.workOrderId)
     .eq("realm_id", params.realmId).eq("status","error").eq("error_message", "Invoice was deleted in QuickBooks")
@@ -96,13 +100,13 @@ export async function syncInvoiceToQuickBooks(
   if (!claim.acquired) {
     throw new InvoiceReviewError("Export already submitted. Refresh to check its status.");
   }
-  const logEntryId = await createPendingExportLog(supabaseClient, {
-    organizationId: params.organizationId,
-    workOrderId: params.workOrderId,
-    realmId: params.realmId,
-  });
-  if (!logEntryId) throw new Error("Failed to record pending invoice export");
+  let dispatched = false;
+  let logEntryId: string | undefined;
   try {
+    logEntryId = await createPendingExportLog(supabaseClient, {
+      organizationId: params.organizationId, workOrderId: params.workOrderId, realmId: params.realmId,
+    });
+    if (!logEntryId) throw new Error("Failed to record pending invoice export");
     const { artifacts, taxState } = "prepare" in params ? await params.prepare() : params;
     if (existingExport?.quickbooks_invoice_id) {
       logStep("Updating existing invoice", {
@@ -129,6 +133,7 @@ export async function syncInvoiceToQuickBooks(
           "The QuickBooks invoice changed since review. Reload and review again.",
         );
       }
+      dispatched = true;
       const updateResult = await updateQuickBooksInvoice(
         params.accessToken,
         params.realmId,
@@ -152,22 +157,14 @@ export async function syncInvoiceToQuickBooks(
         intuit_tid: intuitTid,
       });
 
-      await logInvoiceExportAudit(supabaseClient, logStep, {
-        organizationId: params.organizationId,
-        workOrderId: params.workOrderId,
-        action: "UPDATE",
-        invoiceId,
-        invoiceNumber,
-        realmId: params.realmId,
-        ipAddress: getClientIpAddress(params.req),
-        actorId: params.userId,
-      });
+
     } else {
       const latestDeletion = history.data;
       const replacementAttemptKey = latestDeletion
         ? (latestDeletion.quickbooks_invoice_id ?? latestDeletion.id)
         : null;
 
+      dispatched = true;
       const createResult = await createQuickBooksInvoice(
         params.accessToken,
         params.realmId,
@@ -191,25 +188,11 @@ export async function syncInvoiceToQuickBooks(
         intuit_tid: intuitTid,
       });
 
-      await logInvoiceExportAudit(supabaseClient, logStep, {
-        organizationId: params.organizationId,
-        workOrderId: params.workOrderId,
-        action: "CREATE",
-        invoiceId,
-        invoiceNumber,
-        realmId: params.realmId,
-        ipAddress: getClientIpAddress(params.req),
-        actorId: params.userId,
-      });
+
     }
 
-    await markExportSuccess(supabaseClient, logEntryId, {
-      invoiceId,
-      invoiceNumber,
-      intuitTid,
-    });
-
-    if (syncedInvoice) {
+    if (!syncedInvoice?.Id) throw new Error("Missing QuickBooks confirmation");
+    {
       const lineIds: Record<string, string> = {
         ...(isUpdate ? params.savedDetails.qb_line_ids : {}),
         __realm_id: params.realmId,
@@ -239,7 +222,7 @@ export async function syncInvoiceToQuickBooks(
         service_dates: serviceDates,
         qb_line_ids: lineIds,
       };
-      await updateWorkOrderInvoiceMirror(supabaseClient, {
+      const mirror = invoiceMirrorArgs({
         details,
         workOrderId: params.workOrderId,
         organizationId: params.organizationId,
@@ -247,7 +230,19 @@ export async function syncInvoiceToQuickBooks(
         invoice: syncedInvoice,
         operation: isUpdate ? "Update" : "Create",
       });
+      await claim.finish({ state: "confirmed", log: logEntryId, realm: params.realmId, invoiceId,
+        invoiceNumber, intuitTid, isUpdate, data: mirror.p_data });
+      try {
+        await finishInvoice(supabaseClient, params.organizationId, params.workOrderId, key);
+      } catch {
+        throw new InvoiceReviewError("Invoice confirmed in QuickBooks. Local update pending.");
+      }
     }
+    await logInvoiceExportAudit(supabaseClient, logStep, {
+      organizationId: params.organizationId, workOrderId: params.workOrderId, actorId: params.userId,
+      action: isUpdate ? "UPDATE" : "CREATE", invoiceId, invoiceNumber,
+      realmId: params.realmId, ipAddress: getClientIpAddress(params.req),
+    });
 
     logStep("Invoice exported successfully", {
       invoiceId,
@@ -257,15 +252,13 @@ export async function syncInvoiceToQuickBooks(
       environment: QBO_ENVIRONMENT,
     });
 
-    // The claim already prevents redelivery if this bookkeeping write fails.
-    await claim.finish({ invoiceId, invoiceNumber, isUpdate }).catch(() =>
-      logStep("Failed to record invoice receipt", { workOrderId: params.workOrderId })
-    );
+
     return { invoiceId, invoiceNumber, syncedInvoice, isUpdate, intuitTid };
   } catch (exportError) {
-    const errorMessage = exportError instanceof Error
-      ? exportError.message
-      : String(exportError);
+    if (!dispatched) await claim.release();
+    // A confirmed invoice must keep the pending log until finalization.
+    if (syncedInvoice?.Id) throw exportError;
+    const errorMessage = exportError instanceof Error ? exportError.message : String(exportError);
     await markExportError(supabaseClient, logEntryId, {
       errorMessage,
       intuitTid,

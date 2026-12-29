@@ -38,6 +38,7 @@ export const useWorkOrderAcceptance = () => {
           assigneeId ? 'assigned' : 'accepted',
           serverUpdatedAt ?? UNKNOWN_SERVER_VERSION,
           assigneeId,
+          { expectedAssigneeId: expectedAssigneeId ?? null },
         );
         offlineCtx?.refresh();
         return null;

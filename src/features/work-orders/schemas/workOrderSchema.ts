@@ -48,7 +48,7 @@ export const workOrderPrioritySchema = z.enum(['low', 'medium', 'high']);
 export const workOrderFormSchema = z.object({
   title: z.string()
     .min(1, "Title is required")
-    .max(100, "Title must be less than 100 characters"),
+    .refine(value => Array.from(value).length <= 100, 'Use at most 100 characters for the title.'),
   description: z.string()
     .max(1000, "Description must be less than 1000 characters")
     .optional()

@@ -48,39 +48,26 @@ export const OFFLINE_WORK_ORDER_LIST_LIMIT = 1000;
  */
 export const OFFLINE_WORK_ORDER_DETAIL_LIMIT = 150;
 
-const DETAIL_REQUESTS_AT_ONCE = 6;
+const DETAIL_BATCH_SIZE = 50;
 
 /** Work orders per cost request; keeps the id list well inside URL length limits. */
 const COST_REQUEST_WORK_ORDERS = 50;
 
 const CLOSED_STATUSES: ReadonlySet<string> = new Set(['completed', 'cancelled']);
 
-/**
- * The PM checklist of a work order, or null when it has none yet. The
- * screens' own fetch answers null for a failed request as well; here a
- * failure must be told apart from "no checklist", or the download would be
- * marked complete with the checklist missing. A failed request throws.
- */
-async function fetchPMChecklist(
-  workOrderId: string,
-  equipmentId: string,
-  organizationId: string,
-): Promise<PreventativeMaintenance | null> {
-  const { data, error } = await supabase
-    .from('preventative_maintenance')
-    .select('*')
-    .eq('work_order_id', workOrderId)
-    .eq('equipment_id', equipmentId)
-    .eq('organization_id', organizationId)
-    .limit(1);
-  if (error) throw new Error(error.message);
-  return data[0] ?? null;
-}
-
-/** Runs `task` over `items`, a few at a time, so a weak connection is not flooded. */
-async function inBatches<T>(items: readonly T[], size: number, task: (item: T) => Promise<void>): Promise<void> {
-  for (let start = 0; start < items.length; start += size) {
-    await Promise.all(items.slice(start, start + size).map(task));
+async function fetchChecklists(ids: string[], org: string) {
+  const rows = new Map<string, PreventativeMaintenance>();
+  if (!ids.length) return rows;
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await supabase.from('preventative_maintenance').select('*')
+      .eq('organization_id', org).in('work_order_id', ids)
+      .order('created_at', { ascending: false }).order('id').range(start, start + 499);
+    if (error) throw error;
+    for (const row of data) {
+      const key = row.work_order_id + ':' + row.equipment_id;
+      if (!rows.has(key)) rows.set(key, row);
+    }
+    if (data.length < 500) return rows;
   }
 }
 
@@ -108,6 +95,7 @@ export async function downloadWorkOrdersForOffline(
   });
 
   const rows: TeamBasedWorkOrder[] = [];
+  let cursor: { date: string; id: string; total: number } | undefined;
   try {
     for (let page = 1; rows.length < OFFLINE_WORK_ORDER_LIST_LIMIT; page += 1) {
       const result = await getFilteredList(contract, {
@@ -115,9 +103,11 @@ export async function downloadWorkOrdersForOffline(
         pageSize: MAX_LIST_PAGE_SIZE,
         sortField: 'created',
         sortDirection: 'desc',
-      });
+      }, cursor);
       rows.push(...result.data);
       if (result.data.length < MAX_LIST_PAGE_SIZE || rows.length >= result.count) break;
+      const last = rows.at(-1);
+      if (last?.createdDate) cursor = { date: last.createdDate, id: last.id, total: result.count };
     }
   } catch (error) {
     logger.error('Failed to save work orders for offline use', error);
@@ -138,34 +128,33 @@ export async function downloadWorkOrdersForOffline(
   const service = new WorkOrderService(organizationId);
   let allDetailsSaved = true;
 
-  await inBatches(open, DETAIL_REQUESTS_AT_ONCE, async (row) => {
+  for (let start = 0; start < open.length; start += DETAIL_BATCH_SIZE) {
+    if (!isStillWanted()) return false;
+    const batch = open.slice(start, start + DETAIL_BATCH_SIZE);
     try {
-      const [detail, pm] = await Promise.all([
-        service.getById(row.id, { userTeamIds: scope.userTeamIds, isOrgAdmin }),
-        row.has_pm && row.equipment_id
-          ? fetchPMChecklist(row.id, row.equipment_id, organizationId)
-          : Promise.resolve(null),
-      ]);
-      if (!isStillWanted()) return;
-      if (detail.success && detail.data) {
-        queryClient.setQueryData(
-          workOrderKeys.detailScoped(organizationId, row.id, teamScope),
-          detail.data,
-        );
-      } else {
-        allDetailsSaved = false;
+      const details = await service.getOfflineDetails(batch.map(row => row.id),
+        { userTeamIds: scope.userTeamIds, isOrgAdmin });
+      if (details.length !== batch.length) allDetailsSaved = false;
+      if (!isStillWanted()) return false;
+      for (const detail of details) {
+        queryClient.setQueryData(workOrderKeys.detailScoped(organizationId, detail.id, teamScope), detail);
       }
-      if (pm && row.equipment_id) {
-        queryClient.setQueryData(
-          queryKeys.preventiveMaintenance.byWorkOrderAndEquipment(row.id, row.equipment_id, organizationId),
-          pm,
-        );
+      const visible = new Set(details.map(detail => detail.id));
+      const needed = batch.filter(row => row.has_pm && row.equipment_id && visible.has(row.id));
+      const checklists = await fetchChecklists(needed.map(row => row.id), organizationId);
+      if (!isStillWanted()) return false;
+      for (const row of needed) {
+        const pm = checklists.get(row.id + ':' + row.equipment_id);
+        if (pm && row.equipment_id) {
+          queryClient.setQueryData(queryKeys.preventiveMaintenance.byWorkOrderAndEquipment(
+            row.id, row.equipment_id, organizationId), pm);
+        }
       }
     } catch (error) {
       allDetailsSaved = false;
-      logger.error('Failed to save a work order for offline use', error);
+      logger.error('Failed to save a work order batch for offline use', error);
     }
-  });
+  }
 
   // The costs of each open work order, so the cost list opens with no signal
   // and a part can be added to it offline. A few requests for all of them.

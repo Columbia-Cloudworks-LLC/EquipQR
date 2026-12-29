@@ -100,8 +100,7 @@ const InventoryList = () => {
 
   const tablePrefs = useInventoryTablePreferences(currentOrganization?.id);
   const adjustMutation = useAdjustInventoryQuantity();
-  const { data: groupMembershipCounts = {} } = useInventoryGroupMembershipCounts(currentOrganization?.id);
-  const { data: recentAdjustments = {} } = useRecentlyAdjustedInventoryItemIds(currentOrganization?.id);
+
   const canCreate = canManageInventory(isPartsManager);
   const initializedFromUrl = useRef(false);
 
@@ -118,10 +117,20 @@ const InventoryList = () => {
     setMobilePage(1);
   }, [filters, quickFilters]);
 
-  const { data: items = [], isPending: isInventoryPending, isError, refetch } = useInventoryItems(
-    currentOrganization?.id,
-    filters,
+  const { data: items = [], window: resultPage, isPending: isInventoryPending, isError, refetch } = useInventoryItems(
+    currentOrganization?.id, filters, { page: {
+      index: isMobile ? mobilePage : desktopPage, size: isMobile ? mobilePageSize : desktopPageSize, quick: quickFilters,
+    } },
   );
+  const localOrg = !resultPage && !isInventoryPending ? currentOrganization?.id : undefined;
+  const { data: localGroups } = useInventoryGroupMembershipCounts(localOrg);
+  const { data: localDates } = useRecentlyAdjustedInventoryItemIds(localOrg);
+  const groupMembershipCounts = useMemo(() => resultPage
+    ? Object.fromEntries(resultPage.rows.map(item => [item.id, item.groups]))
+    : localGroups ?? {}, [resultPage, localGroups]);
+  const recentAdjustments = useMemo(() => resultPage
+    ? Object.fromEntries(resultPage.rows.flatMap(item => item.adjusted ? [[item.id, item.adjusted]] : []))
+    : localDates ?? {}, [resultPage, localDates]);
 
   const { data: inventoryListMetadata, isError: metadataFailed, refetch: retryMetadata } = useInventoryListMetadata(
     currentOrganization?.id,
@@ -138,6 +147,7 @@ const InventoryList = () => {
     const rows = items.map((item) =>
       buildInventoryTableRowViewModel(item, groupMembershipCounts, recentAdjustments),
     );
+    if (resultPage) return rows;
     const filtered = applyQuickFilters(rows, quickFilters, recentlyAdjustedIds);
     const sortBy = filters.sortBy ?? 'name';
     const sortOrder = filters.sortOrder ?? 'asc';
@@ -146,7 +156,7 @@ const InventoryList = () => {
     }
     return filtered;
   }, [
-    items,
+    items, resultPage,
     groupMembershipCounts,
     recentAdjustments,
     quickFilters,
@@ -155,20 +165,20 @@ const InventoryList = () => {
     filters.sortOrder,
   ]);
 
-  const safeDesktopPage = clampListPage(desktopPage, viewModels.length, desktopPageSize);
-  const safeMobilePage = clampListPage(mobilePage, viewModels.length, mobilePageSize);
-
-  const paginatedDesktopRows = useMemo(
-    () => paginateListItems(viewModels, safeDesktopPage, desktopPageSize),
-    [viewModels, safeDesktopPage, desktopPageSize],
-  );
-
-  const paginatedMobileItems = useMemo(
-    () => paginateListItems(viewModels, safeMobilePage, mobilePageSize).map((row) => row.item),
-    [viewModels, safeMobilePage, mobilePageSize],
-  );
+  const total = resultPage?.total ?? viewModels.length;
+  const safeDesktopPage = clampListPage(desktopPage, total, desktopPageSize);
+  const safeMobilePage = clampListPage(mobilePage, total, mobilePageSize);
+  useEffect(() => {
+    if (!resultPage) return;
+    if (isMobile) setMobilePage(safeMobilePage);
+    else setDesktopPage(safeDesktopPage);
+  }, [resultPage, safeDesktopPage, safeMobilePage, isMobile]);
+  const paginatedDesktopRows = resultPage ? viewModels : paginateListItems(viewModels, safeDesktopPage, desktopPageSize);
+  const paginatedMobileItems = (resultPage ? viewModels : paginateListItems(viewModels, safeMobilePage, mobilePageSize))
+    .map(row => row.item);
 
   const quickFilterCounts = useMemo(() => {
+    if (resultPage) return resultPage.counts;
     const counts: Partial<Record<InventoryQuickFilterKey, number>> = {};
     const keys: InventoryQuickFilterKey[] = [
       'low-stock',
@@ -188,7 +198,7 @@ const InventoryList = () => {
       );
     }
     return counts;
-  }, [items, groupMembershipCounts, recentlyAdjustedIds]);
+  }, [items, resultPage, groupMembershipCounts, recentlyAdjustedIds]);
 
   const activeFilterCount = useMemo(() => {
     let n = quickFilters.length;
@@ -469,7 +479,7 @@ const InventoryList = () => {
             />
             <ListPaginationFooter
               testId="inventory-list-pagination-footer"
-              totalItems={viewModels.length}
+              totalItems={total}
               page={safeMobilePage}
               pageSize={mobilePageSize}
               pageSizeOptions={INVENTORY_MOBILE_PAGE_SIZE_OPTIONS}
@@ -503,7 +513,7 @@ const InventoryList = () => {
           />
             <ListPaginationFooter
               testId="inventory-list-pagination-footer"
-              totalItems={viewModels.length}
+              totalItems={total}
               page={safeDesktopPage}
               pageSize={desktopPageSize}
               pageSizeOptions={INVENTORY_DESKTOP_PAGE_SIZE_OPTIONS}

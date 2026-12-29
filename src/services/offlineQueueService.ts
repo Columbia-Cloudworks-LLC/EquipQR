@@ -23,7 +23,7 @@ import type {
   EquipmentUpdateData,
 } from '@/features/equipment/services/EquipmentService';
 import type { UpdateWorkingHoursData } from '@/features/equipment/services/equipmentWorkingHoursService';
-import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import type { PMChecklistItem, ReviewedInspection } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { TeamInsert } from '@/features/teams/types/team';
 import type { InventoryItemFormData } from '@/features/inventory/schemas/inventorySchema';
 import type { InventoryQuantityAdjustment } from '@/features/inventory/types/inventory';
@@ -109,6 +109,8 @@ interface OfflineQueueItemBase {
  * the note again or re-uploading photos that already made it.
  */
 export type OfflineQueuePhotoSyncProgress = {
+  noteRequestId?: string;
+  photoIds?: string[];
   /** Server id of the note the photos attach to, once it has been created. */
   syncedNoteId?: string;
   /** `blobKey`s of photos confirmed uploaded. */
@@ -143,6 +145,16 @@ export interface WorkOrderServerSnapshot {
   has_pm?: boolean | null;
 }
 
+export interface InspectionChange {
+  action: 'replace' | 'remove' | 'create';
+  id?: string;
+  status?: string;
+  version?: string;
+  equipmentId?: string;
+  templateId?: string;
+  items?: PMChecklistItem[];
+}
+
 export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
   type: 'work_order_update';
   payload: {
@@ -158,6 +170,8 @@ export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
      * differs from serverSnapshot[field], the server changed it while we were offline.
      */
     serverSnapshot?: WorkOrderServerSnapshot;
+    inspection?: InspectionChange;
+    requestId?: string;
   };
 }
 
@@ -171,6 +185,7 @@ export interface OfflineQueueStatusItem extends OfflineQueueItemBase {
      * the assignee unchanged; `null` unassigns.
      */
     assigneeId?: string | null;
+    acceptance?: { expectedAssigneeId: string | null };
     /** Snapshot of the work order's updated_at when the status change was made. */
     serverUpdatedAt?: string;
   };
@@ -190,12 +205,12 @@ export interface OfflineQueueWorkOrderNoteItem extends OfflineQueueItemBase {
 
 export interface OfflineQueueEquipmentCreateItem extends OfflineQueueItemBase {
   type: 'equipment_create';
-  payload: QuickEquipmentCreateData;
+  payload: QuickEquipmentCreateData & { requestId?: string };
 }
 
 export interface OfflineQueueEquipmentCreateFullItem extends OfflineQueueItemBase {
   type: 'equipment_create_full';
-  payload: EquipmentCreateData;
+  payload: EquipmentCreateData & { requestId?: string };
 }
 
 export interface OfflineQueueEquipmentUpdateItem extends OfflineQueueItemBase {
@@ -239,6 +254,7 @@ export interface OfflineQueueEquipmentNoteItem extends OfflineQueueItemBase {
 export interface OfflineQueuePMInitItem extends OfflineQueueItemBase {
   type: 'pm_init';
   payload: {
+    requestId?: string;
     workOrderId: string;
     equipmentId: string;
     /** Optional template id to seed checklist data from. */
@@ -294,6 +310,7 @@ export interface OfflineQueuePMUpdateItem extends OfflineQueueItemBase {
 export interface OfflineQueuePMDeleteItem extends OfflineQueueItemBase {
   type: 'pm_delete';
   payload: {
+    reviewed?: ReviewedInspection;
     pmId: string;
   };
 }
@@ -364,6 +381,8 @@ export interface OfflineQueueInventoryDeleteItem extends OfflineQueueItemBase {
 export interface OfflineQueueInventoryUpdateItem extends OfflineQueueItemBase {
   type: 'inventory_update';
   payload: {
+    version?: string;
+    requestId?: string;
     itemId: string;
     /** Only the fields the user changed. */
     formData: Partial<InventoryItemFormData>;
@@ -599,22 +618,26 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
       state.compacted.push(item);
       break;
     case 'work_order_update':
-      compactWorkOrderUpdate(state.updateMap, item);
+      if (item.payload.inspection) state.compacted.push(item);
+      else compactWorkOrderUpdate(state.updateMap, item);
       break;
     case 'work_order_status':
-      compactWorkOrderStatus(state, item);
+      if (item.payload.acceptance) state.compacted.push(item);
+      else compactWorkOrderStatus(state, item);
       break;
     case 'equipment_update':
       compactEquipmentUpdate(state.equipmentUpdateMap, item);
       break;
     case 'equipment_hours':
-      state.equipmentHoursMap.set(item.payload.equipmentId, item);
+      if (item.payload.requestId) state.compacted.push(item);
+      else state.equipmentHoursMap.set(item.payload.equipmentId, item);
       break;
     case 'pm_update':
       compactPmUpdate(state.pmUpdateMap, item);
       break;
     case 'inventory_update':
-      compactInventoryUpdate(state.inventoryUpdateMap, item);
+      if (item.payload.requestId) state.compacted.push(item);
+      else compactInventoryUpdate(state.inventoryUpdateMap, item);
       break;
     default:
       state.compacted.push(item);
@@ -761,7 +784,8 @@ export class OfflineQueueService {
         qi =>
           qi.type === input.type &&
           (qi.status === 'pending' || qi.status === 'processing') &&
-          JSON.stringify(qi.payload) === serialized,
+          JSON.stringify({ ...qi.payload, requestId: undefined }) ===
+            JSON.stringify({ ...input.payload, requestId: undefined }),
       );
       if (existingDuplicate) {
         logger.info('Skipping duplicate offline equipment create enqueue', {
@@ -1017,16 +1041,21 @@ export class OfflineQueueService {
    * Rewrite placeholder ids in all pending/processing/failed queue items after
    * a parent create syncs. Persists immediately so remaps survive tab close.
    */
-  applyPlaceholderRemap(remap: PlaceholderRemap, createdPmRevision?: string): void {
+  applyPlaceholderRemap(remap: PlaceholderRemap, createdRevision?: string): void {
     const queue = this.getAll();
     if (queue.length === 0) return;
     const rewritten = rewriteQueueItemsPlaceholders(queue, remap);
-    if (createdPmRevision && remap.pm) {
+    if (createdRevision) {
       for (const [index, entry] of rewritten.entries()) {
         const original = queue[index];
-        if (entry.type === 'pm_update' && original.type === 'pm_update' && original.payload.pmId !== entry.payload.pmId) {
-          // The offline placeholder has a device timestamp, never a server revision.
-          entry.payload.serverUpdatedAt = createdPmRevision;
+        if ((entry.type === 'pm_update' && original.type === 'pm_update' && original.payload.pmId !== entry.payload.pmId) ||
+            (entry.type === 'equipment_update' && original.type === 'equipment_update' &&
+              original.payload.equipmentId !== entry.payload.equipmentId) ||
+            ((entry.type === 'work_order_update' || entry.type === 'work_order_status') &&
+              (original.type === 'work_order_update' || original.type === 'work_order_status') &&
+              original.payload.workOrderId !== entry.payload.workOrderId)) {
+          // Device timestamps on placeholders are never server revisions.
+          entry.payload.serverUpdatedAt = createdRevision;
           entry.payloadSizeBytes = payloadSizeBytes(entry);
         }
       }

@@ -4,6 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getInventoryItems,
+  inventoryWindow,
+  type InventoryWindow,
   getInventoryListMetadata,
   getRecentlyAdjustedInventoryItemIds,
   getInventoryItemById,
@@ -162,6 +164,7 @@ export const useInventoryItems = (
   filters: InventoryFilters = {},
   options?: {
     staleTime?: number;
+    page?: { index: number; size: number; quick: string[] };
   }
 ) => {
   const staleTime = options?.staleTime ?? DEFAULT_STALE_TIME;
@@ -172,13 +175,31 @@ export const useInventoryItems = (
     organizationId ? offlineSavedKeys.inventoryList(organizationId) : undefined,
   );
 
+  const client = useQueryClient();
+  const queuedItems = useQueuedItems();
+  const hasQueuedInventory = queuedItems.some(isQueuedInventoryChange);
+  const page = hasQueuedInventory ? undefined : options?.page;
+  const pageKey = (index: number) => [...inventoryKeys.list(organizationId ?? '', filters),
+    'page', page?.quick, page?.size, index] as const;
+  const windowQuery = useQuery({
+    queryKey: pageKey(page?.index ?? 1),
+    enabled: !!organizationId && !!page,
+    queryFn: () => {
+      if (!organizationId || !page) throw new Error('Missing inventory page');
+      const previous = page.index > 1 ? client.getQueryData<InventoryWindow>(pageKey(page.index - 1)) : undefined;
+      return inventoryWindow(organizationId, filters, page, previous?.rows.at(-1));
+    },
+    staleTime,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === organizationId ? previous : undefined,
+  });
   const query = useQuery({
     queryKey: inventoryKeys.list(organizationId ?? '', filters),
     queryFn: async () => {
       if (!organizationId) return [];
       return await getInventoryItems(organizationId, filters);
     },
-    enabled: !!organizationId,
+    enabled: !!organizationId && !page,
     staleTime,
     // Keep the previous list visible while sort/filter refetches so mobile
     // filter sheets stay mounted and users can keep adjusting options.
@@ -191,11 +212,7 @@ export const useInventoryItems = (
       return previousData;
     },
   });
-  const useSaved = shouldUseSavedList(savedList, query);
-  // Items created, edited or counted with no connection are still in the
-  // offline queue; show the list as those changes will leave it.
-  const queuedItems = useQueuedItems();
-  const hasQueuedInventory = queuedItems.some(isQueuedInventoryChange);
+  const useSaved = shouldUseSavedList(savedList, page ? windowQuery : query);
   const liveRows = query.data;
   const offlineItems = useMemo(() => {
     const rows = useSaved && savedList ? savedList.rows : hasQueuedInventory ? liveRows : undefined;
@@ -206,8 +223,10 @@ export const useInventoryItems = (
     );
   }, [useSaved, savedList, hasQueuedInventory, liveRows, queuedItems, organizationId, filters]);
 
-  if (!offlineItems) return query;
-  return { ...query, data: offlineItems, isPending: false, isLoading: false, isError: false, error: null };
+  if (offlineItems) return { ...query, data: offlineItems, window: undefined,
+    isPending: false, isLoading: false, isError: false, error: null };
+  if (page) return { ...windowQuery, data: windowQuery.data?.rows, window: windowQuery.data };
+  return { ...query, window: undefined };
 };
 
 export const useInventoryListMetadata = (
@@ -496,15 +515,17 @@ export const useUpdateInventoryItem = () => {
     mutationFn: async ({
       organizationId,
       itemId,
-      formData
+      formData,
+      version,
     }: {
       organizationId: string;
       itemId: string;
+      version?: string;
       formData: Partial<InventoryItemFormData>;
     }) => {
       if (!user) throw new Error('User not authenticated');
       const service = new OfflineAwareWorkOrderService(organizationId, user.id);
-      const result = await service.updateInventoryItem(itemId, formData);
+      const result = await service.updateInventoryItem(itemId, formData, version);
       if (result.queuedOffline) offlineCtx?.refresh();
       return result.data;
     },

@@ -147,7 +147,7 @@ describe('useWorkOrderForm', () => {
 
       await act(async () => result.current.form.setValue('title', 'x'.repeat(101)));
 
-      await waitFor(() => expect(result.current.form.errors).toEqual({ title: 'Title must be less than 100 characters' }));
+      await waitFor(() => expect(result.current.form.errors).toEqual({ title: 'Use at most 100 characters for the title.' }));
       expect(result.current.form.isValid).toBe(false);
     });
 

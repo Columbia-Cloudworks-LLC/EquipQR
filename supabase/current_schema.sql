@@ -44,6 +44,12 @@ CREATE SCHEMA IF NOT EXISTS "equipment_transport";
 ALTER SCHEMA "equipment_transport" OWNER TO "postgres";
 
 
+CREATE SCHEMA IF NOT EXISTS "maintenance";
+
+
+ALTER SCHEMA "maintenance" OWNER TO "postgres";
+
+
 CREATE EXTENSION IF NOT EXISTS "pg_net" WITH SCHEMA "extensions";
 
 
@@ -2983,6 +2989,28 @@ $$;
 
 
 ALTER FUNCTION "equipment_transport"."warnings"("f" "equipment_transport"."trips") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "maintenance"."previous"("p_org" "uuid", "p_kind" "text", "p_key" "uuid", "p_body" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare prior maintenance.completed_operations;
+begin
+  if auth.uid() is null or p_key is null or public.is_org_member(auth.uid(),p_org) is not true then
+    raise exception 'Active membership and operation ID required' using errcode='42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_kind||':'||auth.uid()||':'||p_key,0));
+  select * into prior from maintenance.completed_operations
+    where actor=auth.uid() and org=p_org and kind=p_kind and request_id=p_key;
+  if found and prior.fingerprint is distinct from md5(p_body::text) then
+    raise exception 'Operation ID reused for different data';
+  end if;
+  return prior.result;
+end $$;
+
+
+ALTER FUNCTION "maintenance"."previous"("p_org" "uuid", "p_kind" "text", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "pgmq_public"."archive"("queue_name" "text", "message_id" bigint) RETURNS boolean
@@ -7463,7 +7491,8 @@ CREATE TABLE IF NOT EXISTS "public"."inventory_items" (
     "location_lat" double precision,
     "location_lng" double precision,
     CONSTRAINT "inventory_items_low_stock_threshold_check" CHECK (("low_stock_threshold" >= 1)),
-    CONSTRAINT "inventory_items_quantity_on_hand_check" CHECK (("quantity_on_hand" >= '-10000'::integer))
+    CONSTRAINT "inventory_items_quantity_on_hand_check" CHECK (("quantity_on_hand" >= '-10000'::integer)),
+    CONSTRAINT "inventory_name_length" CHECK ((("char_length"("name") >= 1) AND ("char_length"("name") <= 255)))
 );
 
 
@@ -8226,6 +8255,30 @@ $$;
 ALTER FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_customer_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") RETURNS "public"."teams"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare t public.teams:=jsonb_populate_record(null::public.teams,p_team); saved public.teams;
+begin
+  if maintenance.previous(t.organization_id,'team',t.id,p_team) is not null then
+    select * into strict saved from public.teams where id=t.id and organization_id=t.organization_id;
+    return saved;
+  end if;
+  insert into public.teams(id,organization_id,name,description,customer_id,team_lead_id,location_address,location_city,
+      location_state,location_country,location_lat,location_lng,image_url,override_equipment_location)
+    values(t.id,t.organization_id,t.name,t.description,t.customer_id,t.team_lead_id,t.location_address,t.location_city,
+      t.location_state,t.location_country,t.location_lat,t.location_lng,t.image_url,coalesce(t.override_equipment_location,false))
+    returning * into saved;
+  insert into public.team_members(team_id,user_id,role) values(saved.id,auth.uid(),'manager');
+  insert into maintenance.completed_operations values(auth.uid(),t.organization_id,'team',t.id,md5(p_team::text),saved.id);
+  return saved;
+end $$;
+
+
+ALTER FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -8415,6 +8468,40 @@ $$;
 
 
 ALTER FUNCTION "public"."default_historical_quickbooks_exclusion"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare job uuid;
+begin
+  if auth.uid() is null or public.is_org_admin(auth.uid(),p_org) is not true then
+    raise exception 'Administrator required' using errcode='42501';
+  end if;
+  perform from public.equipment where id=p_equipment and organization_id=p_org for update;
+  if not found then raise exception 'Equipment unavailable'; end if;
+  -- All callers, including those blocked by a deferred custody FK, roll back as a unit.
+  for job in select id from public.work_orders where equipment_id=p_equipment and organization_id=p_org order by id for update loop
+    if (public.delete_work_order_cascade(job)->>'success') is distinct from 'true' then
+      raise exception 'A work order must be retained';
+    end if;
+  end loop;
+  insert into public.pending_file_removals(bucket,path)
+    select o.bucket_id,o.name from storage.objects o
+    where (o.bucket_id='equipment-manuals' and o.name like p_org::text||'/'||p_equipment::text||'/%')
+       or (o.bucket_id='equipment-note-images' and split_part(o.name,'/',2)=p_equipment::text
+           and exists(select from public.equipment_note_images i join public.equipment_notes n
+             on n.id=i.equipment_note_id where n.equipment_id=p_equipment and i.file_url=o.name))
+    on conflict do nothing;
+  delete from public.equipment_notes where equipment_id=p_equipment and organization_id=p_org;
+  delete from public.scans where equipment_id=p_equipment;
+  delete from public.equipment where id=p_equipment and organization_id=p_org;
+  if not found then raise exception 'Equipment retained'; end if;
+end $$;
+
+
+ALTER FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") RETURNS "jsonb"
@@ -8886,60 +8973,31 @@ CREATE OR REPLACE FUNCTION "public"."delete_work_order_cascade"("p_work_order_id
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-DECLARE
-  v_org_id uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  SELECT organization_id INTO v_org_id
-  FROM public.work_orders
-  WHERE id = p_work_order_id;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-
-  IF NOT public.is_org_operational_admin(auth.uid(), v_org_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  UPDATE public.work_orders
-  SET primary_image_id = NULL
-  WHERE id = p_work_order_id;
-
-  BEGIN
-    DELETE FROM storage.objects o
-    USING public.work_order_images wi
-    WHERE wi.work_order_id = p_work_order_id
-      AND o.bucket_id = 'work-order-images'
-      AND o.name = wi.file_url
-      AND (storage.foldername(o.name))[2] = p_work_order_id::text;
-  EXCEPTION WHEN OTHERS THEN
-    RAISE LOG 'delete_work_order_cascade storage cleanup failed for %: %',
-      p_work_order_id, SQLERRM;
-  END;
-
-  DELETE FROM public.work_order_images WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.preventative_maintenance WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.work_order_notes WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.work_order_costs WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.work_order_status_history WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.work_order_equipment WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.quickbooks_export_logs WHERE work_order_id = p_work_order_id;
-  DELETE FROM public.work_orders WHERE id = p_work_order_id;
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'work_order_id', p_work_order_id,
-    'organization_id', v_org_id
-  );
-EXCEPTION WHEN OTHERS THEN
-  RAISE LOG 'delete_work_order_cascade failed for %: %', p_work_order_id, SQLERRM;
-  RETURN jsonb_build_object('success', false, 'error', 'Deletion failed');
-END;
-$$;
+declare org uuid;
+begin
+  select organization_id into org from public.work_orders where id=p_work_order_id for update;
+  if not found or auth.uid() is null or public.is_org_admin(auth.uid(),org) is not true then
+    return jsonb_build_object('success',false,'error','Work order unavailable');
+  end if;
+  insert into public.pending_file_removals(bucket,path)
+    select o.bucket_id,o.name from public.work_order_images i join storage.objects o
+      on o.bucket_id='work-order-images' and o.name=i.file_url
+      where i.work_order_id=p_work_order_id and split_part(o.name,'/',2)=p_work_order_id::text
+    on conflict do nothing;
+  update public.work_orders set primary_image_id=null where id=p_work_order_id;
+  delete from public.work_order_images where work_order_id=p_work_order_id;
+  delete from public.preventative_maintenance where work_order_id=p_work_order_id;
+  delete from public.work_order_notes where work_order_id=p_work_order_id;
+  delete from public.work_order_costs where work_order_id=p_work_order_id;
+  delete from public.work_order_status_history where work_order_id=p_work_order_id;
+  delete from public.work_order_equipment where work_order_id=p_work_order_id;
+  delete from public.quickbooks_export_logs where work_order_id=p_work_order_id;
+  delete from public.work_orders where id=p_work_order_id;
+  if not found then raise exception 'Order retained'; end if;
+  return jsonb_build_object('success',true,'work_order_id',p_work_order_id,'organization_id',org);
+exception when others then
+  return jsonb_build_object('success',false,'error','Deletion failed');
+end $$;
 
 
 ALTER FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") OWNER TO "postgres";
@@ -9271,6 +9329,98 @@ ALTER FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_r
 
 COMMENT ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") IS 'Disconnects QuickBooks by deleting credentials for an organization. Only admin/owner can disconnect. Optionally specify realm_id to disconnect specific connection.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "public"."inventory_items"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare item uuid:=(p_body->>'item')::uuid; old_item public.inventory_items;
+  next_item public.inventory_items; links uuid[]; n integer;
+begin
+  if maintenance.previous(p_org,'inventory-edit',p_key,p_body) is not null then
+    select * into strict next_item from public.inventory_items where id=item and organization_id=p_org;
+    return next_item;
+  end if;
+  select * into strict old_item from public.inventory_items where id=item and organization_id=p_org for update;
+  if old_item.updated_at is distinct from (p_body->>'version')::timestamptz then
+    raise exception 'Inventory changed. Reload this part.';
+  end if;
+  next_item:=jsonb_populate_record(old_item,p_body->'patch');
+  update public.inventory_items set name=next_item.name,description=next_item.description,sku=next_item.sku,
+    external_id=next_item.external_id,low_stock_threshold=next_item.low_stock_threshold,location=next_item.location,
+    location_address=next_item.location_address,location_city=next_item.location_city,location_state=next_item.location_state,
+    location_country=next_item.location_country,location_lat=next_item.location_lat,location_lng=next_item.location_lng,
+    default_unit_cost=next_item.default_unit_cost,updated_at=clock_timestamp()
+    where id=item and organization_id=p_org returning * into strict next_item;
+  if p_body ? 'links' then
+    links:=array(select distinct value::uuid from jsonb_array_elements_text(p_body->'links'));
+    if exists(select from unnest(links) eid where not exists
+      (select from public.equipment where id=eid and organization_id=p_org)) then
+      raise exception 'Equipment unavailable';
+    end if;
+    insert into public.equipment_part_compatibility(equipment_id,inventory_item_id)
+      select eid,item from unnest(links) eid on conflict do nothing;
+    delete from public.equipment_part_compatibility where inventory_item_id=item and not(equipment_id=any(links));
+    select count(*) into n from public.equipment_part_compatibility where inventory_item_id=item;
+    if n<>cardinality(links) then raise exception 'Equipment links not saved'; end if;
+  end if;
+  if p_body ? 'rules' then perform public.bulk_set_compatibility_rules(p_org,item,p_body->'rules'); end if;
+  insert into maintenance.completed_operations values(auth.uid(),p_org,'inventory-edit',p_key,md5(p_body::text),item);
+  return next_item;
+end $$;
+
+
+ALTER FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare job uuid:=(p_body->>'job')::uuid; op jsonb:=p_body->'pm';
+  row_before public.work_orders; edited public.work_orders;
+  unit uuid:=(op->>'equipmentId')::uuid; target uuid:=(op->>'id')::uuid;
+begin
+  if maintenance.previous(p_org,'edit-pm',p_key,p_body) is not null then return job; end if;
+  select * into strict row_before from public.work_orders where id=job and organization_id=p_org for update;
+  if row_before.updated_at is distinct from (p_body->>'version')::timestamptz then
+    raise exception 'Work order changed. Review before editing the inspection.';
+  end if;
+  edited:=jsonb_populate_record(row_before,p_body->'patch');
+  if op->>'action'='remove' then
+    delete from public.preventative_maintenance where organization_id=p_org and work_order_id=job and id=target
+      and updated_at=(op->>'version')::timestamptz and status=op->>'status';
+    if not found then raise exception 'Inspection changed. Review before removing.'; end if;
+  elsif op->>'action' in ('create','replace') then
+    if jsonb_array_length(op->'items') is not distinct from 0 or op->'items' is null then raise exception 'Checklist required'; end if;
+    if op->>'action'='replace' then
+      update public.preventative_maintenance set template_id=(op->>'templateId')::uuid,checklist_data=op->'items',
+        status='pending', completed_by=null, completed_at=null
+        where id=target and work_order_id=job and organization_id=p_org
+          and updated_at=(op->>'version')::timestamptz and status=op->>'status';
+      if not found then raise exception 'Inspection changed. Review before replacing.'; end if;
+    else
+      if unit is distinct from row_before.equipment_id or exists(select from public.preventative_maintenance
+         where organization_id=p_org and work_order_id=job and equipment_id=unit) then
+        raise exception 'Equipment or inspection changed';
+      end if;
+      insert into public.preventative_maintenance(work_order_id,equipment_id,organization_id,created_by,
+        template_id,checklist_data,status)
+      values(job,unit,p_org,auth.uid(),(op->>'templateId')::uuid,op->'items','pending');
+    end if;
+  else raise exception 'Unknown inspection change'; end if;
+  update public.work_orders set title=edited.title,description=edited.description,priority=edited.priority,
+    due_date=edited.due_date,due_date_has_time=edited.due_date_has_time,estimated_hours=edited.estimated_hours,
+    has_pm=exists(select from public.preventative_maintenance where organization_id=p_org and work_order_id=job)
+    where id=job and organization_id=p_org;
+  if not found then raise exception 'Work order not saved'; end if;
+  insert into maintenance.completed_operations values(auth.uid(),p_org,'edit-pm',p_key,md5(p_body::text),job);
+  return job;
+end $$;
+
+
+ALTER FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."enforce_manual_external_contact_metadata"() RETURNS "trigger"
@@ -9644,6 +9794,24 @@ COMMENT ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."equipment_delete_impact"("p_equipment" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  with jobs as materialized (select id from public.work_orders where equipment_id=p_equipment)
+  select jsonb_build_object(
+    'workOrders',(select count(*) from jobs),
+    'pmCount',(select count(*) from public.preventative_maintenance join jobs on work_order_id=jobs.id),
+    'workOrderImages',(select count(*) from public.work_order_images join jobs on work_order_id=jobs.id),
+    'equipmentNoteImages',(select count(*) from public.equipment_note_images i
+      join public.equipment_notes n on n.id=i.equipment_note_id where n.equipment_id=p_equipment))
+  from public.equipment where id=p_equipment
+$$;
+
+
+ALTER FUNCTION "public"."equipment_delete_impact"("p_equipment" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."equipment_financing"("p_org" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -9965,6 +10133,49 @@ $$;
 
 
 ALTER FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare receipt jsonb; doc jsonb; realm text; invoice text; details jsonb;
+begin
+  select result into strict receipt from public.mutation_receipts
+    where kind='qbo' and scope_id=p_org and actor_id=p_job and request_key=p_key for update;
+  if receipt->>'state' is distinct from 'confirmed' then return false; end if;
+  doc:=receipt->'data';
+  realm:=receipt->>'realm';
+  invoice:=receipt->>'invoiceId';
+  details:=doc->'details';
+  if (details->'qb_line_ids'->>'__invoice_id') is distinct from invoice
+    or (details->'qb_line_ids'->>'__realm_id') is distinct from realm then
+    raise exception 'Missing invoice associations';
+  end if;
+  perform public.reflect_invoice(p_org,realm,invoice,p_job,doc);
+  if not exists(select from public.work_orders where organization_id=p_org and id=p_job
+      and quickbooks_realm_id=realm and quickbooks_invoice_id=invoice) then
+    raise exception 'Invoice confirmation pending';
+  end if;
+  -- An event can win the race to reflect this revision without its line map.
+  insert into public.work_order_invoice_details(work_order_id,organization_id,invoice_date,due_date,payment_term_id,service_dates,qb_line_ids)
+    values(p_job,p_org,(details->>'invoice_date')::date,(details->>'due_date')::date,
+      details->>'payment_term_id',details->'service_dates',details->'qb_line_ids')
+    on conflict(work_order_id) do update set qb_line_ids=excluded.qb_line_ids
+      where public.work_order_invoice_details.organization_id=p_org;
+  if not found then raise exception 'Could not record invoice lines'; end if;
+  update public.quickbooks_export_logs set quickbooks_invoice_id=invoice,
+      quickbooks_invoice_number=receipt->>'invoiceNumber',quickbooks_environment=doc->>'environment',
+      status='success',exported_at=now(),intuit_tid=receipt->>'intuitTid'
+    where id=(receipt->>'log')::uuid and organization_id=p_org and work_order_id=p_job and realm_id=realm and status='pending';
+  if not found then raise exception 'Invoice log unavailable'; end if;
+  update public.mutation_receipts set result=receipt-array['data','state','log','realm','intuitTid']
+    where kind='qbo' and scope_id=p_org and actor_id=p_job and request_key=p_key;
+  return true;
+end $$;
+
+
+ALTER FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."finished_paperwork"("p_organization_id" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
@@ -13524,6 +13735,102 @@ COMMENT ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "
 
 
 
+CREATE OR REPLACE FUNCTION "public"."inventory_window"("p_org" "uuid", "p_filters" "jsonb", "p_skip" integer, "p_take" integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+declare
+  sort_key text:=coalesce(p_filters->>'sortBy','name');
+  direction text:=case when p_filters->>'sortOrder'='desc' then 'desc' else 'asc' end;
+  result jsonb;
+begin
+  if sort_key not in ('name','sku','external_id','quantity_on_hand','low_stock_threshold','location','default_unit_cost',
+    'created_at','updated_at','status','alternate_groups','inventory_value','reorder_priority','missing_data','last_adjusted_at')
+    then raise exception 'Unknown inventory sort'; end if;
+  execute format($query$
+    with eligible as (
+      select id,name,quantity_on_hand as qty,low_stock_threshold as threshold,
+        case when quantity_on_hand<0 then 0 when quantity_on_hand=0 then 1
+             when quantity_on_hand<=low_stock_threshold then 2 else 3 end status,
+        coalesce(btrim(location),'')='' missing_location,default_unit_cost is null missing_cost,
+        coalesce(btrim(sku),'')='' missing_sku,
+        coalesce(g.links,0) alternate_groups,t.adjusted last_adjusted_at
+      from public.inventory_items i
+      left join (select m.inventory_item_id,count(*) as links from public.part_alternate_group_members m
+        join public.part_alternate_groups g on g.id=m.group_id where g.organization_id=$1 group by m.inventory_item_id) g
+        on g.inventory_item_id=i.id
+      left join (select inventory_item_id,max(created_at) as adjusted from public.inventory_transactions
+        where organization_id=$1 and created_at>=current_timestamp-interval '30 days' group by inventory_item_id) t
+        on t.inventory_item_id=i.id
+      where organization_id=$1
+        and (not coalesce(($2->>'lowStockOnly')::boolean,false) or quantity_on_hand<=low_stock_threshold)
+        and (nullif($2->>'location','') is null or location=$2->>'location')
+        and (nullif($2->>'search','') is null or name ilike $5 or sku ilike $5 or external_id ilike $5)
+    ), categories as materialized (
+      select *,missing_location or missing_cost or missing_sku as missing_data,
+        case status when 0 then 4 when 1 then 3 when 2 then 2 when 3 then case when qty<=threshold*1.5 then 1 else 0 end end reorder_priority
+      from eligible
+    ), matches as materialized (
+      select c.* from categories c where
+        (not ($6 ?| array['negative-stock','out-of-stock','low-stock']) or $6 ? (array['negative-stock','out-of-stock','low-stock','healthy'])[status+1])
+        and (not ($6 ? 'has-alternates') or alternate_groups>0)
+        and (not ($6 ? 'recently-adjusted') or last_adjusted_at is not null)
+        and (not ($6 ? 'reorder-needed') or reorder_priority>=2)
+        and (not ($6 ? 'missing-data') or missing_data)
+        and (not ($6 ? 'missing-location') or missing_location)
+        and (not ($6 ? 'missing-unit-cost') or missing_cost)
+        and (not ($6 ? 'missing-sku') or missing_sku)
+    ), page as (
+      select i.id,i.name,i.sku,i.external_id,i.created_at,i.updated_at,i.quantity_on_hand,i.low_stock_threshold,
+             i.location,i.default_unit_cost,c.status,c.alternate_groups,c.last_adjusted_at,c.missing_data,c.reorder_priority,
+             i.quantity_on_hand*coalesce(i.default_unit_cost,0) inventory_value
+        from matches c join public.inventory_items i on i.id=c.id and i.organization_id=$1
+        where $7 is null or (i.name,i.id)>($7,$8)
+        order by %1$I %2$s,name %2$s,id %2$s
+        limit $3 offset $4
+    )
+    select jsonb_build_object('total',(select count(*) from matches),
+      'counts',(select jsonb_build_object('negative-stock',count(*) filter(where status=0),
+        'out-of-stock',count(*) filter(where status=1),'low-stock',count(*) filter(where status=2),
+        'has-alternates',count(*) filter(where alternate_groups>0),'recently-adjusted',count(last_adjusted_at),
+        'reorder-needed',count(*) filter(where reorder_priority>=2),'missing-data',count(*) filter(where missing_data)) from categories),
+      'rows',(select coalesce(jsonb_agg(to_jsonb(i)||jsonb_build_object(
+        'isLowStock',i.quantity_on_hand<=i.low_stock_threshold,'groups',p.alternate_groups,'adjusted',p.last_adjusted_at)
+        order by p.%1$I %2$s,p.name %2$s,p.id %2$s),'[]'::jsonb) from page p join public.inventory_items i on i.id=p.id))
+  $query$,sort_key,direction) into result using p_org,p_filters,least(500,greatest(1,p_take)),greatest(0,p_skip),
+    '%'||btrim(p_filters->>'search')||'%',coalesce(p_filters->'quick','[]'::jsonb),p_filters->>'afterName',(p_filters->>'afterId')::uuid;
+  return result;
+end $_$;
+
+
+ALTER FUNCTION "public"."inventory_window"("p_org" "uuid", "p_filters" "jsonb", "p_skip" integer, "p_take" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."invoice_snapshot"("p_org" "uuid", "p_job" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_build_object(
+    'costs', coalesce((select jsonb_agg(c order by c.id) from (
+      select id,description,quantity,unit_price_cents,total_price_cents,inventory_item_id
+      from public.work_order_costs where work_order_id=w.id) c),'[]'),
+    'notes', coalesce((select jsonb_agg(n order by n.created_at,n.id) from (
+      select id,content,is_private,author_name,created_at,hours_worked,machine_hours
+      from public.work_order_notes where work_order_id=w.id) n),'[]'),
+    'statusHistory', coalesce((select jsonb_agg(s order by s.changed_at,s.id) from (
+      select id,old_status,new_status,changed_at,reason
+      from public.work_order_status_history where work_order_id=w.id) s),'[]'),
+    'pmRow', (select jsonb_build_object('id',p.id,'checklist_data',p.checklist_data,'notes',p.notes,
+      'completed_by_name',p.completed_by_name,'pm_checklist_templates',jsonb_build_object('name',t.name))
+      from public.preventative_maintenance p left join public.pm_checklist_templates t on t.id=p.template_id
+      where p.work_order_id=w.id and p.organization_id=w.organization_id order by p.created_at desc,p.id limit 1))
+  from public.work_orders w where w.id=p_job and w.organization_id=p_org
+$$;
+
+
+ALTER FUNCTION "public"."invoice_snapshot"("p_org" "uuid", "p_job" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."invoke_queue_worker"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -16630,6 +16937,27 @@ end $_$;
 ALTER FUNCTION "public"."paperwork_monitor"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."part_activity"("p_org" "uuid", "p_since" timestamp with time zone, "p_after" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("item" "uuid", "changed" timestamp with time zone, "memberships" bigint)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  with recent as (
+    select inventory_item_id id,max(created_at) as last_change from public.inventory_transactions
+    where organization_id=p_org and created_at>=p_since and (p_after is null or inventory_item_id>p_after)
+    group by inventory_item_id
+  ), groups as (
+    select m.inventory_item_id id,count(*) as links from public.part_alternate_group_members m
+    join public.part_alternate_groups g on g.id=m.group_id
+    where g.organization_id=p_org and m.inventory_item_id is not null and (p_after is null or m.inventory_item_id>p_after)
+    group by m.inventory_item_id
+  )
+  select id,last_change,coalesce(links,0) from recent full join groups using(id) order by id limit 500
+$$;
+
+
+ALTER FUNCTION "public"."part_activity"("p_org" "uuid", "p_since" timestamp with time zone, "p_after" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."peek_google_workspace_oauth_session"("p_session_token" "text", "p_nonce" "text") RETURNS TABLE("redirect_url" "text", "origin_url" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -17704,6 +18032,65 @@ $$;
 
 
 ALTER FUNCTION "public"."record_equipment_status_change"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."record_historical_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare job uuid:=maintenance.previous(p_org,'history',p_key,p_body); answer jsonb; pm uuid;
+begin
+  if job is not null then
+    select id into pm from public.preventative_maintenance where work_order_id=job and organization_id=p_org order by created_at limit 1;
+    return jsonb_build_object('success',true,'work_order_id',job,'pm_id',pm);
+  end if;
+  answer:=public.create_historical_work_order_with_pm(p_org,(p_body->>'p_equipment_id')::uuid,
+    p_body->>'p_title',p_body->>'p_description',(p_body->>'p_priority')::public.work_order_priority,
+    (p_body->>'p_status')::public.work_order_status,(p_body->>'p_historical_start_date')::timestamptz,
+    p_body->>'p_historical_notes',(p_body->>'p_assignee_id')::uuid,(p_body->>'p_due_date')::timestamptz,
+    (p_body->>'p_completed_date')::timestamptz,(p_body->>'p_has_pm')::boolean,p_body->>'p_pm_status',
+    (p_body->>'p_pm_completion_date')::timestamptz,p_body->>'p_pm_notes',p_body->'p_pm_checklist_data',p_body->'p_timeline_events');
+  if answer->>'success' is distinct from 'true' then return answer; end if;
+  job:=(answer->>'work_order_id')::uuid;
+  pm:=(answer->>'pm_id')::uuid;
+  if p_body->>'timed'='true' then
+    update public.work_orders set due_date_has_time=true where organization_id=p_org and id=job;
+    if not found then raise exception 'Could not save due time'; end if;
+  end if;
+  if pm is not null and p_body->>'template' is not null then
+    update public.preventative_maintenance set template_id=(p_body->>'template')::uuid
+      where id=pm and work_order_id=job and organization_id=p_org;
+    if not found then raise exception 'Could not link template'; end if;
+  end if;
+  insert into maintenance.completed_operations values(auth.uid(),p_org,'history',p_key,md5(p_body::text),job);
+  return answer;
+end $$;
+
+
+ALTER FUNCTION "public"."record_historical_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."record_meter_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare eq uuid:=(p_body->>'equipmentId')::uuid; reading numeric; outcome jsonb;
+begin
+  if maintenance.previous(p_org,'meter',p_key,p_body) is not null then return '{"success":true}'::jsonb; end if;
+  select working_hours into reading from public.equipment where id=eq and organization_id=p_org for update;
+  if not found then raise exception 'Equipment unavailable'; end if;
+  if p_body ? 'expectedHours' and reading is distinct from (p_body->>'expectedHours')::numeric then
+    raise exception 'Meter changed. Review the latest reading.';
+  end if;
+  outcome:= public.update_equipment_working_hours(eq,(p_body->>'newHours')::numeric,
+    coalesce(p_body->>'updateSource','manual'),(p_body->>'workOrderId')::uuid,p_body->>'notes');
+  if outcome->>'success' is distinct from 'true' then raise exception 'Reading rejected'; end if;
+  insert into maintenance.completed_operations values(auth.uid(),p_org,'meter',p_key,md5(p_body::text),eq);
+  return outcome;
+end $$;
+
+
+ALTER FUNCTION "public"."record_meter_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."record_support_event"() RETURNS "trigger"
@@ -20944,7 +21331,7 @@ BEGIN
   -- Get current hours and organization
   SELECT working_hours, organization_id INTO current_hours, org_id
   FROM equipment
-  WHERE id = p_equipment_id;
+  WHERE id = p_equipment_id FOR UPDATE;
   
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success', false, 'error', 'Equipment not found');
@@ -22360,6 +22747,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_orders" (
     "quickbooks_modified_at" timestamp with time zone,
     "invoice_last_attempt_at" timestamp with time zone,
     "invoice_last_checked_at" timestamp with time zone,
+    CONSTRAINT "work_order_title_length" CHECK ((("char_length"("title") >= 1) AND ("char_length"("title") <= 100))),
     CONSTRAINT "work_orders_invoice_status_check" CHECK ((("invoice_status" IS NULL) OR ("invoice_status" = ANY (ARRAY['draft'::"text", 'sent'::"text", 'viewed'::"text", 'paid'::"text", 'partially_paid'::"text", 'overdue'::"text", 'voided'::"text"])))),
     CONSTRAINT "work_orders_quickbooks_invoice_environment_check" CHECK ((("quickbooks_invoice_environment" IS NULL) OR ("quickbooks_invoice_environment" = ANY (ARRAY['sandbox'::"text", 'production'::"text"]))))
 );
@@ -25426,6 +25814,19 @@ CREATE OR REPLACE VIEW "equipment_transport"."routes" WITH ("security_invoker"='
 ALTER VIEW "equipment_transport"."routes" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "maintenance"."completed_operations" (
+    "actor" "uuid" DEFAULT "auth"."uid"() NOT NULL,
+    "org" "uuid" NOT NULL,
+    "kind" "text" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "fingerprint" "text" NOT NULL,
+    "result" "uuid" NOT NULL
+);
+
+
+ALTER TABLE "maintenance"."completed_operations" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private_evidence"."events" (
     "id" bigint NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -26787,6 +27188,17 @@ COMMENT ON TABLE "public"."parts_managers" IS 'Organization-level parts managers
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."pending_file_removals" (
+    "bucket" "text" NOT NULL,
+    "path" "text" NOT NULL,
+    "queued_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "pending_file_removals_bucket_check" CHECK (("bucket" = ANY (ARRAY['work-order-images'::"text", 'equipment-note-images'::"text", 'equipment-manuals'::"text"])))
+);
+
+
+ALTER TABLE "public"."pending_file_removals" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."personal_organizations" (
     "user_id" "uuid" NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -28029,6 +28441,11 @@ ALTER TABLE ONLY "equipment_transport"."trips"
 
 
 
+ALTER TABLE ONLY "maintenance"."completed_operations"
+    ADD CONSTRAINT "completed_operations_pkey" PRIMARY KEY ("actor", "org", "kind", "request_id");
+
+
+
 ALTER TABLE ONLY "private_evidence"."documents"
     ADD CONSTRAINT "documents_organization_id_id_key" UNIQUE ("organization_id", "id");
 
@@ -28366,6 +28783,11 @@ ALTER TABLE ONLY "public"."parts_consumers"
 
 ALTER TABLE ONLY "public"."parts_managers"
     ADD CONSTRAINT "parts_managers_pkey" PRIMARY KEY ("organization_id", "user_id");
+
+
+
+ALTER TABLE ONLY "public"."pending_file_removals"
+    ADD CONSTRAINT "pending_file_removals_pkey" PRIMARY KEY ("bucket", "path");
 
 
 
@@ -28849,7 +29271,15 @@ CREATE INDEX "classification_by_machine" ON "public"."equipment_classification_h
 
 
 
+CREATE INDEX "equipment_operator_checkin_settings_token_rotated_by_idx" ON "public"."equipment_operator_checkin_settings" USING "btree" ("token_rotated_by");
+
+
+
 CREATE INDEX "equipment_org_serial_idx" ON "public"."equipment" USING "btree" ("organization_id", "serial_number");
+
+
+
+CREATE INDEX "equipment_working_hours_history_equipment_id_created_at_id_idx" ON "public"."equipment_working_hours_history" USING "btree" ("equipment_id", "created_at" DESC, "id");
 
 
 
@@ -29781,6 +30211,18 @@ CREATE UNIQUE INDEX "inventory_items_id_org_uidx" ON "public"."inventory_items" 
 
 
 
+CREATE INDEX "inventory_items_organization_id_name_id_idx" ON "public"."inventory_items" USING "btree" ("organization_id", "name", "id");
+
+
+
+CREATE INDEX "inventory_items_organization_id_name_id_idx1" ON "public"."inventory_items" USING "btree" ("organization_id", "name", "id") WHERE ("quantity_on_hand" <= "low_stock_threshold");
+
+
+
+CREATE INDEX "inventory_transactions_organization_id_created_at_inventory_idx" ON "public"."inventory_transactions" USING "btree" ("organization_id", "created_at" DESC, "inventory_item_id");
+
+
+
 CREATE INDEX "invitation_delivery_actor" ON "public"."invitation_deliveries" USING "btree" ("actor", "started_at");
 
 
@@ -29790,6 +30232,30 @@ CREATE INDEX "invitation_delivery_org" ON "public"."invitation_deliveries" USING
 
 
 CREATE INDEX "invitation_delivery_recipient" ON "public"."invitation_deliveries" USING "btree" ("recipient", "started_at");
+
+
+
+CREATE INDEX "member_removal_audit_organization_id_idx" ON "public"."member_removal_audit" USING "btree" ("organization_id");
+
+
+
+CREATE INDEX "notifications_organization_id_user_id_read_created_at_idx" ON "public"."notifications" USING "btree" ("organization_id", "user_id", "read", "created_at" DESC) WHERE ("is_global" = false);
+
+
+
+CREATE INDEX "notifications_user_id_read_created_at_idx" ON "public"."notifications" USING "btree" ("user_id", "read", "created_at" DESC) WHERE ("is_global" = true);
+
+
+
+CREATE INDEX "operator_checkin_submissions_settings_id_idx" ON "public"."operator_checkin_submissions" USING "btree" ("settings_id");
+
+
+
+CREATE INDEX "operator_checklist_templates_created_by_idx" ON "public"."operator_checklist_templates" USING "btree" ("created_by");
+
+
+
+CREATE INDEX "operator_checklist_templates_updated_by_idx" ON "public"."operator_checklist_templates" USING "btree" ("updated_by");
 
 
 
@@ -29809,6 +30275,14 @@ CREATE INDEX "paper_reference_visits" ON "public"."work_orders" USING "btree" ("
 
 
 
+CREATE INDEX "parts_consumers_assigned_by_idx" ON "public"."parts_consumers" USING "btree" ("assigned_by");
+
+
+
+CREATE INDEX "pending_file_removals_queue" ON "public"."pending_file_removals" USING "btree" ("queued_at");
+
+
+
 CREATE UNIQUE INDEX "personal_organizations_org_unique" ON "public"."personal_organizations" USING "btree" ("organization_id");
 
 
@@ -29817,7 +30291,15 @@ COMMENT ON INDEX "public"."personal_organizations_org_unique" IS 'Ensures each o
 
 
 
+CREATE INDEX "pm_interval_policies_created_by_idx" ON "public"."pm_interval_policies" USING "btree" ("created_by");
+
+
+
 CREATE UNIQUE INDEX "pm_interval_policies_equipment_slot_uidx" ON "public"."pm_interval_policies" USING "btree" ("organization_id", "equipment_id", "policy_slot") WHERE ("equipment_id" IS NOT NULL);
+
+
+
+CREATE INDEX "pm_interval_policies_pm_template_id_idx" ON "public"."pm_interval_policies" USING "btree" ("pm_template_id");
 
 
 
@@ -29829,7 +30311,31 @@ CREATE UNIQUE INDEX "pm_interval_policies_template_slot_uidx" ON "public"."pm_in
 
 
 
+CREATE INDEX "pm_interval_policies_updated_by_idx" ON "public"."pm_interval_policies" USING "btree" ("updated_by");
+
+
+
+CREATE INDEX "qbo_mirror_retries" ON "public"."mutation_receipts" USING "btree" ("created_at") WHERE (("kind" = 'qbo'::"text") AND (("result" ->> 'state'::"text") = 'confirmed'::"text"));
+
+
+
+CREATE INDEX "quick_forms_created_by_idx" ON "public"."quick_forms" USING "btree" ("created_by");
+
+
+
+CREATE INDEX "quick_forms_token_rotated_by_idx" ON "public"."quick_forms" USING "btree" ("token_rotated_by");
+
+
+
+CREATE INDEX "quick_forms_updated_by_idx" ON "public"."quick_forms" USING "btree" ("updated_by");
+
+
+
 CREATE INDEX "support_access_events_grant_idx" ON "public"."support_access_events" USING "btree" ("grant_id", "recorded_at");
+
+
+
+CREATE INDEX "support_access_events_organization_id_idx" ON "public"."support_access_events" USING "btree" ("organization_id");
 
 
 
@@ -29846,6 +30352,18 @@ CREATE INDEX "ticket_deliveries_pending" ON "public"."ticket_deliveries" USING "
 
 
 CREATE UNIQUE INDEX "uq_tickets_github_url" ON "public"."tickets" USING "btree" ("github_issue_url") WHERE ("github_issue_url" IS NOT NULL);
+
+
+
+CREATE INDEX "work_order_notes_last_modified_by_idx" ON "public"."work_order_notes" USING "btree" ("last_modified_by");
+
+
+
+CREATE INDEX "work_orders_invoice_last_attempt_at_id_idx" ON "public"."work_orders" USING "btree" ("invoice_last_attempt_at" NULLS FIRST, "id") WHERE (("quickbooks_invoice_id" IS NOT NULL) AND ("quickbooks_realm_id" IS NOT NULL) AND (("invoice_status" IS NULL) OR ("invoice_status" = ANY (ARRAY['draft'::"text", 'sent'::"text", 'viewed'::"text", 'partially_paid'::"text", 'overdue'::"text"]))));
+
+
+
+CREATE INDEX "work_orders_organization_id_created_date_id_idx" ON "public"."work_orders" USING "btree" ("organization_id", "created_date" DESC, "id");
 
 
 
@@ -29874,6 +30392,10 @@ CREATE INDEX "cores_order" ON "repair_desk"."cores" USING "btree" ("work_order_i
 
 
 CREATE INDEX "estimates_shop" ON "repair_desk"."estimates" USING "btree" ("organization_id");
+
+
+
+CREATE INDEX "invoice_amount_checks_organization_id_idx" ON "repair_desk"."invoice_amount_checks" USING "btree" ("organization_id");
 
 
 
@@ -29909,6 +30431,10 @@ CREATE UNIQUE INDEX "unique_paper_reference" ON "repair_desk"."slips" USING "btr
 
 
 
+CREATE INDEX "custody_organization_id_idx" ON "service_passport"."custody" USING "btree" ("organization_id");
+
+
+
 CREATE INDEX "due_releases" ON "service_passport"."custody" USING "btree" ("scheduled_at") WHERE ("scheduled_at" IS NOT NULL);
 
 
@@ -29918,6 +30444,14 @@ CREATE UNIQUE INDEX "one_active_custodian" ON "service_passport"."custody" USING
 
 
 CREATE INDEX "passport_chapters" ON "service_passport"."custody" USING "btree" ("tag_id", "released_at" DESC);
+
+
+
+CREATE INDEX "requests_equipment_id_idx" ON "service_passport"."requests" USING "btree" ("equipment_id");
+
+
+
+CREATE INDEX "verifications_equipment_id_idx" ON "service_passport"."verifications" USING "btree" ("equipment_id");
 
 
 
@@ -31504,6 +32038,11 @@ ALTER TABLE ONLY "public"."work_order_images"
 
 
 
+ALTER TABLE ONLY "public"."work_order_images"
+    ADD CONSTRAINT "work_order_images_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."work_order_invoice_details"
     ADD CONSTRAINT "work_order_invoice_details_work_order_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
@@ -31511,6 +32050,11 @@ ALTER TABLE ONLY "public"."work_order_invoice_details"
 
 ALTER TABLE ONLY "public"."work_order_notes"
     ADD CONSTRAINT "work_order_notes_last_modified_by_fkey" FOREIGN KEY ("last_modified_by") REFERENCES "public"."profiles"("id");
+
+
+
+ALTER TABLE ONLY "public"."work_order_notes"
+    ADD CONSTRAINT "work_order_notes_work_order_id_fkey" FOREIGN KEY ("work_order_id") REFERENCES "public"."work_orders"("id") ON DELETE CASCADE;
 
 
 
@@ -31706,6 +32250,13 @@ ALTER TABLE "equipment_transport"."events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "equipment_transport"."trips" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "maintenance"."completed_operations" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "operation_owner" ON "maintenance"."completed_operations" TO "authenticated" USING (("actor" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("actor" = ( SELECT "auth"."uid"() AS "uid")));
+
 
 
 ALTER TABLE "private_evidence"."documents" ENABLE ROW LEVEL SECURITY;
@@ -32669,6 +33220,9 @@ CREATE POLICY "parts_managers_select_policy" ON "public"."parts_managers" FOR SE
 
 
 
+ALTER TABLE "public"."pending_file_removals" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."personal_organizations" ENABLE ROW LEVEL SECURITY;
 
 
@@ -33433,6 +33987,10 @@ GRANT USAGE ON SCHEMA "equipment_transport" TO "authenticated";
 
 
 
+GRANT USAGE ON SCHEMA "maintenance" TO "authenticated";
+
+
+
 
 
 
@@ -34178,6 +34736,11 @@ REVOKE ALL ON FUNCTION "equipment_transport"."warnings"("f" "equipment_transport
 
 
 
+REVOKE ALL ON FUNCTION "maintenance"."previous"("p_org" "uuid", "p_kind" "text", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "maintenance"."previous"("p_org" "uuid", "p_kind" "text", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
+
+
+
 
 
 
@@ -34767,6 +35330,12 @@ GRANT ALL ON FUNCTION "public"."create_team_with_customer"("p_team" "jsonb", "p_
 
 
 
+REVOKE ALL ON FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") TO "service_role";
 
@@ -34786,6 +35355,12 @@ GRANT ALL ON FUNCTION "public"."create_workspace_organization_for_domain"("p_dom
 
 REVOKE ALL ON FUNCTION "public"."default_historical_quickbooks_exclusion"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."default_historical_quickbooks_exclusion"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "authenticated";
 
 
 
@@ -34854,6 +35429,18 @@ GRANT ALL ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid
 
 
 
+REVOKE ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."enforce_manual_external_contact_metadata"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."enforce_manual_external_contact_metadata"() TO "service_role";
 
@@ -34887,6 +35474,12 @@ GRANT ALL ON FUNCTION "public"."ensure_operator_template_active_for_enabled_assi
 
 REVOKE ALL ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."ensure_personal_organization"("p_user_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."equipment_delete_impact"("p_equipment" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."equipment_delete_impact"("p_equipment" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."equipment_delete_impact"("p_equipment" "uuid") TO "authenticated";
 
 
 
@@ -34939,6 +35532,11 @@ GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id"
 
 REVOKE ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" "uuid", "p_org" "uuid", "p_domain" "text", "p_users" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") TO "service_role";
 
 
 
@@ -35310,6 +35908,17 @@ GRANT ALL ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id"
 
 
 
+REVOKE ALL ON FUNCTION "public"."inventory_window"("p_org" "uuid", "p_filters" "jsonb", "p_skip" integer, "p_take" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."inventory_window"("p_org" "uuid", "p_filters" "jsonb", "p_skip" integer, "p_take" integer) TO "service_role";
+GRANT ALL ON FUNCTION "public"."inventory_window"("p_org" "uuid", "p_filters" "jsonb", "p_skip" integer, "p_take" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."invoice_snapshot"("p_org" "uuid", "p_job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."invoice_snapshot"("p_org" "uuid", "p_job" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."invoke_queue_worker"() FROM PUBLIC;
 
 
@@ -35615,6 +36224,12 @@ GRANT ALL ON FUNCTION "public"."paperwork_monitor"("p_action" "text", "p_data" "
 
 
 
+REVOKE ALL ON FUNCTION "public"."part_activity"("p_org" "uuid", "p_since" timestamp with time zone, "p_after" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."part_activity"("p_org" "uuid", "p_since" timestamp with time zone, "p_after" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."part_activity"("p_org" "uuid", "p_since" timestamp with time zone, "p_after" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."peek_google_workspace_oauth_session"("p_session_token" "text", "p_nonce" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."peek_google_workspace_oauth_session"("p_session_token" "text", "p_nonce" "text") TO "service_role";
 
@@ -35683,6 +36298,18 @@ GRANT ALL ON FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "u
 
 REVOKE ALL ON FUNCTION "public"."record_equipment_status_change"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."record_equipment_status_change"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."record_historical_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_historical_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."record_historical_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."record_meter_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_meter_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."record_meter_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
 
 
 
@@ -36454,6 +37081,10 @@ GRANT ALL ON FUNCTION "shop_floor"."service_file"("p_org" "uuid", "p_equipment" 
 
 
 
+GRANT SELECT,INSERT ON TABLE "maintenance"."completed_operations" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."audit_log" TO "anon";
 GRANT ALL ON TABLE "public"."audit_log" TO "authenticated";
 GRANT ALL ON TABLE "public"."audit_log" TO "service_role";
@@ -36741,6 +37372,10 @@ GRANT ALL ON TABLE "public"."parts_consumers" TO "service_role";
 GRANT ALL ON TABLE "public"."parts_managers" TO "anon";
 GRANT ALL ON TABLE "public"."parts_managers" TO "authenticated";
 GRANT ALL ON TABLE "public"."parts_managers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."pending_file_removals" TO "service_role";
 
 
 

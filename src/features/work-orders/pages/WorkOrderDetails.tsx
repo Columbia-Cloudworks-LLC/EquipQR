@@ -154,7 +154,7 @@ const WorkOrderDetails = () => {
     permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit;
 
   const { saveAssignedLocation, isSavingLocation: isSavingWorkOrderEquipmentLocation } =
-    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipment?.id);
+    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipment?.id, equipment?.updated_at);
   const { isLoaded: isPlacesLoadedForWorkOrderLocation } = useGoogleMapsLoader({
     enabled: isEditingWorkOrderEquipmentLocation,
   });
@@ -202,7 +202,7 @@ const WorkOrderDetails = () => {
     handleCancelPMChange,
     getPMDataDetails,
     isUpdating: isUpdatingWorkOrder,
-  } = useWorkOrderDetailsActions(workOrderId || '', currentOrganization?.id || '', pmData);
+  } = useWorkOrderDetailsActions(workOrderId || '', currentOrganization?.id || '', pmData, workOrder?.updated_at);
 
   const pmWarningDetails = useMemo(() => getPMDataDetails(), [getPMDataDetails]);
 

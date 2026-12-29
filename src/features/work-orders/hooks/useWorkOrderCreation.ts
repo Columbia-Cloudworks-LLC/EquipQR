@@ -4,7 +4,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
 import { createPM } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
-import { supabase } from '@/integrations/supabase/client';
+import { updateEquipmentWorkingHours } from '@/features/equipment/services/equipmentWorkingHoursService';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
 import { showErrorToast } from '@/utils/errorHandling';
@@ -87,17 +87,11 @@ export const useCreateWorkOrder = (options?: {
       // Update equipment working hours
       if (data.equipmentWorkingHours && data.equipmentWorkingHours > 0) {
         try {
-          const { error } = await supabase.rpc('update_equipment_working_hours', {
-            p_equipment_id: data.equipmentId,
-            p_new_hours: data.equipmentWorkingHours,
-            p_update_source: 'work_order',
-            p_work_order_id: workOrder.id,
-            p_notes: `Updated from work order: ${data.title}`
-          });
-          if (error) {
-            logger.error('Failed to update equipment working hours', error);
-            toast.error('Work order created but failed to update equipment hours');
-          }
+          await updateEquipmentWorkingHours({
+            equipmentId: data.equipmentId, newHours: data.equipmentWorkingHours,
+            updateSource: 'work_order', workOrderId: workOrder.id, requestId: workOrder.id,
+            notes: `Updated from work order: ${data.title}`,
+          }, currentOrganization.id);
         } catch (error) {
           logger.error('Error updating equipment working hours', error);
           toast.error('Work order created but failed to update equipment hours');
@@ -115,7 +109,7 @@ export const useCreateWorkOrder = (options?: {
             checklistData,
             notes,
             templateId: data.pmTemplateId,
-          });
+          }, workOrder.id);
           if (!maintenance) throw new Error('Checklist was not saved');
         } catch (error) {
           logger.error('Failed to create PM for equipment', error);

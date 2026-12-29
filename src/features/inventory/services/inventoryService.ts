@@ -1,3 +1,4 @@
+import { partActivity } from './partActivity';
 import { readPages } from '@/features/dashboard/utils/readPages';
 import { beginSubmission } from '@/utils/replayKey';
 import { filterValidCompatibilityRules, mapCompatibilityRulesToJsonb } from '@/services/compatibilityRulesJsonb';
@@ -36,7 +37,7 @@ function structuredLocationFromFormData(
     location_lng: formData.location_lng ?? null,
   };
 }
-import { bulkSetCompatibilityRules } from '@/features/inventory/services/inventoryCompatibilityRulesService';
+
 import {
   uploadImageToStorage,
   compressImageFile,
@@ -68,6 +69,28 @@ const INVENTORY_DB_SORT_FIELDS = [
   'created_at',
   'updated_at',
 ] as const;
+
+export interface InventoryWindow {
+  rows: Array<InventoryItem & { groups: number; adjusted: string | null }>;
+  counts: Record<string, number>;
+  total: number;
+}
+export async function inventoryWindow(org: string, filters: InventoryFilters,
+  page: { index: number; size: number; quick: string[] }, previous?: InventoryItem) {
+  const seek = previous && (filters.sortBy ?? 'name') === 'name' && filters.sortOrder !== 'desc';
+  const { data, error } = await supabase.rpc('inventory_window', {
+    p_org: org,
+    p_filters: { ...filters, quick: page.quick, ...(seek ? { afterName: previous.name, afterId: previous.id } : {}) },
+    p_skip: seek ? 0 : (page.index - 1) * page.size,
+    p_take: page.size,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows) ||
+    typeof data.total !== 'number' || !data.counts) throw new Error('Incomplete inventory response');
+  const result: InventoryWindow = { rows: JSON.parse(JSON.stringify(data.rows)), total: data.total,
+    counts: JSON.parse(JSON.stringify(data.counts)) };
+  return result;
+}
 
 const selectInventoryItems = () => supabase.from('inventory_items').select('*');
 
@@ -218,22 +241,7 @@ export const getRecentlyAdjustedInventoryItemIds = async (
     since.setDate(since.getDate() - days);
     const sinceIso = since.toISOString();
 
-    const { data, error } = await supabase
-      .from('inventory_transactions')
-      .select('inventory_item_id, created_at')
-      .eq('organization_id', organizationId)
-      .gte('created_at', sinceIso)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    const byItemId: Record<string, string> = {};
-    for (const row of data ?? []) {
-      if (!byItemId[row.inventory_item_id]) {
-        byItemId[row.inventory_item_id] = row.created_at;
-      }
-    }
-    return byItemId;
+    return (await partActivity(organizationId, sinceIso)).adjusted;
   } catch (error) {
     logger.error('Error fetching recently adjusted inventory items:', error);
     throw error;
@@ -342,55 +350,26 @@ export function toInventoryItemUpdate(
 export const updateInventoryItem = async (
   organizationId: string,
   itemId: string,
-  formData: Partial<InventoryItemFormData>
+  formData: Partial<InventoryItemFormData>,
+  version?: string,
+  requestId?: string,
 ): Promise<InventoryItem> => {
   try {
-    const updateData = toInventoryItemUpdate(formData);
-
-    const { data, error } = await supabase
-      .from('inventory_items')
-      .update(updateData)
-      .eq('id', itemId)
-      .eq('organization_id', organizationId)
-      .select()
-      .single();
-
+    if (!version) throw new Error('Review the current item before editing.');
+    const submission = beginSubmission(['edit-part', organizationId, itemId, version, formData]);
+    const rules = formData.compatibilityRules?.map(rule => ({
+      manufacturer: rule.manufacturer, model: rule.model, match_type: rule.match_type || 'exact',
+      status: rule.status || 'unverified', notes: rule.notes ?? null,
+    }));
+    const { data, error } = await supabase.rpc('edit_inventory_item', {
+      p_org: organizationId, p_key: requestId ?? submission.requestId,
+      p_body: {
+        item: itemId, version, patch: toInventoryItemUpdate(formData), links: formData.compatibleEquipmentIds,
+        rules: rules && mapCompatibilityRulesToJsonb(rules),
+      },
+    });
     if (error) throw error;
-
-    // Update compatible equipment if provided
-    if (formData.compatibleEquipmentIds !== undefined) {
-      const existing = await readPages(supabase.from('equipment_part_compatibility')
-        .select('equipment_id, inventory_items!inner(organization_id)')
-        .eq('inventory_item_id', itemId)
-        .eq('inventory_items.organization_id', organizationId)
-        .order('equipment_id'));
-      const current = new Set(existing.map(link => link.equipment_id));
-      const desired = new Set(formData.compatibleEquipmentIds);
-      const additions = [...desired].filter(id => !current.has(id));
-      // Keep existing links intact if adding a replacement fails. Retries reconcile the delta.
-      if (additions.length) {
-        const { error: linkError } = await supabase.from('equipment_part_compatibility')
-          .upsert(additions.map(equipment_id => ({ equipment_id, inventory_item_id: itemId })),
-            { onConflict: 'equipment_id,inventory_item_id', ignoreDuplicates: true });
-        if (linkError) throw linkError;
-      }
-      const removals = [...current].filter(id => !desired.has(id));
-      for (let i = 0; i < removals.length; i += 100) {
-        const batch = removals.slice(i, i + 100);
-        const { error: unlinkError, count } = await supabase.from('equipment_part_compatibility')
-          .delete({ count: 'exact' })
-          .eq('inventory_item_id', itemId)
-          .in('equipment_id', batch);
-        if (unlinkError) throw unlinkError;
-        if (count !== batch.length) throw new Error('Equipment links changed. Reload the item and try again.');
-      }
-    }
-
-    // Update compatibility rules if provided
-    if (formData.compatibilityRules !== undefined) {
-      await bulkSetCompatibilityRules(organizationId, itemId, formData.compatibilityRules);
-    }
-
+    submission.acknowledge();
     return {
       ...data,
       isLowStock: data.quantity_on_hand <= data.low_stock_threshold

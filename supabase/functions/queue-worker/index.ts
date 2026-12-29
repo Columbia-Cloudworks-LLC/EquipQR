@@ -19,7 +19,7 @@
  * (exact key match or gateway-verified service_role JWT; requires verify_jwt = true).
  */
 
-import { createClient } from "npm:@supabase/supabase-js@2.45.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import {
   createErrorResponse,
   createJsonResponse,
@@ -388,6 +388,55 @@ export async function runDrainLoop(
   return { processed, failed, batches, queues: perQueue };
 }
 
+// The database commits these paths alongside the delete. A lost Storage
+// response leaves the same paths available for the next scheduled drain.
+export async function flushFileRemovals(client: SupabaseClient) {
+  const table = () => client.from("pending_file_removals");
+  const { data, error } = await table().select("bucket,path").order("queued_at").limit(50);
+  if (error) throw error;
+  const groups = new Map<string, string[]>();
+  for (const { bucket, path } of data ?? []) {
+    if (typeof bucket !== "string" || typeof path !== "string") throw new Error("Invalid cleanup path");
+    const paths = groups.get(bucket) ?? [];
+    paths.push(path);
+    groups.set(bucket, paths);
+  }
+  for (const [bucket, paths] of groups) {
+    const storage = client.storage.from(bucket);
+    const { data: deleted, error: failed } = await storage.remove(paths);
+    const removed = new Set(deleted?.map((object) => object.name));
+    const done: string[] = [];
+    const pending: string[] = [];
+    for (const path of paths) {
+      if (failed) {
+        pending.push(path);
+      } else if (removed.has(path)) {
+        done.push(path);
+      } else {
+        // The previous drain may have deleted the file and lost the response.
+        // Verify an omitted path before acknowledging it.
+        const split = path.lastIndexOf("/");
+        const leaf = path.slice(split + 1);
+        const { data, error } = await storage.list(split < 0 ? "" : path.slice(0, split), {
+          search: leaf, limit: 100,
+        });
+        if (error || !data || data.length === 100 || data.some((file) => file.name === leaf)) pending.push(path);
+        else done.push(path);
+      }
+    }
+    if (done.length) {
+      const ack = await table().delete().eq("bucket", bucket).in("path", done);
+      if (ack.error) throw ack.error;
+    }
+    if (pending.length) {
+      const retry = await table().update({ queued_at: new Date().toISOString() })
+        .eq("bucket", bucket).in("path", pending);
+      if (retry.error) throw retry.error;
+      logStep("storage-retry", { bucket, count: pending.length });
+    }
+  }
+}
+
 if (import.meta.main) {
   serveServiceRolePostWorker(FUNCTION_NAME, async (req, ctx, { supabaseUrl, serviceRoleKey }) => {
 
@@ -408,6 +457,7 @@ if (import.meta.main) {
     const startedAt = Date.now();
     const drainClient = buildSupabaseDrainClient(supabaseUrl, serviceRoleKey);
     const result = await runDrainLoop(drainClient);
+    await flushFileRemovals(createClient(supabaseUrl, serviceRoleKey));
     const elapsedMs = Date.now() - startedAt;
 
     logStep("drain-finished", {

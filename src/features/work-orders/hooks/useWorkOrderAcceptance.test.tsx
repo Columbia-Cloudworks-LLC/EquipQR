@@ -76,7 +76,7 @@ describe('accepting a submitted order', () => {
     mocks.queued = true;
     const result = renderMutation();
     await act(async () => { await result.current.mutateAsync(input); });
-    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'assigned', 'seen', 'me');
+    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'assigned', 'seen', 'me', { expectedAssigneeId: null });
     expect(mocks.success).toHaveBeenCalledOnce();
     expect(mocks.success).toHaveBeenCalledWith('Saved offline', expect.anything());
     expect(mocks.update).not.toHaveBeenCalled();

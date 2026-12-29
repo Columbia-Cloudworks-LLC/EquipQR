@@ -73,7 +73,7 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(queue.getAll().map(item => [item.type, item.payload])).toEqual([
       ['team_create', { team, creatorId: USER }],
       ['inventory_create', { itemId: 'item-device-id', formData: form, createAttempted: false }],
-      ['inventory_update', { itemId: 'item-device-id', formData: { name: 'Oil filter (long)' } }],
+      ['inventory_update', { itemId: 'item-device-id', formData: { name: 'Oil filter (long)' }, requestId: expect.any(String) }],
       ['inventory_adjust', { itemId: 'item-device-id', delta: -1, reason: 'Used' }],
     ]);
   });

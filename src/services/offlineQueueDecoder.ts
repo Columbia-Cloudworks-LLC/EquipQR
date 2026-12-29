@@ -45,12 +45,15 @@ const operations = {
   }),
   work_order_status: z.object({ workOrderId: id, newStatus: z.enum([
     'submitted', 'accepted', 'assigned', 'in_progress', 'on_hold', 'completed', 'cancelled',
-  ]), assigneeId: id.nullish() }),
+  ]), assigneeId: id.nullish(), acceptance: z.object({ expectedAssigneeId: id.nullable() }).optional() }),
   work_order_update: z.object({ workOrderId: id, data: z.strictObject({
     title: order.title.optional(), description: order.description.optional(), priority: order.priority.optional(),
     dueDate: text.nullish(), dueDateHasTime: z.boolean().optional(), estimatedHours: order.estimatedHours,
     hasPM: z.boolean().optional(),
-  }), serverSnapshot: record.optional() }),
+  }), serverSnapshot: record.optional(), inspection: z.object({
+    action: z.enum(['create','replace','remove']), items: z.array(record).optional(),
+    version: text.optional(), id: id.optional(), status: text.optional(),
+  }).optional() }),
   work_order_note: z.object({ workOrderId: id, ...note }),
   equipment_create: quickEquipmentSchema,
   equipment_create_full: equipmentDelta.required({ name: true }),
@@ -60,7 +63,7 @@ const operations = {
   equipment_scan: z.object({ equipmentId: id, scanId: id, scannedAt: text }),
   pm_init: z.object({ ...pm, workOrderId: id, equipmentId: id, placeholderParentId: id.optional() }),
   pm_update: z.object({ ...pm, pmId: id, status: z.enum(['pending','in_progress','completed','cancelled']).optional() }),
-  pm_delete: z.object({ pmId: id }),
+  pm_delete: z.object({ pmId: id, reviewed: z.object({ version: text, status: text }).optional() }),
   team_create: z.object({ team: z.object({ id, name: text }), creatorId: id }),
   inventory_create: z.object({ itemId: id, formData: inventoryItemFormSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.default([]) }) }),
   inventory_update: z.object({ itemId: id, formData: inventoryItemUpdateSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.optional() }) }),

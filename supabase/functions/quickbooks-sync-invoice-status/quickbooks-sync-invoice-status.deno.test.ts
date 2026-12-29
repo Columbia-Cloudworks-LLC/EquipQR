@@ -795,7 +795,7 @@ Deno.test("failed reconciliation records an attempt without advancing the last s
   });
   assertEquals(result, { reconciled: 0, failed: 1 });
   assertEquals(failures, ["org-1"]);
-  assertEquals(order, "invoice_last_attempt_at.asc.nullsfirst");
+  assertEquals(order, "invoice_last_attempt_at.asc.nullsfirst,id.asc");
   assertEquals(scope, "eq.org-1");
   assertEquals(Object.keys(patch).sort(), ["invoice_last_attempt_at", "invoice_sync_error"]);
 });

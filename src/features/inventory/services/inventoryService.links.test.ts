@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateInventoryItem } from './inventoryService';
 
 const mocks = vi.hoisted(() => ({
+  rpc: vi.fn(),
   add: vi.fn(),
   remove: vi.fn(),
   select: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: mocks.rpc,
     from: (table: string) => ({
       update() { return this; },
       select() { mocks.select(table); return this; },
@@ -33,8 +35,8 @@ describe('inventory equipment links', () => {
 
   it('keeps existing links if adding the replacement fails', async () => {
     const error = new Error('Addition failed');
-    mocks.add.mockResolvedValue({ error });
-    await expect(updateInventoryItem('org', 'part', { compatibleEquipmentIds: ['new'] })).rejects.toBe(error);
+    mocks.rpc.mockResolvedValue({ error });
+    await expect(updateInventoryItem('org', 'part', { compatibleEquipmentIds: ['new'] }, 'v1')).rejects.toBe(error);
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
@@ -53,15 +55,18 @@ describe('inventory equipment links', () => {
   });
 
   it('does not rewrite unchanged links', async () => {
-    await updateInventoryItem('org', 'part', { compatibleEquipmentIds: ['old'] });
+    mocks.rpc.mockResolvedValue({ data: { id: 'part' } });
+    await updateInventoryItem('org', 'part', { compatibleEquipmentIds: ['old'] }, 'v1');
     expect(mocks.add).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it('reports removal failures and deletes only removed IDs', async () => {
     const error = new Error('Removal failed');
-    mocks.remove.mockResolvedValue({ error });
-    await expect(updateInventoryItem('org', 'part', { compatibleEquipmentIds: [] })).rejects.toBe(error);
-    expect(mocks.remove).toHaveBeenCalledWith('equipment_id', ['old']);
+    mocks.rpc.mockResolvedValue({ error });
+    await expect(updateInventoryItem('org', 'part', { compatibleEquipmentIds: [] }, 'v1')).rejects.toBe(error);
+    expect(mocks.rpc).toHaveBeenCalledWith('edit_inventory_item', expect.objectContaining({
+      p_body: expect.objectContaining({ item: 'part', links: [], version: 'v1' }),
+    }));
   });
 });

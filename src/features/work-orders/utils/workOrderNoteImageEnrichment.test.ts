@@ -48,7 +48,7 @@ describe('fetchWorkOrderImagesWithUploaderProfiles', () => {
     await fetchWorkOrderImagesWithUploaderProfiles('wo-123', 'org-456');
 
     expect(imageQuery.select).toHaveBeenCalledWith(
-      expect.stringContaining('work_orders!inner'),
+      expect.stringContaining('work_orders!work_order_images_work_order_id_fkey!inner'),
     );
     expect(imageQuery.eq).toHaveBeenCalledWith('work_order_id', 'wo-123');
     expect(imageQuery.eq).toHaveBeenCalledWith('work_orders.organization_id', 'org-456');

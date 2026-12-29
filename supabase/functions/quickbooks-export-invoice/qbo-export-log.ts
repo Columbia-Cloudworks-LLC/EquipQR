@@ -24,31 +24,6 @@ export async function createPendingExportLog(
   return logEntry?.id;
 }
 
-export async function markExportSuccess(
-  supabaseClient: SupabaseClient,
-  logEntryId: string | undefined,
-  params: {
-    invoiceId: string | undefined;
-    invoiceNumber: string | undefined;
-    intuitTid: string | null;
-  },
-): Promise<void> {
-  if (!logEntryId) return;
-
-  const { error } = await supabaseClient
-    .from("quickbooks_export_logs")
-    .update({
-      quickbooks_invoice_id: params.invoiceId,
-      quickbooks_invoice_number: params.invoiceNumber,
-      quickbooks_environment: QBO_ENVIRONMENT,
-      status: "success",
-      exported_at: new Date().toISOString(),
-      intuit_tid: params.intuitTid,
-    })
-    .eq("id", logEntryId)
-    .eq("status", "pending");
-  if (error) throw error;
-}
 
 export async function markExportError(
   supabaseClient: SupabaseClient,

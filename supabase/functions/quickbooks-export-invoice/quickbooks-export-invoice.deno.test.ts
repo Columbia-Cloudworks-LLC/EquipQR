@@ -5,9 +5,10 @@ import { mirrorClient } from "../_shared/invoice-mirror-test-client.ts";
 import { assertEquals, assertMatch, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import { QBO_INVOICE_ITEM_NAMES } from "../_shared/quickbooks-config.ts";
-import { __testables } from "./qbo-invoice-lines.ts";
+import { __testables, getInvoiceServiceDescriptors } from "./qbo-invoice-lines.ts";
+import { invoiceSourceFingerprint } from "./qbo-invoice-review.ts";
 import { __payloadTestables, type QuickBooksInvoice } from "./qbo-invoice-payload.ts";
-import { updateWorkOrderInvoiceMirror } from "./work-order-invoice-mirror.ts";
+import { updateMirroredWorkOrders as updateWorkOrderInvoiceMirror } from "../quickbooks-sync-invoice-status/mirror-work-orders.ts";
 import { loadWorkOrderForExport } from "./qbo-work-order-gate.ts";
 import { __qboInvoiceApiTestables } from "./qbo-invoice-api.ts";
 
@@ -745,6 +746,33 @@ Deno.test("buildInvoiceLines Labor Amount matches aggregated labor cost even whe
   }
 });
 
+Deno.test("B1/B4 direct review, provider lines and repeat fingerprints agree on all charges", async () => {
+  const previous = Deno.env.get("QBO_DEFAULT_LABOR_RATE_CENTS");
+  const fetch = installQuickBooksItemFetchMock({ mode: "compact" });
+  try {
+    Deno.env.set("QBO_DEFAULT_LABOR_RATE_CENTS", "10000");
+    const ctx = { workOrder: minimalWorkOrder, pm: null, publicNotesText: "" };
+    const labor = { hours_worked: 2, is_private: false, content: "", author_name: null, created_at: "" };
+    const part = (cents: number) => ({
+      description: "Valve", quantity: 1, unit_price_cents: cents, total_price_cents: cents,
+    });
+    for (const { costs, notes, expected } of [
+      { costs: [part(2500)], notes: [labor], expected: 22500 },
+      { costs: Array.from({ length: 1001 }, () => part(100)), notes: [], expected: 100100 },
+    ]) {
+      const review = () => getInvoiceServiceDescriptors(costs, notes, ctx);
+      const exported = await buildInvoiceLines("tok", REALM, costs, notes, ctx);
+      assertEquals(review().reduce((sum, line) => sum + Math.round(line.amount * 100), 0), expected);
+      assertEquals(exported.reduce((sum, line) => sum + Math.round(line.Amount * 100), 0), expected);
+      assertEquals(await invoiceSourceFingerprint(review()), await invoiceSourceFingerprint(review()));
+    }
+  } finally {
+    restoreFetch(fetch);
+    if (previous === undefined) Deno.env.delete("QBO_DEFAULT_LABOR_RATE_CENTS");
+    else Deno.env.set("QBO_DEFAULT_LABOR_RATE_CENTS", previous);
+  }
+});
+
 Deno.test("buildInvoiceLines bills labor from default rate when hours exist but no labor costs", async () => {
   const prevRate = Deno.env.get("QBO_DEFAULT_LABOR_RATE_CENTS");
   try {
@@ -1195,12 +1223,12 @@ for (const [label, balance, email, operation, paid, sent] of [
   });
 }
 
-Deno.test("invoice mirror failure does not invalidate a successful provider export",async()=>{
+Deno.test("B3 failed invoice reflection surfaces a retryable failure",async()=>{
   const {client,calls} = mirrorClient(true);
-  await updateWorkOrderInvoiceMirror(client,{
+  await assertRejects(() => updateWorkOrderInvoiceMirror(client,{
     organizationId:"org-1",realmId:"realm-1",workOrderId:"wo-1",
     invoice:{Id:"inv-1",Balance:50,TotalAmt:100,EmailStatus:"NotSent"} as QuickBooksInvoice,
-  });
+  }));
   assertEquals(calls.length,1);
 });
 

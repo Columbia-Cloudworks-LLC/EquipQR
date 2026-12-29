@@ -1,3 +1,4 @@
+import { repairConfirmedInvoices } from "../quickbooks-export-invoice/work-order-invoice-mirror.ts";
 import {
   createClient,
   type SupabaseClient,
@@ -371,6 +372,7 @@ async function reconcileOpenInvoices(
     .not("quickbooks_realm_id", "is", null)
     .or("invoice_status.is.null,invoice_status.in.(draft,sent,viewed,partially_paid,overdue)")
     .order("invoice_last_attempt_at", { ascending: true, nullsFirst: true })
+    .order("id", { ascending: true })
     .limit(RECONCILE_BATCH_SIZE);
 
   if (error) throw error;
@@ -468,6 +470,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       return createErrorResponse("Unauthorized", 401, { req });
     }
 
+    const pendingMirrors = await repairConfirmedInvoices(supabaseClient);
     const progress = await beginPaperworkMonitor({ supabaseClient, secrets: { clientId, clientSecret } });
     const recovered = await progress.recover();
     const eventResult = await processInvoiceEvents(supabaseClient, clientId, clientSecret, progress);
@@ -482,6 +485,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
 
     return createJsonResponse({
       success: true,
+      pending_mirrors: pendingMirrors,
       requests_recovered: recovered.recovered,
       requests_unconfirmed: recovered.unresolved,
       events_processed: eventResult.processed,

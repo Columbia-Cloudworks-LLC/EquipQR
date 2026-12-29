@@ -78,14 +78,18 @@ export async function waitForExportJob(
     intervalMs?: number;
     timeoutMs?: number;
     onStatus?: (status: ExportJobStatus) => void;
+    signal?: AbortSignal;
   },
 ): Promise<ExportJobStatus> {
   const intervalMs = options?.intervalMs ?? 1500;
   const timeoutMs = options?.timeoutMs ?? 5 * 60 * 1000;
   const started = Date.now();
-
+  const signal = options?.signal;
+  let attempt = 0;
   while (Date.now() - started < timeoutMs) {
+    signal?.throwIfAborted();
     const status = await getExportJobStatus(jobId);
+    signal?.throwIfAborted();
     options?.onStatus?.(status);
 
     if (status.success === false) {
@@ -107,7 +111,19 @@ export async function waitForExportJob(
     if (status.status && TERMINAL.has(status.status)) {
       return status;
     }
-    await new Promise((r) => setTimeout(r, intervalMs));
+    const delay = options?.intervalMs ?? Math.min(15000, intervalMs * 2 ** attempt++) + Math.random() * 500;
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', abort);
+        resolve();
+      }, Math.min(delay, timeoutMs - (Date.now() - started)));
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) abort();
+    });
   }
 
   throw new Error('Export timed out. Check notifications later or try again.');

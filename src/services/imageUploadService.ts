@@ -245,6 +245,7 @@ export async function uploadImageToStorage(
   file: File,
   options?: {
     upsert?: boolean;
+    resumeNotePhoto?: boolean;
     /** Disable compression (default: true). Logos / pixel-perfect uploads. */
     compress?: boolean;
     /** Override default compression settings. */
@@ -264,6 +265,10 @@ export async function uploadImageToStorage(
     });
 
   if (uploadError) {
+    if (options?.resumeNotePhoto && !isPublicStorageBucket(bucket) &&
+        (uploadError.message.includes('already exists') || ('statusCode' in uploadError && String(uploadError.statusCode) === '409'))) {
+      return filePath;
+    }
     logger.error('Error uploading image to storage:', uploadError);
     throw new Error(`Failed to upload image: ${uploadError.message}`);
   }

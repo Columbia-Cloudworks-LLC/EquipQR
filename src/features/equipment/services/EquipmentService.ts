@@ -764,7 +764,15 @@ export class EquipmentService {
         // The first response may have been lost. Recover only this exact shop and ID.
         const existing = await supabase.from('equipment').select('*')
           .eq('organization_id', organizationId).eq('id', requestedId).single();
-        if (existing.data && !existing.error) return createServiceSuccessResponse(existing.data);
+        if (existing.data && !existing.error) {
+          const saved = existing.data;
+          if (saved.serial_number === data.serial_number && saved.name === data.name &&
+              saved.manufacturer === data.manufacturer && saved.model === data.model &&
+              (saved.team_id ?? null) === (data.team_id ?? null)) {
+            return createServiceSuccessResponse(saved);
+          }
+          return createServiceErrorResponse(new Error('Equipment request already used for a different unit. Review before saving.'), 'EquipmentService error');
+        }
       }
       if (error) {
         logger.error('Error creating equipment:', error);
@@ -781,10 +789,9 @@ export class EquipmentService {
    * Look up an existing equipment record by exact serial number within an org.
    *
    * Serial numbers are NOT enforced unique (see migration
-   * `20260623210000_equipment_serial_drop_unique.sql`). This lookup powers the
-   * non-blocking "possible duplicate" warning in the create form and the
-   * idempotent offline-create replay. Returns the oldest matching record, or
-   * `null` when the serial is blank or unused.
+   * non-blocking "possible duplicate" warning in the create form. Replay
+   * recovery uses the request ID, so two machines can share a serial.
+   * Returns the oldest match, or null for a blank or unused serial.
    */
   static async findBySerial(
     organizationId: string,
@@ -836,7 +843,8 @@ export class EquipmentService {
    */
   static async createQuick(
     organizationId: string,
-    data: QuickEquipmentCreateData
+    data: QuickEquipmentCreateData,
+    requestedId?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
       // Validate required fields
@@ -847,30 +855,12 @@ export class EquipmentService {
       // Auto-generate description
       const notes = `${data.manufacturer} ${data.model} - S/N: ${data.serial_number}\nCreated via quick entry during work order creation`;
 
-      const { data: newEquipment, error } = await supabase
-        .from('equipment')
-        .insert({
-          organization_id: organizationId,
-          name: data.name,
-          manufacturer: data.manufacturer,
-          model: data.model,
-          serial_number: data.serial_number,
-          working_hours: data.working_hours ?? null,
-          team_id: data.team_id,
-          status: 'active',
-          location: '', // Optional for quick creation - can be updated later
-          notes: notes,
-          installation_date: new Date().toISOString().split('T')[0], // Default to today for quick creation
-        })
-        .select()
-        .single();
-
-      if (error) {
-        logger.error('Error creating equipment (quick):', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      return createServiceSuccessResponse(newEquipment);
+      return EquipmentService.create(organizationId, {
+        name: data.name, manufacturer: data.manufacturer, model: data.model,
+        serial_number: data.serial_number, working_hours: data.working_hours ?? null,
+        team_id: data.team_id, status: 'active', location: '', notes,
+        installation_date: new Date().toISOString().split('T')[0],
+      }, requestedId);
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');
     }
@@ -882,16 +872,14 @@ export class EquipmentService {
   static async update(
     organizationId: string,
     id: string,
-    data: EquipmentUpdateData
+    data: EquipmentUpdateData,
+    version?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
-      const { data: updated, error } = await supabase
-        .from('equipment')
-        .update(data)
-        .eq('id', id)
-        .eq('organization_id', organizationId)
-        .select()
-        .single();
+      const write = supabase.from('equipment').update(data)
+        .eq('id', id).eq('organization_id', organizationId);
+      if (version) write.eq('updated_at', version);
+      const { data: updated, error } = await write.select().maybeSingle();
 
       if (error) {
         logger.error('Error updating equipment:', error);
@@ -899,7 +887,7 @@ export class EquipmentService {
       }
 
       if (!updated) {
-        return createServiceErrorResponse(new Error('Equipment not found'), 'EquipmentService error');
+        return createServiceErrorResponse(new Error('Equipment changed or unavailable. Review before saving.'), 'EquipmentService error');
       }
 
       return createServiceSuccessResponse(updated);

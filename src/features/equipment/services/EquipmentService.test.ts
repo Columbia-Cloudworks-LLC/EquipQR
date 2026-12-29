@@ -281,7 +281,7 @@ describe('EquipmentService', () => {
         update: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockEquipment, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -298,7 +298,7 @@ describe('EquipmentService', () => {
         update: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -306,7 +306,7 @@ describe('EquipmentService', () => {
       const result = await EquipmentService.update(organizationId, 'non-existent', { name: 'Updated' });
       
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(result.error).toContain('Equipment changed or unavailable');
     });
   });
 

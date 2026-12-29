@@ -1,16 +1,22 @@
-import { updateMirroredWorkOrders } from "../quickbooks-sync-invoice-status/mirror-work-orders.ts";
-import { createRedactedLogStep } from "../_shared/redacted-logger.ts";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 
-const logStep = createRedactedLogStep("QUICKBOOKS-EXPORT-INVOICE");
+export async function finishInvoice(client: SupabaseClient, org: string, job: string, key: string) {
+  const { error } = await client.rpc("finish_invoice_mirror", { p_org: org, p_job: job, p_key: key });
+  if (error) throw error;
+}
 
-export async function updateWorkOrderInvoiceMirror(
-  client: Parameters<typeof updateMirroredWorkOrders>[0],
-  params: Parameters<typeof updateMirroredWorkOrders>[1] & { workOrderId: string },
-): Promise<void> {
-  // A mirror outage must not turn a confirmed provider write into a new export.
-  try {
-    await updateMirroredWorkOrders(client, params);
-  } catch {
-    logStep("Mirror update failed after successful export", { workOrderId: params.workOrderId });
+export async function repairConfirmedInvoices(client: SupabaseClient) {
+  const { data, error } = await client.from("mutation_receipts")
+    .select("scope_id,actor_id,request_key").eq("kind", "qbo").eq("result->>state", "confirmed")
+    .order("created_at").limit(50);
+  if (error) throw error;
+  let failed = 0;
+  for (const row of data ?? []) {
+    try {
+      await finishInvoice(client, row.scope_id, row.actor_id, row.request_key);
+    } catch {
+      failed++;
+    }
   }
+  return failed;
 }

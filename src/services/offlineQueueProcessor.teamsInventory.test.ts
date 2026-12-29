@@ -91,10 +91,10 @@ describe('offline replay of teams and inventory', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(inserts).toEqual([
-      { table: 'teams', row: { id: TEAM_ID, name: 'Night crew', organization_id: ORG } },
-      { table: 'team_members', row: { team_id: TEAM_ID, user_id: USER, role: 'manager' } },
-    ]);
+    expect(mockCharge).toHaveBeenCalledWith('create_team_with_manager', {
+      p_team: { id: TEAM_ID, name: 'Night crew', organization_id: ORG },
+    });
+    expect(inserts).toEqual([]);
     expect(queue.getAll()).toHaveLength(0);
   });
 
@@ -110,8 +110,10 @@ describe('offline replay of teams and inventory', () => {
 
     await processor.processAll();
 
-    // Only the membership the earlier attempt never got to.
-    expect(inserts.map(insert => insert.table)).toEqual(['team_members']);
+    expect(mockCharge).toHaveBeenCalledWith('create_team_with_manager', {
+      p_team: expect.objectContaining({ id: TEAM_ID }),
+    });
+    expect(inserts).toEqual([]);
   });
 
   it('creates a queued inventory item once, under the id chosen on the device', async () => {
@@ -207,7 +209,7 @@ describe('offline replay of teams and inventory', () => {
       type: 'inventory_update',
       organizationId: ORG,
       userId: USER,
-      payload: { itemId: ITEM_ID, formData: { low_stock_threshold: 7 } },
+      payload: { itemId: ITEM_ID, formData: { low_stock_threshold: 7 }, version: 'v1' },
     });
     queue.enqueue({
       type: 'inventory_adjust',
@@ -219,7 +221,7 @@ describe('offline replay of teams and inventory', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(2);
-    expect(mockUpdateItem).toHaveBeenCalledWith(ORG, ITEM_ID, { low_stock_threshold: 7 });
+    expect(mockUpdateItem).toHaveBeenCalledWith(ORG, ITEM_ID, { low_stock_threshold: 7 }, 'v1', expect.any(String));
     expect(mockAdjust).toHaveBeenCalledWith(ORG, { itemId: ITEM_ID, delta: -3, reason: 'Used on site' }, expect.any(String));
   });
 

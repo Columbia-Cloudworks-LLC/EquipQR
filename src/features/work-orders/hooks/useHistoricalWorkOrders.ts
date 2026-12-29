@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -69,7 +70,7 @@ interface HistoricalFollowUpWarnings {
 async function runHistoricalFollowUps(
   organizationId: string,
   workOrderId: string,
-  pmId: string | null | undefined,
+
   data: HistoricalWorkOrderData,
 ): Promise<HistoricalFollowUpWarnings> {
   const warnings: HistoricalFollowUpWarnings = {
@@ -78,16 +79,6 @@ async function runHistoricalFollowUps(
     photosFailed: false,
   };
 
-  if (pmId && data.pmTemplateId) {
-    const { error } = await supabase
-      .from('preventative_maintenance')
-      .update({ template_id: data.pmTemplateId })
-      .eq('id', pmId)
-      .eq('organization_id', organizationId);
-    if (error) {
-      logger.error('Failed to link PM template to historical PM', error);
-    }
-  }
 
   if (data.serviceHours != null && data.serviceHours >= 0) {
     const { data: hoursResult, error } = await supabase.rpc('log_work_order_service_hours', {
@@ -253,10 +244,9 @@ export const useCreateHistoricalWorkOrder = (options?: {
         throw new Error('Record the inspection results from the sheet before completing a PM.');
       }
       const checklist: Json = JSON.parse(JSON.stringify(items));
-      const { data: result, error } = await supabase.rpc(
-        'create_historical_work_order_with_pm',
-        {
-          p_organization_id: currentOrganization.id,
+      const due = historicalDueFollowUp(data);
+      const body = {
+          timed: !!due, template: data.pmTemplateId,
           p_equipment_id: data.equipmentId,
           p_title: data.title,
           p_description: data.description,
@@ -265,20 +255,19 @@ export const useCreateHistoricalWorkOrder = (options?: {
           p_historical_start_date: data.historicalStartDate,
           p_historical_notes: data.historicalNotes,
           p_assignee_id: data.assigneeId,
-          p_due_date: data.dueDate,
+          p_due_date: due?.dueDate ?? data.dueDate,
           p_completed_date: data.completedDate,
           p_has_pm: data.hasPM || false,
           p_pm_status: data.pmStatus || 'pending',
           p_pm_completion_date: data.pmCompletionDate,
           p_pm_notes: data.pmNotes,
           p_pm_checklist_data: checklist,
-          // Omit when absent: both DEFINER overloads retain authenticated EXECUTE
-          // after #1310 re-lock (legacy without p_timeline_events + timeline).
-          ...(data.timelineEvents
-            ? { p_timeline_events: eventsToRpcPayload(data.timelineEvents) }
-            : {}),
-        },
-      );
+          p_timeline_events: data.timelineEvents?.length ? eventsToRpcPayload(data.timelineEvents) : undefined,
+      };
+      const submission = beginSubmission(['historical', currentOrganization.id, body]);
+      const { data: result, error } = await supabase.rpc('record_historical_once', {
+        p_org: currentOrganization.id, p_body: body, p_key: submission.requestId,
+      });
 
       if (error) {
         console.error('Error creating historical work order:', error);
@@ -290,26 +279,13 @@ export const useCreateHistoricalWorkOrder = (options?: {
         throw new Error(resultData?.error || 'Failed to create historical work order');
       }
 
-      const dueFollowUp = historicalDueFollowUp(data);
-      if (dueFollowUp && resultData.work_order_id) {
-        const { error: dueError } = await supabase
-          .from('work_orders')
-          .update({
-            due_date: dueFollowUp.dueDate,
-            due_date_has_time: dueFollowUp.dueDateHasTime,
-          })
-          .eq('id', resultData.work_order_id)
-          .eq('organization_id', currentOrganization.id);
-        if (dueError) {
-          throw dueError;
-        }
-      }
+      submission.acknowledge();
 
       if (resultData.work_order_id) {
         resultData.followUpWarnings = await runHistoricalFollowUps(
           currentOrganization.id,
           resultData.work_order_id,
-          resultData.pm_id,
+
           data,
         );
       }

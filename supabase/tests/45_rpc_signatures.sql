@@ -42,6 +42,7 @@ SELECT set_eq(
     'authenticated:public.delete_manual_external_customer_contact(uuid, uuid)',
     'authenticated:public.delete_operator_checklist_template(uuid)',
     'authenticated:public.delete_organization(uuid, text, boolean)',
+    'authenticated:public.delete_equipment_atomic(uuid, uuid)',
     'authenticated:public.delete_work_order_cascade(uuid)',
     'authenticated:public.delete_work_order_note(uuid, uuid, uuid)',
     'authenticated:public.delete_work_order_note_image_audited(uuid, uuid, uuid)',

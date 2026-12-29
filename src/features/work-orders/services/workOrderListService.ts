@@ -80,6 +80,7 @@ async function mapListRows(
 export async function getFilteredList(
   contract: WorkOrderListContract,
   pagination: Partial<WorkOrderListPagination> = {},
+  cursor?: { date: string; id: string; total: number },
 ): Promise<WorkOrderListResult> {
   if (contract.access.kind === 'none') {
     return { data: [], count: 0 }
@@ -92,7 +93,7 @@ export async function getFilteredList(
   let query = applyListContractToQuery(
     supabase
       .from('work_orders')
-      .select(buildWorkOrderListSelect(needsInnerJoin), { count: 'exact' }),
+      .select(buildWorkOrderListSelect(needsInnerJoin), cursor ? {} : { count: 'exact' }),
     contract,
     searchOr,
   )
@@ -105,8 +106,18 @@ export async function getFilteredList(
     })
     .order('id', { ascending: true })
 
-  const { from, to } = getListRange(normalized.page, normalized.pageSize)
-  query = query.range(from, to)
+  if (cursor) {
+    // The download always uses created_date DESC, id ASC. Keep the first page's total.
+    const date = new Date(cursor.date);
+    if (!Number.isFinite(date.valueOf()) || !/^[0-9T: .+Z-]+$/.test(cursor.date) || !/^[\w-]+$/.test(cursor.id)) {
+      throw new Error('Invalid download cursor');
+    }
+    query = query.or(`created_date.lt.${cursor.date},and(created_date.eq.${cursor.date},id.gt.${cursor.id})`)
+      .limit(normalized.pageSize)
+  } else {
+    const { from, to } = getListRange(normalized.page, normalized.pageSize)
+    query = query.range(from, to)
+  }
 
   const { data, error, count } = await query
 
@@ -116,7 +127,7 @@ export async function getFilteredList(
   }
 
   const mapped = await mapListRows(data)
-  return { data: mapped, count: count ?? mapped.length }
+  return { data: mapped, count: cursor?.total ?? count ?? mapped.length }
 }
 
 async function countMatchingContract(

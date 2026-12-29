@@ -159,6 +159,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         await updateMutation.mutateAsync({
           organizationId: currentOrganization.id,
           itemId: editingItem.id,
+          version: editingItem.updated_at,
           formData: {
             ...otherFields,
             ...(relationshipsLoaded && changedLinks.current ? { compatibleEquipmentIds } : {}),

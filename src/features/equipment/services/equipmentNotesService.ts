@@ -1,3 +1,4 @@
+import { getErrorMessage, isNetworkError } from '@/utils/errorHandling';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import { validateStorageQuota } from '@/utils/storageQuota';
@@ -45,20 +46,23 @@ async function uploadEquipmentNoteImages(
   images: File[],
   userId: string,
   throwOnFailure = false,
+  photoIds?: string[],
 ): Promise<EquipmentNoteImage[]> {
   return uploadFilesToNoteImageBucket<EquipmentNoteImage>({
     bucket: 'equipment-note-images',
     imagesTable: 'equipment_note_images',
     throwOnFailure,
     images,
-    buildObjectKey: (file) => {
+    buildObjectKey: (file, index) => {
       const fileExt = file.name.split('.').pop();
-      return `${userId}/${equipmentId}/${noteId}/${Date.now()}.${fileExt}`;
+      return `${userId}/${equipmentId}/${noteId}/${photoIds?.[index] ?? crypto.randomUUID()}.${fileExt}`;
     },
-    insertImageRecord: async (file, storedPath) => {
+    photoIds,
+    insertImageRecord: async (file, storedPath, photoId) => {
       const { data, error } = await supabase
         .from('equipment_note_images')
         .insert({
+          ...(photoId ? { id: photoId } : {}),
           equipment_note_id: noteId,
           file_name: file.name,
           file_url: storedPath,
@@ -68,12 +72,18 @@ async function uploadEquipmentNoteImages(
         })
         .select()
         .single();
+      if (error?.code === '23505' && photoId) {
+        const saved = await supabase.from('equipment_note_images').select().eq('id', photoId)
+          .eq('equipment_note_id', noteId).eq('uploaded_by', userId).eq('file_url', storedPath).single();
+        if (saved.error) throw saved.error;
+        return saved.data as EquipmentNoteImage;
+      }
       if (error) {
         logger.error('Failed to save image record:', error);
-        try {
-          await deleteImageFromStorage('equipment-note-images', storedPath);
-        } catch (cleanupError) {
-          logger.error('Failed to delete orphaned equipment note image after DB insert failure:', cleanupError);
+        // A lost reply can follow a commit. Preserve its object for replay.
+        if (!photoId) {
+          try { await deleteImageFromStorage('equipment-note-images', storedPath); }
+          catch (cleanupError) { logger.error('Image cleanup failed', cleanupError); }
         }
         // Keep the original error (a dropped connection must stay recognisable).
         if (throwOnFailure) throw error;
@@ -154,10 +164,11 @@ export async function uploadEquipmentNoteImage(
   noteId: string,
   image: File,
   organizationId: string,
+  photoId?: string,
 ): Promise<EquipmentNoteImage> {
   const userId = await requireAuthUserIdFromClaims();
   await validateEquipmentNoteImageQuota(equipmentId, organizationId, [image]);
-  const [uploaded] = await uploadEquipmentNoteImages(equipmentId, noteId, [image], userId, true);
+  const [uploaded] = await uploadEquipmentNoteImages(equipmentId, noteId, [image], userId, true, photoId ? [photoId] : undefined);
   if (!uploaded) {
     throw new Error(`Photo upload failed for ${image.name}`);
   }
@@ -172,6 +183,8 @@ export const createEquipmentNoteWithImages = async (
   images: File[] = [],
   organizationId: string,
   machineHours?: number | null,
+  requestId?: string,
+  photoIds?: string[],
 ): Promise<EquipmentNote & { pendingPhotos?: File[] }> => {
   const userId = await requireAuthUserIdFromClaims();
 
@@ -182,9 +195,10 @@ export const createEquipmentNoteWithImages = async (
   await validateEquipmentNoteImageQuota(equipmentId, organizationId, images);
 
   // Create the note first
-  const { data: note, error: noteError } = await supabase
+  let { data: note, error: noteError } = await supabase
     .from('equipment_notes')
     .insert({
+      ...(requestId ? { id: requestId } : {}),
       equipment_id: equipmentId,
       organization_id: organizationId,
       author_id: userId,
@@ -196,17 +210,26 @@ export const createEquipmentNoteWithImages = async (
     .select()
     .single();
 
-  if (noteError) throw noteError;
+  if (requestId && noteError?.code === '23505') {
+    const saved = await supabase.from('equipment_notes').select()
+      .match({ id: requestId, equipment_id: equipmentId, organization_id: organizationId,
+        author_id: userId, content, hours_worked: hoursWorked, is_private: isPrivate }).single();
+    note = saved.data;
+    noteError = saved.error;
+  }
+  if (noteError || !note) throw noteError ?? new Error('Note was not saved');
 
   // The note now exists. Retry failed photos against that ID, never by resubmitting the note.
   const uploadedImages: EquipmentNoteImage[] = [];
   const pendingPhotos: File[] = [];
-  for (const file of images) {
+  for (const [index, file] of images.entries()) {
     try {
-      const [saved] = await uploadEquipmentNoteImages(equipmentId, note.id, [file], userId, true);
+      const [saved] = await uploadEquipmentNoteImages(equipmentId, note.id, [file], userId, true, photoIds ? [photoIds[index]] : undefined);
       if (saved) uploadedImages.push(saved);
       else pendingPhotos.push(file);
-    } catch {
+    } catch (error) {
+      // A keyed caller can resume both the note and its exact object paths.
+      if (requestId && photoIds && isNetworkError(getErrorMessage(error))) throw error;
       pendingPhotos.push(file);
     }
   }

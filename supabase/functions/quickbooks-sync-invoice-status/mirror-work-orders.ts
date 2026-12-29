@@ -27,22 +27,19 @@ function confirmedAmounts(invoice: QuickBooksInvoice) {
   return { totalCents, taxCents };
 }
 
-export async function updateMirroredWorkOrders(
-  supabaseClient: SupabaseClient,
-  params: {
+export function invoiceMirrorArgs(params: {
     organizationId: string;
     realmId: string;
     invoice: QuickBooksInvoice;
     operation?: string;
     workOrderId?: string;
     details?: Record<string, unknown>;
-  },
-): Promise<number> {
-  if (!params.invoice.Id) return 0;
+  }) {
+  if (!params.invoice.Id) throw new Error("Missing confirmed invoice ID");
   const now = new Date();
   const invoiceStatus = deriveQuickBooksInvoiceStatus(params.invoice, params.operation, now);
   const { shouldSetSent, shouldSetPaid, timestamp } = deriveInvoiceMirrorTimestamps(params.invoice, invoiceStatus, now);
-  const { data, error } = await supabaseClient.rpc("reflect_invoice", {
+  return {
     p_org: params.organizationId, p_realm: params.realmId,
     p_invoice: params.invoice.Id, p_order: params.workOrderId ?? null,
     p_data: {
@@ -53,7 +50,14 @@ export async function updateMirroredWorkOrders(
       sent: shouldSetSent ? timestamp : null, paid: shouldSetPaid ? timestamp : null,
       details: params.details,
     },
-  });
+  };
+}
+
+export async function updateMirroredWorkOrders(
+  supabaseClient: SupabaseClient, params: Parameters<typeof invoiceMirrorArgs>[0],
+): Promise<number> {
+  if (!params.invoice.Id) return 0;
+  const { data, error } = await supabaseClient.rpc("reflect_invoice", invoiceMirrorArgs(params));
   if (error) throw error;
   return Number(data);
 }

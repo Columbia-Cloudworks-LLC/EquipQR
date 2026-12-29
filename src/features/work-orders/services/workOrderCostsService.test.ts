@@ -70,7 +70,8 @@ function createCostsListQuery(mockCosts: unknown, error: { message: string } | n
   return {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
-    order: vi.fn().mockResolvedValue({ data: mockCosts, error }),
+    in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: mockCosts, error }),
   };
 }
 
@@ -117,7 +118,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: [], error: null })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockCostsQuery);
@@ -137,7 +139,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: [], error: null })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>)
@@ -192,7 +195,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: null, error: { message: 'Database error' } })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: null, error: { message: 'Database error' } })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockCostsQuery);
@@ -520,6 +524,21 @@ describe('getWorkOrderCostsByWorkOrder', () => {
 
   beforeEach(() => {
     vi.mocked(supabase.from).mockReset();
+  });
+
+  it('B4 includes the 1,001st charge in the single-ticket subtotal and refuses partial results', async () => {
+    const first = costsPage(Array.from({ length: 1000 }, (_, i) => row(String(i), 'wo-1')));
+    const second = costsPage([row('last', 'wo-1')]);
+    vi.mocked(supabase.from)
+      .mockReturnValueOnce(first as never)
+      .mockReturnValueOnce(second as never)
+      .mockReturnValueOnce(createProfilesInQuery([]) as never);
+    const costs = await getWorkOrderCosts('wo-1');
+    expect(costs.reduce((sum, cost) => sum + cost.total_price_cents, 0)).toBe(100100);
+
+    second.range.mockResolvedValueOnce({ data: null, error: new Error('Lost page two') });
+    vi.mocked(supabase.from).mockReturnValueOnce(first as never).mockReturnValueOnce(second as never);
+    await expect(getWorkOrderCosts('wo-1')).rejects.toThrow('Lost page two');
   });
 
   it('gives every work order an entry, empty when it has no costs', async () => {

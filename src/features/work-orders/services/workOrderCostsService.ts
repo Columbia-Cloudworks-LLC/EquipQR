@@ -33,26 +33,7 @@ export const getWorkOrderCosts = async (
       return [];
     }
 
-    // Get costs (RLS policies also enforce multi-tenancy)
-    const { data, error } = await supabase
-      .from('work_order_costs')
-      .select('*')
-      .eq('work_order_id', workOrderId)
-      .order('created_at', { ascending: true });
-
-    if (error) throw error;
-
-    // Get creator names separately to avoid join issues
-    const costs = data || [];
-    const creatorIds = [...new Set(costs.map(cost => cost.created_by))];
-    
-    const profilesMap = await fetchCreatorNameMap(creatorIds);
-
-    return costs.map(cost => ({
-      ...cost,
-      total_price_cents: resolveWorkOrderCostTotalCents(cost),
-      created_by_name: profilesMap[cost.created_by] || 'Unknown'
-    }));
+    return (await getWorkOrderCostsByWorkOrder([workOrderId])).get(workOrderId) ?? [];
   } catch (error) {
     logger.error('Error fetching work order costs:', error);
     throw error;

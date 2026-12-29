@@ -3176,6 +3176,24 @@ export type Database = {
           },
         ]
       }
+      pending_file_removals: {
+        Row: {
+          bucket: string
+          path: string
+          queued_at: string
+        }
+        Insert: {
+          bucket: string
+          path: string
+          queued_at?: string
+        }
+        Update: {
+          bucket?: string
+          path?: string
+          queued_at?: string
+        }
+        Relationships: []
+      }
       personal_organizations: {
         Row: {
           created_at: string
@@ -4938,6 +4956,13 @@ export type Database = {
             referencedRelation: "work_order_notes"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_images_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_invoice_details: {
@@ -5055,6 +5080,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "user_entitlements"
             referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "work_order_notes_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -6039,8 +6071,60 @@ export type Database = {
         }[]
       }
       create_team_with_customer: {
-        Args: { p_team: Json; p_customer_name: string }
-        Returns: Database["public"]["Tables"]["teams"]["Row"]
+        Args: { p_customer_name: string; p_team: Json }
+        Returns: {
+          created_at: string
+          customer_id: string | null
+          description: string | null
+          id: string
+          image_url: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          name: string
+          organization_id: string
+          override_equipment_location: boolean
+          preferred_view: string
+          team_lead_id: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "teams"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      create_team_with_manager: {
+        Args: { p_team: Json }
+        Returns: {
+          created_at: string
+          customer_id: string | null
+          description: string | null
+          id: string
+          image_url: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          name: string
+          organization_id: string
+          override_equipment_location: boolean
+          preferred_view: string
+          team_lead_id: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "teams"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       create_work_order_notifications: {
         Args: {
@@ -6057,6 +6141,10 @@ export type Database = {
           domain: string
           organization_id: string
         }[]
+      }
+      delete_equipment_atomic: {
+        Args: { p_equipment: string; p_org: string }
+        Returns: undefined
       }
       delete_equipment_note: {
         Args: {
@@ -6125,6 +6213,42 @@ export type Database = {
           success: boolean
         }[]
       }
+      edit_inventory_item: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          default_unit_cost: number | null
+          description: string | null
+          external_id: string | null
+          id: string
+          image_url: string | null
+          location: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          low_stock_threshold: number
+          name: string
+          organization_id: string
+          quantity_on_hand: number
+          sku: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "inventory_items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      edit_order_pm: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: string
+      }
       enqueue_export_job: {
         Args: {
           p_organization_id: string
@@ -6148,6 +6272,7 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: string
       }
+      equipment_delete_impact: { Args: { p_equipment: string }; Returns: Json }
       equipment_financing: {
         Args: { p_action: string; p_org: string; p_params?: Json }
         Returns: Json
@@ -6203,6 +6328,10 @@ export type Database = {
           p_users: Json
         }
         Returns: Json
+      }
+      finish_invoice_mirror: {
+        Args: { p_job: string; p_key: string; p_org: string }
+        Returns: boolean
       }
       finished_paperwork: {
         Args: { p_action: string; p_organization_id: string; p_params?: Json }
@@ -6781,6 +6910,14 @@ export type Database = {
         }
         Returns: Json
       }
+      inventory_window: {
+        Args: { p_filters: Json; p_org: string; p_skip: number; p_take: number }
+        Returns: Json
+      }
+      invoice_snapshot: {
+        Args: { p_job: string; p_org: string }
+        Returns: Json
+      }
       invoke_queue_worker: { Args: never; Returns: undefined }
       invoke_quickbooks_invoice_status_sync: { Args: never; Returns: undefined }
       invoke_quickbooks_token_refresh: { Args: never; Returns: undefined }
@@ -6998,7 +7135,7 @@ export type Database = {
         Args: never
         Returns: {
           archived_24h: number
-          oldest_visible_age_seconds: number | null
+          oldest_visible_age_seconds: number
           queue_name: string
         }[]
       }
@@ -7091,6 +7228,14 @@ export type Database = {
         Args: { p_action: string; p_data?: Json }
         Returns: Json
       }
+      part_activity: {
+        Args: { p_after?: string; p_org: string; p_since: string }
+        Returns: {
+          changed: string
+          item: string
+          memberships: number
+        }[]
+      }
       peek_google_workspace_oauth_session: {
         Args: { p_nonce: string; p_session_token: string }
         Returns: {
@@ -7139,6 +7284,14 @@ export type Database = {
       reconcile_support_operators: {
         Args: { p_operator_ids: string[] }
         Returns: number
+      }
+      record_historical_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
+      record_meter_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
       }
       record_work_order_charge: {
         Args: {
@@ -7401,6 +7554,17 @@ export type Database = {
           p_required_item_count: number
           p_template_snapshot: Json
           p_token_hash: string
+        }
+        Returns: Json
+      }
+      submit_privacy_intake: {
+        Args: {
+          p_details: string
+          p_email: string
+          p_name: string
+          p_organization_id: string
+          p_type: string
+          p_user_id: string
         }
         Returns: Json
       }

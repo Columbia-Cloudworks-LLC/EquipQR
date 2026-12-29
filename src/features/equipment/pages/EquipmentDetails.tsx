@@ -206,7 +206,7 @@ const EquipmentDetails = () => {
     ? permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit
     : false;
   const { saveAssignedLocation, isSavingLocation: isSavingSummaryLocation } =
-    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipmentId);
+    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipmentId, equipment?.updated_at);
   const { isLoaded: isPlacesLoadedForSummary } = useGoogleMapsLoader({
     enabled: isEditingSummaryLocation,
   });

@@ -69,6 +69,7 @@ const QRWorkingHoursDialog: React.FC<QRWorkingHoursDialogProps> = ({
         organizationId: equipment.organizationId,
         equipmentId: equipment.id,
         newHours: parsedHours,
+        expectedHours: equipment.workingHours,
         notes: reason.trim() || undefined,
         scanId,
       });

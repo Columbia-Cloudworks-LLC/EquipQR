@@ -64,6 +64,7 @@ export const WorkingHoursTimelineModal: React.FC<WorkingHoursTimelineModalProps>
       await updateHoursMutation.mutateAsync({
         equipmentId,
         newHours: hours,
+        expectedHours: currentHours,
         updateSource: 'manual',
         notes: notes.trim() || undefined,
       });

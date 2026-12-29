@@ -61,7 +61,7 @@ export function useEquipmentPMTemplateAssignment(
   const { data: pmTemplates = [] } = usePMTemplates({
     enabled: canEdit || !!equipment.default_pm_template_id,
   });
-  const updateEquipmentMutation = useUpdateEquipment(organizationId);
+  const updateEquipmentMutation = useUpdateEquipment(organizationId, equipment.updated_at);
 
   const pmTemplateOptions = useMemo(
     () => [

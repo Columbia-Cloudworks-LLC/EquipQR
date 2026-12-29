@@ -3,16 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useUpdateWorkOrder, UpdateWorkOrderData } from '@/features/work-orders/hooks/useWorkOrderUpdate';
 import type { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
-import {
-  createPM,
-  updatePM,
-  deletePM,
-  type PMChecklistItem,
-} from '@/features/pm-templates/services/preventativeMaintenanceService';
+import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import { pmChecklistTemplatesService, type PMTemplate } from '@/features/pm-templates/services/pmChecklistTemplatesService';
-import { useAuth } from '@/hooks/useAuth';
-import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
-import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
+import type { InspectionChange } from '@/services/offlineQueueService';
 import {
   invalidateWorkOrderCaches,
   invalidateWorkOrderRecord,
@@ -33,14 +26,13 @@ interface PMData {
 
 export type WorkOrderUpdateOutcome = 'completed' | 'confirmation_required';
 
-export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: string, pmData?: PMData | null) => {
-  const { user } = useAuth();
-  const refreshOfflineQueue = useOfflineQueueOptional()?.refresh;
+export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: string, pmData?: PMData | null, version?: string) => {
+  const reviewed = useRef<{ order?: string; inspection?: string } | null>(null);
   const [isEditFormOpen, setIsEditFormOpen] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
   const [showPMWarning, setShowPMWarning] = useState(false);
   const [pmChangeType, setPmChangeType] = useState<'disable' | 'change_template'>('disable');
-  const reviewKey = JSON.stringify([organizationId, workOrderId, pmData?.id, pmData?.template_id, pmData?.updated_at]);
+  const reviewKey = JSON.stringify([organizationId, workOrderId, version, pmData?.status, pmData?.id, pmData?.template_id, pmData?.updated_at]);
   const pendingFormDataRef = useRef<{
     data: WorkOrderFormData;
     equipmentId?: string;
@@ -50,6 +42,7 @@ export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: 
   const updateWorkOrderMutation = useUpdateWorkOrder();
 
   const handleEditWorkOrder = () => {
+    reviewed.current = { order: version, inspection: reviewKey };
     setIsEditFormOpen(true);
   };
 
@@ -116,7 +109,7 @@ export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: 
       priority: data.priority,
       dueDate: persistedDue.dueDate ?? undefined,
       dueDateHasTime: persistedDue.dueDateHasTime,
-      hasPM: data.hasPM,
+
     };
     
     // Handle PM operations based on changes
@@ -126,112 +119,26 @@ export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: 
     const pmBeingDisabled = data.hasPM === false && pmExists;
 
     const replacing = !!(pmData && pmTemplateChanged && data.hasPM && data.pmTemplateId);
-    const runPMChanges = async (allowOfflineQueue: boolean, checklistData?: PMChecklistItem[]) => {
-      // 1. If PM is being disabled (hasPM: false) and PM exists, delete it
-      if (pmBeingDisabled && pmData?.id) {
-        if (allowOfflineQueue && user?.id) {
-          const svc = new OfflineAwareWorkOrderService(organizationId, user.id);
-          const result = await svc.deletePM(pmData.id);
-          if (result.queuedOffline) {
-            refreshOfflineQueue?.();
-          }
-          return;
-        }
-
-        const deleted = await deletePM(pmData.id, organizationId);
-        if (!deleted) {
-          throw new Error('Failed to remove PM checklist');
-        }
-        return;
-      }
-
-      // 2. If PM is being enabled (hasPM: true) and PM doesn't exist, create it
-      // Prioritize form's equipmentId over parameter to handle equipment changes during update
-      if (pmBeingEnabled && data.pmTemplateId && checklistData) {
-        const effectiveEquipmentId = data.equipmentId || equipmentId;
-        if (!effectiveEquipmentId) return;
-
-        if (allowOfflineQueue && user?.id) {
-          const svc = new OfflineAwareWorkOrderService(organizationId, user.id);
-          const result = await svc.initPM({
-            workOrderId,
-            equipmentId: effectiveEquipmentId,
-            templateId: data.pmTemplateId,
-            checklistData,
-          });
-          if (result.queuedOffline) {
-            refreshOfflineQueue?.();
-          } else if (!result.data) {
-            throw new Error('Failed to create PM checklist');
-          }
-          return;
-        }
-
-        const created = await createPM({
-          workOrderId,
-          equipmentId: effectiveEquipmentId,
-          organizationId,
-          checklistData,
-          templateId: data.pmTemplateId,
-        });
-        if (!created) {
-          throw new Error('Failed to create PM checklist');
-        }
-        return;
-      }
-
-      // 3. If PM template is being changed and PM exists, update the template
-      if (replacing && pmData?.updated_at && data.pmTemplateId && checklistData) {
-        const payload = {
-          templateId: data.pmTemplateId,
-          checklistData, // Reset checklist to new template
-          status: 'pending' as const, // Reset status since checklist is new
-          completedAt: null,
-          completedBy: null,
-        };
-
-        if (allowOfflineQueue && user?.id) {
-          const svc = new OfflineAwareWorkOrderService(organizationId, user.id);
-          const result = await svc.updatePM(pmData.id, payload, pmData.updated_at);
-          if (result.queuedOffline) {
-            refreshOfflineQueue?.();
-          } else if (!result.data) {
-            throw new Error('Failed to update PM checklist');
-          }
-          return;
-        }
-
-        const updated = await updatePM(pmData.id, payload, organizationId, pmData.updated_at);
-        if (!updated) {
-          throw new Error('Failed to update PM checklist');
-        }
-      }
-    };
-
     try {
-      // Resolve the replacement before either write, including the offline work-order enqueue.
-      if (replacing && !pmData?.updated_at) throw new Error('Missing PM revision');
-      const needsTemplate = replacing || (pmBeingEnabled && (data.equipmentId || equipmentId));
-      const checklistData = data.pmTemplateId && needsTemplate
-        ? await getTemplateChecklistData(data.pmTemplateId)
-        : undefined;
-      if (navigator.onLine) {
-        // Online path: apply PM changes first so PM failures never commit a
-        // mismatched hasPM state on the work order.
-        await runPMChanges(false, checklistData);
-        await updateWorkOrderMutation.mutateAsync({
-          workOrderId,
-          data: updateData,
-        });
-      } else {
-        // Offline path: queue work-order update first to preserve FIFO replay
-        // order (work_order_update before pm_init/pm_update follow-ups).
-        await updateWorkOrderMutation.mutateAsync({
-          workOrderId,
-          data: updateData,
-        });
-        await runPMChanges(true, checklistData);
+      if (reviewed.current && reviewed.current.inspection !== reviewKey) {
+        throw new Error('Record changed. Reopen the editor to review it.');
       }
+      let inspection: InspectionChange | undefined;
+      if (replacing || pmBeingDisabled || pmBeingEnabled) {
+        if (pmData && (!pmData.updated_at || !pmData.status)) throw new Error('Missing PM revision');
+        const unit = data.equipmentId || equipmentId || pmData?.equipment_id;
+        if (!pmBeingDisabled && (!data.pmTemplateId || !unit)) throw new Error('Select equipment and a PM template.');
+        inspection = {
+          action: pmBeingDisabled ? 'remove' : replacing ? 'replace' : 'create',
+          id: pmData?.id, status: pmData?.status, version: pmData?.updated_at ?? undefined,
+          equipmentId: unit, templateId: data.pmTemplateId || undefined,
+          items: !pmBeingDisabled && data.pmTemplateId ? await getTemplateChecklistData(data.pmTemplateId) : undefined,
+        };
+      }
+      await updateWorkOrderMutation.mutateAsync({
+        workOrderId, data: updateData, serverUpdatedAt: reviewed.current?.order ?? version, inspection,
+      });
+      reviewed.current = null;
     } catch (pmError) {
       if (replacing) {
         void queryClient.invalidateQueries({ queryKey: preventiveMaintenance.byWorkOrder(workOrderId) });
@@ -265,8 +172,8 @@ export const useWorkOrderDetailsActions = (workOrderId: string, organizationId: 
     updateWorkOrderMutation,
     pmData,
     getTemplateChecklistData,
-    user?.id,
-    refreshOfflineQueue,
+    version,
+    reviewKey,
   ]);
 
   // Handle form submission with PM change detection

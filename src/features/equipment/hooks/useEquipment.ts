@@ -325,7 +325,7 @@ export const useEquipmentWorkOrders = (
 /**
  * Update equipment mutation
  */
-export const useUpdateEquipment = (organizationId: string | undefined) => {
+export const useUpdateEquipment = (organizationId: string | undefined, version?: string) => {
   const queryClient = useQueryClient();
   const { toast } = useAppToast();
   const { user } = useAuth();
@@ -340,12 +340,12 @@ export const useUpdateEquipment = (organizationId: string | undefined) => {
       if (user?.id) {
         const service = new OfflineAwareWorkOrderService(organizationId, user.id);
         if (service.shouldQueue(id)) {
-          await service.updateEquipment(id, data);
+          await service.updateEquipment(id, data, version);
           offlineCtx?.refresh();
           return null;
         }
       }
-      const result = await EquipmentService.update(organizationId, id, data);
+      const result = await EquipmentService.update(organizationId, id, data, version);
       if (result.success && result.data) {
         return result.data;
       }

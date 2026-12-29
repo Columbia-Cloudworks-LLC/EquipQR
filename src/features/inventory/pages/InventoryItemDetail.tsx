@@ -223,6 +223,7 @@ const InventoryItemContent = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId: itemId,
+      version: item?.updated_at,
       formData: { [field]: value }
     });
   };
@@ -242,6 +243,7 @@ const InventoryItemContent = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId,
+      version: item?.updated_at,
       formData: result.formData,
     });
   };
@@ -253,6 +255,7 @@ const InventoryItemContent = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId,
+      version: item?.updated_at,
       formData: location,
     });
   };

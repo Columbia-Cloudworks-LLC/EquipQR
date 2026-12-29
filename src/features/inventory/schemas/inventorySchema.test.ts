@@ -69,7 +69,9 @@ describe('inventoryItemFormSchema', () => {
 
   it('requires a name of at most 255 characters', () => {
     expect(messages({ ...valid, name: '' })).toEqual(['name: Name is required']);
-    expect(messages({ ...valid, name: 'x'.repeat(256) })).toEqual(['name: Name must be less than 255 characters']);
+    expect(messages({ ...valid, name: 'x'.repeat(256) })).toEqual(['name: Use at most 255 characters for the name.']);
+    expect(messages({ ...valid, name: '🚜'.repeat(255) })).toEqual([]);
+    expect(messages({ ...valid, name: '🚜'.repeat(256) })).toHaveLength(1);
   });
 
   it.each([

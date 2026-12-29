@@ -72,6 +72,7 @@ export type WorkOrderRow = Tables<'work_orders'>;
  * out a second `useEquipmentById` round-trip just to display them on Slow 4G.
  */
 export interface WorkOrderEmbeddedEquipment {
+  updated_at?: string;
   id: string;
   organization_id: string;
   name: string;

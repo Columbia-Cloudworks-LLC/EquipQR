@@ -105,10 +105,19 @@ export class WorkOrderService extends BaseService {
     }
   }
 
-  /**
-   * Get work order by ID with organization validation
-   * Uses optimized query with joins
-   */
+  async getOfflineDetails(ids: string[], filters: { userTeamIds?: string[]; isOrgAdmin?: boolean }) {
+    const scope = resolveWorkOrderTeamScope(filters);
+    if (!ids.length || scope.userTeams?.length === 0) return [];
+    const projection = requiresEquipmentInnerJoin(scope)
+      ? withWorkOrderEquipmentInnerJoin(WORK_ORDER_SELECT) : WORK_ORDER_SELECT;
+    let query = supabase.from('work_orders').select(projection)
+      .eq('organization_id', this.organizationId).in('id', ids);
+    if (scope.userTeams?.length) query = query.in('equipment.team_id', scope.userTeams);
+    const { data, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
+    if (error) throw error;
+    return data.map(mapWorkOrderRow);
+  }
+
   async getById(
     id: string,
     filters: { userTeamIds?: string[]; isOrgAdmin?: boolean } = {},
