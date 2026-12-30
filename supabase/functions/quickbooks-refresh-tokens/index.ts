@@ -1,4 +1,5 @@
 // Using Deno.serve (built-in)
+import { cleanUpGrants } from "../_shared/quickbooks-connection.ts";
 import { refreshQuickBooksAccessTokenIfNeeded } from "../_shared/quickbooks-token.ts";
 import { createRedactedLogStep } from "../_shared/redacted-logger.ts";
 import { MissingSecretError } from "../_shared/require-secret.ts";
@@ -57,6 +58,9 @@ export const handleTokenRefresh: QuickBooksHandler = async ({
     }
     logStep("Service role authenticated", { method: auth.method });
 
+    const cleaned = await cleanUpGrants(supabaseClient, secrets).catch(() => false);
+    if (!cleaned) logStep("QuickBooks revocation needs retry");
+
     // Calculate the threshold time for tokens that need refresh
     // Refresh tokens that will expire within the next REFRESH_WINDOW_MINUTES
     const now = new Date();
@@ -84,7 +88,7 @@ export const handleTokenRefresh: QuickBooksHandler = async ({
 
     if (!credentials || credentials.length === 0) {
       logStep("No credentials need refresh");
-      if (credentials?.length === 0) await reportJobSuccess(FUNCTION_NAME);
+      if (cleaned && credentials?.length === 0) await reportJobSuccess(FUNCTION_NAME);
       return new Response(JSON.stringify({ 
         success: true, 
         message: "No tokens need refresh",
@@ -155,7 +159,7 @@ export const handleTokenRefresh: QuickBooksHandler = async ({
     const failed = processedResults.filter(r => !r.success).length;
 
     logStep("Refresh complete", { refreshed, failed, total: credentials.length });
-    if (failed === 0 && refreshed === credentials.length) await reportJobSuccess(FUNCTION_NAME);
+    if (cleaned && failed === 0 && refreshed === credentials.length) await reportJobSuccess(FUNCTION_NAME);
 
     return new Response(JSON.stringify({ 
       success: true,

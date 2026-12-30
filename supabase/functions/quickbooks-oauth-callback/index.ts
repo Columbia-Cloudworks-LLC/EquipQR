@@ -2,6 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.0";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { withCorrelationId } from "../_shared/supabase-clients.ts";
 import { MissingSecretError, requireSecret } from "../_shared/require-secret.ts";
+import { getCompanyName, revokeAtIntuit } from "../_shared/quickbooks-connection.ts";
+import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
 import { logStep } from "./qb-oauth-validation.ts";
 import { parseOAuthState, validateOAuthStateTimestamp } from "./qb-oauth-state.ts";
 import {
@@ -136,6 +138,16 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       originUrl: originUrl ? originUrl.substring(0, 50) : null,
     });
 
+    await verifyOrganization(supabaseClient, organizationId);
+    const { data: active, error: activeError } = await supabaseClient.from("quickbooks_credentials")
+      .select("id").eq("organization_id", organizationId).maybeSingle();
+    const { data: pending, error: pendingError } = await supabaseClient.from("quickbooks_connection_reviews")
+      .select("id").eq("organization_id", organizationId).neq("status", "disconnected").maybeSingle();
+    if (activeError || pendingError || active || pending) {
+      return Response.redirect(buildOAuthErrorRedirectUrl(productionUrl,
+        "Check your existing QuickBooks connection before connecting again."), 302);
+    }
+
     const redirectUri = buildOAuthRedirectUri(qbOAuthRedirectBaseUrl);
     const {
       tokenData,
@@ -143,29 +155,24 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       refreshTokenExpiresAt,
     } = await exchangeAuthorizationCode(code, redirectUri, clientId, clientSecret);
 
-    const now = new Date();
-    await verifyOrganization(supabaseClient, organizationId);
-
-    logStep("User authorization verified via session", {
-      organizationId,
-      userId,
-    });
-
+    let company: string;
+    try {
+      company = await getCompanyName(realmId, tokenData.access_token);
+    } catch {
+      const revoked = await revokeAtIntuit({ clientId, clientSecret }, tokenData.refresh_token);
+      if (!revoked) logStep("Could not retire unverified grant", { correlation_id: ctx.correlationId });
+      return Response.redirect(buildOAuthErrorRedirectUrl(productionUrl,
+        "Could not verify the QuickBooks company. Check the selected company and try again."), 302);
+    }
     await storeQuickBooksCredentials(supabaseClient, {
-      consentId: session.id,
-      organizationId,
-      realmId,
-      tokenData,
-      accessTokenExpiresAt,
-      refreshTokenExpiresAt,
-      now,
+      consentId: session.id, organizationId, realmId, tokenData,
+      accessTokenExpiresAt, refreshTokenExpiresAt, company, environment: QBO_ENVIRONMENT,
     });
 
     const successUrl = buildSuccessRedirectUrl({
       productionUrl,
       originUrl,
       redirectUrl,
-      realmId,
     });
 
     logStep("Redirecting to success URL", { successUrl: successUrl.substring(0, 100) });

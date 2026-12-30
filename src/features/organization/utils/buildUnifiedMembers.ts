@@ -11,13 +11,15 @@ export interface UnifiedMember {
   status: 'active' | 'pending_invite' | 'pending_gws';
   joinedDate?: string;
   invitedDate?: string;
+  deliveryStatus?: string;
+  attemptedAt?: string;
   type: 'member' | 'invitation' | 'gws_claim';
   canManageQuickBooks?: boolean;
 }
 
 type BuildUnifiedMembersInput = {
   members: OrganizationMember[];
-  invitations: Pick<OrganizationInvitation, 'id' | 'email' | 'role' | 'status' | 'createdAt'>[];
+  invitations: Pick<OrganizationInvitation, 'id' | 'email' | 'role' | 'status' | 'createdAt' | 'deliveryStatus' | 'attemptedAt'>[];
   gwsClaims: GoogleWorkspaceMemberClaim[];
 };
 
@@ -50,6 +52,8 @@ export function buildUnifiedMembers({
       organizationRole: invitation.role as 'owner' | 'admin' | 'member',
       status: 'pending_invite' as const,
       invitedDate: invitation.createdAt,
+      deliveryStatus: invitation.deliveryStatus,
+      attemptedAt: invitation.attemptedAt,
       type: 'invitation' as const,
     }));
 

@@ -31,6 +31,7 @@ Deno.test("QuickBooks pings on idle and complete refreshes and skips HTTP 200 pa
       global: {
         fetch: (input) => {
           const path = new URL(String(input)).pathname;
+          if (path.endsWith("/quickbooks_connection_reviews")) return Promise.resolve(Response.json([]));
           if (path.endsWith("/quickbooks_credentials")) {
             return Promise.resolve(
               scanError ? Response.json({ message: "unavailable" }, { status: 400 }) : Response.json(rows),

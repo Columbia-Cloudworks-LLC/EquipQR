@@ -30,11 +30,13 @@ export async function storeQuickBooksCredentials(
     tokenData: IntuitTokenResponse;
     accessTokenExpiresAt: Date;
     refreshTokenExpiresAt: Date;
-    now: Date;
+    company: string;
+    environment: "sandbox" | "production";
   },
 ): Promise<void> {
   const saved = await supabaseClient.rpc("bind_quickbooks_consent", {
     p_org: params.organizationId, p_realm: params.realmId, p_consent: params.consentId,
+    p_company: params.company, p_environment: params.environment,
     p_access: params.tokenData.access_token, p_refresh: params.tokenData.refresh_token,
     p_access_until: params.accessTokenExpiresAt.toISOString(),
     p_refresh_until: params.refreshTokenExpiresAt.toISOString(),
@@ -44,7 +46,7 @@ export async function storeQuickBooksCredentials(
     throw new Error("Failed to store QuickBooks credentials");
   }
 
-  logStep("Credentials stored successfully", {
+  logStep("Company ready for review", {
     organizationId: params.organizationId,
     realmId: params.realmId,
   });

@@ -1,3 +1,4 @@
+import { InvitationDelivery } from './InvitationDelivery';
 import { Badge } from '@/components/ui/badge';
 import { UnifiedMemberRole } from './UnifiedMemberRole';
 import { UnifiedMemberPermissionRows } from '@/features/organization/components/UnifiedMemberPermissionRows';
@@ -74,6 +75,9 @@ export function UnifiedMembersMobileList({
           <div className="flex items-center gap-2 flex-wrap">
             <UnifiedMemberRole member={member} canManageMembers={canManageMembers} onRoleChange={onRoleChange} compact />
           </div>
+            {canManageMembers && (
+              <InvitationDelivery member={member} onRetry={onResendInvitation} busy={resendPending} />
+            )}
           <UnifiedMemberPermissionRows
             member={member}
             context={permissionContext}

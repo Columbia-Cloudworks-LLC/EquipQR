@@ -12,7 +12,7 @@
  *   4. Validate invitation access and send email
  */
 
-import { resolvePublicSiteUrl } from "../_shared/public-site-url.ts";
+import { invitationSite } from "../_shared/invitation-sender.ts";
 import { sendResendEmail } from "../_shared/resend-send-email.ts";
 import {
   requireAuthenticatedPost,
@@ -86,13 +86,13 @@ export async function deliverInvitationEmail(
   const emailResponse = await sendEmail({
     apiKey: params.resendApiKey,
     idempotencyKey: "invitation/" + params.deliveryId,
-    from: "EquipQR <invite@equipqr.app>",
+    from: invitationSite().from,
     to: [params.email],
     subject: buildInvitationEmailSubject(params.organizationName),
     html: params.emailHtml,
   });
 
-  if (emailResponse.error) {
+  if (emailResponse.error || !emailResponse.data?.id) {
     log("Resend API rejected send");
     return createErrorResponse("Failed to send invitation email", 500, responseOpts);
   }
@@ -145,13 +145,25 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
     const parsed = deliverySchema.safeParse(claimed);
     if (!parsed.success) return createErrorResponse("Invalid invitation", 400, { req });
     const { organizationName, inviterName, role, email, message, logo, token, deliveryId } = parsed.data;
+    const organizationId = visible.organization_id;
+    async function record(outcome: "failed" | "accepted" | "in_app", providerId?: string) {
+      const { error: recordError } = await admin.from("invitation_deliveries")
+        .update({ outcome, provider_id: providerId, sent_at: outcome === "failed" ? null : new Date().toISOString() })
+        .eq("id", deliveryId).eq("organization_id", organizationId)
+        .eq("invitation_id", invitationId).select("id").single();
+      if (recordError) throw new Error("Could not record invitation outcome");
+    }
+    if (email.toLowerCase().endsWith(".test")) {
+      await record("in_app");
+      return createJsonResponse({ success: true, inApp: true }, 200, { req });
+    }
     const organizationLogo = logo?.startsWith("https://") ? escapeHtml(logo) : undefined;
     const safeOrganizationName = escapeHtml(organizationName);
     const safeInviterName = escapeHtml(inviterName);
     const safeRole = escapeHtml(role);
     const safeMessage = message ? escapeHtml(message) : undefined;
 
-    const baseUrl = resolvePublicSiteUrl();
+    const baseUrl = invitationSite().origin;
     const invitationUrl = `${baseUrl}/invitation/${token}`;
 
     // Construct absolute URLs for logos
@@ -242,11 +254,12 @@ async function handle(req: Request, _ctx: RequestContext): Promise<Response> {
       organizationName,
       emailHtml,
       invitationId,
-    });
+    }).catch(() => createErrorResponse("Failed to send invitation email", 502, { req }));
     if (response.ok) {
-      const recorded = await admin.from("invitation_deliveries")
-        .update({ sent_at: new Date().toISOString() }).eq("id", deliveryId);
-      if (recorded.error) return createErrorResponse("Failed to confirm delivery", 503, { req });
+      const result = await response.clone().json();
+      await record("accepted", result.emailId);
+    } else {
+      await record("failed");
     }
     return response;
   } catch (error: unknown) {

@@ -31,7 +31,7 @@ export function GoogleWorkspaceDisconnectDialog({
           <AlertDialogDescription>
             This removes EquipQR&apos;s Google OAuth access, clears the cached Workspace directory,
             and releases your domain claim. Organization members and EquipQR data are kept. You can
-            start Google Workspace onboarding again after disconnecting.
+            reconnect this organization from Integrations.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

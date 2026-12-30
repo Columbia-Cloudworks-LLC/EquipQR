@@ -1,3 +1,4 @@
+import { InvitationDelivery } from './InvitationDelivery';
 import { Badge } from '@/components/ui/badge';
 import { UnifiedMemberRole } from './UnifiedMemberRole';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -153,6 +154,9 @@ export function UnifiedMembersDesktopTable({
                     </div>
                   </Badge>
                 )}
+            {canManageMembers && (
+              <InvitationDelivery member={member} onRetry={onResendInvitation} busy={resendPending} />
+            )}
               </TableCell>
               {showQuickBooksColumn && (
                 <TableCell className="py-3">
