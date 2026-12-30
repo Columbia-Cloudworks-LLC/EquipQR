@@ -1,4 +1,5 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import InvitationAccept from './InvitationAccept';
@@ -8,6 +9,11 @@ import * as useAuthModule from '@/hooks/useAuth';
 const mockNavigate = vi.fn();
 let mockRouteToken = 'valid-token';
 const mockPending = vi.fn();
+const mockRefresh = vi.fn();
+
+vi.mock('@/hooks/useSession', () => ({
+  useSession: () => ({ isLoading: false, refreshSession: mockRefresh }),
+}));
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -82,6 +88,7 @@ describe('InvitationAccept Page', () => {
   beforeEach(() => {
     mockRouteToken = 'valid-token';
     mockNavigate.mockClear();
+    mockRefresh.mockClear();
     mockRpc.mockClear();
     mockUpdate.mockClear();
     vi.mocked(useAuthModule.useAuth).mockReturnValue({
@@ -232,7 +239,18 @@ describe('InvitationAccept Page', () => {
   });
 
   describe('Accept Invitation Flow', () => {
-    it('calls accept RPC when accept button is clicked', async () => {
+    it('replaces the cached organization list only for the joining user before opening the dashboard', async () => {
+      const client = new QueryClient();
+      const roster = ['simple-organizations', 'user-1'];
+      const pending = ['my-invitations', 'user-1'];
+      const other = ['simple-organizations', 'user-2'];
+      client.setQueryData(roster, [{ id: 'org-old' }]);
+      client.setQueryData(pending, [mockInvitation]);
+      client.setQueryData(other, [{ id: 'org-other' }]);
+      let selectionAtRefresh: string | null = null;
+      mockRefresh.mockImplementationOnce(async () => {
+        selectionAtRefresh = localStorage.getItem('equipqr_current_organization');
+      });
       mockRpc.mockImplementation((fnName: string) => {
         if (fnName === 'get_invitation_by_token_secure') {
           return Promise.resolve({ data: [mockInvitation], error: null });
@@ -250,20 +268,19 @@ describe('InvitationAccept Page', () => {
         return Promise.resolve({ data: null, error: null });
       });
 
-      render(<InvitationAccept />);
+      render(<QueryClientProvider client={client}><InvitationAccept /></QueryClientProvider>);
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /accept invitation/i })).toBeInTheDocument();
-      });
-
-      const acceptButton = screen.getByRole('button', { name: /accept invitation/i });
+      const acceptButton = await screen.findByRole('button', { name: /accept invitation/i });
       fireEvent.click(acceptButton);
 
-      await waitFor(() => {
-        expect(mockRpc).toHaveBeenCalledWith('accept_invitation_atomic', {
-          p_invitation_token: 'valid-token',
-        });
-      });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
+      expect(mockRpc).toHaveBeenCalledWith('accept_invitation_atomic', { p_invitation_token: 'valid-token' });
+      expect(mockRefresh).toHaveBeenCalledWith(true);
+      expect(selectionAtRefresh).toBe('org-1');
+      expect(client.getQueryData(roster)).toBeUndefined();
+      expect(client.getQueryData(pending)).toBeUndefined();
+      expect(client.getQueryData(other)).toEqual([{ id: 'org-other' }]);
+      client.clear();
     });
   });
 

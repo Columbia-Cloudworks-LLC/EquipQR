@@ -34,7 +34,7 @@ import { useGoogleWorkspaceConnect } from '@/features/organization/hooks/useGoog
 import { useGoogleWorkspaceDisconnect } from '@/features/organization/hooks/useGoogleWorkspaceDisconnect';
 import { canManageGoogleWorkspaceIntegration } from '@/features/organization/utils/googleWorkspaceManageAccess';
 
-import { useLocation } from 'react-router-dom';
+import { useWorkspaceReconnect } from '../hooks/useWorkspaceReconnect';
 import { permissionLabel, WorkspacePermissions } from './WorkspacePermissions';
 
 const googleWorkspaceMark = <GoogleWorkspaceMarkIcon />;
@@ -55,8 +55,6 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
   const canManage = canManageGoogleWorkspaceIntegration(currentUserRole);
   const isConfigured = isGoogleWorkspaceConfigured();
   const organizationId = currentOrganization?.id;
-  const previous = useLocation().state?.workspaceReconnect;
-  const reconnect = !!organizationId && previous?.organizationId === organizationId;
 
   const { connect: connectDirectory, isConnecting: isConnectingDirectory } = useGoogleWorkspaceConnect({
     organizationId,
@@ -82,6 +80,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
     staleTime: 60 * 1000,
   });
 
+  const previous = useWorkspaceReconnect(canManage ? organizationId : undefined, !!connectionStatus?.is_connected);
   const connectionHealth = evaluateGoogleWorkspaceConnectionHealth(connectionStatus);
   const canSyncDirectory = canSyncGoogleWorkspaceDirectory(connectionStatus);
 
@@ -164,7 +163,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
           icon={googleWorkspaceMark}
           description={
             connectionHealth === 'disconnected'
-              ? reconnect && previous.domain ? `Previously connected to ${previous.domain}` : 'Import and manage organization members'
+              ? previous?.domain ? `Previously connected to ${previous.domain}` : 'Import and manage organization members'
               : `Domain: ${connectionStatus?.domain || 'Unknown'}`
           }
           badge={statusBadge}
@@ -182,7 +181,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
                   ) : (
                     <Link2 className="h-3.5 w-3.5 mr-1.5" />
                   )}
-                  {reconnect ? `Reconnect to ${currentOrganization?.name}` : 'Connect'}
+                  {previous ? `Reconnect to ${currentOrganization?.name}` : 'Connect'}
                 </Button>
               )}
 

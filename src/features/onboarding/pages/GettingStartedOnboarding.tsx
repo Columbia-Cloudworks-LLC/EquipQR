@@ -4,6 +4,8 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
+import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
+import { useAuth } from '@/hooks/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAppToast } from '@/hooks/useAppToast';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -34,6 +36,7 @@ const GettingStartedOnboarding = () => {
   useDocumentTitle('Getting Started');
   const navigate = useNavigate();
   const { toast } = useAppToast();
+  const { user } = useAuth();
   const { organizationId } = useOrganization();
   const { state, pathname } = useLocation();
   const labelId = state?.organizationId === organizationId && typeof state?.labelId === 'string'
@@ -167,6 +170,7 @@ const GettingStartedOnboarding = () => {
         description="Create a team, add the machine, then attach its QR label."
       />
 
+      {user?.id && <InvitationInbox userId={user.id} />}
       <nav aria-label="Setup help" className="flex flex-wrap items-center gap-x-5 text-sm">
         <Link className="inline-flex min-h-11 items-center underline" to="/dashboard/support">Get help</Link>
         <Link className="inline-flex min-h-11 items-center underline" to="/dashboard/settings">Account settings</Link>

@@ -114,24 +114,6 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     await removeMember.mutateAsync(memberId).catch(() => undefined);
   };
 
-  const handleResendInvitation = async (invitationId: string) => {
-    try {
-      await resendInvitation.mutateAsync(invitationId);
-      toast.success('Invitation resent successfully');
-    } catch {
-      toast.error('Failed to resend invitation');
-    }
-  };
-
-  const handleCancelInvitation = async (invitationId: string) => {
-    try {
-      await cancelInvitation.mutateAsync(invitationId);
-      toast.success('Invitation cancelled successfully');
-    } catch {
-      toast.error('Failed to cancel invitation');
-    }
-  };
-
   const handleRevokeGwsClaim = async (claimId: string) => {
     try {
       await revokeGwsClaim.mutateAsync(claimId);
@@ -240,8 +222,8 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     revokeGwsPending: revokeGwsClaim.isPending,
     mergePending: requestWorkspaceMerge.isPending,
     onRoleChange: handleRoleChange,
-    onResendInvitation: handleResendInvitation,
-    onCancelInvitation: handleCancelInvitation,
+    onResendInvitation: resendInvitation.mutate,
+    onCancelInvitation: cancelInvitation.mutate,
     onRevokeGwsClaim: handleRevokeGwsClaim,
     onRequestDataMerge: handleRequestDataMerge,
     onRemoveMember: handleRemoveMember,
