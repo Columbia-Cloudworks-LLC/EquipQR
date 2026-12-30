@@ -13,8 +13,9 @@ import { CheckCircle2 } from 'lucide-react';
 const HighPriorityWOWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: workOrders, isLoading, isError, refetch } = useTeamBasedRecentWorkOrders(organizationId, true);
+  const { data: workOrders, isLoading, isError, isPaused, refetch } = useTeamBasedRecentWorkOrders(organizationId, true, 'high');
 
+  if (isPaused && !workOrders) return <p role="status">Reconnect to load high priority work orders.</p>;
   if (isError) return <LoadError label="high priority work orders" retry={refetch} />;
 
   const highPriorityWorkOrders = workOrders?.filter(

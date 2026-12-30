@@ -1,8 +1,15 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DashboardHighPriorityWorkOrdersCard } from './DashboardHighPriorityWorkOrdersCard';
 import { MemoryRouter } from 'react-router-dom';
+
+vi.mock('@/hooks/useFormatTimestamp', () => ({
+  useFormatTimestamp: () => ({
+    formatDate: (value: Date | string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).format(new Date(value)),
+    formatDateTime: (value: Date) => value.toISOString(),
+  }),
+}));
 
 interface MockLinkProps {
   to: string;
@@ -41,21 +48,28 @@ const mockWorkOrders = [
 ];
 
 describe('DashboardHighPriorityWorkOrdersCard', () => {
-  let mockToLocaleDateString: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    // Mock toLocaleDateString for consistent test results
-    mockToLocaleDateString = vi.spyOn(Date.prototype, 'toLocaleDateString');
-    mockToLocaleDateString.mockImplementation(function(this: Date) {
-      const month = this.getMonth() + 1;
-      const day = this.getDate();
-      const year = this.getFullYear();
-      return `${month}/${day}/${year}`;
-    });
+  it('keeps the machine and priority visible for one overdue job', () => {
+    const order = { ...mockWorkOrders[0], dueDate: '2020-01-01', equipmentName: 'Loader' };
+    render(<MemoryRouter><DashboardHighPriorityWorkOrdersCard workOrders={[order]} /></MemoryRouter>);
+    expect(screen.getByText('High priority')).toBeVisible();
+    expect(screen.getByText('Loader')).toBeVisible();
+    expect(screen.getByText(/Overdue by/)).toBeVisible();
   });
 
-  afterEach(() => {
-    mockToLocaleDateString.mockRestore();
+  it('bounds the preview and links to all work orders for a large queue', () => {
+    const orders = Array.from({ length: 6 }, (_, i) => ({ ...mockWorkOrders[0], id: String(i), title: 'Order ' + i }));
+    render(<MemoryRouter><DashboardHighPriorityWorkOrdersCard workOrders={orders} /></MemoryRouter>);
+    expect(screen.getByText('Order 4')).toBeInTheDocument();
+    expect(screen.queryByText('Order 5')).toBeNull();
+    expect(screen.getByRole('link', { name: /view all work orders/i })).toHaveAttribute('href', '/dashboard/work-orders');
+  });
+
+  it('keeps timed deadlines in the account time zone in both layouts', () => {
+    const timed = { ...mockWorkOrders[0], dueDate: '2030-01-08T00:30:00Z', due_date_has_time: true };
+    const { rerender } = render(<MemoryRouter><DashboardHighPriorityWorkOrdersCard workOrders={[timed]} /></MemoryRouter>);
+    expect(screen.getByText('Due: 2030-01-08T00:30:00.000Z')).toBeInTheDocument();
+    rerender(<MemoryRouter><DashboardHighPriorityWorkOrdersCard workOrders={[timed, mockWorkOrders[1]]} /></MemoryRouter>);
+    expect(screen.getByText('Due: 2030-01-08T00:30:00.000Z')).toBeInTheDocument();
   });
 
   describe('empty state', () => {

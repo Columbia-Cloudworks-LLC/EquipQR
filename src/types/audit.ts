@@ -14,6 +14,7 @@ export const AUDIT_ENTITY_TYPES = {
   WORK_ORDER: 'work_order',
   INVENTORY_ITEM: 'inventory_item',
   PREVENTATIVE_MAINTENANCE: 'preventative_maintenance',
+  ORGANIZATION: 'organization',
   ORGANIZATION_MEMBER: 'organization_member',
   TEAM_MEMBER: 'team_member',
   TEAM: 'team',
@@ -81,10 +82,6 @@ export interface FormattedAuditEntry extends AuditLogEntry {
   actionLabel: string;
   /** Human-readable entity type label (e.g., "Equipment", "Work Order") */
   entityTypeLabel: string;
-  /** Formatted date string */
-  formattedDate: string;
-  /** Relative time string (e.g., "2 hours ago") */
-  relativeTime: string;
   /** Number of fields that changed */
   changeCount: number;
 }
@@ -200,6 +197,7 @@ export const ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   work_order: 'Work Order',
   inventory_item: 'Inventory Item',
   preventative_maintenance: 'PM Checklist',
+  organization: 'Organization',
   organization_member: 'Organization Member',
   team_member: 'Team Member',
   team: 'Team',
@@ -246,6 +244,7 @@ export const FIELD_LABELS: Record<string, string> = {
   assignee_id: 'Assignee',
   assignee_name: 'Assignee Name',
   due_date: 'Due Date',
+  due_date_has_time: 'Due date includes a time',
   completed_date: 'Completed Date',
   estimated_hours: 'Estimated Hours',
   equipment_id: 'Equipment',
@@ -283,4 +282,11 @@ export interface AuditLogCsvRow {
   changedBy: string;
   changedByEmail: string;
   changesDescription: string;
+  entryId: string;
+  entityId: string;
+  invitation?: { id: string; role?: string; status?: string };
+  note_id?: string;
+  image_id?: string;
 }
+
+export const AUDIT_EXPORT_MAX_RECORDS = 10_000;

@@ -1,3 +1,4 @@
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import type { QueryClient } from '@tanstack/react-query';
 import { workOrders, organization, equipment, preventiveMaintenance } from '@/lib/queryKeys';
 import type { OfflineQueueItem } from './offlineQueueService';
@@ -79,5 +80,6 @@ export function invalidateOfflineSyncQueries(queryClient: QueryClient, items: Of
     }
     queryClient.invalidateQueries({ queryKey: organization(orgId).dashboardStats() });
     queryClient.invalidateQueries({ queryKey: ['dashboardStats', orgId] });
+    queryClient.invalidateQueries({ predicate: ({ queryKey }) => isDashboardQuery(queryKey, orgId) });
   }
 }

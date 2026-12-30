@@ -21,37 +21,15 @@ interface DashboardStatsGridProps {
   trends?: DashboardTrends | null;
 }
 
-type CardTrendProps = {
-  sparkline: number[] | undefined;
-  trend:
-    | {
-        direction: 'up' | 'down' | 'flat';
-        delta: number;
-        lowerIsBetter: boolean;
-      }
-    | undefined;
-  trendNote: string | undefined;
-};
-
-/**
- * Convert a service-layer StatTrend into the shape StatsCard props expect.
- * Handles polarity overrides so chips stay semantically correct for metrics
- * where lower values are preferable (e.g. overdue work, needs attention).
- */
-function toCardProps(
-  trend: StatTrend | undefined,
-  lowerIsBetter = false,
-): CardTrendProps {
-  if (!trend) return { sparkline: undefined, trend: undefined, trendNote: undefined };
-
-  const hasSeries = trend.sparkline.length > 1;
+// The RPC compares newly created records, while the series is cumulative.
+// Current overdue and maintenance states cannot reconstruct historical snapshots.
+function creationTrend(trend?: StatTrend) {
   return {
-    sparkline: hasSeries ? trend.sparkline : undefined,
-    trend:
-      trend.delta !== null && trend.delta !== undefined
-        ? { direction: trend.direction, delta: Math.abs(trend.delta), lowerIsBetter }
-        : undefined,
-    trendNote: undefined,
+    sparkline: trend?.sparkline,
+    trend: trend?.delta == null ? undefined : {
+      direction: trend.direction,
+      delta: Math.abs(trend.delta),
+    },
   };
 }
 
@@ -70,11 +48,6 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
   const totalEquipment = stats?.totalEquipment ?? 0;
   const totalWorkOrders = stats?.totalWorkOrders ?? 0;
 
-  const teProps = toCardProps(trends?.totalEquipment);
-  const owProps = toCardProps(trends?.overdueWorkOrders, true);
-  const twoProps = toCardProps(trends?.totalWorkOrders);
-  const naProps = toCardProps(trends?.needsAttention, true);
-
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section aria-label="Work order summary" className="grid min-w-0 grid-cols-2 divide-x border-y">
@@ -87,9 +60,6 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
           ariaDescription="View overdue work orders"
           variant={overdueCount > 0 ? 'danger' : 'default'}
           loading={isLoading}
-          sparkline={owProps.sparkline}
-          trend={owProps.trend}
-          trendNote={owProps.trendNote}
         />
         <StatsCard
           icon={<ClipboardList className="h-4 w-4" />}
@@ -99,9 +69,7 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
           to={isLoading ? undefined : "/dashboard/work-orders"}
           ariaDescription="View all work orders"
           loading={isLoading}
-          sparkline={twoProps.sparkline}
-          trend={twoProps.trend}
-          trendNote={twoProps.trendNote}
+          {...creationTrend(trends?.totalWorkOrders)}
         />
       </section>
       <section aria-label="Equipment summary" className="grid min-w-0 grid-cols-2 divide-x border-y">
@@ -114,9 +82,6 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
           ariaDescription="View equipment that needs attention"
           variant={needsAttentionCount > 0 ? 'warning' : 'default'}
           loading={isLoading}
-          sparkline={naProps.sparkline}
-          trend={naProps.trend}
-          trendNote={naProps.trendNote}
         />
         <StatsCard
           icon={<Forklift className="h-4 w-4" />}
@@ -126,9 +91,7 @@ export const DashboardStatsGrid: React.FC<DashboardStatsGridProps> = ({
           to={isLoading ? undefined : "/dashboard/equipment"}
           ariaDescription="View all equipment in the fleet"
           loading={isLoading}
-          sparkline={teProps.sparkline}
-          trend={teProps.trend}
-          trendNote={teProps.trendNote}
+          {...creationTrend(trends?.totalEquipment)}
         />
       </section>
     </div>

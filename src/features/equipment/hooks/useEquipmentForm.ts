@@ -111,7 +111,7 @@ export const useEquipmentForm = (
     if (!org) return;
     queryClient.invalidateQueries({ queryKey: equipment.list(org) });
     for (const key of ['equipment-status-counts', 'team-based-equipment', 'team-based-dashboard-stats',
-      'team-based-recent-work-orders', 'dashboard-pm-compliance', 'first-job']) {
+      'team-based-recent-work-orders', 'team-fleet-efficiency', 'dashboard-pm-compliance', 'first-job']) {
       queryClient.invalidateQueries({ queryKey: [key, org] });
     }
     queryClient.invalidateQueries({ queryKey: ['pm-status', 'org', org] });

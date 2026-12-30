@@ -1,3 +1,4 @@
+import { invalidateWorkOrderLists } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -169,18 +170,8 @@ export const useCreateWorkOrder = (options?: {
         );
       }
       if (currentOrganization?.id) {
-        queryClient.invalidateQueries({ queryKey: workOrderQueryKeys.pagedList(currentOrganization.id) });
+        invalidateWorkOrderLists(queryClient, currentOrganization.id);
       }
-      queryClient.invalidateQueries({ queryKey: ['enhanced-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['workOrders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-recent-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-dashboard-stats', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-trends', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-cost-trend', currentOrganization?.id] });
-      // Keep legacy key invalidation until all dashboard consumers are migrated.
-      queryClient.invalidateQueries({ queryKey: ['dashboardStats', currentOrganization?.id] });
 
       if (result.workOrder) {
         if (options?.onSuccess) {

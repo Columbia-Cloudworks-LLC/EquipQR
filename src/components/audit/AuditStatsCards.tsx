@@ -18,18 +18,18 @@ export function AuditStatsCards({ totalCount, timeline }: Props) {
       (total, row) => total + (row.action === action ? Number(row.count) : 0), 0,
     );
     counts.push(
-      { label: 'Records Created', count: countFor('INSERT') },
-      { label: 'Records Updated', count: countFor('UPDATE') },
-      { label: 'Records Deleted', count: countFor('DELETE') },
+      { label: 'Create events', count: countFor('INSERT') },
+      { label: 'Update events', count: countFor('UPDATE') },
+      { label: 'Delete events', count: countFor('DELETE') },
     );
   }
 
   return (
-    <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b pb-4" data-testid="audit-stats-cards">
+    <dl className="@container grid h-full grid-cols-[repeat(auto-fit,minmax(min(100%,114px),1fr))] items-center gap-x-3 gap-y-2" data-testid="audit-stats-cards">
       {counts.map(({ label, count }, index) => (
-        <div key={label} className="flex items-baseline gap-2">
-          <dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className={index === 0 ? 'text-2xl font-bold' : 'font-semibold'}>{count.toLocaleString()}</dd>
+        <div key={label} className="flex min-w-0 flex-col gap-1 @2xl:pl-3">
+          <dt className="text-xs text-muted-foreground @2xl:text-sm">{label}</dt>
+          <dd className={index === 0 ? 'text-xl font-bold tabular-nums @2xl:text-2xl' : 'text-lg font-semibold tabular-nums @2xl:text-xl'}>{count.toLocaleString()}</dd>
         </div>
       ))}
     </dl>

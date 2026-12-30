@@ -38,7 +38,7 @@ export function AuditLogBulkActionsPanel({
     setExporting(format);
     try {
       if (format === 'markdown') {
-        downloadAuditEntriesMarkdown(entries);
+        await downloadAuditEntriesMarkdown(entries);
       } else if (format === 'excel') {
         await downloadAuditEntriesExcel(entries);
       } else {

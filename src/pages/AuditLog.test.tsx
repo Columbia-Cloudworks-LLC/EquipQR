@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@vitest-harness/utils/test-utils';
+import { useSearchParams } from 'react-router-dom';
+import { render, screen, fireEvent } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 
 const mockUseOrganization = vi.fn();
@@ -56,6 +57,26 @@ describe('AuditLog page', () => {
       screen.getByText(/only available to organization owners and administrators/i),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('audit-explorer')).not.toBeInTheDocument();
+  });
+
+  it('removes cleared deep links from the URL without changing the organization tab', () => {
+    mockUseOrganization.mockReturnValue({
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin', userStatus: 'active' },
+    });
+    function LinkFixture() {
+      const [params, setParams] = useSearchParams();
+      return <>
+        <button onClick={() => setParams('tab=audit&entityType=work_order&entityId=order-1')}>Open record</button>
+        <output data-testid="location">{params.toString()}</output>
+        {params.has('tab') && <AuditLog />}
+      </>;
+    }
+    render(<LinkFixture />);
+    fireEvent.click(screen.getByText('Open record'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear record filter' }));
+    expect(screen.getByTestId('location').textContent).toBe('tab=audit&entityType=work_order');
+    fireEvent.click(screen.getByText('Clear all'));
+    expect(screen.getByTestId('location').textContent).toBe('tab=audit');
   });
 
   it('renders the explorer (and stats cards) for an org admin', () => {

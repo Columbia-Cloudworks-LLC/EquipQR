@@ -6469,6 +6469,20 @@ export type Database = {
         }[]
       }
       get_current_user_id: { Args: never; Returns: string }
+      get_dashboard_pm_statuses: {
+        Args: { p_equipment_ids: string[]; p_organization_id: string }
+        Returns: {
+          days_overdue: number
+          equipment_id: string
+          hours_overdue: number
+          interval_type: string
+          interval_value: number
+          is_overdue: boolean
+          last_pm_completed_at: string
+          source: string
+          template_name: string
+        }[]
+      }
       get_dashboard_trends: {
         Args: {
           p_days?: number

@@ -1,3 +1,4 @@
+import { overdueDatePredicate } from '@/features/work-orders/utils/workOrderSupabaseFilters';
 import { isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
 import { supabase } from '@/integrations/supabase/client';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
@@ -15,34 +16,47 @@ import {
 
 export const RECENT_ORDER_LIMIT = 5;
 
-/** Both priority views share the open orders. Recent work needs just one extra row for View all. */
+export type DashboardOrderScope = 'high' | { field: 'assignee_id' | 'created_by'; userId: string };
+
+/** Both the recent and priority widgets use one extra row to detect more matches. */
 export async function fetchDashboardOrders(
   organizationId: string,
   selectedTeamId: SelectedTeamId | undefined,
   userTeamIds: string[],
   isOrgAdmin: boolean,
   openOnly: boolean,
+  scope?: DashboardOrderScope,
 ) {
   if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
-  const query = supabase.from('work_orders')
-    .select(`
-      id, title, priority, status, created_date, due_date, due_date_has_time, created_by, assignee_id,
-      assignee:profiles!work_orders_assignee_id_fkey(id,name),
-      equipment:equipment!work_orders_equipment_id_fkey!inner(name)
-    `)
-    .eq('organization_id', organizationId)
-    .eq('equipment.organization_id', organizationId)
-    .order('created_date', { ascending: false })
-    .order('id');
-  const scoped = applySelectedTeamFilter(
-    query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id',
-  );
-  if (openOnly) scoped.not('status', 'in', '(completed,cancelled)');
-  else scoped.limit(RECENT_ORDER_LIMIT + 1);
-  const rows = openOnly ? await readPages(scoped) : await scoped.then(({ data, error }) => {
+
+  const read = async (overdue: boolean, personal?: DashboardOrderScope) => {
+    const query = supabase.from('work_orders')
+      .select('id, title, priority, status, created_date, due_date, due_date_has_time, created_by, assignee_id, assignee:profiles!work_orders_assignee_id_fkey(id,name), equipment:equipment!work_orders_equipment_id_fkey!inner(name)')
+      .eq('organization_id', organizationId)
+      .eq('equipment.organization_id', organizationId);
+    applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id');
+    if (openOnly) {
+      query.not('status', 'in', '(completed,cancelled)');
+      if (personal === 'high') query.eq('priority', 'high');
+      else if (personal) query.eq(personal.field, personal.userId);
+      if (overdue) query.or(overdueDatePredicate(new Date()));
+      // work_order_priority is an ordered Postgres enum (low, medium, high).
+      query.order('priority', { ascending: false });
+    }
+    const { data, error } = await query.order('created_date', { ascending: false, nullsFirst: false })
+      .order('id').limit(RECENT_ORDER_LIMIT + 1);
     if (error) throw error;
     return data ?? [];
-  });
+  };
+
+  // The first six overdue and first six overall contain the entire top six.
+  // Never page the whole backlog or truncate before applying the personal filter.
+  const topOpen = async (filter?: DashboardOrderScope) => {
+    const [late, first] = await Promise.all([read(true, filter), read(false, filter)]);
+    return [...new Map([...late, ...first].map(order => [order.id, order])).values()].slice(0, RECENT_ORDER_LIMIT + 1);
+  };
+  let rows = openOnly ? await topOpen(scope) : await read(false);
+  if (openOnly && typeof scope === 'object' && !rows.length) rows = await topOpen();
   return rows.map(row => ({
     ...row,
     createdDate: row.created_date,
@@ -82,7 +96,7 @@ export async function fetchPMComplianceData(
     .order('id');
   const allRows = await readPages(applySelectedTeamFilter(
     pmQuery, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id',
-  ));
+  ), row => row.id);
   const overdueRows: PMOverdueRow[] = allRows.filter(row =>
     (row.status === 'pending' || row.status === 'in_progress') &&
     row.work_orders && isOverdue(row.work_orders.due_date, row.work_orders.status, row.work_orders.due_date_has_time),
@@ -106,12 +120,12 @@ export async function fetchDashboardEquipment(
   if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
   const query = supabase
     .from('equipment')
-    .select('id, name, manufacturer, model, status, created_at')
+    .select('id, name, manufacturer, model, status, created_at, team_id')
     .is('service_released_at', null)
     .eq('organization_id', organizationId)
     .order('created_at', { ascending: false })
     .order('id');
-  return readPages(applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds));
+  return readPages(applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds), row => row.id);
 }
 
 // ─── Cost Trend ─────────────────────────────────────────────────────────────
@@ -137,14 +151,14 @@ export async function fetchCostTrendData(
   if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
   const query = supabase
     .from('work_order_costs')
-    .select('total_price_cents, created_at, work_orders!inner(organization_id, equipment!work_orders_equipment_id_fkey!inner(team_id))')
+    .select('id, total_price_cents, created_at, work_orders!inner(organization_id, equipment!work_orders_equipment_id_fkey!inner(team_id))')
     .eq('work_orders.organization_id', organizationId)
     .gte('created_at', twelveMonthsAgo.toISOString())
     .order('created_at', { ascending: true })
     .order('id');
   const data = await readPages(applySelectedTeamFilter(
     query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'work_orders.equipment.team_id',
-  ));
+  ), row => row.id);
 
   return (data ?? []).map((row) => ({
     totalPriceCents: row.total_price_cents ?? 0,
@@ -165,85 +179,63 @@ export interface StatTrend {
 }
 
 export interface DashboardTrends {
-  totalEquipment: StatTrend;
-  overdueWorkOrders: StatTrend;
+  totalEquipment?: StatTrend;
   totalWorkOrders: StatTrend;
-  needsAttention: StatTrend;
 }
 
-const emptyTrend = (days: number): StatTrend => ({
-  sparkline: Array.from({ length: days }, () => 0),
-  delta: null,
-  direction: 'flat',
-});
+/** Use the same unreleased machines as the dashboard. The RPC includes archived machines. */
+export function equipmentCreationTrend(
+  equipment: readonly { created_at: string | null }[],
+  days: number,
+  now: number,
+): StatTrend {
+  const dayMs = 86400000;
+  const start = Math.floor(now / dayMs) - days + 1;
+  let baseline = 0;
+  let current = 0;
+  let prior = 0;
+  const additions = Array<number>(days).fill(0);
+  for (const machine of equipment) {
+    if (!machine.created_at) continue;
+    const index = Math.floor(Date.parse(machine.created_at) / dayMs) - start;
+    if (index < 0) {
+      baseline++;
+      if (index >= -days) prior++;
+    } else if (index < days) {
+      additions[index]++;
+      current++;
+    }
+  }
+  return {
+    sparkline: additions.map(count => (baseline += count)),
+    delta: prior ? Math.round((current - prior) * 100 / prior) : null,
+    direction: current === prior ? 'flat' : current > prior ? 'up' : 'down',
+  };
+}
 
-const emptyTrends = (days: number): DashboardTrends => ({
-  totalEquipment: emptyTrend(days),
-  overdueWorkOrders: emptyTrend(days),
-  totalWorkOrders: emptyTrend(days),
-  needsAttention: emptyTrend(days),
-});
-
-  /**
-   * Fetch real historical trend data for the four dashboard KPIs via the
-   * `get_dashboard_trends` RPC. Team scope and admin status are derived
-   * entirely server-side from auth.uid() — no auth params are passed by the
-   * caller (the RPC's SECURITY DEFINER contract prohibits caller-supplied
-   * auth parameters).
-   */
+/** Work-order history includes orders on released equipment, just like the order list. */
 export async function fetchDashboardTrends(
-    organizationId: string,
-    days = 7,
-    selectedTeamId: SelectedTeamId | undefined = null,
-  ): Promise<DashboardTrends> {
-    const { p_team_id, p_unassigned } = selectedTeamIdToRpcParams(selectedTeamId);
-    const { data, error } = await supabase.rpc('get_dashboard_trends', {
-      p_org_id: organizationId,
-      p_days: days,
-      // The RPC defaults p_team_id to NULL, so omitting it equals passing null.
-      p_team_id: p_team_id ?? undefined,
-      p_unassigned,
-    });
+  organizationId: string,
+  days = 7,
+  selectedTeamId: SelectedTeamId | undefined = null,
+): Promise<StatTrend> {
+  const { p_team_id, p_unassigned } = selectedTeamIdToRpcParams(selectedTeamId);
+  const { data, error } = await supabase.rpc('get_dashboard_trends', {
+    p_org_id: organizationId,
+    p_days: days,
+    // The RPC defaults p_team_id to NULL, so omitting it equals passing null.
+    p_team_id: p_team_id ?? undefined,
+    p_unassigned,
+  });
 
   if (error) throw error;
 
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return emptyTrends(days);
-
-  const toTrend = (
-    series: number[] | null | undefined,
-    delta: number | null | undefined,
-    direction: string | null | undefined
-  ): StatTrend => ({
-    sparkline: Array.isArray(series) ? series.map((v) => Number(v) || 0) : Array.from({ length: days }, () => 0),
-    delta: typeof delta === 'number' ? delta : null,
-    direction:
-      direction === 'up' || direction === 'down' || direction === 'flat'
-        ? direction
-        : 'flat',
-  });
-
+  if (!row) throw new Error('Work order trends are unavailable.');
+  const direction = row.total_work_orders_direction;
   return {
-    totalEquipment: toTrend(
-      row.total_equipment_series,
-      row.total_equipment_delta,
-      row.total_equipment_direction
-    ),
-    overdueWorkOrders: toTrend(
-      row.overdue_work_series,
-      row.overdue_work_delta,
-      row.overdue_work_direction
-    ),
-    totalWorkOrders: toTrend(
-      row.total_work_orders_series,
-      row.total_work_orders_delta,
-      row.total_work_orders_direction
-    ),
-    needsAttention: toTrend(
-      row.needs_attention_series,
-      row.needs_attention_delta,
-      row.needs_attention_direction
-    ),
+    sparkline: row.total_work_orders_series.map(Number),
+    delta: row.total_work_orders_delta ?? null,
+    direction: direction === 'up' || direction === 'down' ? direction : 'flat',
   };
 }
-

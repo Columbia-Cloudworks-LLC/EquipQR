@@ -47,6 +47,20 @@ describe('invalidateWorkOrderQueries', () => {
     });
   });
 
+  it('invalidates team dashboards and setup only for the affected shop', () => {
+    const client = new QueryClient();
+    const keys = ['team-based-dashboard-stats', 'team-based-recent-work-orders', 'team-fleet-efficiency', 'dashboard-trends', 'first-job'];
+    for (const key of keys) {
+      client.setQueryData([key, 'a', 'east'], 1);
+      client.setQueryData([key, 'b', 'east'], 2);
+    }
+    invalidateWorkOrderLists(client, 'a');
+    for (const key of keys) {
+      expect(client.getQueryState([key, 'a', 'east'])?.isInvalidated).toBe(true);
+      expect(client.getQueryState([key, 'b', 'east'])?.isInvalidated).toBe(false);
+    }
+  });
+
   it('invalidates record and list caches together', () => {
     const queryClient = new QueryClient();
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');

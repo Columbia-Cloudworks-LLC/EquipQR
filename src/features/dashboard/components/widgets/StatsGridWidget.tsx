@@ -8,24 +8,27 @@ import { useDashboardTrends } from '@/features/dashboard/hooks/useDashboardWidge
 const StatsGridWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: stats, isLoading: statsLoading, isError, refetch } = useTeamBasedDashboardStats(organizationId);
+  const { data: stats, isLoading: statsLoading, isError, isPaused, refetch } = useTeamBasedDashboardStats(organizationId);
 
-  // Trend data (issue #589) — scoped via TopBar team filter through get_dashboard_trends RPC.
-  const { data: trends } = useDashboardTrends(organizationId);
+  const { data: trends, isError: trendError, refetch: retryTrends } = useDashboardTrends(organizationId);
 
+  if (isPaused && !stats) return <p role="status">Reconnect to load dashboard totals.</p>;
   if (isError) return <LoadError label="dashboard totals" retry={refetch} />;
 
   const activeWorkOrdersCount = stats?.openWorkOrders ?? 0;
   const needsAttentionCount = (stats?.maintenanceEquipment ?? 0) + (stats?.inactiveEquipment ?? 0);
 
   return (
-    <DashboardStatsGrid
-      stats={stats}
-      activeWorkOrdersCount={activeWorkOrdersCount}
-      needsAttentionCount={needsAttentionCount}
-      isLoading={statsLoading}
-      trends={trends ?? null}
-    />
+    <>
+      {trendError && <LoadError label="work order trends" retry={retryTrends} />}
+      <DashboardStatsGrid
+        stats={stats}
+        activeWorkOrdersCount={activeWorkOrdersCount}
+        needsAttentionCount={needsAttentionCount}
+        isLoading={statsLoading}
+        trends={trends ?? null}
+      />
+    </>
   );
 };
 

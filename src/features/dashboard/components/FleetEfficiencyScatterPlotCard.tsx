@@ -21,9 +21,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { LoadError } from '@/components/common/LoadError';
 import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useTeamFleetEfficiency } from '@/features/teams/hooks/useTeamBasedDashboard';
+import { useTeamBasedEquipment, useTeamFleetEfficiency } from '@/features/teams/hooks/useTeamBasedDashboard';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { jitterPoints, type JitteredPoint } from '@/features/dashboard/utils/jitterPoints';
 import { ScatterPointShape } from '@/features/dashboard/components/ClusterBadge';
@@ -34,7 +35,8 @@ const tooltipContainerClasses =
 const FleetEfficiencyScatterPlotCard: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data, isLoading } = useTeamFleetEfficiency(organizationId);
+  const { data, isLoading, isError, isPaused, refetch } = useTeamFleetEfficiency(organizationId);
+  const equipment = useTeamBasedEquipment(organizationId);
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
@@ -43,14 +45,24 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
   const [selectedTeam, setSelectedTeam] = React.useState<JitteredPoint | null>(null);
   const [menuPosition, setMenuPosition] = React.useState<{ x: number; y: number } | null>(null);
 
-  // Apply jitter to prevent overlapping points
-  const jitteredData = React.useMemo(
-    () => (data && data.length > 0 ? jitterPoints(data) : []),
-    [data]
-  );
+  // The RPC counts released machines. Match the current fleet used by the dashboard and equipment list.
+  const jitteredData = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { team_id } of equipment.data ?? []) {
+      if (team_id) counts.set(team_id, (counts.get(team_id) ?? 0) + 1);
+    }
+    return jitterPoints((data ?? []).flatMap(point => {
+      const equipmentCount = counts.get(point.teamId);
+      return equipmentCount ? [{ ...point, equipmentCount }] : [];
+    }));
+  }, [data, equipment.data]);
 
   if (!currentOrganization) {
     return null;
+  }
+
+  if ((isPaused && !data) || (equipment.isPaused && !equipment.data)) {
+    return <p role="status">Reconnect to load fleet efficiency.</p>;
   }
 
   const resetSelection = () => {
@@ -72,52 +84,18 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
     }
   };
 
-  const resolveClientPoint = (event: unknown) => {
-    if (!event) return null;
-    const nativeEvent = (event as React.MouseEvent<SVGElement>).nativeEvent ?? event;
-    if ('clientX' in nativeEvent && 'clientY' in nativeEvent) {
-      return { x: nativeEvent.clientX as number, y: nativeEvent.clientY as number };
-    }
-    return null;
-  };
-
-  const handlePointClick = (point: JitteredPoint, event: unknown) => {
-    // For clustered points (3+), the ClusterBadge handles interaction via popover
-    if (point.clusterSize >= 3) return;
-
+  const handleTeamSelect = (point: JitteredPoint, event?: React.MouseEvent<SVGCircleElement>) => {
     setSelectedTeam(point);
-
     if (isMobile) {
       setSheetOpen(true);
       return;
     }
-
     const bounds = containerRef.current?.getBoundingClientRect();
-    const clientPoint = resolveClientPoint(event);
-    if (!bounds || !clientPoint) return;
-
-    setMenuPosition({
-      x: clientPoint.x - bounds.left,
-      y: clientPoint.y - bounds.top,
-    });
+    if (!bounds) return;
+    setMenuPosition(event
+      ? { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+      : { x: bounds.width / 2, y: bounds.height / 2 });
     setMenuOpen(true);
-  };
-
-  const handleTeamSelectFromCluster = (point: JitteredPoint) => {
-    setSelectedTeam(point);
-    if (isMobile) {
-      setSheetOpen(true);
-    } else {
-      // For cluster popover selections, position the menu in the center of the chart
-      const bounds = containerRef.current?.getBoundingClientRect();
-      if (bounds) {
-        setMenuPosition({
-          x: bounds.width / 2,
-          y: bounds.height / 2,
-        });
-        setMenuOpen(true);
-      }
-    }
   };
 
   const handleNavigate = (target: 'equipment' | 'work-orders') => {
@@ -127,10 +105,11 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
     setMenuOpen(false);
     setSheetOpen(false);
     resetSelection();
-    navigate(`${basePath}?team=${teamId}`);
+    const params = new URLSearchParams({ team: teamId });
+    if (target === 'work-orders') params.set('status', 'active');
+    navigate(basePath + '?' + params.toString());
   };
 
-  // Compute ZAxis range from data (use equipmentCount + activeWorkOrdersCount as a simple "weight")
   const zRange: [number, number] = [40, 120];
 
   return (
@@ -145,20 +124,25 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {isLoading ? (
+        {isError || equipment.isError ? (
+          <LoadError label="fleet efficiency" retry={() => {
+            if (isError) void refetch();
+            if (equipment.isError) void equipment.refetch();
+          }} />
+        ) : isLoading || equipment.isLoading ? (
           <div className="space-y-3">
             {[...Array(3)].map((_, i) => (
               <div key={i} className="h-12 bg-muted animate-pulse rounded-lg" />
             ))}
           </div>
         ) : jitteredData.length > 0 ? (
-          <div className="h-96 relative" ref={containerRef} role="img" aria-label={`Fleet efficiency scatter plot showing ${jitteredData.length} teams. X-axis: total equipment count, Y-axis: active work orders.`}>
+          <div className="h-96 relative" ref={containerRef} role="group" aria-label={`Fleet efficiency scatter plot showing ${jitteredData.length} teams. X-axis: total equipment count, Y-axis: active work orders.`}>
             <ResponsiveContainer width="100%" height="100%">
               <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
                 <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
                 <XAxis
                   type="number"
-                  dataKey="jitteredX"
+                  dataKey="equipmentCount"
                   name="Total Equipment"
                   allowDecimals={false}
                   stroke="hsl(var(--muted-foreground))"
@@ -167,7 +151,7 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
                 />
                 <YAxis
                   type="number"
-                  dataKey="jitteredY"
+                  dataKey="activeWorkOrdersCount"
                   name="Active Work Orders"
                   allowDecimals={false}
                   stroke="hsl(var(--muted-foreground))"
@@ -216,6 +200,7 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
                 />
                 <Scatter
                   data={jitteredData}
+                  activeShape={false}
                   fill="hsl(var(--primary))"
                   stroke="hsl(var(--primary))"
                   shape={({ cx, cy, payload }: ScatterPointItem) => (
@@ -224,12 +209,9 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
                       cy={cy}
                       payload={payload}
                       allPoints={jitteredData}
-                      onTeamSelect={handleTeamSelectFromCluster}
+                      onTeamSelect={handleTeamSelect}
                     />
                   )}
-                  onClick={(point: unknown, _index: number, event: unknown) =>
-                    handlePointClick(point as JitteredPoint, event)
-                  }
                 />
               </ScatterChart>
             </ResponsiveContainer>
@@ -251,7 +233,7 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
                     View equipment
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => handleNavigate('work-orders')}>
-                    View work orders
+                    View active work orders
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -280,7 +262,7 @@ const FleetEfficiencyScatterPlotCard: React.FC = () => {
                       View equipment
                     </Button>
                     <Button onClick={() => handleNavigate('work-orders')}>
-                      View work orders
+                      View active work orders
                     </Button>
                   </SheetFooter>
                 </SheetContent>

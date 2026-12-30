@@ -20,6 +20,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Dashboard** — Keep totals, deadlines and maintenance alerts in sync with the selected team.
+- **Audit log** — Review and export changes for the selected dates, including note and image details.
 - **Paperwork** — Review travel, labor, purchase orders and warranty wording before importing a slip.
 - **Field screens** — Keep purchase inputs and map controls in reach on small screens.
 

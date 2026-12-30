@@ -1,3 +1,4 @@
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import { QueryClient, type QueryKey } from '@tanstack/react-query';
 import {
   equipment,
@@ -64,10 +65,17 @@ export class CacheManager {
     });
   }
 
+  private invalidateDashboard(organizationId: string) {
+    void this.queryClient?.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] !== 'dashboard-optimized' && isDashboardQuery(queryKey, organizationId),
+    });
+  }
+
   // Smart invalidation based on data relationships
   invalidateEquipmentRelated(organizationId: string, equipmentId: string) {
     if (!this.queryClient) return;
 
+    this.invalidateDashboard(organizationId);
     // Invalidate equipment data
     this.queryClient.invalidateQueries({ 
       queryKey: ['equipment-optimized', organizationId] 
@@ -105,6 +113,7 @@ export class CacheManager {
 
     // Equipment-less path only — avoid a second dashboard refetch when equipmentId is set
     if (!equipmentId) {
+      this.invalidateDashboard(organizationId);
       this.queryClient.invalidateQueries({
         queryKey: ['dashboard-optimized', organizationId],
       });

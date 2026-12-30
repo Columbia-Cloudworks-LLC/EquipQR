@@ -110,8 +110,6 @@ function makeEntry(
     created_at: '2026-04-20T10:00:00.000Z',
     actionLabel: action === 'INSERT' ? 'Created' : action === 'UPDATE' ? 'Updated' : 'Deleted',
     entityTypeLabel: 'Equipment',
-    formattedDate: 'Apr 20, 2026 10:00 AM',
-    relativeTime: 'just now',
     changeCount: 0,
     ...overrides,
   };

@@ -27,16 +27,13 @@ vi.mock('react-router-dom', async () => {
 describe('StatsCard', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
-    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
-      matches: query === '(prefers-reduced-motion: reduce)',
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+  });
+
+  it('shows the actual total immediately on both load and refresh', () => {
+    const { rerender } = render(<StatsCard icon={<Package />} label="Orders" value={101} />);
+    expect(screen.getByTestId('orders-value')).toHaveTextContent('101');
+    rerender(<StatsCard icon={<Package />} label="Orders" value={102} />);
+    expect(screen.getByTestId('orders-value')).toHaveTextContent('102');
   });
 
   it('renders basic stats card', async () => {
@@ -111,7 +108,7 @@ describe('StatsCard', () => {
       />
     );
 
-    expect(screen.getByText('12% this week')).toBeInTheDocument();
+    expect(screen.getByText('New records up 12% over 7 days vs prior 7')).toBeInTheDocument();
   });
 
   it('renders different trend directions', () => {
@@ -124,7 +121,7 @@ describe('StatsCard', () => {
       />
     );
 
-    expect(screen.getByText('5% this week')).toBeInTheDocument();
+    expect(screen.getByText('New records down 5% over 7 days vs prior 7')).toBeInTheDocument();
 
     rerender(
       <StatsCard
@@ -135,7 +132,7 @@ describe('StatsCard', () => {
       />
     );
 
-    expect(screen.getByText('0% this week')).toBeInTheDocument();
+    expect(screen.getByText('New records unchanged over 7 days vs prior 7')).toBeInTheDocument();
   });
 
   it('applies aria-label when ariaDescription is provided', () => {
@@ -160,7 +157,6 @@ describe('StatsCard', () => {
           value={42}
           sparkline={[10, 11, 12, 12, 13, 14, 15]}
           trend={{ direction: 'up', delta: 12 }}
-          trendNote="Week-over-week from RPC."
         />
       </React.Suspense>
     );
@@ -168,7 +164,7 @@ describe('StatsCard', () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          'Recent 7-day trend for Total Equipment: daily values 10, 11, 12, 12, 13, 14, 15. Compared to the prior week, this metric increased by 12%. Week-over-week from RPC.'
+          'Recent 7-day trend for Total Equipment, cumulative records by day 10, 11, 12, 12, 13, 14, 15.'
         )
       ).toBeInTheDocument();
     });

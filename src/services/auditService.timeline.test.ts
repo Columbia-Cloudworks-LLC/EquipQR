@@ -1,20 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { auditService } from '@/services/auditService';
-import { supabase } from '@/integrations/supabase/client';
 import type { AuditLogTimelineRow } from '@/types/audit';
 
-const rpcMock = supabase.rpc as unknown as ReturnType<typeof vi.fn>;
+const { rpcMock, range } = vi.hoisted(() => ({
+  rpcMock: vi.fn(),
+  range: vi.fn(),
+}));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: rpcMock } }));
 
 describe('auditService.getAuditTimeline', () => {
   beforeEach(() => {
-    rpcMock.mockReset();
+    range.mockReset();
+    rpcMock.mockReset().mockImplementation(() => ({ order() { return this; }, range }));
   });
 
   it('forwards bucket / range / filter params to the get_audit_log_timeline RPC', async () => {
     const rows: AuditLogTimelineRow[] = [
       { bucket: '2026-04-20T10:00:00.000Z', action: 'INSERT', count: 4 },
     ];
-    rpcMock.mockResolvedValue({ data: rows, error: null });
+    range.mockResolvedValue({ data: rows, error: null });
 
     const result = await auditService.getAuditTimeline('org-1', {
       bucket: 'hour',
@@ -43,7 +47,7 @@ describe('auditService.getAuditTimeline', () => {
   });
 
   it('omits filter params that are unset or set to "all"', async () => {
-    rpcMock.mockResolvedValue({ data: [], error: null });
+    range.mockResolvedValue({ data: [], error: null });
 
     await auditService.getAuditTimeline('org-1', {
       bucket: 'day',
@@ -64,8 +68,18 @@ describe('auditService.getAuditTimeline', () => {
     });
   });
 
+  it('reads more than one page of action groups for a long interval', async () => {
+    const group = { bucket: '2026-04-20T00:00:00.000Z', action: 'UPDATE', count: 3 };
+    range.mockResolvedValueOnce({ data: Array(1000).fill(group) }).mockResolvedValueOnce({ data: [group, group] });
+    const result = await auditService.getAuditTimeline('org-1', {
+      bucket: 'day', dateFrom: '2025-01-01T00:00:00Z', dateTo: '2026-05-01T00:00:00Z',
+    });
+    expect(result.data).toHaveLength(1002);
+    expect(range).toHaveBeenLastCalledWith(1000, 1999);
+  });
+
   it('returns success with an empty array when the RPC yields no rows', async () => {
-    rpcMock.mockResolvedValue({ data: null, error: null });
+    range.mockResolvedValue({ data: null, error: null });
 
     const result = await auditService.getAuditTimeline('org-1', {
       bucket: 'minute',
@@ -81,7 +95,7 @@ describe('auditService.getAuditTimeline', () => {
     // The shared handleError helper only extracts `.message` from Error
     // instances; supabase-js returns plain PostgrestError objects which the
     // service throws as-is. Match that contract here.
-    rpcMock.mockResolvedValue({
+    range.mockResolvedValue({
       data: null,
       error: Object.assign(new Error('access denied'), { code: '42501' }),
     });

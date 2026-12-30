@@ -4,6 +4,9 @@ import { readPdfBlobPages } from '@vitest-harness/utils/pdf-text';
 import type { FormattedAuditEntry } from '@/types/audit';
 import { formatAuditEntriesMarkdown } from './auditEntryMarkdown';
 
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('@/services/auditExportPagination', () => ({ logAuditExportNotification: notify }));
+
 const downloads = vi.hoisted(() => [] as { blob: Blob; filename: string }[]);
 
 vi.mock('@/utils/exportUtils', async (importOriginal) => ({
@@ -36,8 +39,6 @@ function makeEntry(overrides: Partial<FormattedAuditEntry> = {}): FormattedAudit
     created_at: '2026-07-07T21:58:00.000Z',
     actionLabel: 'Updated',
     entityTypeLabel: 'Inventory Item',
-    formattedDate: 'Jul 7, 2026',
-    relativeTime: '2 minutes ago',
     changeCount: 2,
     ...overrides,
   };
@@ -70,10 +71,49 @@ describe('auditSelectionExport', () => {
     vi.useRealTimers();
   });
 
+  it('does not download a file when the export notification fails', async () => {
+    notify.mockRejectedValueOnce(new Error('Failed to notify'));
+    await expect(downloadAuditEntriesMarkdown([makeEntry()])).rejects.toThrow('Failed to notify');
+    expect(downloads).toHaveLength(0);
+  });
+
+  async function readWorkbook() {
+    const { blob, filename } = lastDownload();
+    return { filename, ...await inspectWorkbook(blob) };
+  }
+
+  it('keeps note and image IDs with the selected parent record in Excel and PDF', async () => {
+    const entry = makeEntry({ entity_type: 'work_order', action: 'DELETE',
+      metadata: { note_id: 'note-1', image_id: 'image-2', internal: 'private' } });
+    await downloadAuditEntriesExcel([entry]);
+    const { rows } = await readWorkbook();
+    expect(rows('Notes')[1]).toEqual(['entry-1', 'note-1', 'image-2']);
+    downloads.length = 0;
+    await downloadAuditEntriesPdf([entry]);
+    const text = (await readPdfBlobPages(lastDownload().blob)).flat().join(' ');
+    expect(text).toContain('Note ID: note-1');
+    expect(text).toContain('Image ID: image-2');
+    expect(text).not.toContain('private');
+  });
+
+  it('includes invitation identity in Excel and PDF without unrelated fields', async () => {
+    const entry = makeEntry({ entity_type: 'organization',
+      metadata: { invitation_id: 'inv-1', role: 'member', status: 'pending', internal: 'private' } });
+    await downloadAuditEntriesExcel([entry]);
+    const { rows } = await readWorkbook();
+    expect(rows('Invitations')[1]).toEqual(['entry-1', 'inv-1', 'member', 'pending']);
+    downloads.length = 0;
+    await downloadAuditEntriesPdf([entry]);
+    const text = (await readPdfBlobPages(lastDownload().blob)).flat().join(' ');
+    expect(text).toContain('Invitation ID: inv-1');
+    expect(text).not.toContain('private');
+  });
+
   it('downloads the selection as Markdown', async () => {
     const entries = [makeEntry(), bareEntry];
 
-    downloadAuditEntriesMarkdown(entries);
+    await downloadAuditEntriesMarkdown(entries);
+    expect(notify).toHaveBeenCalledWith(entries[0].organization_id, 2);
 
     const { blob, filename } = lastDownload();
     expect(filename).toBe('audit-log-selection-2026-07-09.md');
@@ -82,11 +122,6 @@ describe('auditSelectionExport', () => {
   });
 
   describe('Excel', () => {
-    async function readWorkbook() {
-      const { blob, filename } = lastDownload();
-      return { filename, ...await inspectWorkbook(blob) };
-    }
-
     it('writes an entries sheet and a per-field changes sheet', async () => {
       await downloadAuditEntriesExcel([makeEntry(), bareEntry]);
 
@@ -138,8 +173,8 @@ describe('auditSelectionExport', () => {
           'Changed by: Alex Apex (alex@apex.test)',
           'Entry ID: entry-1   Entity ID: item-1',
           'Changes:',
-          '• default_unit_cost: 89.99 → 42.5',
-          '• notes: — → —',
+          '• default_unit_cost: 89.99 -> 42.5',
+          '• notes: — -> —',
           'Inventory Item: Unknown — Deleted',
           'Date: 2026-07-08T09:00:00.000Z',
           'Changed by: Alex Apex',

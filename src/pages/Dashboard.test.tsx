@@ -1,8 +1,12 @@
 import { within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import React from 'react';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { useSession } from '@/hooks/useSession';
+import { useSelectedTeam } from '@/hooks/useSelectedTeam';
+import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import Dashboard from '@/features/dashboard/pages/Dashboard';
 import * as useSimpleOrganizationModule from '@/hooks/useSimpleOrganization';
 import * as useTeamBasedDashboardModule from '@/features/teams/hooks/useTeamBasedDashboard';
@@ -59,7 +63,7 @@ vi.mock('@/hooks/useSession', () => ({
 }));
 
 vi.mock('@/features/equipment/hooks/useEquipmentPMStatus', () => ({
-  useOrgEquipmentPMStatuses: vi.fn(() => ({ data: [] })),
+  useDashboardPMStatuses: vi.fn(() => ({ data: [] })),
   useEquipmentPMStatus: vi.fn(() => ({ data: null, isLoading: false })),
 }));
 
@@ -191,6 +195,9 @@ const defaultLayoutMock = {
     'high-priority-wo',
   ],
   isLoading: false,
+  syncPending: false,
+  syncError: false,
+  retrySync: vi.fn(),
   updateWidgetOrder: vi.fn(),
   addWidget: vi.fn(),
   removeWidget: vi.fn(),
@@ -205,7 +212,7 @@ function setupPersonaMocks(options: {
   userTeamIds?: string[];
   stats?: Record<string, number> | null;
   equipment?: Array<{ id: string; name: string; status: string; manufacturer: string; model: string }>;
-  workOrders?: Array<{ id: string; title: string; priority: string; assigneeName: string | null; status: string }>;
+  workOrders?: Array<{ due_date?: string; due_date_has_time?: boolean; created_by?: string; id: string; title: string; priority: string; assigneeName: string | null; status: string }>;
   isLoading?: boolean;
 }) {
   const {
@@ -302,6 +309,103 @@ function setupPersonaMocks(options: {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('forces a fresh session on explicit team membership retry', async () => {
+    setupPersonaMocks({ hasTeamAccess: true });
+    const session = useSession();
+    const memberships = useTeamMembership();
+    vi.mocked(useSession).mockReturnValue(session);
+    vi.mocked(useTeamMembership).mockReturnValue({ ...memberships, error: 'offline' });
+    try {
+      render(<Dashboard />);
+      const alert = screen.getByText(/couldn’t load team memberships/i).closest<HTMLElement>('[role="alert"]');
+      await userEvent.click(within(alert!).getByRole('button', { name: 'Try again' }));
+      expect(session.refreshSession).toHaveBeenCalledWith(true);
+    } finally {
+      vi.mocked(useTeamMembership).mockReturnValue(memberships);
+    }
+  });
+
+  it('refreshes active widgets together while visible and stops after unmount', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const requests = vi.spyOn(QueryClient.prototype, 'refetchQueries').mockResolvedValue(undefined);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      setupPersonaMocks({ hasTeamAccess: true });
+      const { unmount } = render(<Dashboard />);
+      requests.mockClear();
+      vi.advanceTimersByTime(60_000);
+      expect(requests).toHaveBeenCalledWith(
+        { type: 'active', predicate: expect.any(Function) }, { cancelRefetch: false },
+      );
+      hidden.mockReturnValue(true);
+      vi.advanceTimersByTime(60_000);
+      expect(requests).toHaveBeenCalledOnce();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(requests).toHaveBeenCalledTimes(2);
+      unmount();
+      vi.advanceTimersByTime(60_000);
+      expect(requests).toHaveBeenCalledTimes(2);
+    } finally {
+      requests.mockRestore();
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reprioritizes an unchanged order when a refresh crosses its deadline', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-04-15T10:00:00Z'));
+      setupPersonaMocks({
+        hasTeamAccess: true,
+        workOrders: [
+          ...Array.from({ length: 5 }, (_, index) => ({
+            id: String(index), title: 'Job ' + index, priority: 'high', assigneeName: null, status: 'submitted',
+          })),
+          { id: 'due', title: 'Timed job', priority: 'low', assigneeName: null, status: 'submitted',
+            due_date: '2026-04-15T10:01:00Z', due_date_has_time: true },
+        ],
+      });
+      const { rerender } = render(<Dashboard />);
+      const queue = screen.getByRole('region', { name: 'Priority open work' });
+      expect(queue).not.toHaveTextContent('Timed job');
+      vi.setSystemTime(new Date('2026-04-15T10:02:00Z'));
+      rerender(<Dashboard />);
+      expect(queue.querySelector('li')).toHaveTextContent('Timed job');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the requestor role on the selected team even if another team is managed', () => {
+    setupPersonaMocks({
+      hasTeamAccess: true,
+      userTeamIds: ['a', 'b'],
+      workOrders: [
+        { id: 'mine', title: 'Requested repair', priority: 'low', assigneeName: null, status: 'submitted', created_by: 'user-1' },
+        { id: 'other', title: 'Other repair', priority: 'high', assigneeName: null, status: 'submitted', created_by: 'other' },
+      ],
+    });
+    const team = useSelectedTeam();
+    const memberships = useTeamMembership();
+    vi.mocked(useSelectedTeam).mockReturnValue({ ...team, selectedTeamId: 'b' });
+    vi.mocked(useTeamMembership).mockReturnValue({ ...memberships, teamMemberships: [
+      { team_id: 'a', team_name: 'A', joined_date: '2026-01-01', role: 'manager' },
+      { team_id: 'b', team_name: 'B', joined_date: '2026-01-01', role: 'requestor' },
+    ] });
+    try {
+      render(<Dashboard />);
+      const queue = screen.getByRole('region', { name: 'Priority open work' });
+      expect(queue).toHaveTextContent('My open requests');
+      expect(queue).toHaveTextContent('Requested repair');
+      expect(queue).not.toHaveTextContent('Other repair');
+    } finally {
+      vi.mocked(useSelectedTeam).mockReturnValue(team);
+      vi.mocked(useTeamMembership).mockReturnValue(memberships);
+    }
   });
 
   // --------------------------------------------------------
@@ -538,6 +642,15 @@ describe('Dashboard', () => {
         hasTeamAccess: true,
         isManager: true,
       });
+    });
+
+    it('does not offer first order creation while an existing order is missing from the queue', () => {
+      setupPersonaMocks({
+        hasTeamAccess: true, isManager: true,
+        stats: { totalEquipment: 1, totalWorkOrders: 1, openWorkOrders: 1, completedWorkOrders: 0 },
+      });
+      render(<Dashboard />);
+      expect(screen.queryByRole('region', { name: 'Shop setup' })).toBeNull();
     });
 
     it('reports a failed priority query even when Recent Work Orders is present', async () => {

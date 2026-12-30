@@ -189,6 +189,8 @@ describe('useEquipmentForm', () => {
     const machines = ['team-based-equipment', 'org-1', 'team'];
     client.setQueryData(stats, {});
     client.setQueryData(machines, []);
+    const fleet = ['team-fleet-efficiency', 'org-1', 'all'];
+    client.setQueryData(fleet, []);
     const onSuccess = vi.fn();
     const mockEquipment = createMockEquipment({ id: 'eq-1' });
 
@@ -211,6 +213,7 @@ describe('useEquipmentForm', () => {
     expect(toast.success).toHaveBeenCalledWith('Equipment updated successfully');
     expect(client.getQueryState(stats)?.isInvalidated).toBe(true);
     expect(client.getQueryState(machines)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(fleet)?.isInvalidated).toBe(true);
   });
 
   it('succeeds when post-create media upload fails', async () => {

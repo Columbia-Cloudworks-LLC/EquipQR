@@ -166,6 +166,7 @@
     "get_compatible_parts_for_equipment",
     "get_compatible_parts_for_make_model",
     "get_current_billing_period",
+    "get_dashboard_pm_statuses",
     "get_equipment_for_inventory_item_rules",
     "get_fleet_efficiency",
     "get_global_pm_template_names",

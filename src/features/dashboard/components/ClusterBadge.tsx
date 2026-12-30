@@ -29,11 +29,12 @@ export const ClusterBadgePopover: React.FC<ClusterBadgePopoverProps> = ({
 }) => {
   const navigate = useNavigate();
   const count = members.length;
+  const [open, setOpen] = React.useState(false);
 
   if (count < 3) return null;
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <g
           style={{ cursor: 'pointer' }}
@@ -92,16 +93,17 @@ export const ClusterBadgePopover: React.FC<ClusterBadgePopoverProps> = ({
               type="button"
               className="flex w-full items-center justify-between px-3 py-2 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
+                setOpen(false);
                 if (onTeamSelect) {
                   onTeamSelect(member);
                 } else {
-                  navigate(`/dashboard/work-orders?team=${member.teamId}`);
+                  navigate(`/dashboard/work-orders?team=${member.teamId}&status=active`);
                 }
               }}
             >
               <span className="font-medium truncate">{member.teamName}</span>
               <span className="text-xs text-muted-foreground ml-2 shrink-0">
-                {member.equipmentCount} equip / {member.activeWorkOrdersCount} WOs
+                {member.equipmentCount} equip / {member.activeWorkOrdersCount} active orders
               </span>
             </button>
           ))}
@@ -117,8 +119,7 @@ interface ScatterPointShapeProps {
   payload?: JitteredPoint;
   /** All jittered points — passed down for cluster lookup */
   allPoints?: JitteredPoint[];
-  /** Callback when a team is selected from a cluster badge */
-  onTeamSelect?: (point: JitteredPoint) => void;
+  onTeamSelect?: (point: JitteredPoint, event?: React.MouseEvent<SVGCircleElement>) => void;
 }
 
 /**
@@ -158,14 +159,22 @@ export const ScatterPointShape: React.FC<ScatterPointShapeProps> = ({
   // Individual point or cluster of 2 — render as a dot
   return (
     <circle
-      cx={cx}
+      cx={cx + payload.offsetX}
       cy={cy}
       r={6}
       fill="hsl(var(--primary))"
       stroke="hsl(var(--background))"
       strokeWidth={1.5}
       style={{ cursor: 'pointer' }}
-      role="img"
+      role="button"
+      tabIndex={0}
+      onClick={event => onTeamSelect?.(payload, event)}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onTeamSelect?.(payload);
+        }
+      }}
       aria-label={`${payload.teamName}: ${payload.equipmentCount} equipment, ${payload.activeWorkOrdersCount} active work orders`}
     />
   );

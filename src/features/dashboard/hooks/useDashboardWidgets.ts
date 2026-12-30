@@ -5,7 +5,7 @@ import {
   fetchPMComplianceData,
   fetchCostTrendData,
   fetchDashboardTrends,
-  type DashboardTrends,
+  equipmentCreationTrend,
 } from '@/features/dashboard/services/dashboardWidgetService';
 import { useDashboardTeamQueryContext } from '@/features/dashboard/hooks/useDashboardTeamQueryContext';
 import { dashboard as dashboardKeys } from '@/lib/queryKeys/dashboard';
@@ -78,9 +78,7 @@ export function usePMCompliance(organizationId: string | undefined) {
 const STATUS_LABELS: Record<string, string> = {
   active: 'Active',
   maintenance: 'Maintenance',
-  retired: 'Retired',
   inactive: 'Inactive',
-  decommissioned: 'Decommissioned',
 };
 
 export interface StatusCount {
@@ -90,7 +88,7 @@ export interface StatusCount {
 }
 
 export function useEquipmentByStatus(organizationId: string | undefined) {
-  const { data: rows, isLoading, isError, refetch } = useTeamBasedEquipment(organizationId);
+  const { data: rows, isLoading, isError, isPaused, refetch } = useTeamBasedEquipment(organizationId);
   const data = useMemo<StatusCount[]>(() => {
     const counts = new Map<string, number>();
     for (const row of rows ?? []) {
@@ -99,7 +97,7 @@ export function useEquipmentByStatus(organizationId: string | undefined) {
     }
     return Array.from(counts, ([status, count]) => ({ status, count, label: STATUS_LABELS[status] ?? status }));
   }, [rows]);
-  return { data, isLoading, isError, refetch };
+  return { data, isLoading, isError, isPaused: isPaused && !rows, refetch };
 }
 
 // ─── Cost Trend ─────────────────────────────────────────────────────────────
@@ -127,28 +125,32 @@ export function useCostTrend(organizationId: string | undefined) {
 
 // ─── Dashboard Trends (issue #589) ──────────────────────────────────────────
 
-/**
- * Real historical data for the four DashboardStatsGrid KPIs. Fed directly into
- * StatsCard `sparkline` and `trend` props. Team-scoped via the TopBar selection
- * passed to get_dashboard_trends (intersected server-side with RBAC).
- */
+// Combine the existing equipment query with the work order trend for the same team.
 export function useDashboardTrends(
-    organizationId: string | undefined,
-    enabled: boolean = true,
-    days: number = 7
-  ) {
-    const { selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
-
-    return useQuery({
-      queryKey: organizationId
-        ? dashboardKeys(organizationId, selectedTeamId).trends(days)
-        : ['dashboard-trends', organizationId, days],
-      queryFn: async (): Promise<DashboardTrends | null> => {
-        if (!organizationId) return null;
-        return fetchDashboardTrends(organizationId, days, selectedTeamId);
-      },
-      enabled: !!organizationId && enabled && !teamsLoading,
+  organizationId: string | undefined,
+  enabled: boolean = true,
+  days: number = 7
+) {
+  const { selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
+  const equipment = useTeamBasedEquipment(organizationId);
+  const totalEquipment = useMemo(() => equipment.data && !equipment.isError
+    ? equipmentCreationTrend(equipment.data, days, equipment.dataUpdatedAt)
+    : undefined, [equipment.data, equipment.isError, days, equipment.dataUpdatedAt]);
+  const orders = useQuery({
+    queryKey: organizationId
+      ? dashboardKeys(organizationId, selectedTeamId).trends(days)
+      : ['dashboard-trends', organizationId, days],
+    queryFn: async () => {
+      if (!organizationId) return null;
+      return fetchDashboardTrends(organizationId, days, selectedTeamId);
+    },
+    enabled: !!organizationId && enabled && !teamsLoading,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   });
+  return {
+    data: orders.data && !orders.isError ? { totalEquipment, totalWorkOrders: orders.data } : undefined,
+    isError: orders.isError,
+    refetch: orders.refetch,
+  };
 }

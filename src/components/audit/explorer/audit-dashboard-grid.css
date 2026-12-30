@@ -8,7 +8,7 @@
   z-index: 1;
 }
 
-.audit-dashboard-grid-layout .react-grid-item {
+.audit-dashboard-grid-layout .react-resizable-handle {
   touch-action: none;
 }
 
