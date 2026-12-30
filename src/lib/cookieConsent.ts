@@ -35,6 +35,7 @@ const OPTIONAL_LOCAL_STORAGE_EXACT = new Set([
 ]);
 
 const OPTIONAL_LOCAL_STORAGE_PREFIXES = [
+  'equipqr:navigation:',
   'equipqr:selectedTeamId:',
   'equipqr:equipment-table-columns:',
   'equipqr:inventory-table-preferences:',

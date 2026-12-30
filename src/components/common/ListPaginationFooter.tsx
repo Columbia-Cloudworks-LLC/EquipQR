@@ -43,9 +43,9 @@ const ListPaginationFooter: React.FC<ListPaginationFooterProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-4 border-t pt-4" data-testid={testId}>
+    <div role="group" aria-label={itemLabel + " pagination"} className="flex flex-col gap-4 border-t py-4" data-testid={testId}>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-muted-foreground">
           Showing {start} to {end} of {totalItems} {itemLabel}
           {totalItems !== 1 ? 's' : ''}
         </p>
@@ -81,7 +81,7 @@ const ListPaginationFooter: React.FC<ListPaginationFooterProps> = ({
             <Button
               variant="outline"
               size="icon"
-              className="h-9 w-9"
+              className="size-11"
               onClick={() => onPageChange(page - 1)}
               disabled={page <= 1}
               aria-label="Previous page"
@@ -94,7 +94,7 @@ const ListPaginationFooter: React.FC<ListPaginationFooterProps> = ({
             <Button
               variant="outline"
               size="icon"
-              className="h-9 w-9"
+              className="size-11"
               onClick={() => onPageChange(page + 1)}
               disabled={page >= totalPages}
               aria-label="Next page"

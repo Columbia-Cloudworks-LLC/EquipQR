@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -35,7 +36,8 @@ export function GoogleReviewPrompt() {
     toast('Is EquipQR helping your shop?', {
       id: 'google-review-prompt',
       description: 'A quick Google review helps other repair shops find us. It takes about a minute.',
-      duration: Infinity,
+      duration: DEVICE_NAVIGATION_ENABLED ? 10000 : Infinity,
+      ...(DEVICE_NAVIGATION_ENABLED && { position: 'top-center' }),
       action: {
         label: 'Leave a review',
         onClick: () => {

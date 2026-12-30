@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -71,6 +72,8 @@ const EMPTY_METADATA: InventoryListMetadata = {
   missingSkuCount: 0,
   estimatedInventoryValue: 0,
 };
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Inventory';
 
 const InventoryList = () => {
   const navigate = useNavigate();
@@ -322,7 +325,7 @@ const InventoryList = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Inventory"
+          title={pageTitle}
           description="Please select an organization to view inventory."
         />
       </Page>
@@ -332,7 +335,7 @@ const InventoryList = () => {
   if (isError) {
     return (
       <Page maxWidth="7xl">
-        <PageHeader title="Inventory" className="mb-4" />
+        <PageHeader title={pageTitle} className="mb-4" />
         <LoadError label="inventory" retry={refetch} />
       </Page>
     );
@@ -341,7 +344,7 @@ const InventoryList = () => {
   if (isInventoryPending && items.length === 0) {
     return (
       <Page maxWidth="7xl" padding="responsive">
-        <PageHeader title="Inventory" />
+        <PageHeader title={pageTitle} />
         <div className="space-y-4">
           {[...Array(5)].map((_, i) => (
             <Card key={i} className="animate-pulse">
@@ -386,7 +389,7 @@ const InventoryList = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-4">
         <PageHeader
-          title="Inventory"
+          title={pageTitle}
           inlineActions
           hideDescriptionOnMobile
           description={`Manage inventory items for ${currentOrganization.name}`}
@@ -401,14 +404,16 @@ const InventoryList = () => {
           }
         />
 
-        <nav className="flex flex-wrap items-center gap-2" aria-label="Parts tools">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dashboard/part-lookup"><Search aria-hidden />Part Lookup</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dashboard/alternate-groups"><Layers aria-hidden />Part Alternates</Link>
-          </Button>
-        </nav>
+        {!DEVICE_NAVIGATION_ENABLED && (
+          <nav className="flex flex-wrap items-center gap-2" aria-label="Parts tools">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/dashboard/part-lookup"><Search aria-hidden />Part Lookup</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/dashboard/alternate-groups"><Layers aria-hidden />Part Alternates</Link>
+            </Button>
+          </nav>
+        )}
 
         {metadataFailed && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">

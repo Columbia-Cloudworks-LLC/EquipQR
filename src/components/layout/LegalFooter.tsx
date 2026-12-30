@@ -15,7 +15,7 @@ import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
 const linkClassName =
   'whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors no-underline hover:underline';
 
-const legalLinks = [
+export const legalLinks = [
   { to: '/releases', label: 'Releases' },
   { to: '/terms-of-service', label: 'Terms of Service' },
   { to: '/security', label: 'Security' },

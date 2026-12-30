@@ -63,6 +63,7 @@ vi.mock('@/hooks/useQuickBooksAccess', () => ({
 }));
 
 vi.mock('@/lib/flags', () => ({
+  DEVICE_NAVIGATION_ENABLED: false,
   isQuickBooksEnabled: (...args: unknown[]) => mockIsQuickBooksEnabled(...args),
 }));
 

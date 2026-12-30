@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState } from 'react';
@@ -306,18 +307,24 @@ const TeamDetails = () => {
       <header className="space-y-4">
         {/* Breadcrumbs + Actions */}
         <div className="flex items-center justify-between">
-          <nav className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
-            <Link
-              to="/dashboard/teams"
-              className="hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
-            >
-              Teams
+          {DEVICE_NAVIGATION_ENABLED ? (
+            <Link to="/dashboard/teams" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ArrowLeft size={16} aria-hidden />Teams
             </Link>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
-            <span className="text-foreground font-medium truncate max-w-[20ch] sm:max-w-none" aria-current="page" title={team.name}>
-              {team.name}
-            </span>
-          </nav>
+          ) : (
+            <nav className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
+              <Link
+                to="/dashboard/teams"
+                className="hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
+              >
+                Teams
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
+              <span className="text-foreground font-medium truncate max-w-[20ch] sm:max-w-none" aria-current="page" title={team.name}>
+                {team.name}
+              </span>
+            </nav>
+          )}
           
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {canEdit && (

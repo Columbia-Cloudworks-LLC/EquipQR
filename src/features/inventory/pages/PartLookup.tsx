@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -28,6 +29,8 @@ import type { AlternatePartResult, MakeModelCompatiblePart } from '@/features/in
 import { groupAlternatePartsByGroupId } from '@/features/inventory/utils/groupAlternateParts';
 import { useDebounced } from '@/hooks/useDebounced';
 import { PartLookupPartMeta } from '@/features/inventory/components/PartLookupPartMeta';
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Part Lookup';
 
 const PartLookup: React.FC = () => {
   const navigate = useNavigate();
@@ -121,7 +124,7 @@ const PartLookup: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Part Lookup"
+          title={pageTitle}
           description="Please select an organization to look up parts."
         />
       </Page>
@@ -132,7 +135,7 @@ const PartLookup: React.FC = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Part Lookup"
+          title={pageTitle}
           description="Find compatible and alternate parts without needing an equipment record"
         />
         

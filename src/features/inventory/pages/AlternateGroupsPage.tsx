@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -78,6 +79,8 @@ import {
 
 type GroupStatusFilter = 'all' | 'verified' | 'unverified' | 'deprecated';
 type GroupSortOption = 'name-asc' | 'name-desc' | 'updated-desc' | 'updated-asc';
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Alternate Part Groups';
 
 const AlternateGroupsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -199,7 +202,7 @@ const AlternateGroupsPage: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Alternate Part Groups"
+          title={pageTitle}
           description="Please select an organization."
         />
       </Page>
@@ -210,7 +213,7 @@ const AlternateGroupsPage: React.FC = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Alternate Part Groups"
+          title={pageTitle}
           description="Manage groups of interchangeable parts. Parts in the same group can substitute for each other."
           hideDescriptionOnMobile
           actions={

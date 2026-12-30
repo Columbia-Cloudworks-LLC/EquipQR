@@ -4,17 +4,35 @@ import {
   expectNavigationLinkHidden,
   expectNavigationLinkVisible,
   pauseForWatchMode,
+  workspaceMenu,
 } from '../shared/page-helpers';
 
 test.describe('RBAC @critical', () => {
   test('owner sees admin-only sidebar items', async ({ page, gotoDashboard }) => {
     await gotoDashboard('/');
     await expectNavigationLinkVisible(page, /pm templates/i);
-    // DSR Cockpit moved to Legal footer + Settings → Privacy (admin-only).
+    // Private cases belong in organization settings, outside the public legal links.
     await expectNavigationLinkHidden(page, /dsr cockpit/i);
     // Audit log moved out of main navigation into org settings (#1122).
     await expectNavigationLinkHidden(page, /audit log/i);
 
+    if (await page.locator('.device-shell').isVisible()) {
+      const menu = await workspaceMenu(page);
+      if (await page.getByRole('button', { name: 'Legal links' }).isVisible()) {
+        await page.getByRole('button', { name: 'Legal links' }).click();
+      } else {
+        await menu.getByRole('button', { name: 'Help' }).click();
+      }
+      await expect(page.getByRole('menuitem', { name: 'Privacy Policy' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /dsr cockpit|privacy requests/i })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await (await workspaceMenu(page)).getByRole('link', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Organization', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Data & privacy' }).click();
+      await expect(page.getByRole('link', { name: /Privacy requests/i })).toHaveAttribute('href', '/dashboard/dsr');
+      return;
+    }
     await page.getByRole('button', { name: /legal links/i }).click();
     const legalMenu = page
       .getByRole('menu')

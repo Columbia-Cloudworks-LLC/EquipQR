@@ -722,9 +722,9 @@
   .list-toolbar { --toolbar-target: 2.75rem; }
 }
 
-/* The document scrolls on these screens. An overflow:auto ancestor makes
-   sticky controls follow the full height of main instead of the viewport. */
-#main-content:has([data-sticky-workspace]) {
+/* The original layout scrolls the document. The device layout instead
+   scrolls main between its persistent header and footer. */
+#main-content:not(.device-content):has([data-sticky-workspace]) {
   overflow: clip visible;
 }
 

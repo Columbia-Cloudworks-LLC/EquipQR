@@ -43,6 +43,7 @@ const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 const SidebarProvider = React.forwardRef<
   HTMLDivElement,
   React.ComponentProps<"div"> & {
+    mobileBreakpoint?: number
     defaultOpen?: boolean
     open?: boolean
     onOpenChange?: (open: boolean) => void
@@ -51,6 +52,7 @@ const SidebarProvider = React.forwardRef<
   (
     {
       defaultOpen = true,
+      mobileBreakpoint = 1024,
       open: openProp,
       onOpenChange: setOpenProp,
       className,
@@ -61,7 +63,7 @@ const SidebarProvider = React.forwardRef<
     ref
   ) => {
     // Tablets keep the full workspace width while retaining the navigation trigger.
-    const isMobile = useIsMobile(1024)
+    const isMobile = useIsMobile(mobileBreakpoint)
     const [openMobile, setOpenMobile] = React.useState(false)
 
     // This is the internal state of the sidebar.

@@ -34,19 +34,16 @@ const formatRole = (role: string) =>
   role.charAt(0).toUpperCase() + role.slice(1);
 
 interface MobileWorkspaceSwitcherProps {
+  compact?: boolean;
   showTeamSegment: boolean;
   teamLabel: string;
   onSelectTeam: (team: SelectedTeamId) => void;
   onRequestCreateTeam: () => void;
 }
 
-/**
- * Mobile-only workspace control for the TopBar.
- *
- * Shows the full organization name (up to two lines) and team filter on a
- * second line, then opens a top sheet with readable org/team pickers.
- */
+/** Combined workspace and team picker shared by both header layouts. */
 const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
+  compact = false,
   showTeamSegment,
   teamLabel,
   onSelectTeam,
@@ -102,36 +99,53 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="h-auto w-full min-w-0 flex-col items-center gap-0.5 px-1 py-1 hover:bg-accent/50"
+        className={compact
+          ? 'h-12 min-w-0 max-w-full justify-start gap-1.5 px-1 text-left md:gap-3 md:px-2'
+          : 'h-auto w-full min-w-0 flex-col items-center gap-0.5 px-1 py-1 hover:bg-accent/50'}
       >
-        <span className="inline-flex max-w-full items-center justify-center gap-1.5">
-          <WorkspaceAvatar
-            kind="organization"
-            src={currentOrganization.logo}
-            name={currentOrganization.name}
-            size="sm"
-          />
-          {showTeamSegment && (
-            <WorkspaceAvatar
-              kind="team"
-              src={selectedTeamImageUrl}
-              name={teamLabel}
-              size="sm"
-            />
-          )}
-        </span>
-        <span className="w-full text-center whitespace-normal [overflow-wrap:anywhere] text-sm font-medium leading-snug line-clamp-2">
-          {currentOrganization.name}
-        </span>
-        {showTeamSegment && (
-          <span className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
-            <span className="truncate">{teamLabel}</span>
-            <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" aria-hidden="true" />
-          </span>
+        {compact ? (
+          <>
+            <span className="hidden md:inline-flex">
+              <WorkspaceAvatar kind="organization" src={currentOrganization.logo} name={currentOrganization.name} size="sm" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold">{currentOrganization.name}</span>
+              {showTeamSegment && <span className="block truncate text-xs text-muted-foreground">{teamLabel}</span>}
+            </span>
+            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          </>
+        ) : (
+          <>
+            <span className="inline-flex max-w-full items-center justify-center gap-1.5">
+              <WorkspaceAvatar
+                kind="organization"
+                src={currentOrganization.logo}
+                name={currentOrganization.name}
+                size="sm"
+              />
+              {showTeamSegment && (
+                <WorkspaceAvatar
+                  kind="team"
+                  src={selectedTeamImageUrl}
+                  name={teamLabel}
+                  size="sm"
+                />
+              )}
+            </span>
+            <span className="w-full text-center whitespace-normal [overflow-wrap:anywhere] text-sm font-medium leading-snug line-clamp-2">
+              {currentOrganization.name}
+            </span>
+            {showTeamSegment && (
+              <span className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
+                <span className="truncate">{teamLabel}</span>
+                <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" aria-hidden="true" />
+              </span>
+            )}
+          </>
         )}
       </Button>
 
-      <SheetContent side="top" className="flex max-h-[85dvh] flex-col rounded-b-xl px-4 pb-8 pt-6">
+      <SheetContent side="top" className="mx-auto flex max-h-[85dvh] md:max-w-2xl flex-col rounded-b-xl px-4 pb-8 pt-6">
         <SheetHeader className="text-left">
           <SheetTitle>Workspace</SheetTitle>
           <SheetDescription>
