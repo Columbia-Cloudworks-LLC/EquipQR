@@ -54,6 +54,10 @@
   },
   "rewrites": [
     {
+      "source": "/images/brand/logos/columbia-cloudworks-logo.png",
+      "destination": "/images/brand/logos/Columbia-Cloudworks-Logo-Large.png"
+    },
+    {
       "source": "/document-ocr/:asset",
       "destination": "/api/document-reader?asset=:asset"
     },

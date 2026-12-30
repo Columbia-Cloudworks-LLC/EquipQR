@@ -17,6 +17,7 @@
     "support_grant_is_live",
     "user_is_org_admin",
     "user_is_org_member",
+    "manual_file_access",
     "owns_paperwork_draft"
   ],
   "authenticatedPublicRpc": [
@@ -138,6 +139,7 @@
     "update_manual_external_customer_contact",
     "update_member_quickbooks_permission",
     "update_work_order_note",
+    "manage_equipment_manuals",
     "manage_private_drafts",
     "manage_rental_returns",
     "service_lines",
@@ -148,7 +150,6 @@
     "authorized_export_path",
     "bulk_set_compatibility_rules",
     "bulk_set_pm_template_rules",
-    "equipment_manuals",
     "can_access_inventory",
     "can_manage_inventory",
     "check_export_rate_limit",
@@ -160,6 +161,7 @@
     "edit_inventory_item",
     "edit_order_pm",
     "equipment_delete_impact",
+    "equipment_manuals",
     "export_shop_page",
     "finished_paperwork",
     "get_alternates_for_inventory_item",

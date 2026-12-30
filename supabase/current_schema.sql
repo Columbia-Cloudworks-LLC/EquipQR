@@ -3146,35 +3146,7 @@ $$;
 ALTER FUNCTION "manual_library"."crew"("e" "public"."equipment") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "manual_library"."file_access"("object_name" "text", "removing" boolean) RETURNS boolean
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $_$
-declare v manual_library.versions; org uuid;
-begin
-  if auth.uid() is null or split_part(object_name,'/',1) !~ '^[0-9a-f-]{36}$' then return false; end if;
-  org:=split_part(object_name,'/',1)::uuid;
-  select * into v from manual_library.versions where path=object_name and organization_id=org;
-  if found then
-    if removing then return false; end if;
-    return public.is_org_admin(auth.uid(),org) or exists(
-      select from manual_library.documents d join public.equipment e on e.organization_id=d.organization_id
-      where d.id=v.manual_id and d.organization_id=org and d.current_version=v.version
-        and manual_library.crew(e) and manual_library.assigned(d,e));
-  end if;
-  -- Only admins see uncommitted uploads. Preserve the old per-machine path
-  -- rules during a rolling client deployment.
-  return public.is_org_admin(auth.uid(),org) or (not removing and exists(
-    select from public.equipment e where e.organization_id=org and e.id::text=split_part(object_name,'/',2)
-      and manual_library.crew(e)));
-exception when invalid_text_representation then return false;
-end $_$;
-
-
-ALTER FUNCTION "manual_library"."file_access"("object_name" "text", "removing" boolean) OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "manual_library"."run"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "manual_library"."manage_equipment_manuals"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
@@ -3305,7 +3277,35 @@ begin
 end $_$;
 
 
-ALTER FUNCTION "manual_library"."run"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "manual_library"."manage_equipment_manuals"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare v manual_library.versions; org uuid;
+begin
+  if auth.uid() is null or split_part(object_name,'/',1) !~ '^[0-9a-f-]{36}$' then return false; end if;
+  org:=split_part(object_name,'/',1)::uuid;
+  select * into v from manual_library.versions where path=object_name and organization_id=org;
+  if found then
+    if removing then return false; end if;
+    return public.is_org_admin(auth.uid(),org) or exists(
+      select from manual_library.documents d join public.equipment e on e.organization_id=d.organization_id
+      where d.id=v.manual_id and d.organization_id=org and d.current_version=v.version
+        and manual_library.crew(e) and manual_library.assigned(d,e));
+  end if;
+  -- Only admins see uncommitted uploads. Preserve the old per-machine path
+  -- rules during a rolling client deployment.
+  return public.is_org_admin(auth.uid(),org) or (not removing and exists(
+    select from public.equipment e where e.organization_id=org and e.id::text=split_part(object_name,'/',2)
+      and manual_library.crew(e)));
+exception when invalid_text_representation then return false;
+end $_$;
+
+
+ALTER FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "pgmq_public"."archive"("queue_name" "text", "message_id" bigint) RETURNS boolean
@@ -10462,7 +10462,7 @@ CREATE OR REPLACE FUNCTION "public"."equipment_manuals"("p_org" "uuid", "p_actio
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select manual_library.run(p_org,p_action,p_params)
+  select manual_library.manage_equipment_manuals(p_org,p_action,p_params)
 $$;
 
 
@@ -35970,13 +35970,13 @@ REVOKE ALL ON FUNCTION "manual_library"."crew"("e" "public"."equipment") FROM PU
 
 
 
-REVOKE ALL ON FUNCTION "manual_library"."file_access"("object_name" "text", "removing" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "manual_library"."file_access"("object_name" "text", "removing" boolean) TO "authenticated";
+REVOKE ALL ON FUNCTION "manual_library"."manage_equipment_manuals"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "manual_library"."manage_equipment_manuals"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "manual_library"."run"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "manual_library"."run"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
+REVOKE ALL ON FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) TO "authenticated";
 
 
 

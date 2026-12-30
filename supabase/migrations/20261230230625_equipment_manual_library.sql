@@ -104,7 +104,7 @@ language sql stable security invoker set search_path='' as $$
       where lower(btrim(e.manufacturer))=lower(btrim(m.make)) and lower(btrim(e.model))=lower(btrim(m.model))))
 $$;
 
-create function manual_library.file_access(object_name text,removing boolean)
+create function manual_library.manual_file_access(object_name text,removing boolean)
 returns boolean language plpgsql stable security definer set search_path='' as $$
 declare v manual_library.versions; org uuid;
 begin
@@ -127,13 +127,15 @@ exception when invalid_text_representation then return false;
 end $$;
 
 revoke all on all functions in schema manual_library from public,anon,authenticated;
-grant execute on function manual_library.file_access(text,boolean) to authenticated;
+-- rpc-authenticated-grant-allowed: manual_file_access
+-- rpc-allowlist: rlsPredicateHelpers
+GRANT EXECUTE ON FUNCTION manual_library.manual_file_access(text,boolean) TO authenticated;
 drop policy equipment_manuals_read on storage.objects;
 drop policy equipment_manuals_remove on storage.objects;
 create policy equipment_manuals_read on storage.objects for select to authenticated using
-  (bucket_id='equipment-manuals' and manual_library.file_access(name,false));
+  (bucket_id='equipment-manuals' and manual_library.manual_file_access(name,false));
 create policy equipment_manuals_remove on storage.objects for delete to authenticated using
-  (bucket_id='equipment-manuals' and manual_library.file_access(name,true));
+  (bucket_id='equipment-manuals' and manual_library.manual_file_access(name,true));
 create policy library_upload on storage.objects for insert to authenticated with check (
   bucket_id='equipment-manuals' and name ~ '^[0-9a-f-]{36}/library/[0-9a-f-]{36}[.]pdf$'
   and exists (select from public.organization_members m where m.organization_id::text=split_part(name,'/',1)
@@ -141,7 +143,7 @@ create policy library_upload on storage.objects for insert to authenticated with
 
 -- One narrow crew response. Never return other equipment IDs, source Drive
 -- details for a copy, history or a shop-wide list to a field user.
-create function manual_library.run(p_org uuid,p_action text,p_params jsonb)
+create function manual_library.manage_equipment_manuals(p_org uuid,p_action text,p_params jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   actor uuid:=auth.uid();
@@ -268,13 +270,16 @@ begin
   end if;
   return to_jsonb(mid);
 end $$;
-revoke all on function manual_library.run(uuid,text,jsonb) from public,anon;
-grant execute on function manual_library.run(uuid,text,jsonb) to authenticated;
+revoke all on function manual_library.manage_equipment_manuals(uuid,text,jsonb) from public,anon;
+-- rpc-authenticated-grant-allowed: manage_equipment_manuals
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION manual_library.manage_equipment_manuals(uuid,text,jsonb) TO authenticated;
 create function public.equipment_manuals(p_org uuid,p_action text,p_params jsonb default '{}')
 returns jsonb language sql security invoker set search_path='' as $$
-  select manual_library.run(p_org,p_action,p_params)
+  select manual_library.manage_equipment_manuals(p_org,p_action,p_params)
 $$;
 revoke all on function public.equipment_manuals(uuid,text,jsonb) from public,anon;
+-- rpc-authenticated-grant-allowed: equipment_manuals
 -- rpc-allowlist: invokerClientRpc
 GRANT EXECUTE ON FUNCTION public.equipment_manuals(uuid,text,jsonb) TO authenticated;
 
