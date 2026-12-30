@@ -4,7 +4,7 @@ import {
   Activity, BookOpen, Bug, ChevronDown, CircleHelp, Eye, LifeBuoy, PanelLeft,
   Settings, SlidersHorizontal, X,
 } from 'lucide-react';
-import { legalLinks } from '@/components/layout/LegalFooter';
+import { legalLinks } from '@/components/layout/legalLinks';
 import Logo from '@/components/ui/Logo';
 import { ExternalLink } from '@/components/ui/external-link';
 import {
