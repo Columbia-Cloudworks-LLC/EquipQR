@@ -16,9 +16,8 @@ const useOrganizationAuditLogMock = vi.fn();
 const useAuditTimelineMock = vi.fn();
 
 vi.mock('@/hooks/useAuditLog', () => ({
-  useOrganizationAuditLog: (orgId: string, filters: unknown, pagination: unknown) =>
-    useOrganizationAuditLogMock(orgId, filters, pagination),
-  useAuditTimeline: (orgId: string, params: unknown) => useAuditTimelineMock(orgId, params),
+  useOrganizationAuditLog: (...args: unknown[]) => useOrganizationAuditLogMock(...args),
+  useAuditTimeline: (...args: unknown[]) => useAuditTimelineMock(...args),
   useAuditExport: () => ({ exportToCsv: exportToCsvMock, exportToJson: exportToJsonMock }),
   deriveTimelineBucket: () => 'hour' as const,
 }));
@@ -63,8 +62,18 @@ vi.mock('@/components/ui/resizable', () => ({
 }));
 
 vi.mock('@/components/audit/AuditLogToolbar', () => ({
-  default: ({ onTimeRangeChange }: { onTimeRangeChange: (value: string) => void }) => (
-    <button data-testid="audit-log-toolbar" onClick={() => onTimeRangeChange('last_24h')}>Last 24 hours</button>
+  default: ({ onTimeRangeChange, onClear, onExportCsv, onExportJson, onFilterChange, downloadDisabled }: React.ComponentProps<
+    typeof import('@/components/audit/AuditLogToolbar').default
+  >) => (
+    <>
+      <button data-testid="audit-log-toolbar" onClick={() => onTimeRangeChange('last_24h')}>Last 24 hours</button>
+      <input aria-label="Search" onChange={event => onFilterChange({ search: event.target.value })} />
+      <button onClick={() => onTimeRangeChange('custom', '2026-04-10T05:00:00.000Z', '2026-04-11T05:00:00.000Z')}>Today</button>
+      <button onClick={onClear}>Reset filters</button>
+      <button disabled={downloadDisabled} onClick={onExportCsv}>CSV</button>
+      <button disabled={downloadDisabled} onClick={onExportJson}>JSON</button>
+      <button onClick={() => onFilterChange({ entityType: 'equipment', entityId: 'linked' })}>Change type</button>
+    </>
   ),
 }));
 
@@ -91,8 +100,6 @@ function makeEntry(id: string): FormattedAuditEntry {
     created_at: '2026-04-20T10:00:00.000Z',
     actionLabel: 'Updated',
     entityTypeLabel: 'Equipment',
-    formattedDate: 'Apr 20, 2026 10:00 AM',
-    relativeTime: 'just now',
     changeCount: 0,
   };
 }
@@ -125,12 +132,23 @@ beforeEach(() => {
 });
 
 describe('AuditExplorer', () => {
+  it('explains the download limit before an oversized request', () => {
+    useOrganizationAuditLogMock.mockReturnValue({ data: { data: [], totalCount: 10001 } });
+    const { rerender } = render(<AuditExplorer organizationId="org-1" />);
+    expect(screen.getByText(/add filters to download/i)).toHaveTextContent((10000).toLocaleString());
+    expect(screen.getByText('CSV')).toBeDisabled();
+    expect(screen.getByText('JSON')).toBeDisabled();
+    useOrganizationAuditLogMock.mockReturnValue({ data: { data: [], totalCount: 10000 } });
+    rerender(<AuditExplorer organizationId="org-1" />);
+    expect(screen.getByText('CSV')).toBeEnabled();
+  });
+
   it('shows the exact event count and withholds a partial timeline', () => {
     useOrganizationAuditLogMock.mockReturnValue({ data: { data: [], totalCount: 1201 } });
     render(<AuditExplorer organizationId="org-1" />);
     expect(screen.getByText((1201).toLocaleString())).toBeInTheDocument();
     expect(screen.getByText(/timeline counts differ/i)).toBeInTheDocument();
-    expect(screen.queryByText('Records Created')).not.toBeInTheDocument();
+    expect(screen.queryByText('Create events')).not.toBeInTheDocument();
   });
 
   it('offers a retry when events fail instead of suggesting wider filters', () => {
@@ -159,6 +177,106 @@ describe('AuditExplorer', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps a clicked partial bucket inside the visible period', () => {
+    render(<AuditExplorer organizationId="org-1" />);
+    const dateTo = useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].dateTo;
+    const start = Math.floor((Date.parse(dateTo) - 1) / 3600000) * 3600000;
+    act(() => capturedOnBucketClick?.(new Date(start).toISOString()));
+    expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1]).toMatchObject({
+      dateFrom: new Date(start).toISOString(), dateTo,
+    });
+  });
+
+  it('uses the displayed snapshot for both downloads and clears record and time filters', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      render(<AuditExplorer organizationId="org-1" initialFilters={{ entityType: 'work_order', entityId: 'linked' }} />);
+      fireEvent.click(screen.getByText('Last 24 hours'));
+      const snapshot = useOrganizationAuditLogMock.mock.calls.at(-1)?.[1];
+      vi.setSystemTime(Date.now() + 3600000);
+      await act(async () => { fireEvent.click(screen.getByText('CSV')); });
+      await act(async () => { fireEvent.click(screen.getByText('JSON')); });
+      expect(exportToCsvMock).toHaveBeenCalledWith(snapshot, expect.any(Function));
+      expect(exportToJsonMock).toHaveBeenCalledWith(snapshot, expect.any(Function));
+      fireEvent.click(screen.getByText('Change type'));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].entityId).toBeUndefined();
+      fireEvent.click(screen.getByText('Reset filters'));
+      const filters = useOrganizationAuditLogMock.mock.calls.at(-1)?.[1];
+      expect(filters.entityType).toBeUndefined();
+      expect(Date.parse(filters.dateTo) - Date.parse(filters.dateFrom)).toBe(30 * 86400000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens the full record history and filters the inspector by actor ID', () => {
+    render(<AuditExplorer organizationId="org-1" initialFilters={{ entityId: 'linked' }} />);
+    expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].dateFrom).toBe('1970-01-01T00:00:00.000Z');
+    fireEvent.click(screen.getAllByTestId('audit-log-list-row')[0]);
+    fireEvent.click(screen.getByText('Filter by this person'));
+    expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1]).toMatchObject({
+      actorId: 'actor-1', entityId: 'linked',
+    });
+    fireEvent.click(screen.getByText('Reset filters'));
+    expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].actorId).toBeUndefined();
+  });
+
+  it('does not show an empty result when offline without cached events', () => {
+    useOrganizationAuditLogMock.mockReturnValue({ isPaused: true });
+    render(<AuditExplorer organizationId="org-1" />);
+    expect(screen.getByText(/Reconnect to load audit events/)).toBeInTheDocument();
+    expect(screen.queryByText(/No audit entries found/)).not.toBeInTheDocument();
+  });
+
+  it('holds both searches until typing settles', () => {
+    vi.useFakeTimers();
+    try {
+      render(<AuditExplorer organizationId="org-1" />);
+      const input = screen.getByLabelText('Search');
+      fireEvent.change(input, { target: { value: 'lo' } });
+      act(() => vi.advanceTimersByTime(200));
+      fireEvent.change(input, { target: { value: 'loader' } });
+      act(() => vi.advanceTimersByTime(200));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[3].enabled).toBe(false);
+      expect(useAuditTimelineMock.mock.calls.at(-1)?.[2].enabled).toBe(false);
+      act(() => vi.advanceTimersByTime(50));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[3].enabled).toBe(true);
+      expect(useAuditTimelineMock.mock.calls.at(-1)?.[2].enabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps today’s custom page boundary stable until an explicit refresh', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-04-10T12:00:00Z'));
+      useOrganizationAuditLogMock.mockReturnValue({ data: { data: [makeEntry('a')], totalCount: 250 } });
+      render(<AuditExplorer organizationId="org-1" />);
+      fireEvent.click(screen.getByText('Today'));
+      vi.setSystemTime(new Date('2026-04-10T15:00:00Z'));
+      fireEvent.click(screen.getByText('Next'));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].dateTo).toBe('2026-04-10T12:00:00.000Z');
+      expect(useAuditTimelineMock.mock.calls.at(-1)?.[1].dateTo).toBe('2026-04-10T12:00:00.000Z');
+      fireEvent.click(screen.getByText('Refresh'));
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[1].dateTo).toBe('2026-04-10T15:00:00.000Z');
+      expect(useOrganizationAuditLogMock.mock.calls.at(-1)?.[2].page).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts keyboard selection at the first event of the next page', () => {
+    useOrganizationAuditLogMock.mockImplementation((_org, _filters, pagination) => ({
+      data: { data: [makeEntry('a' + pagination.page), makeEntry('b' + pagination.page)], totalCount: 202 },
+    }));
+    render(<AuditExplorer organizationId="org-1" />);
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowDown' });
+    fireEvent.click(screen.getByText('Next'));
+    fireEvent.keyDown(screen.getByRole('grid'), { key: ' ' });
+    expect(screen.getAllByRole('row')[0]).toHaveAttribute('aria-selected', 'true');
   });
 
   it('uses last_30d as the default time range preset', () => {
@@ -192,12 +310,15 @@ describe('AuditExplorer', () => {
   it('shows the events table full width until a row is selected (#1166)', () => {
     render(<AuditExplorer organizationId="org-1" />);
 
-    // No selection: no split panel, no detail pane.
-    expect(screen.queryByTestId('resizable-panel-group')).not.toBeInTheDocument();
+    // The list stays mounted, even as the inspector opens and closes.
+    const grid = screen.getByRole('grid');
+    grid.focus();
     expect(screen.queryByTestId('audit-detail-panel')).not.toBeInTheDocument();
 
     const rows = screen.getAllByTestId('audit-log-list-row');
-    fireEvent.click(rows[1]);
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
+    expect(screen.getByRole('grid')).toBe(grid);
+    expect(rows[1]).toHaveFocus();
 
     expect(screen.getByTestId('resizable-panel-group')).toBeInTheDocument();
     expect(screen.getByTestId('audit-detail-panel')).toBeInTheDocument();
@@ -213,7 +334,7 @@ describe('AuditExplorer', () => {
 
     fireEvent.click(screen.getAllByTestId('audit-log-list-row')[0]);
     expect(screen.queryByTestId('audit-detail-panel')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('resizable-panel-group')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('audit-log-list-row')[0]).toBe(rows[0]);
   });
 
   it('shows the bulk actions pane when multiple rows are selected (#1166)', () => {
@@ -233,6 +354,19 @@ describe('AuditExplorer', () => {
     // Clearing returns to the full-width table.
     fireEvent.click(screen.getByRole('button', { name: /clear/i }));
     expect(screen.queryByTestId('audit-bulk-actions-panel')).not.toBeInTheDocument();
+  });
+
+  it('selects nonadjacent events with the keyboard', () => {
+    render(<AuditExplorer organizationId="org-1" />);
+    const grid = screen.getByRole('grid');
+    const rows = screen.getAllByTestId('audit-log-list-row');
+    grid.focus();
+    fireEvent.keyDown(grid, { key: ' ', ctrlKey: true });
+    fireEvent.keyDown(grid, { key: 'ArrowDown', ctrlKey: true });
+    fireEvent.keyDown(rows[1], { key: 'ArrowDown', ctrlKey: true });
+    expect(rows[2]).toHaveFocus();
+    fireEvent.keyDown(rows[2], { key: ' ', ctrlKey: true });
+    expect(rows.map(row => row.getAttribute('aria-selected'))).toEqual(['true', 'false', 'true']);
   });
 
   it('supports shift-click range selection', () => {
@@ -255,18 +389,19 @@ describe('AuditExplorer', () => {
     expect(initialQueryArgs?.dateFrom).toBeTruthy();
     expect(initialQueryArgs?.dateTo).toBeTruthy();
     const initialDateTo = initialQueryArgs?.dateTo;
+    const start = Math.floor((Date.parse(initialDateTo!) - 7200000) / 3600000) * 3600000;
 
     await act(async () => {
-      capturedOnBucketClick?.('2026-04-20T10:00:00.000Z');
+      capturedOnBucketClick?.(new Date(start).toISOString());
     });
 
     await waitFor(() => {
       const updatedQueryArgs = useOrganizationAuditLogMock.mock.calls.at(-1)?.[1] as
         | { dateFrom?: string; dateTo?: string }
         | undefined;
-      expect(updatedQueryArgs?.dateFrom).toBe('2026-04-20T10:00:00.000Z');
+      expect(updatedQueryArgs?.dateFrom).toBe(new Date(start).toISOString());
       // One bucket span (hour) after the bucket start.
-      expect(updatedQueryArgs?.dateTo).toBe('2026-04-20T11:00:00.000Z');
+      expect(updatedQueryArgs?.dateTo).toBe(new Date(start + 3600000).toISOString());
       expect(updatedQueryArgs?.dateTo).not.toBe(initialDateTo);
     });
   });

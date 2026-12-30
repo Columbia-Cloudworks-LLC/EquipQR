@@ -4,6 +4,8 @@
  * libraries (Excel and PDF writers) are loaded on demand.
  */
 
+import { logAuditExportNotification } from '@/services/auditExportPagination';
+import { auditInvitation, auditNoteIds, auditValueText } from '@/services/auditChanges';
 import { excelBlob, type Worksheet } from '@/utils/excelExport';
 import { FormattedAuditEntry } from '@/types/audit';
 import { downloadBlob, filenameWithDate, createLetterPdfWriter } from '@/utils/exportUtils';
@@ -13,17 +15,23 @@ import { formatAuditEntriesMarkdown } from './auditEntryMarkdown';
 function changesSummaryText(entry: FormattedAuditEntry): string {
   return Object.entries(entry.changes)
     .map(([field, change]) => {
-      const oldText = change.old === null || change.old === undefined ? '—' : String(change.old);
-      const newText = change.new === null || change.new === undefined ? '—' : String(change.new);
+      const oldText = auditValueText(change.old);
+      const newText = auditValueText(change.new);
       return `${field}: ${oldText} → ${newText}`;
     })
     .join('; ');
 }
 
-export function downloadAuditEntriesMarkdown(entries: FormattedAuditEntry[]): void {
+async function downloadSelection(entries: FormattedAuditEntry[], blob: Blob, extension: string) {
+  if (!entries.length) return;
+  await logAuditExportNotification(entries[0].organization_id, entries.length);
+  downloadBlob(blob, filenameWithDate('audit-log-selection', extension));
+}
+
+export async function downloadAuditEntriesMarkdown(entries: FormattedAuditEntry[]): Promise<void> {
   const markdown = formatAuditEntriesMarkdown(entries);
   const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8;' });
-  downloadBlob(blob, filenameWithDate('audit-log-selection', 'md'));
+  await downloadSelection(entries, blob, 'md');
 }
 
 export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]): Promise<void> {
@@ -46,14 +54,32 @@ export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]):
     ],
   }];
 
+  const invitations = entries.flatMap(entry => {
+    const invitation = auditInvitation(entry);
+    return invitation ? [[entry.id, invitation.id, invitation.role ?? '', invitation.status ?? '']] : [];
+  });
+  if (invitations.length) sheets.push({
+    sheet: 'Invitations',
+    data: [['Entry ID', 'Invitation ID', 'Role', 'Status'], ...invitations],
+  });
+
+  const notes = entries.flatMap(entry => {
+    const { note_id, image_id } = auditNoteIds(entry);
+    return note_id || image_id ? [[entry.id, note_id ?? '', image_id ?? '']] : [];
+  });
+  if (notes.length) sheets.push({
+    sheet: 'Notes',
+    data: [['Entry ID', 'Note ID', 'Image ID'], ...notes],
+  });
+
   const changeRows = entries.flatMap((entry) =>
     Object.entries(entry.changes).map(([field, change]) => [
       formatIsoZulu(entry.created_at),
       entry.entity_name ?? '',
       entry.actionLabel,
       field,
-      change.old === null || change.old === undefined ? '' : String(change.old),
-      change.new === null || change.new === undefined ? '' : String(change.new),
+      change.old == null ? '' : auditValueText(change.old),
+      change.new == null ? '' : auditValueText(change.new),
       entry.id,
     ]),
   );
@@ -68,11 +94,11 @@ export async function downloadAuditEntriesExcel(entries: FormattedAuditEntry[]):
   }
 
   const blob = await excelBlob(sheets);
-  downloadBlob(blob, filenameWithDate('audit-log-selection', 'xlsx'));
+  await downloadSelection(entries, blob, 'xlsx');
 }
 
 export async function downloadAuditEntriesPdf(entries: FormattedAuditEntry[]): Promise<void> {
-  const { writeLine, addGap, doc } = await createLetterPdfWriter();
+  const { writeLine, addGap, doc } = await createLetterPdfWriter({ unicodeFallback: true });
 
   writeLine('Audit Log Export', { bold: true, size: 16 });
   addGap(4);
@@ -92,13 +118,22 @@ export async function downloadAuditEntriesPdf(entries: FormattedAuditEntry[]): P
     );
     writeLine(`Entry ID: ${entry.id}   Entity ID: ${entry.entity_id}`);
 
+    const invitation = auditInvitation(entry);
+    if (invitation) {
+      writeLine('Invitation ID: ' + invitation.id);
+      if (invitation.role) writeLine('Role: ' + invitation.role);
+      if (invitation.status) writeLine('Status: ' + invitation.status);
+    }
+    const { note_id, image_id } = auditNoteIds(entry);
+    if (note_id) writeLine('Note ID: ' + note_id);
+    if (image_id) writeLine('Image ID: ' + image_id);
     const changeEntries = Object.entries(entry.changes);
     if (changeEntries.length > 0) {
       writeLine('Changes:', { bold: true });
       for (const [field, change] of changeEntries) {
-        const oldText = change.old === null || change.old === undefined ? '—' : String(change.old);
-        const newText = change.new === null || change.new === undefined ? '—' : String(change.new);
-        writeLine(`• ${field}: ${oldText} → ${newText}`);
+        const oldText = auditValueText(change.old);
+        const newText = auditValueText(change.new);
+        writeLine(`• ${field}: ${oldText} -> ${newText}`);
       }
     } else {
       writeLine('No field changes recorded.');
@@ -106,5 +141,5 @@ export async function downloadAuditEntriesPdf(entries: FormattedAuditEntry[]): P
     addGap(10);
   }
 
-  downloadBlob(doc.output('blob'), filenameWithDate('audit-log-selection', 'pdf'));
+  await downloadSelection(entries, doc.output('blob'), 'pdf');
 }

@@ -56,6 +56,12 @@ export const BUCKET_MS: Record<AuditLogTimelineBucket, number> = {
  */
 export const MAX_DENSE_BUCKETS = 366;
 
+export function isSparseRange(bucket: AuditLogTimelineBucket, dateFrom: string, dateTo: string) {
+  const span = BUCKET_MS[bucket];
+  const touched = Math.ceil(Date.parse(dateTo) / span) - Math.floor(Date.parse(dateFrom) / span);
+  return touched > MAX_DENSE_BUCKETS;
+}
+
 export interface ChartRow {
   bucket: string;
   bucketLabel: string;
@@ -123,11 +129,7 @@ export function aggregateByBucket(
     const span = BUCKET_MS[bucket];
     const toMs = Math.ceil(new Date(dateTo).getTime() / span) * span;
     if (Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs > fromMs) {
-      // dateTo is an exclusive upper bound (created_at < dateTo in the RPC),
-      // so toMs marks the start of the first bucket NOT included. Bucket count
-      // is the integer number of spans that fit, with no +1 offset.
-      const expectedCount = Math.floor((toMs - fromMs) / span);
-      if (expectedCount > 0 && expectedCount <= MAX_DENSE_BUCKETS) {
+      if (!isSparseRange(bucket, dateFrom, dateTo)) {
         for (let ms = fromMs; ms < toMs; ms += span) {
           const when = new Date(ms);
           const iso = when.toISOString();
@@ -151,7 +153,9 @@ export function aggregateByBucket(
     map.set(key, existing);
   }
 
-  return Array.from(map.values()).sort((a, b) =>
-    a.bucket.localeCompare(b.bucket)
-  );
+  const sorted = Array.from(map.values()).sort((a, b) => a.bucket.localeCompare(b.bucket));
+  if (bucket === 'day' && sorted[0]?.bucket.slice(0, 4) !== sorted.at(-1)?.bucket.slice(0, 4)) {
+    for (const row of sorted) row.bucketLabel += ', ' + row.bucket.slice(0, 4);
+  }
+  return sorted;
 }

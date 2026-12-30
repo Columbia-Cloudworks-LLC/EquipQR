@@ -1,52 +1,13 @@
-import React, { ReactNode, useEffect, useId, useRef, useState } from 'react';
+import React, { ReactNode, useId } from 'react';
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from 'react-router-dom';
 import { cn } from "@/lib/utils";
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { formatStatsCardSparklineDescription } from '@/features/dashboard/components/statsCardSparklineA11y';
 
-function useCountUp(target: number, durationMs = 300): number {
-  const prefersReducedMotion =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  const [displayed, setDisplayed] = useState(prefersReducedMotion ? target : 0);
-  const rafRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      setDisplayed(target);
-      return;
-    }
-
-    startTimeRef.current = null;
-
-    const animate = (timestamp: number) => {
-      if (startTimeRef.current === null) startTimeRef.current = timestamp;
-      const elapsed = timestamp - startTimeRef.current;
-      const progress = Math.min(elapsed / durationMs, 1);
-      // ease-out cubic
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayed(Math.round(eased * target));
-      if (progress < 1) {
-        rafRef.current = requestAnimationFrame(animate);
-      }
-    };
-
-    rafRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [target, durationMs, prefersReducedMotion]);
-
-  return displayed;
-}
-
 interface TrendData {
   direction: 'up' | 'down' | 'flat';
   delta: number;
-  lowerIsBetter?: boolean;
 }
 
 interface StatsCardProps {
@@ -56,7 +17,6 @@ interface StatsCardProps {
   sublabel?: string;
   to?: string;
   trend?: TrendData;
-  trendNote?: string;
   /** Optional 7-point sparkline data array for micro-chart visualization */
   sparkline?: number[];
   variant?: 'default' | 'warning' | 'danger';
@@ -88,21 +48,17 @@ export const StatsCard: React.FC<StatsCardProps> = ({
   sublabel,
   to,
   trend,
-  trendNote,
   sparkline,
   variant = 'default',
   loading = false,
   ariaDescription,
 }) => {
   const styles = variantStyles[variant];
-  const numericValue = typeof value === 'number' ? value : 0;
-  const animatedValue = useCountUp(loading ? 0 : numericValue, 300);
-  const displayValue = typeof value === 'number' ? animatedValue : value;
   const uid = useId();
   const gradientId = `sparkline-${uid.replace(/:/g, '')}`;
   const hasSparkline = sparkline && sparkline.length > 1;
   const sparklineDescription = hasSparkline
-    ? formatStatsCardSparklineDescription(label, sparkline, trend, trendNote)
+    ? formatStatsCardSparklineDescription(label, sparkline)
     : null;
 
   const content = (
@@ -138,23 +94,16 @@ export const StatsCard: React.FC<StatsCardProps> = ({
             )}
             data-testid={`${label.toLowerCase().replace(/\s+/g, '-')}-value`}
           >
-            {displayValue}
+            {value}
           </div>
           {sublabel && <p className="mt-1 text-[13px] text-muted-foreground">{sublabel}</p>}
           {trend && (
-            <div className={cn(
-              "mt-1.5 flex items-center gap-1 text-xs font-medium",
-              trend.direction === 'flat' ? 'text-muted-foreground'
-                : (trend.direction === 'down') === Boolean(trend.lowerIsBetter) ? 'text-success' : 'text-destructive'
-            )}>
+            <div className="mt-1.5 flex items-center gap-1 text-xs font-medium text-muted-foreground">
               {trend.direction === 'up' && <TrendingUp className="h-3 w-3" aria-hidden />}
               {trend.direction === 'down' && <TrendingDown className="h-3 w-3" aria-hidden />}
               {trend.direction === 'flat' && <Minus className="h-3 w-3" aria-hidden />}
-              {trend.delta}% this week
+              <span>New records {trend.direction === 'flat' ? 'unchanged' : trend.direction + ' ' + trend.delta + '%'} over 7 days vs prior 7</span>
             </div>
-          )}
-          {trendNote && (
-            <div className="mt-1.5 text-xs text-muted-foreground">{trendNote}</div>
           )}
           {hasSparkline && (
             <>

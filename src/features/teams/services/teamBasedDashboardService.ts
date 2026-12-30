@@ -4,7 +4,6 @@ import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import {
   applySelectedTeamFilter,
   isAllTeamsScope,
@@ -20,7 +19,6 @@ export interface TeamBasedDashboardStats {
   openWorkOrders: number;
   overdueWorkOrders: number;
   completedWorkOrders: number;
-  totalTeams: number;
 }
 
 const EMPTY_STATS: TeamBasedDashboardStats = {
@@ -32,7 +30,6 @@ const EMPTY_STATS: TeamBasedDashboardStats = {
   openWorkOrders: 0,
   overdueWorkOrders: 0,
   completedWorkOrders: 0,
-  totalTeams: 0,
 };
 
 function aggregateEquipmentStats(
@@ -85,15 +82,14 @@ async function fetchEquipmentStatsForScope(
       .is('service_released_at', null);
     return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds);
   };
-  const { data, count, error } = await scopedQuery(false);
-  if (error) throw error;
-  if (count == null || count === data?.length) return aggregateEquipmentStats(data);
+  const result = await scopedQuery(false);
+  const count = requireCount(result);
+  const data = result.data;
+  if (count === data?.length) return aggregateEquipmentStats(data);
 
   const [activeEquipment, maintenanceEquipment, inactiveEquipment] = await Promise.all(
     (['active', 'maintenance', 'inactive'] as const).map(async status => {
-      const result = await scopedQuery(true).eq('status', status);
-      if (result.error) throw result.error;
-      return result.count ?? 0;
+      return requireCount(await scopedQuery(true).eq('status', status));
     }),
   );
   return { totalEquipment: count, activeEquipment, maintenanceEquipment, inactiveEquipment };
@@ -121,9 +117,10 @@ async function fetchWorkOrderStatsForScope(
     return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id');
   };
 
-  const { data, error, count } = await scopedQuery(false);
-  if (error) throw error;
-  if (count == null || count === data?.length) return aggregateWorkOrderStats(data);
+  const result = await scopedQuery(false);
+  const count = requireCount(result);
+  const data = result.data;
+  if (count === data?.length) return aggregateWorkOrderStats(data);
 
   // The API capped this result. Ask for counts only, without paging through history.
   const openQuery = () => scopedQuery(true).in('status', OPEN_STATUSES);
@@ -142,7 +139,7 @@ async function fetchWorkOrderStatsForScope(
 
 function requireCount({ count, error }: { count: number | null; error: unknown }) {
   if (error) throw error;
-  if (count == null) throw new Error('Missing dashboard work order count');
+  if (count == null) throw new Error('Missing dashboard count');
   return count;
 }
 
@@ -170,27 +167,7 @@ export const getTeamBasedDashboardStats = async (
       ),
     ]);
 
-    let teamQuery = supabase.from('teams').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId);
-
-    if (!isAllTeamsScope(selectedTeamId) && selectedTeamId !== UNASSIGNED_TEAM_ID) {
-      teamQuery = teamQuery.eq('id', selectedTeamId!);
-    } else if (!isOrgAdmin && userTeamIds.length > 0) {
-      teamQuery = teamQuery.in('id', userTeamIds);
-    } else if (!isOrgAdmin) {
-      teamQuery = teamQuery.eq('id', 'non-existent-id');
-    }
-
-    const { data: teamData, count: teamCount, error: teamError } = await teamQuery;
-    if (teamError) {
-      logger.error('Error fetching team stats:', teamError);
-      throw teamError;
-    }
-
-    return {
-      ...equipmentStats,
-      ...workOrderStats,
-      totalTeams: teamCount ?? teamData?.length ?? 0,
-    };
+    return { ...equipmentStats, ...workOrderStats };
   } catch (error) {
     logger.error('Error in getTeamBasedDashboardStats:', error);
     throw error;

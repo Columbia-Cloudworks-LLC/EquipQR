@@ -128,12 +128,13 @@ function AuditListRow({
       style={style}
       aria-rowindex={rowIndex}
       aria-selected={selected}
+      aria-label={[createdAtLabel, entry.entityTypeLabel, entry.entity_name, entry.actionLabel, entry.actor_name].join(', ')}
       data-testid="audit-log-list-row"
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      tabIndex={0}
+      tabIndex={-1}
       className={cn(
-        'group flex items-center gap-3 h-9 px-3 cursor-pointer text-xs select-none',
+        'group @container flex items-center gap-2 h-9 px-2 cursor-pointer text-xs select-none',
         'border-b border-border/40 last:border-b-0 transition-colors',
         selected ? 'bg-accent/60' : 'hover:bg-muted/40'
       )}
@@ -141,49 +142,58 @@ function AuditListRow({
       <span role="gridcell" className="flex shrink-0">
         <Checkbox
           checked={selected}
+          tabIndex={-1}
           onCheckedChange={() => onCheckboxToggle(entry)}
           onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }}
           aria-label={`Select audit entry for ${entry.entity_name ?? 'unknown entity'}`}
           className="h-3.5 w-3.5 shrink-0"
           data-testid="audit-log-row-checkbox"
         />
       </span>
-      <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-3">
+      <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-2">
         <span
           data-testid="audit-log-severity-stripe"
           className="block w-1 h-5 rounded-sm shrink-0"
           style={{ backgroundColor: ACTION_SEVERITY_COLOR[entry.action] }}
           aria-hidden="true"
         />
-        <span className="font-mono tabular-nums text-[11px] text-muted-foreground min-w-27.5 shrink-0">
-          {createdAtLabel}
-        </span>
-        <Badge
-          variant="outline"
-          className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
-        >
-          {entry.entityTypeLabel}
-        </Badge>
-        <Badge
-          variant={getActionBadgeVariant(entry.action)}
-          className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
-        >
-          {entry.actionLabel}
-        </Badge>
-        <span className="font-medium truncate min-w-0 basis-45">
-          {entry.entity_name ?? 'Unknown'}
-        </span>
-        <span className="text-muted-foreground truncate min-w-0 basis-30">
-          {entry.actor_name}
-        </span>
-        <span className="text-muted-foreground/80 truncate min-w-0 flex-1">
-          {Object.keys(entry.changes).length > 0 ? (
-            <ChangesSummary changes={entry.changes} />
-          ) : (
-            <span className="italic">No changes</span>
-          )}
-        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="hidden @lg:inline font-mono tabular-nums text-[11px] text-muted-foreground shrink-0">
+              {createdAtLabel}
+            </span>
+            <Badge
+              variant="outline"
+              className="hidden @2xl:inline-flex text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
+            >
+              {entry.entityTypeLabel}
+            </Badge>
+            <Badge
+              variant={getActionBadgeVariant(entry.action)}
+              className="text-[10px] py-0 px-1.5 h-4 font-normal shrink-0"
+            >
+              {entry.actionLabel}
+            </Badge>
+            <span className="flex-1 font-medium truncate min-w-0">
+              {entry.entity_name ?? 'Unknown'}
+            </span>
+            <span className="hidden @lg:block text-muted-foreground truncate min-w-0 basis-24">
+              {entry.actor_name}
+            </span>
+            <span className="hidden @4xl:block text-muted-foreground/80 truncate min-w-0 flex-1">
+              {Object.keys(entry.changes).length > 0 ? (
+                <ChangesSummary changes={entry.changes} />
+              ) : (
+                <span className="italic">No changes</span>
+              )}
+            </span>
+          </div>
+          <div className="flex gap-2 text-[10px] leading-4 text-muted-foreground @lg:hidden">
+            <span className="truncate tabular-nums">{createdAtLabel}</span>
+            <span className="min-w-0 flex-1 truncate">{entry.actor_name}</span>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -201,7 +211,16 @@ export function AuditLogList({
 }: AuditLogListProps) {
   const { formatDateTime } = useFormatTimestamp();
 
+  const helpId = React.useId();
+  const keyboardHelp = (
+    <span id={helpId} className="sr-only">
+      Use arrow keys to select and Shift to extend. Hold Control or Command with arrows to move
+      without selecting, or with Space to toggle. Escape clears the selection.
+    </span>
+  );
+
   const firstSelectedId = useMemo(() => {
+    if (selectedIds.size !== 1) return null;
     const first = entries.find((e) => selectedIds.has(e.id));
     return first?.id ?? null;
   }, [entries, selectedIds]);
@@ -216,11 +235,21 @@ export function AuditLogList({
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useListRef(null);
 
-  const scrollVirtualToIndex = useCallback(
+  const scrollToIndex = useCallback(
     (index: number) => {
       if (entries.length >= VIRTUALIZATION_THRESHOLD) {
         listRef.current?.scrollToRow({ index, align: 'smart' });
+        return;
       }
+      const container = containerRef.current;
+      const row = container?.querySelector<HTMLElement>('[aria-rowindex="' + (index + 1) + '"]');
+      if (!container || !row) return;
+      // Keep the selected row inside the list when a stacked inspector opens.
+      // Scrolling only this element avoids jumping the surrounding page.
+      const bounds = container.getBoundingClientRect();
+      const item = row.getBoundingClientRect();
+      if (item.bottom > bounds.bottom) container.scrollTop += item.bottom - bounds.bottom;
+      else if (item.top < bounds.top) container.scrollTop -= bounds.top - item.top;
     },
     [entries.length, listRef]
   );
@@ -237,12 +266,20 @@ export function AuditLogList({
   );
 
   useEffect(() => {
+    // A different page or filter starts at the first event, independent of
+    // the last keyboard position on the previous result set.
+    setActiveIndex(0);
+    if (entries.length) scrollToIndex(0);
+    if (containerRef.current) containerRef.current.scrollTop = 0;
+  }, [entries, scrollToIndex]);
+
+  useEffect(() => {
     const idx = entries.findIndex((e) => e.id === firstSelectedId);
     if (idx >= 0) {
       setActiveIndex(idx);
-      scrollVirtualToIndex(idx);
+      scrollToIndex(idx);
     }
-  }, [firstSelectedId, entries, scrollVirtualToIndex]);
+  }, [firstSelectedId, entries, height, scrollToIndex]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -250,22 +287,25 @@ export function AuditLogList({
       return;
     }
     if (entries.length === 0) return;
-    if (e.key === 'ArrowDown') {
+    const focused = (e.target as HTMLElement).closest('[aria-rowindex]');
+    const index = focused ? Number(focused.getAttribute('aria-rowindex')) - 1
+      : Math.min(entries.length - 1, activeIndex);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const next = Math.min(entries.length - 1, activeIndex + 1);
+      const next = index + (e.key === 'ArrowDown' ? 1 : -1);
+      if (!entries[next]) return;
       setActiveIndex(next);
-      onRowClick(entries[next], { ctrlOrMeta: false, shift: e.shiftKey });
-      scrollVirtualToIndex(next);
-    } else if (e.key === 'ArrowUp') {
+      if (e.shiftKey || !(e.ctrlKey || e.metaKey)) {
+        onRowClick(entries[next], { ctrlOrMeta: false, shift: e.shiftKey });
+      }
+      scrollToIndex(next);
+      const row = containerRef.current?.querySelector<HTMLElement>('[aria-rowindex="' + (next + 1) + '"]');
+      if (row) row.focus();
+      else containerRef.current?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      const prev = Math.max(0, activeIndex - 1);
-      setActiveIndex(prev);
-      onRowClick(entries[prev], { ctrlOrMeta: false, shift: e.shiftKey });
-      scrollVirtualToIndex(prev);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (entries[activeIndex]) {
-        onRowClick(entries[activeIndex], modifiersFromEvent(e));
+      if (entries[index]) {
+        onRowClick(entries[index], modifiersFromEvent(e));
       }
     }
   };
@@ -302,6 +342,7 @@ export function AuditLogList({
         ref={containerRef}
         role="grid"
         aria-label="Audit log entries"
+        aria-describedby={helpId}
         aria-multiselectable="true"
         tabIndex={0}
         onKeyDown={handleKeyDown}
@@ -309,9 +350,11 @@ export function AuditLogList({
         className="overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
         style={{ height }}
       >
-        {entries.map((entry) => (
+        {keyboardHelp}
+        {entries.map((entry, index) => (
           <AuditListRow
             key={entry.id}
+            rowIndex={index + 1}
             entry={entry}
             selected={selectedIds.has(entry.id)}
             onRowClick={onRowClick}
@@ -328,6 +371,7 @@ export function AuditLogList({
       ref={containerRef}
       role="grid"
       aria-label="Audit log entries"
+      aria-describedby={helpId}
       aria-multiselectable="true"
       tabIndex={0}
       onKeyDown={handleKeyDown}
@@ -336,8 +380,10 @@ export function AuditLogList({
       className="w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
       style={{ height }}
     >
+      {keyboardHelp}
       <List
         role="rowgroup"
+        tabIndex={-1}
         listRef={listRef}
         rowComponent={AuditVirtualRow}
         rowCount={entries.length}

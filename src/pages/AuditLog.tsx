@@ -15,6 +15,7 @@ import { useSearchParams } from 'react-router-dom';
 import { History, AlertCircle, ShieldAlert } from 'lucide-react';
 import Page from '@/components/layout/Page';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useAuth } from '@/hooks/useAuth';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { AuditExplorer } from '@/components/audit/explorer';
@@ -26,7 +27,8 @@ import { AUDIT_ENTITY_TYPES, type AuditEntityType, type AuditLogFilters } from '
 function AuditLog() {
   useDocumentTitle('Audit Log');
   const { currentOrganization } = useOrganization();
-  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Deep links from detail pages, e.g. ?entityType=work_order&entityId=<uuid>.
   const initialFilters = useMemo<Omit<AuditLogFilters, 'dateFrom' | 'dateTo'>>(() => {
@@ -72,6 +74,7 @@ function AuditLog() {
     );
   }
 
+  const layoutScope = user?.id ? user.id + ':' + currentOrganization.id : undefined;
   return (
     <Page maxWidth="full" padding="responsive">
       <div className="space-y-5">
@@ -87,7 +90,20 @@ function AuditLog() {
         </div>
 
         {/* Customizable dashboard: key metrics, timeline, and events (#1166) */}
-        <AuditExplorer key={JSON.stringify([currentOrganization.id, initialFilters])} organizationId={currentOrganization.id} initialFilters={initialFilters} />
+        <AuditExplorer
+          key={layoutScope ?? currentOrganization.id}
+          layoutScope={layoutScope}
+          organizationId={currentOrganization.id}
+          initialFilters={initialFilters}
+          onRecordFilterChange={({ entityId, entityType }) => {
+            const next = new URLSearchParams(searchParams);
+            if (entityId) next.set('entityId', entityId);
+            else next.delete('entityId');
+            if (entityType && entityType !== 'all') next.set('entityType', entityType);
+            else next.delete('entityType');
+            setSearchParams(next, { replace: true });
+          }}
+        />
       </div>
     </Page>
   );

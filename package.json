@@ -8,7 +8,7 @@
   },
   "overrides": {
     "workbox-build": {
-      "glob": "14.0.9"
+      "glob": "15.0.20"
     },
     "vite": "8.1.7",
     "esbuild": "^0.25.0",

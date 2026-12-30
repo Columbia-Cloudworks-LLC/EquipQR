@@ -1,10 +1,13 @@
 import React from "react";
+import { RECENT_ORDER_LIMIT } from '@/features/dashboard/services/dashboardWidgetService';
 import { Link } from "react-router-dom";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { WorkOrderStatus } from "@/features/work-orders/types/workOrder";
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
+import { formatDueDisplay, parseDue } from '@/features/work-orders/calendar';
 import { isOverdue } from "@/features/work-orders/utils/workOrderHelpers";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +41,7 @@ function getOverdueDays(dueDate: string | null | undefined, status: string, hasT
 }
 
 /** Compact inline alert strip used when only a single high-priority item exists. */
-const SingleItemAlertStrip: React.FC<{ order: HighPriorityWorkOrder }> = ({ order }) => {
+const SingleItemAlertStrip: React.FC<{ order: HighPriorityWorkOrder; due: string }> = ({ order, due }) => {
   const overdueLabel = getOverdueLabel(order.dueDate, order.status, order.due_date_has_time);
   return (
     <Link
@@ -49,16 +52,15 @@ const SingleItemAlertStrip: React.FC<{ order: HighPriorityWorkOrder }> = ({ orde
         "hover:bg-destructive/[0.08] dark:hover:bg-destructive/[0.14]",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       )}
-      aria-label={`High priority: ${order.title}${overdueLabel ? ` — ${overdueLabel}` : ""}`}
+      aria-label={['High priority: ' + order.title, order.equipmentName, due && 'Due ' + due, overdueLabel].filter(Boolean).join(' — ')}
     >
       <AlertTriangle className="h-4 w-4 flex-shrink-0 text-destructive" aria-hidden />
       <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-destructive">High priority</p>
         <p className="truncate text-sm font-medium text-destructive">{order.title}</p>
-        {(order.equipmentName || overdueLabel) && (
-          <p className="truncate text-xs text-destructive">
-            {overdueLabel ?? order.equipmentName}
-          </p>
-        )}
+        {order.equipmentName && <p className="truncate text-xs">{order.equipmentName}</p>}
+        {due && <p className="text-xs">Due: {due}</p>}
+        {overdueLabel && <p className="text-xs text-destructive">{overdueLabel}</p>}
       </div>
       <ChevronRight className="h-4 w-4 flex-shrink-0 text-destructive/60" aria-hidden />
     </Link>
@@ -66,6 +68,9 @@ const SingleItemAlertStrip: React.FC<{ order: HighPriorityWorkOrder }> = ({ orde
 };
 
 export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriorityWorkOrdersCardProps> = ({ workOrders }) => {
+  const { formatDate, formatDateTime } = useFormatTimestamp();
+  const dueText = (order: HighPriorityWorkOrder) =>
+    formatDueDisplay(parseDue(order), { formatDay: formatDate, formatTimed: formatDateTime });
   if (workOrders.length === 0) {
     return null;
   }
@@ -74,7 +79,7 @@ export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriority
     return (
       <section aria-labelledby="high-priority-heading-single">
         <h2 id="high-priority-heading-single" className="sr-only">High Priority Work Orders</h2>
-        <SingleItemAlertStrip order={workOrders[0]} />
+        <SingleItemAlertStrip order={workOrders[0]} due={dueText(workOrders[0])} />
       </section>
     );
   }
@@ -87,14 +92,17 @@ export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriority
             <AlertTriangle className="h-4 w-4" />
             High Priority Work Orders
           </CardTitle>
-          <CardDescription>{workOrders.length} work orders require immediate attention</CardDescription>
+          <CardDescription>{workOrders.length > RECENT_ORDER_LIMIT
+            ? 'Showing the first ' + RECENT_ORDER_LIMIT + ' high priority work orders'
+            : workOrders.length + ' work orders require immediate attention'}</CardDescription>
         </CardHeader>
         <CardContent className="pt-0 px-0">
           <div className="divide-y divide-border/50">
-            {workOrders.map((order) => {
+            {workOrders.slice(0, RECENT_ORDER_LIMIT).map((order) => {
               const overdueLabel = getOverdueLabel(order.dueDate, order.status, order.due_date_has_time);
               const overdueDays = getOverdueDays(order.dueDate, order.status, order.due_date_has_time);
               const isCriticalOverdue = overdueDays > 30;
+              const due = dueText(order);
               return (
                 <Link
                   key={order.id}
@@ -122,18 +130,21 @@ export const DashboardHighPriorityWorkOrdersCard: React.FC<DashboardHighPriority
                         </Badge>
                       </div>
                     )}
-                    {!overdueLabel && (
-                      <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                        {order.createdDate && <span>Created: {new Date(order.createdDate).toLocaleDateString()}</span>}
-                        {order.dueDate && <span>Due: {new Date(order.dueDate).toLocaleDateString()}</span>}
-                      </p>
-                    )}
+                    <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                      {!overdueLabel && order.createdDate && <span>Created: {formatDate(order.createdDate)}</span>}
+                      {due && <span>Due: {due}</span>}
+                    </p>
                   </div>
                   <ChevronRight className="h-4 w-4 flex-shrink-0 text-destructive/60" aria-hidden />
                 </Link>
               );
             })}
           </div>
+          {workOrders.length > RECENT_ORDER_LIMIT && (
+            <Link className="block border-t px-4 py-3 text-sm font-medium underline" to="/dashboard/work-orders">
+              View all work orders
+            </Link>
+          )}
         </CardContent>
       </Card>
     </section>

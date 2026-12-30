@@ -7,7 +7,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { formatDistanceToNow, format } from 'date-fns';
+import { auditActionLabel, auditNoteIds } from '@/services/auditChanges';
 import { auditService } from '@/services/auditService';
 import {
   AuditLogEntry,
@@ -16,7 +16,6 @@ import {
   AuditLogTimelineBucket,
   FormattedAuditEntry,
   ENTITY_TYPE_LABELS,
-  ACTION_LABELS,
 } from '@/types/audit';
 import { useAppToast } from '@/hooks/useAppToast';
 import { runAuditExportDownload } from '@/hooks/auditExportDownload';
@@ -33,15 +32,13 @@ import {
  * Format a raw audit log entry for display
  */
 function formatAuditEntry(entry: AuditLogEntry): FormattedAuditEntry {
-  const changeCount = Object.keys(entry.changes).length;
-  const createdAt = new Date(entry.created_at);
+  const { changes } = entry;
+  const changeCount = Object.keys(changes).length;
 
   return {
     ...entry,
-    actionLabel: ACTION_LABELS[entry.action] || entry.action,
+    actionLabel: auditActionLabel(entry.action, changes, auditNoteIds(entry).note_id),
     entityTypeLabel: ENTITY_TYPE_LABELS[entry.entity_type] || entry.entity_type,
-    formattedDate: format(createdAt, 'MMM d, yyyy h:mm a'),
-    relativeTime: formatDistanceToNow(createdAt, { addSuffix: true }),
     changeCount,
   };
 }
@@ -124,11 +121,12 @@ export function useOrganizationAuditLog(
       pagination?.page,
       pagination?.pageSize
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const result = await auditService.getOrganizationAuditLog(
         organizationId!,
         filters,
-        pagination
+        pagination,
+        signal,
       );
       
       const data = unwrapAuditResult(result, 'Failed to fetch audit log');
@@ -170,8 +168,8 @@ export function useAuditTimeline(
 
   return useQuery({
     queryKey: auditQueryKeys.timeline(organizationId!, params),
-    queryFn: async () => {
-      const result = await auditService.getAuditTimeline(organizationId!, params);
+    queryFn: async ({ signal }) => {
+      const result = await auditService.getAuditTimeline(organizationId!, params, signal);
 
       return unwrapAuditResult(result, 'Failed to fetch audit timeline');
     },

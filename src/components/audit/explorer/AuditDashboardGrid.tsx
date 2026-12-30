@@ -2,7 +2,7 @@
  * AuditDashboardGrid — customizable dashboard shell for the audit log page
  * (#1166). Each section (key metrics, timeline, events) is a widget on a
  * react-grid-layout v2 grid: draggable by its header grip, resizable from
- * its edges, and collapsible. Layout + collapsed state persist per browser
+ * its edges, and collapsible. Layout + collapsed state persist per user and organization
  * in localStorage, with a one-click reset back to the default arrangement.
  */
 
@@ -22,7 +22,6 @@ import { useWhenPreferenceStorageAllowed } from '@/contexts/CookieConsentContext
 import { getPreferenceLocalStorage, setPreferenceLocalStorage } from '@/lib/cookieConsent';
 import { logger } from '@/utils/logger';
 
-const STORAGE_KEY = 'audit-dashboard-grid-v1';
 const GRID_COLS = 12;
 const ROW_HEIGHT = 30;
 const GRID_MARGIN: readonly [number, number] = [12, 12];
@@ -37,7 +36,7 @@ export interface AuditDashboardWidgetDef {
   defaultH: number;
   minH?: number;
   /** Renders the widget body. Receives the pixel height available for content. */
-  render: (contentHeight: number) => React.ReactNode;
+  render: (contentHeight: number, contentWidth: number) => React.ReactNode;
 }
 
 interface PersistedGridState {
@@ -102,17 +101,17 @@ function sanitizeLayoutItem(
   };
 }
 
-function readPersistedState(widgets: AuditDashboardWidgetDef[]): PersistedGridState {
+function readPersistedState(widgets: AuditDashboardWidgetDef[], storageKey?: string): PersistedGridState {
   const fallback: PersistedGridState = {
     layout: defaultLayoutFor(widgets),
     collapsed: {},
     expandedH: {},
   };
-  if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
+  if (!storageKey || typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
     return fallback;
   }
   try {
-    const raw = getPreferenceLocalStorage(STORAGE_KEY);
+    const raw = getPreferenceLocalStorage(storageKey);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedGridState>;
     if (!Array.isArray(parsed.layout)) return fallback;
@@ -151,10 +150,10 @@ function readPersistedState(widgets: AuditDashboardWidgetDef[]): PersistedGridSt
   }
 }
 
-function persistState(state: PersistedGridState): void {
-  if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) return;
+function persistState(state: PersistedGridState, storageKey?: string): void {
+  if (!storageKey || typeof globalThis === 'undefined' || !('localStorage' in globalThis)) return;
   try {
-    setPreferenceLocalStorage(STORAGE_KEY, JSON.stringify(state));
+    setPreferenceLocalStorage(storageKey, JSON.stringify(state));
   } catch {
     // Storage quota / privacy mode — layout customization just won't persist.
   }
@@ -498,6 +497,7 @@ function AuditDropSlotOverlay({
 }
 
 export interface AuditDashboardGridProps {
+  layoutScope?: string;
   widgets: AuditDashboardWidgetDef[];
 }
 
@@ -512,11 +512,12 @@ interface WidgetDragSession {
   originalIndex: number;
 }
 
-export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
+export function AuditDashboardGrid({ widgets, layoutScope }: AuditDashboardGridProps) {
+  const storageKey = layoutScope ? 'audit-dashboard-grid-v1:' + layoutScope : undefined;
   const { width, containerRef, mounted } = useContainerWidth({
     initialWidth: 1024,
   });
-  const [state, setState] = useState<PersistedGridState>(() => readPersistedState(widgets));
+  const [state, setState] = useState<PersistedGridState>(() => readPersistedState(widgets, storageKey));
   const [isGridInteracting, setIsGridInteracting] = useState(false);
   const [dragSession, setDragSession] = useState<WidgetDragSession | null>(null);
   const [insertBeforeIndex, setInsertBeforeIndex] = useState<number | null>(null);
@@ -531,33 +532,27 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rehydrateOrFlushGrid = useCallback(() => {
-    const raw = getPreferenceLocalStorage(STORAGE_KEY);
+    if (!storageKey) return;
+    const raw = getPreferenceLocalStorage(storageKey);
     if (raw) {
-      setState(readPersistedState(widgets));
+      setState(readPersistedState(widgets, storageKey));
       return;
     }
-    persistState(stateRef.current);
-  }, [widgets]);
+    persistState(stateRef.current, storageKey);
+  }, [widgets, storageKey]);
   useWhenPreferenceStorageAllowed(rehydrateOrFlushGrid);
   useEffect(() => {
     stateRef.current = state;
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
-    persistTimerRef.current = setTimeout(() => persistState(stateRef.current), 300);
-  }, [state]);
+    persistTimerRef.current = setTimeout(() => persistState(stateRef.current, storageKey), 300);
+  }, [state, storageKey]);
   useEffect(
     () => () => {
       if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
-      persistState(stateRef.current);
+      persistState(stateRef.current, storageKey);
     },
-    []
+    [storageKey]
   );
-
-  const handleLayoutChange = useCallback((layout: Layout) => {
-    setState((prev) => {
-      if (layoutsEqual(prev.layout, layout)) return prev;
-      return { ...prev, layout: [...layout] };
-    });
-  }, []);
 
   const positionParams = useMemo(
     (): GridPositionParams => ({
@@ -649,7 +644,7 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
 
   const handleGripPointerDown = useCallback(
     (widgetId: string) => (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || dragSessionRef.current) return;
       const card = event.currentTarget.closest<HTMLElement>(
         `[data-testid="audit-widget-${widgetId}"]`
       );
@@ -709,7 +704,7 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
     (event: React.PointerEvent<HTMLDivElement>) => {
       const session = dragSessionRef.current;
       if (!session || event.pointerId !== session.pointerId) return;
-      commitWidgetDrop(session, event.clientY);
+      if (event.type === 'pointerup') commitWidgetDrop(session, event.clientY);
       endWidgetDrag(session, event.currentTarget);
     },
     [commitWidgetDrop, endWidgetDrag]
@@ -754,18 +749,27 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
     }));
   }, []);
 
+  // Keep controls usable even when a saved desktop layout is opened on a phone.
+  // Apply the width floor to the rendered grid without overwriting saved widths.
+  const displayLayout = useMemo(() => {
+    const minW = Math.min(GRID_COLS, Math.max(3,
+      Math.ceil((304 + GRID_MARGIN[0]) * GRID_COLS / (width + GRID_MARGIN[0]))));
+    return (dragLayoutSnapshot ?? state.layout).map(item => {
+      const w = Math.max(item.w, minW);
+      return { ...item, w, minW, x: Math.min(item.x, GRID_COLS - w) };
+    });
+  }, [dragLayoutSnapshot, state.layout, width]);
+
   const layoutById = useMemo(() => {
     const map = new Map<string, LayoutItem>();
-    for (const item of state.layout) map.set(item.i, item);
+    for (const item of displayLayout) map.set(item.i, item);
     return map;
-  }, [state.layout]);
+  }, [displayLayout]);
 
   const sortedLayout = useMemo(
     () => [...state.layout].sort((a, b) => a.y - b.y || a.x - b.x),
     [state.layout]
   );
-
-  const displayLayout = dragLayoutSnapshot ?? state.layout;
 
   return (
     <div className="flex flex-col gap-1" data-testid="audit-dashboard-grid">
@@ -798,11 +802,22 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
             className={`audit-dashboard-grid-layout${isGridInteracting ? ' is-interacting' : ''}`}
             gridConfig={{ cols: GRID_COLS, rowHeight: ROW_HEIGHT, margin: GRID_MARGIN, containerPadding: [0, 0] }}
             dragConfig={{ enabled: false }}
-            resizeConfig={{ enabled: true, handles: ['s', 'e', 'se'] }}
+            resizeConfig={{ enabled: true, handles: width <= 304 ? ['s'] : ['s', 'e', 'se'] }}
             compactor={verticalCompactor}
-            onLayoutChange={handleLayoutChange}
             onResizeStart={() => setIsGridInteracting(true)}
-            onResizeStop={() => setIsGridInteracting(false)}
+            onResizeStop={(_layout, before, after) => {
+              setIsGridInteracting(false);
+              if (!before || !after) return;
+              // Persist the user's edit, never widths imposed by this viewport.
+              setState(prev => {
+                const items = prev.layout.map(item => {
+                  if (item.i !== after.i) return item;
+                  const w = before.w === after.w ? item.w : after.w;
+                  return { ...item, h: after.h, w, x: Math.min(item.x, GRID_COLS - w) };
+                });
+                return { ...prev, layout: verticalCompactor.compact(items, GRID_COLS) };
+              });
+            }}
           >
           {widgets.map((widget) => {
             const item = layoutById.get(widget.id);
@@ -828,8 +843,7 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
                     style={{ height: WIDGET_HEADER_PX }}
                   >
                     <div
-                      role="button"
-                      tabIndex={0}
+                      aria-hidden="true"
                       className="audit-widget-drag-handle flex items-center justify-center h-6 w-6 rounded cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       title="Drag to rearrange"
                       aria-label={`Drag to move the ${widget.title} section`}
@@ -838,6 +852,7 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
                       onPointerMove={handleGripPointerMove}
                       onPointerUp={handleGripPointerEnd}
                       onPointerCancel={handleGripPointerEnd}
+                      onLostPointerCapture={handleGripPointerEnd}
                     >
                       <GripVertical className="h-3.5 w-3.5 pointer-events-none" />
                     </div>
@@ -888,7 +903,7 @@ export function AuditDashboardGrid({ widgets }: AuditDashboardGridProps) {
                   </div>
                   {!collapsed && (
                     <div className="flex-1 min-h-0 overflow-hidden">
-                      {widget.render(contentHeight)}
+                      {widget.render(contentHeight, item ? gridItemPixelRect(item, positionParams).width : width)}
                     </div>
                   )}
                 </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchDashboardEquipment, fetchDashboardOrders, fetchPMComplianceData } from '@/features/dashboard/services/dashboardWidgetService';
+import { equipmentCreationTrend, fetchDashboardEquipment, fetchDashboardOrders, fetchPMComplianceData } from '@/features/dashboard/services/dashboardWidgetService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -11,6 +11,7 @@ function createQueryChain(resolved: { data: unknown; error: null }) {
     in: ReturnType<typeof vi.fn>;
     order: ReturnType<typeof vi.fn>;
     limit: ReturnType<typeof vi.fn>;
+    or: ReturnType<typeof vi.fn>;
     not: ReturnType<typeof vi.fn>;
     gte: ReturnType<typeof vi.fn>;
     range: ReturnType<typeof vi.fn>;
@@ -22,6 +23,7 @@ function createQueryChain(resolved: { data: unknown; error: null }) {
     in: vi.fn(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
     not: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue(resolved),
@@ -51,6 +53,14 @@ describe('fetchDashboardEquipment team scope (#1075)', () => {
     vi.mocked(supabase.from).mockReturnValue(equipmentChain as never);
   });
 
+  it('builds equipment history from current machines and compares additions separately', () => {
+    const machines = ['2025-01-01', '2026-12-27', '2026-12-28', '2026-12-30']
+      .map(created_at => ({ created_at }));
+    expect(equipmentCreationTrend(machines, 2, Date.parse('2026-12-30T01:00:00Z'))).toEqual({
+      sparkline: [3, 4], direction: 'down', delta: -50,
+    });
+  });
+
   it('distinguishes all-day and timed checklist deadlines today', async () => {
     vi.useFakeTimers();
     try {
@@ -73,16 +83,40 @@ describe('fetchDashboardEquipment team scope (#1075)', () => {
     await fetchDashboardOrders('org-1', 'east', ['east'], false, true);
     expect(equipmentChain.eq).toHaveBeenCalledWith('equipment.team_id', 'east');
     expect(equipmentChain.not).toHaveBeenCalledWith('status', 'in', '(completed,cancelled)');
+    expect(equipmentChain.or).toHaveBeenCalledWith(expect.stringContaining('due_date.lt.'));
+    expect(equipmentChain.order).toHaveBeenCalledWith('priority', { ascending: false });
+    expect(equipmentChain.limit).toHaveBeenCalledTimes(3);
+    expect(equipmentChain.range).not.toHaveBeenCalled();
     expect(equipmentChain.select.mock.calls[1][0]).not.toMatch(/image_url|avatar_url|estimated_hours|\*/);
+  });
+
+  it('applies personal and high priority constraints before taking bounded results', async () => {
+    await fetchDashboardOrders('org-1', null, [], true, true, { field: 'created_by', userId: 'reader' });
+    expect(equipmentChain.eq).toHaveBeenCalledWith('created_by', 'reader');
+    await fetchDashboardOrders('org-1', null, [], true, true, 'high');
+    expect(equipmentChain.eq).toHaveBeenCalledWith('priority', 'high');
+    expect(equipmentChain.range).not.toHaveBeenCalled();
+  });
+
+  it.each(['998', '1000'])('restarts after an insertion or deletion moves the page boundary to %s', async id => {
+    const full = { data: Array.from({ length: 1000 }, (_, i) => ({ id: String(i) })), error: null };
+    const shifted = { data: [{ id }], error: null };
+    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce(shifted)
+      .mockResolvedValueOnce({ data: [{ id: 'current' }], error: null });
+    expect(await fetchDashboardEquipment('org-1', null, [], true)).toEqual([{ id: 'current' }]);
+    expect(equipmentChain.range).toHaveBeenLastCalledWith(0, 999);
+    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce(shifted)
+      .mockResolvedValueOnce(full).mockResolvedValueOnce(shifted);
+    await expect(fetchDashboardEquipment('org-1', null, [], true)).rejects.toThrow(/changed during refresh/);
   });
 
   it('includes the 1,001st machine and rejects a failed second page', async () => {
     const full = { data: Array.from({ length: 1000 }, (_, i) => ({ id: String(i) })), error: null };
-    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce({ data: [{ id: 'oldest' }], error: null });
+    equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce({ data: [{ id: '999' }, { id: 'oldest' }], error: null });
     const machines = await fetchDashboardEquipment('org-1', null, [], true);
     expect(machines).toHaveLength(1001);
     expect(machines[1000].id).toBe('oldest');
-    expect(equipmentChain.range).toHaveBeenLastCalledWith(1000, 1999);
+    expect(equipmentChain.range).toHaveBeenLastCalledWith(999, 1998);
     equipmentChain.range.mockResolvedValueOnce(full).mockResolvedValueOnce({ data: null, error: new Error('No signal') });
     await expect(fetchDashboardEquipment('org-1', null, [], true)).rejects.toThrow('No signal');
   });

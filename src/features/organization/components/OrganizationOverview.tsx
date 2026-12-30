@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionOrganization } from '@/types/session';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useOrganizationAuditLog } from '@/hooks/useAuditLog';
 import { useQuickBooksAccess } from '@/hooks/useQuickBooksAccess';
 import { getConnectionStatus, isQuickBooksConfigured } from '@/services/quickbooks';
@@ -182,14 +183,15 @@ function PrivacyReview({ id }: { id: string }) {
 }
 
 function Activity({ id }: { id: string }) {
-  const { data, isLoading, isError } = useOrganizationAuditLog(id, undefined, { page: 1, pageSize: 3 });
+  const { formatDateTime } = useFormatTimestamp();
+  const { data, isLoading, isError, isPaused } = useOrganizationAuditLog(id, undefined, { page: 1, pageSize: 3 });
   return (
     <section>
       <Heading title="Recent activity" to={orgLinks.audit} action="Audit log" />
       <div className="settings-card divide-y">
         {isError || !data?.data.length ? (
           <p className="p-5 text-sm text-muted-foreground">
-            {isError ? 'Activity unavailable' : isLoading ? 'Loading activity…' : 'No activity recorded yet.'}
+            {isPaused ? 'Reconnect to load activity.' : isError ? 'Activity unavailable' : isLoading ? 'Loading activity…' : 'No activity recorded yet.'}
           </p>
         ) : (
           data.data.map(entry => (
@@ -208,7 +210,7 @@ function Activity({ id }: { id: string }) {
                   {entry.actionLabel} · {entry.entity_name || entry.entityTypeLabel}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {entry.actor_name || 'System'} · {entry.relativeTime}
+                  {entry.actor_name || 'System'} · {formatDateTime(entry.created_at)}
                 </p>
               </div>
             </Link>

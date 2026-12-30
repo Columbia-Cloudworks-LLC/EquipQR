@@ -22,7 +22,7 @@ import {
   AuditLogTimelineBucket,
   AuditLogTimelineRow,
 } from '@/types/audit';
-import { aggregateByBucket } from './aggregate-bucket';
+import { aggregateByBucket, isSparseRange } from './aggregate-bucket';
 
 function readBucketIsoFromBarClick(payload: unknown): string | undefined {
   if (!payload || typeof payload !== 'object') return undefined;
@@ -80,7 +80,7 @@ export function AuditTimelineHistogram({
     );
   }
 
-  if (!chartData.length) {
+  if (!chartData.length || data.length === 0) {
     // Keep empty UI within `height` — the shared EmptyState uses py-12 + large
     // title/description and overflows this short slot, painting over the toolbar
     // above (overflow: visible). Compact copy only; no full-page empty pattern.
@@ -104,9 +104,30 @@ export function AuditTimelineHistogram({
     );
   }
 
+  const sparse = dateFrom && dateTo && isSparseRange(bucket, dateFrom, dateTo);
   return (
-    <div style={{ height }} data-testid="audit-timeline-histogram">
-      <ResponsiveContainer width="100%" height="100%">
+    <div style={{ height }} className="relative flex flex-col" data-testid="audit-timeline-histogram">
+      {onBucketClick && (
+        <form
+          className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:inset-x-1 focus-within:top-1 focus-within:z-10 flex items-center gap-2 rounded bg-background p-1 text-xs"
+          onSubmit={event => {
+            event.preventDefault();
+            const selected = new FormData(event.currentTarget).get('interval');
+            if (typeof selected === 'string' && selected) onBucketClick(selected);
+          }}
+        >
+          <select name="interval" aria-label="Timeline interval (UTC)" className="h-9 min-w-0 flex-1 rounded border bg-background">
+            {chartData.filter(point => point.total > 0).map(point => (
+              <option key={point.bucket} value={point.bucket}>
+                {point.bucket.slice(0, 16).replace('T', ' ')} UTC ({point.total})
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="h-9 rounded border px-2">Zoom in</button>
+        </form>
+      )}
+      {sparse && <p className="px-3 text-xs text-muted-foreground">Only periods with activity are shown.</p>}
+      <ResponsiveContainer width="100%" height={sparse ? height - 18 : height}>
         <BarChart
           data={chartData}
           margin={{ top: 6, right: 12, left: 8, bottom: 4 }}
@@ -143,6 +164,7 @@ export function AuditTimelineHistogram({
               key={action}
               dataKey={action}
               stackId="actions"
+              maxBarSize={56}
               fill={ACTION_SEVERITY_COLOR[action]}
               cursor={onBucketClick ? 'pointer' : 'default'}
               onClick={(payload: unknown) => {

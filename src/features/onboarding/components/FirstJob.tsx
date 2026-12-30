@@ -1,3 +1,4 @@
+import { DASHBOARD_MOBILE_SCAN_ENTRY_PATH } from '@/features/dashboard/constants/mobileDashboard';
 import { LoadError } from '@/components/common/LoadError';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Circle, ChevronRight } from 'lucide-react';
@@ -37,7 +38,7 @@ export function FirstJob({ org, equipmentCount, order }: Props) {
   const machine = data?.id && '/dashboard/equipment/' + data.id;
   const steps = [
     { label: 'Add your first machine', done: equipmentCount > 0, href: '/dashboard/equipment?create=true' },
-    { label: 'Scan a machine’s QR label', done: !!data?.scanned, href: machine && machine + '?showQR=true' },
+    { label: 'Scan a machine’s QR label', done: !!data?.scanned, href: machine && DASHBOARD_MOBILE_SCAN_ENTRY_PATH },
     { label: 'Close your first work order', done: false,
       href: order ? '/dashboard/work-orders/' + order : machine && machine + '?createWorkOrder=true' },
   ];

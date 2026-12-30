@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useWhenPreferenceStorageAllowed } from '@/contexts/CookieConsentContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,6 +20,7 @@ function storageKey(userId: string, orgId: string): string {
 interface StoredPreferences {
   activeWidgets: string[];
   updatedAt: string;
+  pending?: boolean;
 }
 
 /** Safely read preferences from localStorage.
@@ -32,7 +33,10 @@ function readFromLocalStorage(userId: string, orgId: string): StoredPreferences 
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     // Accept both new and legacy shapes — only activeWidgets is required.
     if (parsed && Array.isArray(parsed.activeWidgets) && typeof parsed.updatedAt === 'string') {
-      return { activeWidgets: parsed.activeWidgets as string[], updatedAt: parsed.updatedAt as string };
+      if (!Number.isFinite(Date.parse(parsed.updatedAt))) return null;
+      const valid = parsed.activeWidgets.filter((id): id is string => typeof id === 'string' && WIDGET_REGISTRY.has(id));
+      if (!valid.length && parsed.activeWidgets.length) return null;
+      return { activeWidgets: [...new Set(valid)], updatedAt: parsed.updatedAt, pending: parsed.pending === true };
     }
     return null;
   } catch {
@@ -53,6 +57,10 @@ function writeToLocalStorage(userId: string, orgId: string, prefs: StoredPrefere
 interface UseDashboardLayoutResult {
   activeWidgets: string[];
   isLoading: boolean;
+  syncPending: boolean;
+  syncError: boolean;
+  retrySync: () => void;
+  retrySave?: () => void;
   updateWidgetOrder: (newOrder: string[]) => void;
   addWidget: (widgetId: string) => void;
   removeWidget: (widgetId: string) => void;
@@ -66,7 +74,7 @@ interface UseDashboardLayoutResult {
  *
  * Layout is now purely an ordered list of widget IDs — no per-breakpoint
  * position/size data. CSS grid column spans are derived from the widget
- * registry's `defaultSize.w` at render time.
+ * registry's `columnSpan` at render time.
  */
 export function useDashboardLayout(organizationId: string | undefined): UseDashboardLayoutResult {
   const { user } = useAuth();
@@ -78,13 +86,19 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   const activeWidgetsRef = useRef(activeWidgets);
   activeWidgetsRef.current = activeWidgets;
   const lastEdit = useRef(0);
+  const pendingEdit = useRef<string | null>(null);
+  const [restoredPending, setRestoredPending] = useState(false);
+  const preferenceKey = dashboardPreferences.byUserOrg(userId ?? '', organizationId ?? '');
+  const saving = useIsMutating({ mutationKey: preferenceKey }) > 0;
 
   // Initialize from localStorage or defaults when org/user changes
   useEffect(() => {
     if (!userId || !organizationId) return;
 
     lastEdit.current = 0;
+    pendingEdit.current = null;
     const stored = readFromLocalStorage(userId, organizationId);
+    setRestoredPending(stored?.pending === true);
     if (stored) {
       setActiveWidgets(stored.activeWidgets);
     } else {
@@ -97,6 +111,7 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   const rehydrateOrFlushLocalLayout = useCallback(() => {
     if (!userId || !organizationId || !initialized) return;
     const stored = readFromLocalStorage(userId, organizationId);
+    setRestoredPending(stored?.pending === true);
     if (stored) {
       setActiveWidgets(stored.activeWidgets);
       return;
@@ -111,8 +126,8 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   useWhenPreferenceStorageAllowed(rehydrateOrFlushLocalLayout);
 
   // Background fetch from Supabase to sync across devices
-  const { data: supabasePrefs } = useQuery({
-    queryKey: dashboardPreferences.byUserOrg(userId ?? '', organizationId ?? ''),
+  const { data: supabasePrefs, isPending, isError, refetch } = useQuery({
+    queryKey: preferenceKey,
     queryFn: async () => {
       if (!userId || !organizationId) return null;
       const { data, error } = await supabase
@@ -124,7 +139,7 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
 
       if (error) {
         logger.error('Failed to fetch dashboard preferences from Supabase', error);
-        return null;
+        throw error;
       }
       return data;
     },
@@ -133,19 +148,31 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
     refetchOnWindowFocus: false,
   });
 
+  // A write can outlive this page. Check its marker as soon as the shared
+  // mutation completes, before rendering any retry alert. A first insert
+  // can keep the exact local timestamp, so timestamp comparison cannot tell.
+  const unsavedAfterRemount = useMemo(() => {
+    if (!restoredPending || saving || !userId || !organizationId) return false;
+    return readFromLocalStorage(userId, organizationId)?.pending === true;
+  }, [restoredPending, saving, userId, organizationId]);
+
   // Merge: if Supabase version is newer, overwrite local
   useEffect(() => {
     if (!supabasePrefs || !userId || !organizationId || !initialized) return;
 
     const localPrefs = readFromLocalStorage(userId, organizationId);
+    // Server timestamps reflect arrival order. A refetch from an earlier save
+    // must never replace an in-flight or failed edit, even without storage.
+    if (pendingEdit.current || localPrefs?.pending) return;
     const supaUpdatedAt = new Date(supabasePrefs.updated_at).getTime();
     const localUpdatedAt = localPrefs ? new Date(localPrefs.updatedAt).getTime() : 0;
 
     if (supaUpdatedAt > Math.max(localUpdatedAt, lastEdit.current) && Array.isArray(supabasePrefs.active_widgets)) {
       const supaWidgets = supabasePrefs.active_widgets;
-      const validWidgets = supaWidgets.filter((id): id is string => typeof id === 'string' && WIDGET_REGISTRY.has(id));
+      const validWidgets = [...new Set(supaWidgets.filter((id): id is string => typeof id === 'string' && WIDGET_REGISTRY.has(id)))];
 
       if (validWidgets.length > 0 || supaWidgets.length === 0) {
+        setRestoredPending(false);
         setActiveWidgets(validWidgets);
         writeToLocalStorage(userId, organizationId, {
           activeWidgets: validWidgets,
@@ -156,7 +183,8 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   }, [supabasePrefs, userId, organizationId, initialized]);
 
   // Supabase upsert mutation
-  const { mutate: saveLayout } = useMutation({
+  const { mutate: saveLayout, isError: saveError, variables: lastSave } = useMutation({
+    mutationKey: preferenceKey,
     scope: { id: `dashboard-layout-${userId}-${organizationId}` },
     mutationFn: async (prefs: {
       activeWidgets: string[];
@@ -184,8 +212,15 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
       return { targetUserId: prefs.targetUserId, targetOrgId: prefs.targetOrgId };
     },
     onError: () => toast.error('Dashboard layout could not be saved to your account. Try again.'),
-    onSuccess: (result) => {
+    onSuccess: (result, saved) => {
       if (result) {
+        const local = readFromLocalStorage(result.targetUserId, result.targetOrgId);
+        // A later save may already be waiting behind this one.
+        if (local?.pending && local.updatedAt !== saved.updatedAt) return;
+        if (pendingEdit.current === saved.updatedAt) pendingEdit.current = null;
+        if (local?.updatedAt === saved.updatedAt && local.pending) {
+          writeToLocalStorage(result.targetUserId, result.targetOrgId, { ...local, pending: false });
+        }
         queryClient.invalidateQueries({
           queryKey: dashboardPreferences.byUserOrg(result.targetUserId, result.targetOrgId),
         });
@@ -197,9 +232,11 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   const persist = useCallback(
     (widgets: string[]) => {
       if (!userId || !organizationId) return;
-      lastEdit.current = Date.now();
+      setRestoredPending(false);
+      lastEdit.current = Math.max(Date.now(), lastEdit.current + 1);
       const updatedAt = new Date(lastEdit.current).toISOString();
-      writeToLocalStorage(userId, organizationId, { activeWidgets: widgets, updatedAt });
+      pendingEdit.current = updatedAt;
+      writeToLocalStorage(userId, organizationId, { activeWidgets: widgets, updatedAt, pending: true });
       saveLayout({ activeWidgets: widgets, targetUserId: userId, targetOrgId: organizationId, updatedAt });
     },
     [userId, organizationId, saveLayout]
@@ -241,6 +278,13 @@ export function useDashboardLayout(organizationId: string | undefined): UseDashb
   return {
     activeWidgets,
     isLoading: !initialized,
+    syncPending: isPending,
+    syncError: isError,
+    retrySync: refetch,
+    retrySave: !isPending && !isError && !saving && (unsavedAfterRemount ||
+      (saveError && lastSave?.targetUserId === userId && lastSave?.targetOrgId === organizationId))
+      ? () => persist(activeWidgetsRef.current)
+      : undefined,
     updateWidgetOrder,
     addWidget,
     removeWidget,

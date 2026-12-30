@@ -12,8 +12,9 @@ const PREVIEW_LIMIT = 5;
 const RecentEquipmentWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
-  const { data: equipment, isLoading, isError, refetch } = useTeamBasedEquipment(organizationId);
+  const { data: equipment, isLoading, isError, isPaused, refetch } = useTeamBasedEquipment(organizationId);
 
+  if (isPaused && !equipment) return <p role="status">Reconnect to load recent equipment.</p>;
   if (isError) return <LoadError label="recent equipment" retry={refetch} />;
 
   const recentEquipment = equipment?.slice(0, PREVIEW_LIMIT) || [];

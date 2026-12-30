@@ -47,9 +47,8 @@ describe('widgetRegistry', () => {
         expect(widget.description).toBeTruthy();
         expect(widget.icon).toBeDefined();
         expect(widget.component).toBeDefined();
-        expect(widget.defaultSize).toBeDefined();
-        expect(widget.defaultSize.w).toBeGreaterThan(0);
-        expect(widget.defaultSize.h).toBeGreaterThan(0);
+        expect(widget.columnSpan).toBeGreaterThan(0);
+        expect(widget.columnSpan).toBeLessThanOrEqual(12);
         expect(widget.category).toBeTruthy();
       }
     });

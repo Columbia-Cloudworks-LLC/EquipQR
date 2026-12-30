@@ -8,8 +8,7 @@ import EmptyState from '@/components/ui/empty-state';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePMCompliance } from '@/features/dashboard/hooks/useDashboardWidgets';
 import { useTeamBasedEquipment } from '@/features/teams/hooks/useTeamBasedDashboard';
-import { useOrgEquipmentPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
-import { getPMComplianceLevel } from '@/features/equipment/hooks/useEquipmentPMStatus';
+import { getPMComplianceLevel, useDashboardPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 import {
@@ -56,19 +55,11 @@ const PMComplianceWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
 
-  const { data, isLoading, isError, refetch } = usePMCompliance(organizationId);
-  const statuses = useOrgEquipmentPMStatuses(organizationId);
+  const { data, isLoading, isError, isPaused, refetch } = usePMCompliance(organizationId);
   const equipment = useTeamBasedEquipment(organizationId);
-  const pmStatusesRaw = statuses.data;
   const scopedEquipment = equipment.data;
-  const scopedEquipmentIds = React.useMemo(
-    () => new Set((scopedEquipment ?? []).map((item) => item.id)),
-    [scopedEquipment],
-  );
-  const pmStatuses = React.useMemo(
-    () => (pmStatusesRaw ?? []).filter((status) => scopedEquipmentIds.has(status.equipment_id)),
-    [pmStatusesRaw, scopedEquipmentIds],
-  );
+  const statuses = useDashboardPMStatuses(organizationId, scopedEquipment);
+  const pmStatuses = statuses.data;
   const totalCount = useDonutStatusCountTotal(data);
 
   const intervalSummary = React.useMemo(() => {
@@ -76,13 +67,18 @@ const PMComplianceWidget: React.FC = () => {
     let current = 0;
     let dueSoon = 0;
     let overdue = 0;
+    let missingMeter = 0;
     for (const s of pmStatuses) {
+      if (s.interval_type === 'hours' && s.hours_overdue == null) {
+        missingMeter++;
+        continue;
+      }
       const level = getPMComplianceLevel(s);
       if (level === 'overdue') overdue++;
       else if (level === 'due_soon') dueSoon++;
       else if (level === 'current') current++;
     }
-    return { current, dueSoon, overdue, total: current + dueSoon + overdue };
+    return { current, dueSoon, overdue, missingMeter, total: current + dueSoon + overdue + missingMeter };
   }, [pmStatuses]);
 
   const totalEquipmentCount = scopedEquipment?.length ?? 0;
@@ -99,6 +95,7 @@ const PMComplianceWidget: React.FC = () => {
 
   if (statuses.isError) return <LoadError label="maintenance intervals" retry={statuses.refetch} />;
   if (equipment.isError) return <LoadError label="equipment" retry={equipment.refetch} />;
+  if ((isPaused && !data) || (statuses.isPaused && !statuses.data) || (equipment.isPaused && !equipment.data)) return <p role="status">Reconnect to load maintenance checklists.</p>;
   if (isError) return <LoadError label="preventive maintenance" retry={refetch} />;
 
   return (
@@ -191,6 +188,13 @@ const PMComplianceWidget: React.FC = () => {
               <span>Current</span>
               <span className="ml-auto font-medium">{intervalSummary.current}</span>
             </div>
+            {intervalSummary.missingMeter > 0 && (
+              <div className="flex items-center gap-2 text-xs">
+                <Info className="h-3.5 w-3.5" />
+                <span>Missing meter readings</span>
+                <span className="ml-auto font-medium">{intervalSummary.missingMeter}</span>
+              </div>
+            )}
             {intervalSummary.dueSoon > 0 && (
               <div className="flex items-center gap-2 text-xs">
                 <Clock className="h-3.5 w-3.5 text-warning flex-shrink-0" />
@@ -205,12 +209,13 @@ const PMComplianceWidget: React.FC = () => {
                 <span className="ml-auto font-medium">{intervalSummary.overdue}</span>
               </div>
             )}
-            {nonIntervalTrackedCount > 0 && (
-              <p className="pt-1 text-[11px] text-muted-foreground">
-                {nonIntervalTrackedCount} machines have no tracked interval.
-              </p>
-            )}
           </div>
+        )}
+        {!statuses.isLoading && !equipment.isLoading && nonIntervalTrackedCount > 0 && (
+          <p className="pt-2 text-xs text-muted-foreground">
+            Interval status unavailable for {nonIntervalTrackedCount} {nonIntervalTrackedCount === 1 ? 'machine' : 'machines'}.
+            {' '}An interval policy and completed maintenance are required.
+          </p>
         )}
       </CardContent>
     </Card>

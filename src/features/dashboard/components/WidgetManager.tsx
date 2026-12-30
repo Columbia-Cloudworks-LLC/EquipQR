@@ -33,11 +33,11 @@ export const WidgetManager: React.FC<WidgetManagerProps> = ({
 }) => {
   const [order, setOrder] = useState<string[]>(activeWidgetIds);
 
-  // Reset order when sheet opens
+  // A background refresh must not replace an in-progress reorder.
+  const wasOpen = React.useRef(open);
   React.useEffect(() => {
-    if (open) {
-      setOrder(activeWidgetIds);
-    }
+    if (open && !wasOpen.current) setOrder(activeWidgetIds);
+    wasOpen.current = open;
   }, [open, activeWidgetIds]);
 
   const moveUp = useCallback((index: number) => {
