@@ -30,7 +30,7 @@ export async function storeQuickBooksCredentials(
     tokenData: IntuitTokenResponse;
     accessTokenExpiresAt: Date;
     refreshTokenExpiresAt: Date;
-    company: string;
+    company: string | null;
     environment: "sandbox" | "production";
   },
 ): Promise<void> {
@@ -46,7 +46,7 @@ export async function storeQuickBooksCredentials(
     throw new Error("Failed to store QuickBooks credentials");
   }
 
-  logStep("Company ready for review", {
+  logStep(params.company ? "Company ready for review" : "Unverified grant queued for revocation", {
     organizationId: params.organizationId,
     realmId: params.realmId,
   });

@@ -5096,6 +5096,7 @@ CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid"
 declare
   actor uuid;
   secret uuid;
+  next_state text := case when p_company is null then 'revoking' else 'review' end;
 begin
   perform 1 from public.organizations where id=p_org for update;
   select user_id into actor from public.quickbooks_oauth_sessions
@@ -5109,18 +5110,19 @@ begin
     then return false; end if;
   if coalesce(length(p_access),0) not between 1 and 8192 or coalesce(length(p_refresh),0) not between 1 and 8192
     or p_access_until is null or p_refresh_until is null or p_access_until<=now() or p_refresh_until<=now()
-    or coalesce(length(trim(p_company)),0) not between 1 and 512 or p_environment is null
+    or (p_company is not null and length(trim(p_company)) not between 1 and 512) or p_environment is null
     or coalesce(p_realm,'') !~ '^[0-9]{1,32}$' then raise exception 'Invalid QuickBooks response'; end if;
   delete from public.quickbooks_oauth_sessions where id=p_consent;
   secret := vault.create_secret(jsonb_build_object('version',1,'access',p_access,'refresh',p_refresh)::text);
-  insert into public.quickbooks_connection_reviews(organization_id,realm_id,company_name,environment,
+  insert into public.quickbooks_connection_reviews(id,organization_id,realm_id,company_name,environment,
       status,initiated_by,secret_id,access_until,refresh_until,scopes)
-    values (p_org,p_realm,p_company,p_environment,'review',actor,secret,p_access_until,p_refresh_until,p_scopes)
+    values (p_consent,p_org,p_realm,p_company,p_environment,next_state,actor,secret,p_access_until,p_refresh_until,p_scopes)
     on conflict (organization_id) do update set id=excluded.id,realm_id=excluded.realm_id,
-      company_name=excluded.company_name,environment=excluded.environment,status='review',initiated_by=actor,
+      company_name=excluded.company_name,environment=excluded.environment,status=excluded.status,initiated_by=actor,
       secret_id=secret,access_until=p_access_until,refresh_until=p_refresh_until,scopes=p_scopes,
       review_deadline=excluded.review_deadline,lease=null,retry_at=null;
-  perform public.record_connection_event(p_org,actor,'QuickBooks awaiting review',
+  perform public.record_connection_event(p_org,actor,
+    case when p_company is null then 'QuickBooks verification failed' else 'QuickBooks awaiting review' end,
     jsonb_build_object('company',p_company,'environment',p_environment));
   return true;
 end;

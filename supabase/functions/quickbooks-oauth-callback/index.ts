@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.0";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { withCorrelationId } from "../_shared/supabase-clients.ts";
 import { MissingSecretError, requireSecret } from "../_shared/require-secret.ts";
-import { getCompanyName, revokeAtIntuit } from "../_shared/quickbooks-connection.ts";
+import { getCompanyName, revokeConnection } from "../_shared/quickbooks-connection.ts";
 import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
 import { logStep } from "./qb-oauth-validation.ts";
 import { parseOAuthState, validateOAuthStateTimestamp } from "./qb-oauth-state.ts";
@@ -155,19 +155,23 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       refreshTokenExpiresAt,
     } = await exchangeAuthorizationCode(code, redirectUri, clientId, clientSecret);
 
-    let company: string;
-    try {
-      company = await getCompanyName(realmId, tokenData.access_token);
-    } catch {
-      const revoked = await revokeAtIntuit({ clientId, clientSecret }, tokenData.refresh_token);
-      if (!revoked) logStep("Could not retire unverified grant", { correlation_id: ctx.correlationId });
-      return Response.redirect(buildOAuthErrorRedirectUrl(productionUrl,
-        "Could not verify the QuickBooks company. Check the selected company and try again."), 302);
-    }
+    const company = await getCompanyName(realmId, tokenData.access_token).catch(() => null);
     await storeQuickBooksCredentials(supabaseClient, {
       consentId: session.id, organizationId, realmId, tokenData,
       accessTokenExpiresAt, refreshTokenExpiresAt, company, environment: QBO_ENVIRONMENT,
     });
+
+    if (!company) {
+      // No actor here. Only revocation-only or expired grants qualify for cleanup.
+      const result = await revokeConnection(
+        supabaseClient, { clientId, clientSecret }, organizationId, session.id, null,
+      ).catch(() => "pending");
+      if (result !== "revoked") logStep("Unverified grant cleanup pending", { correlation_id: ctx.correlationId });
+      return Response.redirect(buildOAuthErrorRedirectUrl(productionUrl,
+        result === "revoked"
+          ? "Could not verify the QuickBooks company. Check the selected company and try again."
+          : "Could not verify the company. Exports are paused while EquipQR retries revocation."), 302);
+    }
 
     const successUrl = buildSuccessRedirectUrl({
       productionUrl,

@@ -87,5 +87,20 @@ select ok(public.finish_quickbooks_revoke(:'review',:'claim',true),'expired clea
 select ok(exists(select from public.audit_log where organization_id=:'org' and actor_id=:'manager' and entity_name='QuickBooks connected'),'connection actor');
 select ok(exists(select from public.audit_log where organization_id=:'org' and entity_name='Invitation email failed'),'failure audited');
 select ok(not exists(select from public.audit_log where organization_id=:'org' and metadata::text ~ 'access-fixture|refresh-fixture|invitation_token'),'redacted audit');
+-- The company lookup and Intuit revoke can fail during the same outage.
+insert into public.quickbooks_oauth_sessions(session_token,organization_id,user_id,nonce,expires_at,used_at)
+  values('lookup-fixture',:'org',:'manager','cleanup',now()+interval '5 minutes',now()) returning id as failed_lookup \gset
+select ok(public.bind_quickbooks_consent(:'failed_lookup',:'org','104','access-fixture','refresh-fixture',
+  now()+interval '1 hour',now()+interval '1 day',null,null,'sandbox'),'unverified grant retained for cleanup');
+select ok(not is_connected and not can_confirm and review_state='revoking' and connection_id=:'failed_lookup',
+  'unverified grant cannot be activated') from public.get_quickbooks_connection_status(:'org');
+select ok(not public.confirm_quickbooks_company(:'org',:'failed_lookup',:'manager',true),'cannot confirm failed lookup');
+select public.begin_quickbooks_revoke(:'org',:'failed_lookup',null)->>'claim' as first_cleanup \gset
+select ok(public.finish_quickbooks_revoke(:'failed_lookup',:'first_cleanup',false),'Intuit unavailable');
+select ok(exists(select from public.quickbooks_connection_reviews where id=:'failed_lookup' and retry_at is not null
+  and status='revoking' and secret_id is not null),'worker can retry after provider outage');
+update public.quickbooks_connection_reviews set retry_at=now()-interval '1 minute' where id=:'failed_lookup';
+select public.begin_quickbooks_revoke(:'org',:'failed_lookup',null)->>'claim' as second_cleanup \gset
+select ok(public.finish_quickbooks_revoke(:'failed_lookup',:'second_cleanup',true),'worker finished cleanup');
 select * from finish();
 rollback;
