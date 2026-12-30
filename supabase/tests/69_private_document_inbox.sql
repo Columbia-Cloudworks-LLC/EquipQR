@@ -25,7 +25,42 @@ select throws_ok(format('select public.private_drive_worker(''authorize'',%L,%L)
 select is(public.private_drive_worker('authorize',:'org',jsonb_build_object('actor',:'owner')),to_jsonb(:'credential'::text),'connected admin can approve');
 select public.private_drive_worker('connect',:'org',jsonb_build_object('actor',:'owner','credential',:'credential',
   'folder','folder-abcdefgh','name','Inbox','recursive',true,'automatic',true));
-insert into private_evidence.scan_challenges default values returning id as challenge \gset
+-- pg_net only dispatches after commit. Exercise the actual queue with fixture
+-- values in this rolled-back transaction, without contacting a provider.
+select throws_ok('select private_evidence.schedule_scan()', 'P0001',
+  'Document sync needs the project URL and a scheduler credential in Vault', 'missing scheduler settings fail visibly');
+do $$
+begin
+  perform vault.create_secret('https://inbox-fixture.supabase.co/', 'supabase_url');
+  perform vault.create_secret('fixture-public', 'paperwork_anon_key');
+end $$;
+select private_evidence.schedule_scan();
+select id as gateway_challenge from private_evidence.scan_challenges where via_gateway \gset
+select ok(exists(select from net.http_request_queue
+  where url='https://inbox-fixture.supabase.co/functions/v1/sync-private-drive'
+    and headers->>'Authorization'='Bearer fixture-public'
+    and convert_from(body,'UTF8')::jsonb=jsonb_build_object('challenge',:'gateway_challenge'::uuid)),
+  'preview dispatch uses the configured gateway credential and only the inbox challenge');
+select throws_ok(format('select public.private_drive_worker(''due'',null,%L)',jsonb_build_object('challenge',:'gateway_challenge')),
+  'P0001','Invalid scheduler challenge','a gateway challenge cannot use the service path');
+select is(public.private_drive_worker('due_gateway',null,jsonb_build_object('challenge',:'gateway_challenge'))->>0,
+  :'org','the preview scheduler receives due work');
+select throws_ok(format('select public.private_drive_worker(''due_gateway'',null,%L)',jsonb_build_object('challenge',:'gateway_challenge')),
+  'P0001','Invalid scheduler challenge','a preview challenge can be used only once');
+insert into private_evidence.scan_challenges(via_gateway,expires) values(true,now()-interval '1 second') returning id as expired \gset
+select throws_ok(format('select public.private_drive_worker(''due_gateway'',null,%L)',jsonb_build_object('challenge',:'expired')),
+  'P0001','Invalid scheduler challenge','expired challenges cannot return work');
+
+do $$ begin perform vault.create_secret('fixture-service','service_role_key'); end $$;
+select private_evidence.schedule_scan();
+select id as challenge from private_evidence.scan_challenges where not via_gateway \gset
+select ok(exists(select from net.http_request_queue
+  where url='https://inbox-fixture.supabase.co/functions/v1/sync-private-drive'
+    and headers->>'Authorization'='Bearer fixture-service'
+    and convert_from(body,'UTF8')::jsonb=jsonb_build_object('challenge',:'challenge'::uuid)),
+  'the service credential retains priority when configured');
+select throws_ok(format('select public.private_drive_worker(''due_gateway'',null,%L)',jsonb_build_object('challenge',:'challenge')),
+  'P0001','Invalid scheduler challenge','a service challenge cannot use the gateway path');
 select is(public.private_drive_worker('due',null,jsonb_build_object('challenge',:'challenge'))->>0,:'org','scheduled source');
 select throws_ok(format('select public.private_drive_worker(''due'',null,%L)',jsonb_build_object('challenge',:'challenge')),
   'P0001',null,'cannot reuse a challenge');

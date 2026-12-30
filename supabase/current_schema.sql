@@ -3599,19 +3599,24 @@ CREATE OR REPLACE FUNCTION "private_evidence"."schedule_scan"() RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $_$
-declare host text; secret text; challenge uuid;
+declare host text; bearer text; gateway boolean; challenge uuid;
 begin
   if session_user<>'postgres' or current_user<>'postgres' then raise exception 'Scheduler only'; end if;
-  delete from private_evidence.scan_challenges where expires<=now();
+  delete from private_evidence.scan_challenges where expires<=clock_timestamp();
   if not exists(select from private_evidence.inboxes where (automatic or cursor_state is not null) and due<=now()) then return; end if;
-  select decrypted_secret into host from vault.decrypted_secrets where name='supabase_url' limit 1;
-  select decrypted_secret into secret from vault.decrypted_secrets where name='service_role_key' limit 1;
-  if secret is null or host is null or host !~ '^https://[a-z0-9-]+[.]supabase[.]co/?$' then
-    raise warning 'Document sync needs the project URL and scheduler credential in Vault'; return;
+
+  select rtrim(btrim(decrypted_secret),'/') into host from vault.decrypted_secrets where name='supabase_url';
+  select btrim(decrypted_secret), name='paperwork_anon_key' into bearer, gateway
+    from vault.decrypted_secrets
+    where name in ('service_role_key','paperwork_anon_key') and nullif(btrim(decrypted_secret),'') is not null
+    order by (name='service_role_key') desc limit 1;
+  if bearer is null or host is null or host !~ '^https://[a-z0-9-]+[.]supabase[.]co$' then
+    raise exception 'Document sync needs the project URL and a scheduler credential in Vault';
   end if;
-  insert into private_evidence.scan_challenges default values returning id into challenge;
-  perform net.http_post(url:=rtrim(host,'/')||'/functions/v1/sync-private-drive',
-    headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||secret),
+
+  insert into private_evidence.scan_challenges(via_gateway) values(gateway) returning id into challenge;
+  perform net.http_post(url:=host||'/functions/v1/sync-private-drive',
+    headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||bearer),
     body:=jsonb_build_object('challenge',challenge),timeout_milliseconds:=90000);
 end $_$;
 
@@ -17688,8 +17693,10 @@ declare
   actor uuid:=(p_params->>'actor')::uuid;
   finished boolean;
 begin
-  if p_action='due' then
-    delete from private_evidence.scan_challenges where id=(p_params->>'challenge')::uuid and expires>now();
+  if p_action in ('due','due_gateway') then
+    delete from private_evidence.scan_challenges
+      where id=(p_params->>'challenge')::uuid and expires>clock_timestamp()
+        and via_gateway=(p_action='due_gateway');
     if not found then raise exception 'Invalid scheduler challenge'; end if;
     return coalesce((select jsonb_agg(organization_id) from (
       select organization_id from private_evidence.inboxes where (automatic or cursor_state is not null)
@@ -26172,7 +26179,8 @@ ALTER TABLE "private_evidence"."inboxes" OWNER TO "postgres";
 
 CREATE TABLE IF NOT EXISTS "private_evidence"."scan_challenges" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "expires" timestamp with time zone DEFAULT ("now"() + '00:02:00'::interval) NOT NULL
+    "expires" timestamp with time zone DEFAULT ("now"() + '00:02:00'::interval) NOT NULL,
+    "via_gateway" boolean DEFAULT false NOT NULL
 );
 
 
