@@ -31,7 +31,7 @@
     "micromark-extension-math": {
       "katex": "^0.18.2"
     },
-    "minimatch@>=7 <11.0.8": "11.0.13"
+    "minimatch@>=7 <11.0.31": "11.0.31"
   },
   "scripts": {
     "dev": "bash dev/linux/dev.sh start",
