@@ -174,7 +174,7 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
             disabled={!valid(r)} onChange={e => edit(i,{checked:e.target.checked})} />}
           <div className="min-w-0 flex-1 break-words">
             <strong>{r.input.item?.path}{r.input.name || 'Google Drive file'}</strong>
-            <p className="text-xs text-muted-foreground">{group(r)} {r.renewal && (r.renewal.version ? ' · Possible renewal' : ' · Missing file')}</p>
+            <p className="text-xs text-muted-foreground">{group(r)}{!r.duplicate && r.renewal && (r.renewal.version ? ' · Possible renewal' : ' · Missing file')}</p>
             {r.target && <p className="mt-1 text-sm">
               {r.kind && caption(documentKinds,r.kind) + ' · '}{subjects[r.target.subject]} · {records.find(rec => sameRecord(rec,r.target))?.name}
               {r.dates.expiresOn && ' · expires ' + r.dates.expiresOn}</p>}
