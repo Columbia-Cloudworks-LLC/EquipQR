@@ -1221,54 +1221,6 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text"
     AS $$
 declare
   f equipment_rental.files;
-  why text:=nullif(btrim(p->>'note'),'');
-  rev integer;
-begin
-  if op not in ('dispute','clear_deposit','clear_rerental','save') and
-      not (op='return' and coalesce(p->>'disputed','')='yes') then
-    return equipment_rental.manage_before_disputes(org,op,p);
-  end if;
-  if auth.uid() is null or not public.is_org_admin(auth.uid(),org) then
-    raise exception 'Active administrator required' using errcode='42501'; end if;
-  rev:=(p->>'revision')::integer;
-  if op='return' then
-    perform equipment_rental.manage_before_disputes(org,op,p);
-    op:='dispute';
-    rev:=rev+1;
-  end if;
-  select * into f from equipment_rental.files where organization_id=org and id=(p->>'id')::uuid for update;
-  if not found or f.revision is distinct from rev then raise exception 'Reload the current rental before continuing.'; end if;
-  if op='save' then
-    if f.deposit_hold and nullif(btrim(p#>>'{settlement,depositNote}'),'') is distinct from f.settlement->>'depositNote' then
-      raise exception 'Review the deposit hold first.'; end if;
-    if f.rerental_hold and p#>>'{settlement,ready}'='yes' then raise exception 'Review the re-rental hold first.'; end if;
-    return equipment_rental.manage_before_disputes(org,op,p);
-  end if;
-  if f.stage<>'returned' or why is null or length(why) not between 3 and 350 or p->>'confirmed' is distinct from 'yes'
-    or not ((op='dispute' and not (f.deposit_hold and f.rerental_hold))
-      or (op='clear_deposit' and f.deposit_hold) or (op='clear_rerental' and f.rerental_hold)) then
-    raise exception 'Confirm a current dispute action with a reason.'; end if;
-  update equipment_rental.files set
-    deposit_hold=case op when 'dispute' then true when 'clear_deposit' then false else deposit_hold end,
-    rerental_hold=case op when 'dispute' then true when 'clear_rerental' then false else rerental_hold end,
-    settlement=case when op='dispute' then settlement-'ready' else settlement end,
-    revision=revision+1,updated_at=clock_timestamp()
-    where organization_id=org and id=f.id returning * into f;
-  insert into equipment_rental.history(organization_id,file_id,revision,action,actor,note,snapshot)
-    values(org,f.id,f.revision,op,auth.uid(),why,to_jsonb(f));
-  return equipment_rental.details(f);
-end $$;
-
-
-ALTER FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  f equipment_rental.files;
   e public.equipment;
   a equipment_trade.files;
   unit uuid:=(p->>'equipment')::uuid;
@@ -1391,7 +1343,55 @@ begin
 end $$;
 
 
-ALTER FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."manage_rental_returns"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  f equipment_rental.files;
+  why text:=nullif(btrim(p->>'note'),'');
+  rev integer;
+begin
+  if op not in ('dispute','clear_deposit','clear_rerental','save') and
+      not (op='return' and coalesce(p->>'disputed','')='yes') then
+    return equipment_rental.manage(org,op,p);
+  end if;
+  if auth.uid() is null or not public.is_org_admin(auth.uid(),org) then
+    raise exception 'Active administrator required' using errcode='42501'; end if;
+  rev:=(p->>'revision')::integer;
+  if op='return' then
+    perform equipment_rental.manage(org,op,p);
+    op:='dispute';
+    rev:=rev+1;
+  end if;
+  select * into f from equipment_rental.files where organization_id=org and id=(p->>'id')::uuid for update;
+  if not found or f.revision is distinct from rev then raise exception 'Reload the current rental before continuing.'; end if;
+  if op='save' then
+    if f.deposit_hold and nullif(btrim(p#>>'{settlement,depositNote}'),'') is distinct from f.settlement->>'depositNote' then
+      raise exception 'Review the deposit hold first.'; end if;
+    if f.rerental_hold and p#>>'{settlement,ready}'='yes' then raise exception 'Review the re-rental hold first.'; end if;
+    return equipment_rental.manage(org,op,p);
+  end if;
+  if f.stage<>'returned' or why is null or length(why) not between 3 and 350 or p->>'confirmed' is distinct from 'yes'
+    or not ((op='dispute' and not (f.deposit_hold and f.rerental_hold))
+      or (op='clear_deposit' and f.deposit_hold) or (op='clear_rerental' and f.rerental_hold)) then
+    raise exception 'Confirm a current dispute action with a reason.'; end if;
+  update equipment_rental.files set
+    deposit_hold=case op when 'dispute' then true when 'clear_deposit' then false else deposit_hold end,
+    rerental_hold=case op when 'dispute' then true when 'clear_rerental' then false else rerental_hold end,
+    settlement=case when op='dispute' then settlement-'ready' else settlement end,
+    revision=revision+1,updated_at=clock_timestamp()
+    where organization_id=org and id=f.id returning * into f;
+  insert into equipment_rental.history(organization_id,file_id,revision,action,actor,note,snapshot)
+    values(org,f.id,f.revision,op,auth.uid(),why,to_jsonb(f));
+  return equipment_rental.details(f);
+end $$;
+
+
+ALTER FUNCTION "equipment_rental"."manage_rental_returns"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."options"("f" "equipment_rental"."files") RETURNS TABLE("slot" "text", "version_id" "uuid", "document_id" "uuid", "entry" "jsonb", "valid" boolean, "pinned" boolean)
@@ -3276,53 +3276,6 @@ $$;
 ALTER FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  actor uuid:=auth.uid();
-  prefix text:=org::text||'/'||actor::text||'/';
-  original uuid:=(p->>'id')::uuid;
-  paid uuid;
-  rework uuid;
-  entry jsonb;
-  created jsonb;
-begin
-  if actor is null or not public.is_org_admin(actor,org) then
-    raise exception 'Shop administrator required' using errcode='42501'; end if;
-  if op='drafts' then
-    return coalesce((select jsonb_agg(jsonb_build_object(
-        'id',split_part(o.name,'/',3),'name',left(coalesce(o.user_metadata->>'originalName','Document'),200),
-        'mixed',o.user_metadata->>'mixed' is not distinct from 'true','split',s.draft is not null)
-        order by o.created_at desc)
-      from storage.objects o left join private_evidence.draft_splits s
-        on s.organization_id=org and s.author=actor and s.draft::text=split_part(o.name,'/',3)
-      where o.bucket_id='paperwork-drafts' and starts_with(o.name,prefix)),'[]'::jsonb);
-  end if;
-  if op is distinct from 'split_draft' or original is null or p->>'reviewed' is distinct from 'yes'
-     or p#>>'{paid,job}' is not distinct from p#>>'{rework,job}' then
-    raise exception 'Review the two different jobs first.'; end if;
-  perform 1 from storage.objects where bucket_id='paperwork-drafts' and name=prefix||original::text for share;
-  if not found then raise exception 'Private draft unavailable.' using errcode='42501'; end if;
-  foreach entry in array array[p->'paid',p->'rework'] loop
-    if coalesce(length(btrim(entry->>'excerpt')),0) not between 3 and 600 or entry->>'job' is null then
-      raise exception 'Check both reviewed excerpts.'; end if;
-    created:=private_evidence.manage(org,'create',jsonb_build_object('subject','ticket','subjectId',entry->>'job',
-      'kind',case when paid is null then 'repair_approval' else 'warranty' end,
-      'title',case when paid is null then 'Paid repair · reviewed excerpt' else 'No-charge rework · reviewed excerpt' end,
-      'purpose',entry->>'excerpt'));
-    if paid is null then paid:=(created->>'id')::uuid; else rework:=(created->>'id')::uuid; end if;
-  end loop;
-  insert into private_evidence.draft_splits(organization_id,author,draft,paid,rework)
-    values(org,actor,original,paid,rework);
-  return 'true';
-end $$;
-
-
-ALTER FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private_evidence"."drive_title"("filename" "text") RETURNS "text"
     LANGUAGE "sql" IMMUTABLE STRICT
     SET "search_path" TO ''
@@ -3666,7 +3619,54 @@ end $_$;
 ALTER FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private_evidence"."own_draft"("path" "text") RETURNS boolean
+CREATE OR REPLACE FUNCTION "private_evidence"."manage_private_drafts"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  actor uuid:=auth.uid();
+  prefix text:=org::text||'/'||actor::text||'/';
+  original uuid:=(p->>'id')::uuid;
+  paid uuid;
+  rework uuid;
+  entry jsonb;
+  created jsonb;
+begin
+  if actor is null or not public.is_org_admin(actor,org) then
+    raise exception 'Shop administrator required' using errcode='42501'; end if;
+  if op='drafts' then
+    return coalesce((select jsonb_agg(jsonb_build_object(
+        'id',split_part(o.name,'/',3),'name',left(coalesce(o.user_metadata->>'originalName','Document'),200),
+        'mixed',o.user_metadata->>'mixed' is not distinct from 'true','split',s.draft is not null)
+        order by o.created_at desc)
+      from storage.objects o left join private_evidence.draft_splits s
+        on s.organization_id=org and s.author=actor and s.draft::text=split_part(o.name,'/',3)
+      where o.bucket_id='paperwork-drafts' and starts_with(o.name,prefix)),'[]'::jsonb);
+  end if;
+  if op is distinct from 'split_draft' or original is null or p->>'reviewed' is distinct from 'yes'
+     or p#>>'{paid,job}' is not distinct from p#>>'{rework,job}' then
+    raise exception 'Review the two different jobs first.'; end if;
+  perform 1 from storage.objects where bucket_id='paperwork-drafts' and name=prefix||original::text for share;
+  if not found then raise exception 'Private draft unavailable.' using errcode='42501'; end if;
+  foreach entry in array array[p->'paid',p->'rework'] loop
+    if coalesce(length(btrim(entry->>'excerpt')),0) not between 3 and 600 or entry->>'job' is null then
+      raise exception 'Check both reviewed excerpts.'; end if;
+    created:=private_evidence.manage(org,'create',jsonb_build_object('subject','ticket','subjectId',entry->>'job',
+      'kind',case when paid is null then 'repair_approval' else 'warranty' end,
+      'title',case when paid is null then 'Paid repair · reviewed excerpt' else 'No-charge rework · reviewed excerpt' end,
+      'purpose',entry->>'excerpt'));
+    if paid is null then paid:=(created->>'id')::uuid; else rework:=(created->>'id')::uuid; end if;
+  end loop;
+  insert into private_evidence.draft_splits(organization_id,author,draft,paid,rework)
+    values(org,actor,original,paid,rework);
+  return 'true';
+end $$;
+
+
+ALTER FUNCTION "private_evidence"."manage_private_drafts"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."owns_paperwork_draft"("path" "text") RETURNS boolean
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $_$
@@ -3679,7 +3679,7 @@ CREATE OR REPLACE FUNCTION "private_evidence"."own_draft"("path" "text") RETURNS
 $_$;
 
 
-ALTER FUNCTION "private_evidence"."own_draft"("path" "text") OWNER TO "postgres";
+ALTER FUNCTION "private_evidence"."owns_paperwork_draft"("path" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."person"("actor" "uuid") RETURNS "text"
@@ -10228,7 +10228,7 @@ CREATE OR REPLACE FUNCTION "public"."equipment_rental"("p_org" "uuid", "p_action
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select equipment_rental.manage(p_org,p_action,p_params)
+  select equipment_rental.manage_rental_returns(p_org,p_action,p_params)
 $$;
 
 
@@ -17957,7 +17957,7 @@ CREATE OR REPLACE FUNCTION "public"."private_evidence"("p_org" "uuid", "p_action
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select case when p_action in ('drafts','split_draft') then private_evidence.drafts(p_org,p_action,p_params)
+  select case when p_action in ('drafts','split_draft') then private_evidence.manage_private_drafts(p_org,p_action,p_params)
     else private_evidence.manage(p_org,p_action,p_params) end
 $$;
 
@@ -34932,11 +34932,11 @@ REVOKE ALL ON FUNCTION "equipment_rental"."kit"("sheet" "jsonb") FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "equipment_rental"."manage_rental_returns"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "equipment_rental"."manage_rental_returns"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
 
 
 
@@ -35543,11 +35543,6 @@ REVOKE ALL ON FUNCTION "private_evidence"."details"("d" "private_evidence"."docu
 
 
 
-REVOKE ALL ON FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
-
-
-
 REVOKE ALL ON FUNCTION "private_evidence"."drive_title"("filename" "text") FROM PUBLIC;
 
 
@@ -35573,8 +35568,13 @@ GRANT ALL ON FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action" "te
 
 
 
-REVOKE ALL ON FUNCTION "private_evidence"."own_draft"("path" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private_evidence"."own_draft"("path" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "private_evidence"."manage_private_drafts"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private_evidence"."manage_private_drafts"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."owns_paperwork_draft"("path" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private_evidence"."owns_paperwork_draft"("path" "text") TO "authenticated";
 
 
 
@@ -37778,8 +37778,6 @@ GRANT ALL ON FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") 
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."service_text"("input" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "repair_desk"."service_text"("input" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "repair_desk"."service_text"("input" "text") TO "service_role";
 
 
 

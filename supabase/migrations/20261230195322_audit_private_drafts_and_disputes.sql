@@ -2,7 +2,7 @@
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values ('paperwork-drafts','paperwork-drafts',false,10485760,array['application/pdf','image/jpeg','image/png']);
 
-create function private_evidence.own_draft(path text) returns boolean
+create function private_evidence.owns_paperwork_draft(path text) returns boolean
 language sql stable security invoker set search_path='' as $$
   select (select auth.uid()) is not null
     and split_part(path,'/',2)=(select auth.uid())::text
@@ -11,20 +11,22 @@ language sql stable security invoker set search_path='' as $$
       where m.user_id=(select auth.uid()) and m.status='active' and m.role in ('owner','admin')
         and m.organization_id::text=split_part(path,'/',1))
 $$;
-revoke all on function private_evidence.own_draft(text) from public,anon;
-grant execute on function private_evidence.own_draft(text) to authenticated;
+revoke all on function private_evidence.owns_paperwork_draft(text) from public,anon;
+-- rpc-authenticated-grant-allowed: owns_paperwork_draft
+-- rpc-allowlist: rlsPredicateHelpers
+GRANT EXECUTE ON FUNCTION private_evidence.owns_paperwork_draft(text) TO authenticated;
 
 create policy drafts_require_author on storage.objects as restrictive for all to authenticated
-  using (bucket_id <> 'paperwork-drafts' or private_evidence.own_draft(name))
-  with check (bucket_id <> 'paperwork-drafts' or private_evidence.own_draft(name));
+  using (bucket_id <> 'paperwork-drafts' or private_evidence.owns_paperwork_draft(name))
+  with check (bucket_id <> 'paperwork-drafts' or private_evidence.owns_paperwork_draft(name));
 create policy drafts_no_anon on storage.objects as restrictive for all to anon
   using (bucket_id <> 'paperwork-drafts') with check (bucket_id <> 'paperwork-drafts');
 create policy drafts_read on storage.objects for select to authenticated
-  using (bucket_id='paperwork-drafts' and private_evidence.own_draft(name));
+  using (bucket_id='paperwork-drafts' and private_evidence.owns_paperwork_draft(name));
 create policy drafts_insert on storage.objects for insert to authenticated
-  with check (bucket_id='paperwork-drafts' and private_evidence.own_draft(name));
+  with check (bucket_id='paperwork-drafts' and private_evidence.owns_paperwork_draft(name));
 create policy drafts_remove on storage.objects for delete to authenticated
-  using (bucket_id='paperwork-drafts' and private_evidence.own_draft(name));
+  using (bucket_id='paperwork-drafts' and private_evidence.owns_paperwork_draft(name));
 create policy drafts_immutable on storage.objects as restrictive for update to authenticated
   using (bucket_id <> 'paperwork-drafts') with check (bucket_id <> 'paperwork-drafts');
 
@@ -42,7 +44,7 @@ revoke all on private_evidence.draft_splits from public,anon,authenticated;
 
 -- Only the author may enumerate their originals. Two ticket-scoped requests are
 -- created atomically. Neither receives a file URL, an automatic approval or a charge.
-create function private_evidence.drafts(org uuid,op text,p jsonb) returns jsonb
+create function private_evidence.manage_private_drafts(org uuid,op text,p jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
   actor uuid:=auth.uid();
@@ -82,11 +84,13 @@ begin
     values(org,actor,original,paid,rework);
   return 'true';
 end $$;
-revoke all on function private_evidence.drafts(uuid,text,jsonb) from public,anon;
-grant execute on function private_evidence.drafts(uuid,text,jsonb) to authenticated;
+revoke all on function private_evidence.manage_private_drafts(uuid,text,jsonb) from public,anon;
+-- rpc-authenticated-grant-allowed: manage_private_drafts
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION private_evidence.manage_private_drafts(uuid,text,jsonb) TO authenticated;
 create or replace function public.private_evidence(p_org uuid,p_action text,p_params jsonb default '{}')
 returns jsonb language sql security invoker set search_path='' as $$
-  select case when p_action in ('drafts','split_draft') then private_evidence.drafts(p_org,p_action,p_params)
+  select case when p_action in ('drafts','split_draft') then private_evidence.manage_private_drafts(p_org,p_action,p_params)
     else private_evidence.manage(p_org,p_action,p_params) end
 $$;
 
@@ -113,9 +117,8 @@ $$;
 revoke all on function equipment_rental.summary(equipment_rental.files),equipment_rental.holds(equipment_rental.files)
   from public,anon,authenticated;
 
-alter function equipment_rental.manage(uuid,text,jsonb) rename to manage_before_disputes;
-revoke all on function equipment_rental.manage_before_disputes(uuid,text,jsonb) from public,anon,authenticated;
-create function equipment_rental.manage(org uuid,op text,p jsonb) returns jsonb
+revoke all on function equipment_rental.manage(uuid,text,jsonb) from public,anon,authenticated;
+create function equipment_rental.manage_rental_returns(org uuid,op text,p jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
   f equipment_rental.files;
@@ -124,13 +127,13 @@ declare
 begin
   if op not in ('dispute','clear_deposit','clear_rerental','save') and
       not (op='return' and coalesce(p->>'disputed','')='yes') then
-    return equipment_rental.manage_before_disputes(org,op,p);
+    return equipment_rental.manage(org,op,p);
   end if;
   if auth.uid() is null or not public.is_org_admin(auth.uid(),org) then
     raise exception 'Active administrator required' using errcode='42501'; end if;
   rev:=(p->>'revision')::integer;
   if op='return' then
-    perform equipment_rental.manage_before_disputes(org,op,p);
+    perform equipment_rental.manage(org,op,p);
     op:='dispute';
     rev:=rev+1;
   end if;
@@ -140,7 +143,7 @@ begin
     if f.deposit_hold and nullif(btrim(p#>>'{settlement,depositNote}'),'') is distinct from f.settlement->>'depositNote' then
       raise exception 'Review the deposit hold first.'; end if;
     if f.rerental_hold and p#>>'{settlement,ready}'='yes' then raise exception 'Review the re-rental hold first.'; end if;
-    return equipment_rental.manage_before_disputes(org,op,p);
+    return equipment_rental.manage(org,op,p);
   end if;
   if f.stage<>'returned' or why is null or length(why) not between 3 and 350 or p->>'confirmed' is distinct from 'yes'
     or not ((op='dispute' and not (f.deposit_hold and f.rerental_hold))
@@ -156,8 +159,14 @@ begin
     values(org,f.id,f.revision,op,auth.uid(),why,to_jsonb(f));
   return equipment_rental.details(f);
 end $$;
-revoke all on function equipment_rental.manage(uuid,text,jsonb) from public,anon;
-grant execute on function equipment_rental.manage(uuid,text,jsonb) to authenticated;
+revoke all on function equipment_rental.manage_rental_returns(uuid,text,jsonb) from public,anon;
+-- rpc-authenticated-grant-allowed: manage_rental_returns
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION equipment_rental.manage_rental_returns(uuid,text,jsonb) TO authenticated;
+create or replace function public.equipment_rental(p_org uuid,p_action text,p_params jsonb default '{}')
+returns jsonb language sql security invoker set search_path='' as $$
+  select equipment_rental.manage_rental_returns(p_org,p_action,p_params)
+$$;
 
 -- F04. Operational permission to log work is distinct from price visibility.
 alter policy work_order_costs_select_consolidated on public.work_order_costs
@@ -176,7 +185,7 @@ set search_path='' as $$
   select regexp_replace(input,'([$£€]|\mUSD\s*)\s*[0-9][0-9,.]*([[:space:]]*/[[:space:]]*(hr|hour|unit))?|\m[0-9][0-9,.]*[[:space:]]*(USD|dollars?|/hr)\M','[price hidden]','gi')
 $$;
 revoke all on function repair_desk.service_text(text) from public,anon;
-grant execute on function repair_desk.service_text(text) to authenticated,service_role;
+revoke all on function repair_desk.service_text(text) from authenticated;
 
 create function repair_desk.service_lines(org uuid, job uuid) returns jsonb
 language sql stable security definer set search_path='' as $$
@@ -192,7 +201,12 @@ language sql stable security invoker set search_path='' as $$
   select repair_desk.service_lines(p_org,p_job)
 $$;
 revoke all on function repair_desk.service_lines(uuid,uuid),public.work_order_service_lines(uuid,uuid) from public,anon;
-grant execute on function repair_desk.service_lines(uuid,uuid),public.work_order_service_lines(uuid,uuid) to authenticated;
+-- rpc-authenticated-grant-allowed: service_lines
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION repair_desk.service_lines(uuid,uuid) TO authenticated;
+-- rpc-authenticated-grant-allowed: work_order_service_lines
+-- rpc-allowlist: invokerClientRpc
+GRANT EXECUTE ON FUNCTION public.work_order_service_lines(uuid,uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION repair_desk.add_service_line("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE plpgsql SECURITY DEFINER
@@ -267,7 +281,10 @@ END;
 $$;
 
 revoke all on function repair_desk.add_service_line(uuid,uuid,uuid,text,numeric,integer,uuid) from public,anon;
-grant execute on function repair_desk.add_service_line(uuid,uuid,uuid,text,numeric,integer,uuid) to authenticated,service_role;
+-- rpc-authenticated-grant-allowed: add_service_line
+-- rpc-allowlist: authenticatedPublicRpc
+GRANT EXECUTE ON FUNCTION repair_desk.add_service_line(uuid,uuid,uuid,text,numeric,integer,uuid) TO authenticated;
+grant execute on function repair_desk.add_service_line(uuid,uuid,uuid,text,numeric,integer,uuid) to service_role;
 CREATE OR REPLACE FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
   language sql security invoker set search_path='' as $$
   select repair_desk.add_service_line(p_organization_id,p_cost_id,p_work_order_id,p_description,p_quantity,p_unit_price_cents,p_item_id)

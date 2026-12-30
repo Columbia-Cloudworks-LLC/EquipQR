@@ -99,7 +99,8 @@ export class WorkOrderService extends BaseService {
         return this.handleError(error);
       }
 
-      const workOrders = (data || []).map(wo => mapWorkOrderRow(wo as unknown as Record<string, unknown>));
+      const rows: unknown[] = data ?? [];
+      const workOrders = rows.filter(isWorkOrderRow).map(mapWorkOrderRow);
       return this.handleSuccess(filters.isOrgAdmin ? workOrders : workOrders.map(fieldWorkOrder));
     } catch (error) {
       return this.handleError(error);
@@ -153,11 +154,12 @@ export class WorkOrderService extends BaseService {
         return this.handleError(error);
       }
 
-      if (!data) {
+      // The equipment join is dynamic, so validate the result before mapping it.
+      if (!isWorkOrderRow(data)) {
         return this.handleError(new Error('Work order not found'));
       }
 
-      const row = mapWorkOrderRow({ ...data });
+      const row = mapWorkOrderRow(data);
       return this.handleSuccess(filters.isOrgAdmin ? row : fieldWorkOrder(row));
     } catch (error) {
       return this.handleError(error);
@@ -259,4 +261,8 @@ export class WorkOrderService extends BaseService {
       return this.handleError(error);
     }
   }
+}
+
+function isWorkOrderRow(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
