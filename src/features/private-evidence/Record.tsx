@@ -10,7 +10,7 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { VersionPreview } from './Preview';
 import { InlineDocument } from './InlineDocument';
 import { inbox } from './sources';
-import { driveUrl } from './intake';
+import { driveUrl, titleFromFilename } from './intake';
 import { change, detail, download, keys, live } from './api';
 import { label, panel, RecordPicker, Reviewer } from './Fields';
 import {
@@ -21,11 +21,13 @@ import {
 type Use = DocumentDetail['uses'][number];
 type Operation = { type: Change; version?: Version; revision: number; use?: Use };
 const titles = {
+  rename: 'Edit title',
   withdraw: 'Withdraw link', verify: 'Verify this version', reject: 'Reject this version',
   revoke: 'Revoke verification', archive: 'Archive document', link: 'Link this version',
   assign: 'Change responsibility', flag: 'Request office review', clear: 'Clear team notice',
 };
 const hints = {
+  rename: 'Type a custom title to keep it through future scans. Your file in Google Drive stays unchanged.',
   verify: 'Check the original, subject, dates and covered use before verifying.',
   reject: 'Record what is missing or incorrect. Add a new version to correct it.',
   revoke: 'Existing links will show a warning. This version can no longer support new work.',
@@ -48,14 +50,21 @@ interface Props {
   back: () => void;
 }
 
-function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: DocumentDetail; close: () => void }) {
+function Action({ op, doc, driveTitle, close, ...props }: Props & {
+  op: Operation; doc: DocumentDetail; driveTitle?: string; close: () => void;
+}) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [date, setDate] = useState(props.today);
   const { type, version, revision, use } = op;
   const target = props.context && ['equipment', 'ticket', 'paper'].includes(props.context.subject) ? props.context : undefined;
-  const invalid = type === 'link' && version && !canUse(version, date);
+  const [customTitle, setCustomTitle] = useState(doc.title);
+  const [follow, setFollow] = useState(!!doc.followDriveTitle);
+  const invalid = type === 'rename'
+    ? follow ? !driveTitle || (doc.followDriveTitle && driveTitle === doc.title)
+      : !customTitle.trim() || (!doc.followDriveTitle && customTitle.trim() === doc.title)
+    : type === 'link' && version && !canUse(version, date);
   const stale = revision !== doc.revision;
 
   async function submit(form: HTMLFormElement) {
@@ -67,7 +76,8 @@ function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: Docu
     setError('');
     try {
       const updated = await change(props.org, type, {
-        ...fields, ...(type === 'link' && target), ...(use && { useId: use.useId }), id: doc.id, revision, versionId: version?.id,
+        ...fields, ...(type === 'rename' && { followDriveTitle: follow }),
+        ...(type === 'link' && target), ...(use && { useId: use.useId }), id: doc.id, revision, versionId: version?.id,
       });
       client.setQueryData([...keys(props.org), 'record', doc.id], updated);
       toast.success('Document updated');
@@ -89,7 +99,24 @@ function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: Docu
         </DialogHeader>
         <form autoComplete="off" onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
           <fieldset className="min-w-0 space-y-4" disabled={busy}>
-            {type === 'assign' ?
+            {type === 'rename' ? (
+              <>
+                <label htmlFor="private-title" className={label}>Title
+                  <Input id="private-title" name="title" required maxLength={120}
+                    value={follow && driveTitle ? driveTitle : customTitle}
+                    onChange={event => { setFollow(false); setCustomTitle(event.target.value); }} />
+                </label>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={follow} disabled={!driveTitle && !follow}
+                    onChange={event => setFollow(event.target.checked)} />
+                  Follow Drive filename
+                </label>
+                <p className="text-sm text-muted-foreground">
+                  {driveTitle ? 'When selected, the title updates after each folder scan.' :
+                    'The filename is unavailable. Check the Drive folder before resuming automatic updates.'}
+                </p>
+              </>
+            ) : type === 'assign' ?
               <Reviewer people={doc.subject === 'paper' ? props.people.filter(person => person.owner) : props.people} initial={doc.assignedTo} due={doc.neededBy} /> : (
               <>
                 {use && <p className="break-words text-sm">v{use.version} · {subjects[use.target]} · {use.name} · {use.usedOn}</p>}
@@ -115,7 +142,7 @@ function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: Docu
               <Button variant="outline" type="button" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={!!invalid || stale}
                 variant={['reject', 'archive', 'revoke', 'withdraw'].includes(type) ? 'destructive' : 'default'}>
-                {busy ? 'Saving…' : titles[type]}
+                {busy ? 'Saving…' : type === 'rename' ? 'Save title' : titles[type]}
               </Button>
             </div>
           </fieldset>
@@ -132,6 +159,7 @@ export function RecordView(props: Props) {
   const [pending, setPending] = useState('');
   const query = useQuery({
     ...live, queryKey: [...keys(org), 'record', id], queryFn: () => detail(org, id),
+    refetchInterval: q => q.state.data?.driveFolder ? 120000 : false,
   });
   async function retrieve(version: Version) {
     setPending(version.id);
@@ -140,8 +168,13 @@ export function RecordView(props: Props) {
     finally { setPending(''); }
   }
   const doc = query.data;
-  const source = useQuery({ ...live,queryKey:[...keys(org),'drive-source',id],enabled:!!doc?.driveId,queryFn:() => inbox(org) });
+  const source = useQuery({
+    ...live, queryKey: [...keys(org), 'drive-source', id], enabled: !!doc?.driveId, queryFn: () => inbox(org),
+    refetchInterval: doc?.driveFolder ? 120000 : false,
+  });
   const item = source.data?.items.find(file => file.id === doc?.driveId);
+  const driveTitle = item && source.data?.folder === doc?.driveFolder && !source.data?.failed
+    ? titleFromFilename(item.name) : undefined;
   const backButton = <Button type="button" variant="ghost" onClick={back}><ArrowLeft />Documents</Button>;
   if (query.isError || !doc) return <div>{backButton}{query.isError ?
     <Button variant="outline" onClick={() => void query.refetch()}>Retry opening document</Button> :
@@ -172,6 +205,8 @@ export function RecordView(props: Props) {
               name={doc.subjectName} renewal={doc} item={item} action={doc.version ? 'Review Drive update' : 'Save a copy from Drive'} />}
             <InlineDocument org={org} context={{subject:doc.subject,subjectId:doc.subjectId}} name={doc.subjectName} renewal={doc}
               action={doc.version ? 'Add renewal' : doc.driveId ? 'Add a private copy' : 'Upload first file'} />
+            {doc.driveFolder && doc.driveId && doc.followDriveTitle !== undefined &&
+              <Button variant="outline" onClick={() => open('rename')}>Edit title</Button>}
             <Button variant="outline" onClick={() => open('assign')}>Reassign or change due date</Button>
             {['equipment', 'ticket'].includes(doc.subject) &&
               <Button variant="outline" onClick={() => open(doc.flagged ? 'clear' : 'flag')}><Flag />
@@ -266,7 +301,7 @@ export function RecordView(props: Props) {
           </section>
         </div>
       </div>
-      {op && <Action {...props} op={op} doc={doc} close={() => setOp(undefined)} />}
+      {op && <Action {...props} op={op} doc={doc} driveTitle={driveTitle} close={() => setOp(undefined)} />}
     </div>
   );
 }

@@ -35,6 +35,8 @@ Under **Review**, check matches. EquipQR uses folder names, filenames and record
 
 For unclear names, select **Read up to 25 files on this device**. EquipQR reads text and scans on the first five pages of each file. EquipQR can suggest types and dates. If your browser already has a local AI model, you can opt in to more suggestions. Check every suggestion against the original.
 
+Keep the suggested title to follow filename changes on the next scan. A rename keeps the same document and versions. To keep a custom title, enter it when filing or open the saved document and select **Edit title**. To resume updates, select **Follow Drive filename** and **Save title**.
+
 For a fresh scan, open **Drive inbox**. Automatic checks run about every 15 minutes. A changed file needs a new review. Earlier copies stay on file. Under **Folder settings**, disconnect the folder and clear the list. Documents already saved in EquipQR remain.
 
 ## Track a missing file

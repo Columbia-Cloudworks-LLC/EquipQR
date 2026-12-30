@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categorize, driveId, extractDates, suggest, type Catalog } from './intake';
+import { categorize, driveId, extractDates, suggest, titleFromFilename, type Catalog } from './intake';
 import { track, type Summary } from './model';
 
 const target = { subject:'customer' as const,subjectId:'customer1' };
@@ -15,6 +15,11 @@ const catalog: Catalog = { hashes:[],records:[
   { subject:'finance',subjectId:'loanB',name:'CAT 320 · Bank B',serial:'EX-014',lender:'Bank B' },
 ] };
 describe('private document intake', () => {
+  it('derives a bounded Drive title from the filename alone', () => {
+    expect(titleFromFilename('  annual_policy.final.PDF')).toBe('annual policy.final');
+    expect(titleFromFilename('___.pdf')).toBe('');
+    expect(titleFromFilename('a'.repeat(119) + '🚜_insurance.pdf')).toBe('a'.repeat(119) + '🚜');
+  });
   it.each([
     ['Liability Insurance Copy.pdf','liability','12/31/2027','2027-12-31'],
     ['Training.png','training','12/31/2028','2028-12-31'],
