@@ -1,9 +1,11 @@
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+const root = location.origin + '/document-ocr';
 const limit = 2200;
 async function open(file: Blob) {
+  const url = root + '/pdf.min.mjs';
+  const { getDocument, GlobalWorkerOptions }: typeof import('pdfjs-dist') = await import(/* @vite-ignore */ url);
+  GlobalWorkerOptions.workerSrc = root + '/pdf.worker.min.mjs';
   return getDocument({ data: new Uint8Array(await file.arrayBuffer()),
     maxImageSize: 24000000, useSystemFonts: true, useWasm: false });
 }
@@ -47,7 +49,6 @@ export async function extractText(file: File) {
         canvas.getContext('2d')?.drawImage(image,0,0,canvas.width,canvas.height);
         image.close();
       }
-      const root = location.origin + '/document-ocr';
       worker ??= await createWorker('eng', OEM.LSTM_ONLY, {
         workerPath: root + '/worker.min.js', corePath: root, langPath: root,
         workerBlobURL: false, cacheMethod: 'none',

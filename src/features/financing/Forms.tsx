@@ -76,7 +76,9 @@ export function TermsForm({ file }: { file?: FinanceRecord }) {
   </>;
 }
 
-function ProofSelect({ org, file, slot }: { org: string; file: FinanceRecord; slot: Purpose }) {
+function ProofSelect({ org, file, slot, firstDay, lastDay }: {
+  org: string; file: FinanceRecord; slot: Purpose; firstDay?: string; lastDay?: string;
+}) {
   const category = purposes[slot];
   const [added,setAdded] = useState<Picked[]>([]);
   const [selection,setSelection] = useState('');
@@ -91,7 +93,7 @@ function ProofSelect({ org, file, slot }: { org: string; file: FinanceRecord; sl
     </select>
   </label>
     <InlineDocument org={org} name={file.name + ' · ' + file.lender} context={{subject:'finance',subjectId:file.id}}
-      kinds={[category]} use={item => { setAdded([item,...added]); setSelection(item.id); }} />
+      kinds={[category]} firstDay={firstDay} lastDay={lastDay} use={item => { setAdded([item,...added]); setSelection(item.id); }} />
   </div>;
 }
 
@@ -104,12 +106,18 @@ function EvidenceForm({ org, file, replace }: { org: string; file: FinanceRecord
         {choices.map(key => <option key={key} value={key}>{caption(documentKinds,purposes[key])}</option>)}
       </select>
     </label>
-    <ProofSelect org={org} file={file} slot={slot} key={slot} />
+    <ProofSelect org={org} file={file} slot={slot} key={slot}
+      firstDay={slot === 'quote' ? file.quote.day : slot === 'settlement' ? file.settlement.day :
+        slot === 'release' ? file.clearance.day : undefined}
+      lastDay={slot === 'quote' ? file.settlement.day || file.quote.until :
+        slot === 'release' ? new Date().toISOString().slice(0,10) : undefined} />
   </div>;
 }
 
 function Transaction({ org, file, op }: { org: string; file: FinanceRecord; op: 'payment' | 'quote' | 'settle' | 'release' }) {
   const [payment, setPayment] = useState('');
+  const [day, setDay] = useState('');
+  const [until, setUntil] = useState('');
   return <>
     {op === 'quote' && <p>Record the lender’s written figure. A principal payment retires this quote.</p>}
     {op === 'settle' && <p>Match the letter for <strong>{dollars(Math.round(Number(file.quote.amount) * 100))}</strong> through {file.quote.until}.
@@ -117,7 +125,9 @@ function Transaction({ org, file, op }: { org: string; file: FinanceRecord; op: 
     {op === 'release' && <p>Confirm the written release covers this serial, including any blanket claim. The shop retains ownership.</p>}
     {op === 'payment' && <p>Record a partial principal payment. Fees stay separate. Use a payoff letter for the final payment.</p>}
     <div className={grid}>
-      {field('day', op === 'quote' ? 'Letter date' : op === 'release' ? 'Release date' : 'Payment date', 'date')}
+      <label htmlFor="finance-transaction-day" className={style}>{op === 'quote' ? 'Letter date' : op === 'release' ? 'Release date' : 'Payment date'}
+        <Input id="finance-transaction-day" required type="date" name="day" value={day} onChange={event => setDay(event.target.value)} />
+      </label>
       {field('reference', op === 'quote' ? 'Letter reference' : op === 'release' ? 'Release reference' : 'Payment reference')}
       {op === 'payment' ? <>
         <label htmlFor="payment-principal" className={style}>Principal applied ($)
@@ -128,8 +138,11 @@ function Transaction({ org, file, op }: { org: string; file: FinanceRecord; op: 
         {field('next', 'Next payment (blank clears date)', 'date', '', true)}
       </> : <>
         {op !== 'release' && field('amount', op === 'quote' ? 'Quoted payoff ($)' : 'Amount paid ($)', 'amount')}
-        {op === 'quote' && field('until', 'Good through', 'date')}
-        <ProofSelect org={org} file={file} slot={op === 'settle' ? 'settlement' : op} />
+        {op === 'quote' && <label htmlFor="finance-quote-until" className={style}>Good through
+          <Input id="finance-quote-until" required type="date" name="until" value={until} onChange={event => setUntil(event.target.value)} />
+        </label>}
+        <ProofSelect org={org} file={file} slot={op === 'settle' ? 'settlement' : op} firstDay={day}
+          lastDay={op === 'quote' ? until : op === 'release' ? new Date().toISOString().slice(0,10) : day} />
       </>}
     </div>
     {payment && Number.isFinite(Number(payment)) && <p>Remaining principal · {dollars(file.balance - Math.round(Number(payment) * 100))}</p>}

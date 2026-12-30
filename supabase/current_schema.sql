@@ -3199,67 +3199,6 @@ $$;
 ALTER FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  actor uuid:=auth.uid();
-  result jsonb;
-  source private_evidence.inboxes;
-  owner_access boolean;
-  key_ text;
-  dest jsonb;
-begin
-  if actor is null or not public.is_org_admin(actor,p_org) then
-    raise exception 'Active shop administrator required' using errcode='42501';
-  end if;
-  select exists(select from public.organization_members where organization_id=p_org and user_id=actor
-    and role='owner' and status='active') into owner_access;
-  if p_action='catalog' then
-    return jsonb_build_object('records',private_evidence.catalog(p_org),
-      'hashes',coalesce((select jsonb_agg(distinct v.sha256) from private_evidence.versions v
-        join private_evidence.documents d on d.organization_id=p_org and d.id=v.document_id
-        where v.organization_id=p_org and (owner_access or d.subject<>'paper')),'[]'));
-  elsif p_action='inbox' then
-    select * into source from private_evidence.inboxes where organization_id=p_org;
-    if not found then return '{}'::jsonb; end if;
-    return jsonb_build_object('folder',source.folder,'name',source.name,'automatic',source.automatic,
-      'recursive',source.recursive,'items',source.items,'checked',source.checked,'failed',source.failed,
-      'scanning',source.cursor_state is not null or coalesce(source.lease_until>now(),false),'rules',source.rules);
-  elsif p_action='forget_folder' then
-    delete from private_evidence.inboxes where organization_id=p_org and (approved_by=actor or owner_access);
-    if not found then raise exception 'Only the owner or account that connected this folder can remove it'; end if;
-    return 'true';
-  elsif p_action='remember_folder' then
-    key_:=p_params->>'parent';
-    dest:=jsonb_build_object('subject',p_params->>'subject','subjectId',p_params->>'subjectId');
-    if key_ is null or not exists(select from jsonb_array_elements(private_evidence.catalog(p_org)) rec where rec @> dest)
-      then raise exception 'Invalid folder destination'; end if;
-    update private_evidence.inboxes set rules=jsonb_set(rules,array[key_],dest)
-      where organization_id=p_org and folder=p_params->>'folder'
-      and exists(select from jsonb_array_elements(items) i where i->>'parent'=key_);
-    if not found then raise exception 'Unknown folder'; end if;
-    return 'true';
-  elsif p_action='clear_rules' then
-    update private_evidence.inboxes set rules='{}' where organization_id=p_org;
-    return 'true';
-  end if;
-  result:=private_evidence.manage(p_org,p_action,p_params);
-  if p_action in ('create','upload') and p_params->>'driveId' is not null then
-    update private_evidence.documents set drive_id=p_params->>'driveId',
-      drive_folder=(select folder from private_evidence.inboxes i where i.organization_id=p_org
-        and exists(select from jsonb_array_elements(i.items) file where file->>'id'=p_params->>'driveId'))
-      where organization_id=p_org and id=(result->>'id')::uuid;
-    result:=result||jsonb_build_object('driveId',p_params->>'driveId');
-  end if;
-  return result;
-end $$;
-
-
-ALTER FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -3328,6 +3267,9 @@ CREATE OR REPLACE FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action
 declare
   actor uuid:=auth.uid();
   owner_access boolean;
+  source private_evidence.inboxes;
+  key_ text;
+  dest jsonb;
   who uuid:=nullif(p_params->>'assignedTo','')::uuid;
   target_kind text:=nullif(p_params->>'subject','');
   record_key uuid:=nullif(p_params->>'subjectId','')::uuid;
@@ -3351,6 +3293,36 @@ begin
   select exists(select from public.organization_members where organization_id=p_org and user_id=actor
     and role='owner' and status='active') into owner_access;
   if target_kind='paper' and not owner_access then raise exception 'Owner required' using errcode='42501'; end if;
+
+  if p_action='catalog' then
+    return jsonb_build_object('records',private_evidence.catalog(p_org),
+      'hashes',coalesce((select jsonb_agg(distinct v.sha256) from private_evidence.versions v
+        join private_evidence.documents d on d.organization_id=p_org and d.id=v.document_id
+        where v.organization_id=p_org and (owner_access or d.subject<>'paper')),'[]'));
+  elsif p_action='inbox' then
+    select * into source from private_evidence.inboxes where organization_id=p_org;
+    if not found then return '{}'::jsonb; end if;
+    return jsonb_build_object('folder',source.folder,'name',source.name,'automatic',source.automatic,
+      'recursive',source.recursive,'items',source.items,'checked',source.checked,'failed',source.failed,
+      'scanning',source.cursor_state is not null or coalesce(source.lease_until>now(),false),'rules',source.rules);
+  elsif p_action='forget_folder' then
+    delete from private_evidence.inboxes where organization_id=p_org and (approved_by=actor or owner_access);
+    if not found then raise exception 'Only the owner or account that connected this folder can remove it'; end if;
+    return 'true';
+  elsif p_action='remember_folder' then
+    key_:=p_params->>'parent';
+    dest:=jsonb_build_object('subject',p_params->>'subject','subjectId',p_params->>'subjectId');
+    if key_ is null or not exists(select from jsonb_array_elements(private_evidence.catalog(p_org)) rec where rec @> dest)
+      then raise exception 'Invalid folder destination'; end if;
+    update private_evidence.inboxes set rules=jsonb_set(rules,array[key_],dest)
+      where organization_id=p_org and folder=p_params->>'folder'
+      and exists(select from jsonb_array_elements(items) i where i->>'parent'=key_);
+    if not found then raise exception 'Unknown folder'; end if;
+    return 'true';
+  elsif p_action='clear_rules' then
+    update private_evidence.inboxes set rules='{}' where organization_id=p_org;
+    return 'true';
+  end if;
 
   if p_action='subjects' then
     return coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name) order by name,id) from (
@@ -3513,6 +3485,12 @@ begin
     end if;
     update private_evidence.documents set revision=revision+1,assigned_to=doc.assigned_to,needed_by=doc.needed_by,
       archived_at=doc.archived_at,flagged=doc.flagged where id=doc.id and organization_id=p_org returning * into doc;
+  end if;
+  if p_action in ('create','upload') and p_params->>'driveId' is not null then
+    update private_evidence.documents set drive_id=p_params->>'driveId',
+      drive_folder=(select folder from private_evidence.inboxes i where i.organization_id=p_org
+        and exists(select from jsonb_array_elements(i.items) file where file->>'id'=p_params->>'driveId'))
+      where organization_id=p_org and id=doc.id returning * into doc;
   end if;
   insert into private_evidence.events(organization_id,document_id,version_id,action,actor,note)
     values(p_org,doc.id,version_key,event_kind,actor,event_note);
@@ -17773,7 +17751,7 @@ CREATE OR REPLACE FUNCTION "public"."private_evidence"("p_org" "uuid", "p_action
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select private_evidence.intake(p_org,p_action,p_params)
+  select private_evidence.manage(p_org,p_action,p_params)
 $$;
 
 
@@ -35236,11 +35214,6 @@ REVOKE ALL ON FUNCTION "private_evidence"."decision"("v" "uuid") FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") FROM PUBLIC;
-
-
-
-REVOKE ALL ON FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
 
 
 
