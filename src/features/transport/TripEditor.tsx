@@ -128,7 +128,7 @@ export function TripEditor({ org, trip, saved, refresh }: EditorProps) {
           <LoadPlan {...fields} />
         </details>}
       {receiptStage && <Receipt {...fields} />}
-      <TripEvidence {...fields} guard={guard} />
+      <TripEvidence org={org} {...fields} guard={guard} />
     </fieldset>
     {editable && <section className={box}>
       <h2 className="flex items-center gap-2 text-base font-semibold"><ClipboardCheck className="size-5" />

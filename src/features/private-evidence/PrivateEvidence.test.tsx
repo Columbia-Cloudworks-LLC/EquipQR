@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from './api';
 import PrivateEvidence from './PrivateEvidence';
+import { InlineDocument } from './InlineDocument';
 import { EvidenceLink } from './EvidenceLink';
 import { pathFor, type DocumentDetail, type Version } from './model';
 
@@ -22,7 +23,9 @@ vi.mock('@/integrations/supabase/client', () => ({
     return query;
   } },
 }));
+vi.mock('@/utils/storageQuota', () => ({ validateStorageQuota:vi.fn().mockResolvedValue(true) }));
 vi.mock('./api', () => ({
+  rpc:vi.fn(),originalBlob:vi.fn(),
   keys: (org: string) => ['private-evidence', org], live: { retry: false, gcTime: 0 },
   fileTypes: 'application/pdf', choices: vi.fn(), list: vi.fn(), detail: vi.fn(), change: vi.fn(),
   download: vi.fn(), upload: vi.fn(), overview: vi.fn(),
@@ -51,6 +54,9 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(store.org, { userRole: 'owner', userStatus: 'active', isSupportAccess: false });
+  vi.mocked(api.rpc).mockImplementation(async (_org,action) => action === 'catalog' ? {
+    records:[{...context,name:doc.subjectName,serial:null,lender:null}], hashes:[],
+  } : {});
   store.notice.mockResolvedValue({ data: null, error: null });
   vi.mocked(api.list).mockResolvedValue({
     context: doc.subjectName, reviewers: [{ id: 'user', name: 'Reviewer', owner: true }],
@@ -78,7 +84,7 @@ describe('private documents', () => {
     expect(screen.queryByRole('button', { name: 'Link v1' })).toBeNull();
     expect(screen.getByRole('link', { name: /Back to acquisition/ })).toHaveAttribute('href', '/dashboard/acquisitions?id=deal');
     fireEvent.click(button('Documents'));
-    expect(await screen.findByRole('button', { name: 'New document' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Track a missing document' })).toBeInTheDocument();
   });
   it('keeps the finished visit route owner-only', () => {
     store.org.userRole = 'admin';
@@ -88,7 +94,7 @@ describe('private documents', () => {
   });
   it('creates an assigned request with no file in the work order context', async () => {
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'New document' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Track a missing document' }));
     fireEvent.change(screen.getByLabelText('Document type'), { target: { value: 'repair_approval' } });
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Additional labor' } });
     fireEvent.change(screen.getByLabelText('Needed by'), { target: { value: '2027-01-02' } });
@@ -98,8 +104,12 @@ describe('private documents', () => {
       ...context, kind: doc.kind, title: doc.title, assignedTo: 'user', neededBy: '2027-01-02',
     });
     fireEvent.click(button('Upload first file'));
-    expect(screen.getByLabelText('Original file')).toHaveAttribute('type', 'file');
+    const input = screen.getByLabelText('Choose private files');
+    expect(input).toHaveAttribute('type', 'file');
+    const original = new File(['example'],'approval.pdf',{type:'application/pdf'});
+    fireEvent.change(input,{target:{files:[original]}});
     expect(screen.getByLabelText('Next review')).toHaveAttribute('type', 'date');
+    expect(button('Save for review')).toBeEnabled();
   });
   it('reviews the newest upload, preserves the older original and records the review reason', async () => {
     const second = { ...first, version: 2, id: 'second', decision: null };
@@ -157,9 +167,73 @@ describe('private documents', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Needs action 1/ }));
     expect(screen.getByText('Reassign')).toBeInTheDocument();
   });
+  it('keeps a pasted Drive link separate from copies and verified versions', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', {name:'Add documents'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Keep in Google Drive'}));
+    const input = screen.getByLabelText('Google Drive file link');
+    fireEvent.change(input,{target:{value:'https://example.org/file/d/abcdefghijkl/view'}});
+    expect(button('Add link')).toBeDisabled();
+    fireEvent.change(input,{target:{value:'https://drive.google.com/file/d/abcdefghijkl/view'}});
+    fireEvent.click(button('Add link'));
+    fireEvent.change(await screen.findByLabelText('Document type'),{target:{value:'repair_approval'}});
+    fireEvent.change(screen.getByLabelText('Title'),{target:{value:'Authorization'}});
+    expect(screen.queryByRole('button',{name:'Select matches'})).toBeNull();
+    fireEvent.click(button('Save link'));
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop','create',
+      {...context,title:'Authorization',kind:'repair_approval',driveId:'abcdefghijkl'}));
+    expect(api.upload).not.toHaveBeenCalled();
+    expect(api.change).toHaveBeenCalledTimes(1);
+  });
+  it('tracks a customer policy from the rental without creating a version', async () => {
+    show(<InlineDocument org="shop" context={{subject:'rental',subjectId:'rental'}} name="Loader" kinds={['liability']}
+      customer={{id:'cust',name:'Apex'}} />);
+    fireEvent.click(button('Add document'));
+    fireEvent.click(button('Track as missing'));
+    fireEvent.click(button('Track missing file'));
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop','create',expect.objectContaining({
+      subject:'customer',subjectId:'cust',kind:'liability',
+    })));
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+  it('binds the exact verified copy and checks coverage before selecting it', async () => {
+    const select = vi.fn();
+    const machine = {subject:'rental' as const,subjectId:'rental'};
+    const v = { ...first,contentType:'image/png',expiresOn:'2027-02-01' };
+    vi.mocked(api.upload).mockResolvedValue('first');
+    vi.mocked(api.detail).mockResolvedValue({...doc,...machine,version:1,revision:2,versions:[{...v,decision:null}]});
+    vi.mocked(api.change).mockResolvedValueOnce({...doc,...machine}).mockResolvedValueOnce({
+      ...doc,...machine,version:1,versions:[v],kind:'liability',
+    });
+    const original = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:local-test');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      show(<InlineDocument org="shop" context={machine} name="Excavator" kinds={['liability']}
+        firstDay="2027-01-01" lastDay="2027-01-18" use={select} />);
+      fireEvent.click(button('Add document'));
+      const file = new File(['test'],'certificate.png',{type:'image/png'});
+      fireEvent.change(screen.getByLabelText('Choose private files'),{target:{files:[file]}});
+      fireEvent.load(await screen.findByRole('img',{name:'Original document'}));
+      fireEvent.change(screen.getByLabelText(/What did you check/),{target:{value:'Dates and customer checked'}});
+      fireEvent.change(screen.getByLabelText('Expires on'),{target:{value:'2027-01-12'}});
+      expect(button('Verify and use')).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('Expires on'),{target:{value:'2027-02-01'}});
+      fireEvent.click(button('Verify and use'));
+      await waitFor(() => expect(select).toHaveBeenCalledWith(expect.objectContaining({id:'first',document:'doc'})));
+      expect(api.change).toHaveBeenLastCalledWith('shop','verify',{id:'doc',revision:2,versionId:'first',note:'Dates and customer checked'});
+    } finally {
+      URL.createObjectURL = original;
+      URL.revokeObjectURL = revoke;
+    }
+  });
   it('shows only the generic team notice to a member', async () => {
     store.org.userRole = 'member';
-    store.notice.mockResolvedValue({ data: { subject_id: 'job' }, error: null });
+    vi.mocked(api.rpc).mockImplementation(async (_org,action) => action === 'catalog' ? {
+    records:[{...context,name:doc.subjectName,serial:null,lender:null}], hashes:[],
+  } : {});
+  store.notice.mockResolvedValue({ data: { subject_id: 'job' }, error: null });
     show(<EvidenceLink org="shop" context={context} />);
     expect(await screen.findByRole('status')).toHaveTextContent('Office review requested');
     expect(screen.queryByRole('link')).toBeNull();

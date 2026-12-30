@@ -125,7 +125,7 @@ export function Ledger({ org, file, saved, refresh }: {
           onClick={() => { setError(''); setAction(op); }}>{actionTitles[op]}</Button>)}
       </div>}
     </section>
-    {action && <ChangeForm key={action} file={file} op={action} submit={data => void save(data)} busy={busy}
+    {action && <ChangeForm org={org} key={action} file={file} op={action} submit={data => void save(data)} busy={busy}
       error={error} close={() => setAction(undefined)} />}
     <section className={surface}>
       <h2 className="text-base font-semibold">Agreement and collateral</h2>

@@ -1,28 +1,31 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, Download, FileUp, Flag, Link2 } from 'lucide-react';
+import { Archive, ArrowLeft, Download, Flag, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
-import { change, detail, download, keys, live, upload } from './api';
-import { label, panel, RecordPicker, Reviewer, UploadFields } from './Fields';
+import { VersionPreview } from './Preview';
+import { InlineDocument } from './InlineDocument';
+import { inbox } from './sources';
+import { driveUrl } from './intake';
+import { change, detail, download, keys, live } from './api';
+import { label, panel, RecordPicker, Reviewer } from './Fields';
 import {
   actions, canUse, caption, decisions, documentKinds, subjects, track,
   type Change, type Choice, type Context, type DocumentDetail, type Version,
 } from './model';
 
 type Use = DocumentDetail['uses'][number];
-type Operation = { type: Change | 'upload'; version?: Version; revision: number; use?: Use };
+type Operation = { type: Change; version?: Version; revision: number; use?: Use };
 const titles = {
-  withdraw: 'Withdraw link', upload: 'Add a version', verify: 'Verify this version', reject: 'Reject this version',
+  withdraw: 'Withdraw link', verify: 'Verify this version', reject: 'Reject this version',
   revoke: 'Revoke verification', archive: 'Archive document', link: 'Link this version',
   assign: 'Change responsibility', flag: 'Request office review', clear: 'Clear team notice',
 };
 const hints = {
-  upload: 'Add a copy for renewal or a scheduled review. Previous files and reviews stay on file.',
   verify: 'Check the original, subject, dates and covered use before verifying.',
   reject: 'Record what is missing or incorrect. Add a new version to correct it.',
   revoke: 'Existing links will show a warning. This version can no longer support new work.',
@@ -63,23 +66,14 @@ function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: Docu
     setBusy(true);
     setError('');
     try {
-      if (type === 'upload') {
-        const file = data.get('file');
-        if (!(file instanceof File)) throw new Error('Choose a file.');
-        if (fields.expiresOn && fields.validFrom && fields.expiresOn < fields.validFrom)
-          throw new Error('Expiration must be on or after the start date.');
-        await upload(props.org, doc.id, revision, file, fields);
-      } else {
-        const updated = await change(props.org, type, {
-          ...fields, ...(type === 'link' && target), ...(use && { useId: use.useId }), id: doc.id, revision, versionId: version?.id,
-        });
-        client.setQueryData([...keys(props.org), 'record', doc.id], updated);
-      }
-      toast.success(type === 'upload' ? 'Version added for review' : 'Document updated');
+      const updated = await change(props.org, type, {
+        ...fields, ...(type === 'link' && target), ...(use && { useId: use.useId }), id: doc.id, revision, versionId: version?.id,
+      });
+      client.setQueryData([...keys(props.org), 'record', doc.id], updated);
+      toast.success('Document updated');
       close();
-    } catch (e) {
-      setError(type === 'upload' && e instanceof Error ? e.message :
-        'Could not save. Check the current version, your access and the selected record. A version can only be linked once per record.');
+    } catch {
+      setError('Could not save. Check the current version, your access and the selected record. A version can only be linked once per record.');
     } finally {
       setBusy(false);
       void client.invalidateQueries({ queryKey: keys(props.org) });
@@ -95,7 +89,7 @@ function Action({ op, doc, close, ...props }: Props & { op: Operation; doc: Docu
         </DialogHeader>
         <form autoComplete="off" onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
           <fieldset className="min-w-0 space-y-4" disabled={busy}>
-            {type === 'upload' ? <UploadFields /> : type === 'assign' ?
+            {type === 'assign' ?
               <Reviewer people={doc.subject === 'paper' ? props.people.filter(person => person.owner) : props.people} initial={doc.assignedTo} due={doc.neededBy} /> : (
               <>
                 {use && <p className="break-words text-sm">v{use.version} · {subjects[use.target]} · {use.name} · {use.usedOn}</p>}
@@ -146,6 +140,8 @@ export function RecordView(props: Props) {
     finally { setPending(''); }
   }
   const doc = query.data;
+  const source = useQuery({ ...live,queryKey:[...keys(org),'drive-source',id],enabled:!!doc?.driveId,queryFn:() => inbox(org) });
+  const item = source.data?.items.find(file => file.id === doc?.driveId);
   const backButton = <Button type="button" variant="ghost" onClick={back}><ArrowLeft />Documents</Button>;
   if (query.isError || !doc) return <div>{backButton}{query.isError ?
     <Button variant="outline" onClick={() => void query.refetch()}>Retry opening document</Button> :
@@ -164,13 +160,18 @@ export function RecordView(props: Props) {
           </div>
           <strong className="rounded-md bg-muted px-3 py-2">{status.label}</strong>
         </div>
+        {doc.driveId && <p className="text-muted-foreground"><a className="font-medium text-primary underline" rel="noopener noreferrer" target="_blank"
+          href={driveUrl(doc.driveId)}>Open in Google Drive ↗</a> · Drive permissions apply. {doc.version ? 'The live file may differ from the reviewed copy.' : 'Save and verify a copy to use it on a record.'}</p>}
         {doc.purpose && <p className="whitespace-pre-line">{doc.purpose}</p>}
         <p>Responsible · {doc.assignedName}{doc.neededBy && ' · Needed by ' + doc.neededBy}</p>
         {!doc.archived && !props.people.some(person => person.id === doc.assignedTo && (doc.subject !== 'paper' || person.owner)) &&
           <p className="font-medium text-destructive">This reviewer no longer has access. Reassign the document.</p>}
         {!doc.archived && (
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => open('upload')}><FileUp />{doc.version ? 'Add new version' : 'Upload first file'}</Button>
+            {item && doc.driveHash !== item.hash && <InlineDocument org={org} context={{subject:doc.subject,subjectId:doc.subjectId}}
+              name={doc.subjectName} renewal={doc} item={item} action={doc.version ? 'Review Drive update' : 'Save a copy from Drive'} />}
+            <InlineDocument org={org} context={{subject:doc.subject,subjectId:doc.subjectId}} name={doc.subjectName} renewal={doc}
+              action={doc.version ? 'Add renewal' : doc.driveId ? 'Add a private copy' : 'Upload first file'} />
             <Button variant="outline" onClick={() => open('assign')}>Reassign or change due date</Button>
             {['equipment', 'ticket'].includes(doc.subject) &&
               <Button variant="outline" onClick={() => open(doc.flagged ? 'clear' : 'flag')}><Flag />
@@ -183,7 +184,7 @@ export function RecordView(props: Props) {
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section className={panel} aria-label="File versions">
           <h3 className="text-base font-semibold">File versions ({doc.version})</h3>
-          {!doc.version && <p>No file yet. Upload the original when you receive it.</p>}
+          {!doc.version && !doc.driveId && <p>No file yet. Upload the original when you receive it.</p>}
           {doc.versions.map((v, i) => (
             <article key={v.id} className="space-y-3 border-t pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +193,7 @@ export function RecordView(props: Props) {
                   <Download />{pending === v.id ? 'Checking…' : 'Download v' + v.version}
                 </Button>
               </div>
+              <VersionPreview org={org} id={doc.id} version={v} />
               <p className="text-muted-foreground">{v.uploadedBy} · {formatDateTime(v.uploadedAt)}
                 {' · '}{v.contentType.split('/')[1].toUpperCase()} · {Math.ceil(v.bytes / 1024)} KB</p>
               <div className="flex flex-wrap gap-x-4 gap-y-1">

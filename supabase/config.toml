@@ -263,6 +263,12 @@ verify_jwt = false
 # Abuse controls: Turnstile verification + per-email rate limiting within the function.
 
 # Signed-in owners/admins only. Each file operation rechecks the user's document access.
+[functions.private-document-drive]
+verify_jwt = true
+
+[functions.sync-private-drive]
+verify_jwt = true
+
 [functions.private-evidence-file]
 verify_jwt = true
 

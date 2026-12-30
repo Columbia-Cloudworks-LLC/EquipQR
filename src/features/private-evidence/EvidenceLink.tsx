@@ -6,6 +6,7 @@ import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { supabase } from '@/integrations/supabase/client';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { keys, live, overview } from './api';
+import { InlineDocument } from './InlineDocument';
 import { pathFor, track, type Context } from './model';
 
 function ReviewSummary({ org, context }: { org: string; context: Context }) {
@@ -55,6 +56,8 @@ export function EvidenceLink({ org, context }: { org: string; context?: Context 
         </p>
       )}
       {manage && context && <ReviewSummary org={org} context={context} />}
+      {manage && context && <InlineDocument org={org} context={context} name="Private document"
+        link={['equipment','paper','ticket'].includes(context.subject)} />}
       {manage && (
         <Link to={pathFor(context)} className="inline-flex items-center gap-2 font-medium text-primary hover:underline">
           <FileLock2 className="size-4" />{context ? 'View private documents' : 'Private documents'}

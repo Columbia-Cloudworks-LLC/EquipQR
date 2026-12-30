@@ -73,7 +73,7 @@ export async function handle(req: Request) {
       contentType: file.type, cacheControl: "0", upsert: false,
     });
     if (sent.error) return fail(502);
-    const result = await rpc("upload", { ...details, versionId, digest });
+    const result = await rpc("upload", { ...details, versionId, digest, driveId: field("driveId") || null });
     if (result.error) {
       // Only a confirmed transaction rejection is safe to remove. A network
       // timeout may follow a successful commit. Never delete a saved version.

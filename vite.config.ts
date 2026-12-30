@@ -1,3 +1,4 @@
+import { documentOcrAssets } from './dev/document-ocr-assets';
 import { defineConfig, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -111,6 +112,7 @@ export default defineConfig(({ mode, command }) => ({
     },
   },
   plugins: [
+    documentOcrAssets(),
     mode === 'development' && httpLogger(),
     react(),
     marketingPrerenderPlugin(),
@@ -142,7 +144,7 @@ export default defineConfig(({ mode, command }) => ({
         // set. Excludes large images, source maps, and the OG asset which
         // doesn't need to be cached for the app to run.
         globPatterns: ['**/*.{js,css,html,ico,svg,woff2}'],
-        globIgnores: ['**/og-image.png', '**/sw.js.map'],
+        globIgnores: ['document-ocr/**', '**/og-image.png', '**/sw.js.map'],
         // 4 MB ceiling per file to prevent accidental precaching of giant
         // chunks. Anything larger will fail the build with a clear error.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

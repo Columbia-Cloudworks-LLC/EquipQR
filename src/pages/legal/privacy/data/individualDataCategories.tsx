@@ -9,7 +9,7 @@ export const individualDataCategories: PrivacyDataCategoryRow[] = [
   {
     category: 'Google Sign-In (optional)',
     dataPoints:
-      'If you choose to sign in with Google, we receive your Google profile name and email address. We do not receive your Google password or access any other Google account data unless you separately enable the Google Workspace integration (see Section 4).',
+      'If you choose to sign in with Google, we receive your Google profile name and email address. We do not receive your Google password or access any other Google account data unless you separately choose files from Drive or enable the Google Workspace integration (see Section 4).',
   },
   {
     category: 'Profile Settings',

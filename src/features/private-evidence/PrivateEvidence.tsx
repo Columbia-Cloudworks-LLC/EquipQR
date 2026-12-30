@@ -12,9 +12,11 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { caption, documentKinds, subjects, subjectSchema, pathFor, track, type Context } from './model';
 import { change, keys, list, live } from './api';
 import { control, CreateDocument, panel } from './Fields';
+import { IntakePage } from './IntakePage';
+import { inbox } from './sources';
 import { RecordView } from './Record';
 
-const groups = ['Active', 'Needs action', 'Upcoming', 'Current', 'Archived'];
+const groups = ['Active', 'Needs action', 'Upcoming', 'Current', 'References', 'Archived'];
 const colors: Record<string, string> = {
   'Needs action': 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
   Upcoming: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200',
@@ -41,7 +43,7 @@ export default function PrivateEvidence() {
 
 function Register({ org, context, user }: { org: string; context?: Context; user: string }) {
   const client = useQueryClient();
-  const { timeZone } = useFormatTimestamp();
+  const { timeZone, formatDateTime } = useFormatTimestamp();
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
   const query = useQuery({
     ...live, queryKey: [...keys(org), 'list', user, context], queryFn: () => list(org, context),
@@ -53,6 +55,11 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   const [mine, setMine] = useState(false);
   const [linked, setLinked] = useState(false);
   const [limit, setLimit] = useState(25);
+  const [adding,setAdding] = useState<'files'|'folder'>();
+  const source = useQuery({
+    ...live,queryKey:[...keys(org),'inbox',user],enabled:!context || !!adding,queryFn:() => inbox(org),
+    refetchInterval: q => q.state.data?.scanning ? 15000 : 120000,
+  });
   const [creating, setCreating] = useState(false);
   const [params, setParams] = useSearchParams();
   const [opened, setId] = useState('');
@@ -101,6 +108,19 @@ function Register({ org, context, user }: { org: string; context?: Context; user
     status.group !== 'Archived' : status.group === value);
   const visible = select(group).sort((a, b) => a.status.priority - b.status.priority ||
     (a.status.date || '9999').localeCompare(b.status.date || '9999') || a.doc.title.localeCompare(b.doc.title));
+  const driveFiles = new Map(source.data?.items.map(item => [item.id,item]));
+  const driveStatus = (doc: typeof data.documents[number]) => {
+    if (!doc.driveId || !doc.driveFolder || source.data?.folder !== doc.driveFolder || !source.data.checked) return;
+    const item = driveFiles.get(doc.driveId);
+    if (!item) return 'Drive file missing or no longer accessible';
+    if (doc.driveHash && item.hash !== doc.driveHash) return 'Updated on Drive · review new copy';
+    return 'Google Drive';
+  };
+  const summaries = [
+    { title:'Missing', count:rows.filter(r => r.status.label.startsWith('Missing')).length },
+    { title:'Awaiting review', count:rows.filter(r => r.status.label === 'Awaiting review').length },
+    { title:'Coming up', count:select('Upcoming').length },
+  ];
   const reset = () => { setMine(false); setSearch(''); setKind(''); setGroup('Active'); setLinked(false); };
   return (
     <main className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-6" data-clarity-mask="true">
@@ -129,22 +149,38 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               </Link>
             </>
           ) : <p className="max-w-2xl text-sm text-muted-foreground">
-            Owners and admins can review these files. Finished paperwork records are owner-only.
-            Team manuals and public service history stay separate.
+            Track titles, insurance and signed agreements. See what’s missing, what expires soon and which copy covered each job.
+            Only owners and admins can open these files. Finished paperwork is owner-only.
           </p>}
         </div>
-        {!id && !creating && (
-          <div className="flex gap-2">
+        {!id && !creating && !adding && (
+          <div className="flex flex-wrap gap-2">
             <Button size="icon" aria-label="Refresh documents" variant="outline" disabled={query.isFetching}
               onClick={() => void query.refetch()}><RefreshCw className={query.isFetching ? 'animate-spin' : ''} /></Button>
-            <Button onClick={() => setCreating(true)}><Plus />New document</Button>
+            <Button onClick={() => setAdding('files')}><Plus />Add documents</Button>
+            <Button variant="outline" onClick={() => setCreating(true)}>Track a missing document</Button>
+            {!context && <Button variant="outline" onClick={() => setAdding('folder')}>
+              {source.data?.folder ? 'Drive inbox' : 'Connect Google Drive'}</Button>}
           </div>
         )}
       </header>
-      {id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={back} /> :
+      {adding ? <IntakePage org={org} folder={adding === 'folder'} docs={data.documents} context={context}
+          name={data.context} back={() => setAdding(undefined)} source={source.data ?? {items:[],rules:{}}}
+          refresh={async () => { await source.refetch(); }} /> : id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={back} /> :
         creating ? <CreateDocument {...details} user={user} recordName={data.context}
           save={fields => void create(fields)} cancel={() => setCreating(false)} busy={busy} /> :
         <>
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            {summaries.map(card => <div className="rounded-xl border bg-card p-3 sm:p-4" key={card.title}>
+              <p className="text-2xl font-semibold tabular-nums">{card.count}</p>
+              <p className="text-xs text-muted-foreground">{card.title}</p>
+            </div>)}
+          </div>
+          {!context && source.data?.folder && <button type="button" className="w-full rounded-lg border bg-muted/40 p-3 text-left text-sm hover:bg-muted"
+            onClick={() => setAdding('folder')}>
+            Google Drive · {source.data.name} · {source.data.items.length} {source.data.items.length === 1 ? 'file' : 'files'} · {source.data.failed ? 'Check connection' :
+              source.data.scanning ? 'Scanning…' : source.data.checked ? 'Checked ' + formatDateTime(source.data.checked) : 'Ready to scan'} →
+          </button>}
           <section aria-label="Document filters" className={panel}>
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative min-w-0 flex-[2_1_16rem]">
@@ -185,7 +221,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               <FileLock2 className="mx-auto size-7 text-muted-foreground" />
               <h2 className="font-semibold">{data.documents.length ? 'No matching documents' : 'No documents yet'}</h2>
               {data.documents.length ? <Button variant="link" onClick={reset}>Reset filters</Button>
-                : <p className="text-sm text-muted-foreground">Use New document to track a missing file or upload an original.</p>}
+                : <p className="text-sm text-muted-foreground">Add a title, insurance certificate or agreement, or track a file you’re waiting for.</p>}
             </div>}
             {visible.slice(0, limit).map(({ doc, status }) => (
               <button key={doc.id} type="button" onClick={() => setId(doc.id)}
@@ -193,6 +229,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
                 <span className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                   <strong className="block">{doc.title}</strong>
                   <span className="block text-muted-foreground">{caption(documentKinds, doc.kind)}{doc.version > 0 && ' · v' + doc.version}</span>
+                  {doc.driveId && <span className="block text-xs font-medium">{driveStatus(doc)}</span>}
                   {doc.flagged && <span className="block text-xs font-semibold">Team notice active</span>}
                   {doc.linked.map(pin => <span key={pin.version} className="block text-xs font-medium">
                     Linked here · v{pin.version} · {pin.usedOn}{pin.revoked && ' · Verification revoked'}

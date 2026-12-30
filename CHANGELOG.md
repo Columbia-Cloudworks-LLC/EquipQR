@@ -25,7 +25,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 - **Delivery and transport** — Book equipment trips, check load and arrival photos, and match freight charges to purchases, sales, and rentals.
 - **Equipment rentals and returns** — Reserve shop equipment, check coverage, record call-off and pickup, and compare photos, hours, fuel, and attachments before the next rental or sale.
 - **Equipment purchases and sales** — Track costs from purchase through resale, check the documents behind each transfer, and preview the service history a buyer can see.
-- **Private documents** — Track missing files and review dates, keep originals through renewals, and see which version supported each job. Ask the crew to check with the office without sharing the file.
+- **Private documents** — Upload files together, save Drive links or connect a folder. Check suggested matches and dates, review originals in place and reuse verified copies. Track missing files and renewals without sharing private records with the crew.
 - **Repair approvals** — Compare charges with the signed estimate on work orders and finished paperwork. Review differences before invoicing and keep a record of separate customer approval.
 - **Equipment ownership** — Identify customer and shop machines, record their use and equipment class, and see when those details changed.
 - **Page speed** — Choose whether to share page performance measurements in Settings. We also measure load times on public Help Center pages.

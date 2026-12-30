@@ -3101,6 +3101,32 @@ $$;
 ALTER FUNCTION "pgmq_public"."send"("queue_name" "text", "message" "jsonb", "sleep_seconds" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private_evidence"."catalog"("org" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('subject',kind,'subjectId',id,'name',label,
+    'serial',serial,'lender',lender) order by label,id),'[]')
+  from (
+    select 'shop' kind,id,name label,null::text serial,null::text lender from public.organizations where id=org
+    union all select 'equipment',id,name,serial_number,null from public.equipment where organization_id=org
+    union all select 'customer',id,name,null,null from public.customers where organization_id=org
+    union all select 'ticket',id,title||' · '||right(id::text,8),null,null from public.work_orders where organization_id=org
+    union all select 'finance',f.id,private_evidence.label(org,'finance',f.id),e.serial_number,f.terms->>'lender'
+      from equipment_finance.files f join public.equipment e on e.id=f.equipment_id and e.organization_id=org where f.organization_id=org
+    union all select 'acquisition',id,private_evidence.label(org,'acquisition',id),intake->>'serial',null
+      from equipment_trade.files where organization_id=org
+    union all select 'rental',id,private_evidence.label(org,'rental',id),identity_at_start->>'serial',null
+      from equipment_rental.files where organization_id=org
+    union all select 'transport',id,private_evidence.label(org,'transport',id),manifest->>'serial',null
+      from equipment_transport.trips where organization_id=org
+  ) c where label is not null
+$$;
+
+
+ALTER FUNCTION "private_evidence"."catalog"("org" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private_evidence"."decision"("v" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -3128,6 +3154,9 @@ CREATE TABLE IF NOT EXISTS "private_evidence"."documents" (
     "revision" integer DEFAULT 1 NOT NULL,
     "archived_at" timestamp with time zone,
     "flagged" boolean DEFAULT false NOT NULL,
+    "drive_id" "text",
+    "drive_folder" "text",
+    CONSTRAINT "documents_drive_id_check" CHECK (("drive_id" ~ '^[a-zA-Z0-9_-]{10,200}$'::"text")),
     CONSTRAINT "documents_kind_check" CHECK (("kind" = ANY (ARRAY['ownership'::"text", 'lien'::"text", 'payoff'::"text", 'liability'::"text", 'property'::"text", 'resale'::"text", 'exemption'::"text", 'agriculture'::"text", 'timber'::"text", 'warranty'::"text", 'repair_approval'::"text", 'purchase_order'::"text", 'rental'::"text", 'inspection'::"text", 'training'::"text", 'other'::"text", 'serial_plate'::"text", 'lien_release'::"text", 'sale_bill'::"text", 'rental_photo'::"text", 'waiver'::"text", 'rental_consent'::"text", 'return_receipt'::"text", 'gate_pass'::"text", 'lading'::"text", 'carrier_cover'::"text", 'haul_permit'::"text", 'load_photo'::"text", 'delivery_photo'::"text", 'delivery_receipt'::"text", 'freight_invoice'::"text", 'transport_exception'::"text", 'finance_agreement'::"text", 'financing_statement'::"text", 'payment_confirmation'::"text"]))),
     CONSTRAINT "documents_purpose_check" CHECK (("length"("purpose") <= 600)),
     CONSTRAINT "documents_subject_check" CHECK (("subject" = ANY (ARRAY['shop'::"text", 'customer'::"text", 'equipment'::"text", 'ticket'::"text", 'paper'::"text", 'acquisition'::"text", 'rental'::"text", 'transport'::"text", 'finance'::"text"]))),
@@ -3168,6 +3197,67 @@ $$;
 
 
 ALTER FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  actor uuid:=auth.uid();
+  result jsonb;
+  source private_evidence.inboxes;
+  owner_access boolean;
+  key_ text;
+  dest jsonb;
+begin
+  if actor is null or not public.is_org_admin(actor,p_org) then
+    raise exception 'Active shop administrator required' using errcode='42501';
+  end if;
+  select exists(select from public.organization_members where organization_id=p_org and user_id=actor
+    and role='owner' and status='active') into owner_access;
+  if p_action='catalog' then
+    return jsonb_build_object('records',private_evidence.catalog(p_org),
+      'hashes',coalesce((select jsonb_agg(distinct v.sha256) from private_evidence.versions v
+        join private_evidence.documents d on d.organization_id=p_org and d.id=v.document_id
+        where v.organization_id=p_org and (owner_access or d.subject<>'paper')),'[]'));
+  elsif p_action='inbox' then
+    select * into source from private_evidence.inboxes where organization_id=p_org;
+    if not found then return '{}'::jsonb; end if;
+    return jsonb_build_object('folder',source.folder,'name',source.name,'automatic',source.automatic,
+      'recursive',source.recursive,'items',source.items,'checked',source.checked,'failed',source.failed,
+      'scanning',source.cursor_state is not null or coalesce(source.lease_until>now(),false),'rules',source.rules);
+  elsif p_action='forget_folder' then
+    delete from private_evidence.inboxes where organization_id=p_org and (approved_by=actor or owner_access);
+    if not found then raise exception 'Only the owner or account that connected this folder can remove it'; end if;
+    return 'true';
+  elsif p_action='remember_folder' then
+    key_:=p_params->>'parent';
+    dest:=jsonb_build_object('subject',p_params->>'subject','subjectId',p_params->>'subjectId');
+    if key_ is null or not exists(select from jsonb_array_elements(private_evidence.catalog(p_org)) rec where rec @> dest)
+      then raise exception 'Invalid folder destination'; end if;
+    update private_evidence.inboxes set rules=jsonb_set(rules,array[key_],dest)
+      where organization_id=p_org and folder=p_params->>'folder'
+      and exists(select from jsonb_array_elements(items) i where i->>'parent'=key_);
+    if not found then raise exception 'Unknown folder'; end if;
+    return 'true';
+  elsif p_action='clear_rules' then
+    update private_evidence.inboxes set rules='{}' where organization_id=p_org;
+    return 'true';
+  end if;
+  result:=private_evidence.manage(p_org,p_action,p_params);
+  if p_action in ('create','upload') and p_params->>'driveId' is not null then
+    update private_evidence.documents set drive_id=p_params->>'driveId',
+      drive_folder=(select folder from private_evidence.inboxes i where i.organization_id=p_org
+        and exists(select from jsonb_array_elements(i.items) file where file->>'id'=p_params->>'driveId'))
+      where organization_id=p_org and id=(result->>'id')::uuid;
+    result:=result||jsonb_build_object('driveId',p_params->>'driveId');
+  end if;
+  return result;
+end $$;
+
+
+ALTER FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") RETURNS "text"
@@ -3527,6 +3617,30 @@ $$;
 ALTER FUNCTION "private_evidence"."related_before_transport"("org" "uuid", "target" "text", "item" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private_evidence"."schedule_scan"() RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare host text; secret text; challenge uuid;
+begin
+  if session_user<>'postgres' or current_user<>'postgres' then raise exception 'Scheduler only'; end if;
+  delete from private_evidence.scan_challenges where expires<=now();
+  if not exists(select from private_evidence.inboxes where (automatic or cursor_state is not null) and due<=now()) then return; end if;
+  select decrypted_secret into host from vault.decrypted_secrets where name='supabase_url' limit 1;
+  select decrypted_secret into secret from vault.decrypted_secrets where name='service_role_key' limit 1;
+  if secret is null or host is null or host !~ '^https://[a-z0-9-]+[.]supabase[.]co/?$' then
+    raise warning 'Document sync needs the project URL and scheduler credential in Vault'; return;
+  end if;
+  insert into private_evidence.scan_challenges default values returning id into challenge;
+  perform net.http_post(url:=rtrim(host,'/')||'/functions/v1/sync-private-drive',
+    headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||secret),
+    body:=jsonb_build_object('challenge',challenge),timeout_milliseconds:=90000);
+end $_$;
+
+
+ALTER FUNCTION "private_evidence"."schedule_scan"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private_evidence"."summary"("d" "private_evidence"."documents") RETURNS "jsonb"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -3534,6 +3648,7 @@ CREATE OR REPLACE FUNCTION "private_evidence"."summary"("d" "private_evidence"."
   select jsonb_build_object('id',d.id,'subject',d.subject,'subjectId',d.subject_id,'subjectName',d.subject_name,
     'kind',d.kind,'title',d.title,'purpose',d.purpose,'assignedTo',d.assigned_to,'assignedName',private_evidence.person(d.assigned_to),
     'neededBy',d.needed_by,'revision',d.revision,'flagged',d.flagged,'archived',d.archived_at is not null,
+    'driveId',d.drive_id,'driveFolder',d.drive_folder,'driveHash',case when d.drive_id is not null then v.sha256 end,
     'version',coalesce(v.version,0),'decision',private_evidence.decision(v.id),'validFrom',v.valid_from,
     'expiresOn',v.expires_on,'reviewOn',v.review_on)
   from (values (1)) as base(n) left join lateral (
@@ -17585,11 +17700,80 @@ COMMENT ON FUNCTION "public"."preview_account_deletion"("p_user_id" "uuid") IS '
 
 
 
+CREATE OR REPLACE FUNCTION "public"."private_drive_worker"("p_action" "text", "p_org" "uuid", "p_params" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  src private_evidence.inboxes;
+  account record;
+  actor uuid:=(p_params->>'actor')::uuid;
+  finished boolean;
+begin
+  if p_action='due' then
+    delete from private_evidence.scan_challenges where id=(p_params->>'challenge')::uuid and expires>now();
+    if not found then raise exception 'Invalid scheduler challenge'; end if;
+    return coalesce((select jsonb_agg(organization_id) from (
+      select organization_id from private_evidence.inboxes where (automatic or cursor_state is not null)
+        and due<=now() and coalesce(lease_until<now(),true) order by due limit 8
+    ) q),'[]');
+  end if;
+  if p_action in ('authorize','connect') then
+    select g.id,g.connected_at into account from public.google_workspace_credentials g
+      join auth.users u on u.id=actor and u.email_confirmed_at is not null
+        and lower(u.email)=lower(g.connected_email)
+      where g.organization_id=p_org and public.is_org_admin(actor,p_org);
+    if not found then raise exception 'Use the administrator who authorized Workspace'; end if;
+    if p_action='authorize' then return to_jsonb(account.id); end if;
+    if account.id is distinct from (p_params->>'credential')::uuid then raise exception 'Connection changed'; end if;
+    delete from private_evidence.inboxes where organization_id=p_org;
+    insert into private_evidence.inboxes(organization_id,credential,connected,approved_by,folder,name,recursive,automatic)
+      values(p_org,account.id,account.connected_at,actor,p_params->>'folder',left(p_params->>'name',255),
+        (p_params->>'recursive')::boolean,(p_params->>'automatic')::boolean);
+    return 'true';
+  end if;
+  select * into src from private_evidence.inboxes where organization_id=p_org for update;
+  if not found then return 'null'; end if;
+  if p_action in ('commit','failure') then
+    if src.lease is null or src.lease is distinct from (p_params->>'lease')::uuid then return 'false'; end if;
+    finished:=p_action='commit' and not (p_params ? 'cursor');
+    update private_evidence.inboxes set
+      lease=null,lease_until=null,failed=p_action='failure',
+      items=case when finished then pending||(p_params->'batch') else items end,
+      pending=case when finished or p_action='failure' then '[]'::jsonb else pending||(p_params->'batch') end,
+      checked=case when finished then clock_timestamp() else checked end,
+      cursor_state=p_params->'cursor',
+      due=case when finished or p_action='failure' then now()+interval '15 minutes' else now() end
+      where organization_id=p_org;
+    return 'true';
+  end if;
+  if not exists(select from public.google_workspace_credentials g join auth.users u
+      on u.id=src.approved_by and lower(u.email)=lower(g.connected_email)
+      where g.organization_id=p_org and g.id=src.credential and g.connected_at=src.connected
+        and public.is_org_admin(src.approved_by,p_org)) then
+    update private_evidence.inboxes set failed=true,automatic=false,cursor_state=null,pending='[]',items='[]',
+      lease=null,lease_until=null where organization_id=p_org;
+    return 'null';
+  end if;
+  if p_action='file' then
+    return (select i||jsonb_build_object('folder',src.folder,'recursive',src.recursive)
+      from jsonb_array_elements(src.items) i where i->>'id'=p_params->>'id' limit 1);
+  end if;
+  if p_action<>'claim' or src.lease_until>now() then return 'null'; end if;
+  update private_evidence.inboxes set lease=gen_random_uuid(),lease_until=now()+interval '2 minutes'
+    where organization_id=p_org returning * into src;
+  return jsonb_build_object('lease',src.lease,'folder',src.folder,'recursive',src.recursive,'cursor',src.cursor_state);
+end $$;
+
+
+ALTER FUNCTION "public"."private_drive_worker"("p_action" "text", "p_org" "uuid", "p_params" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."private_evidence"("p_org" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select private_evidence.manage(p_org,p_action,p_params)
+  select private_evidence.intake(p_org,p_action,p_params)
 $$;
 
 
@@ -25983,6 +26167,40 @@ ALTER TABLE "private_evidence"."events" ALTER COLUMN "id" ADD GENERATED ALWAYS A
 
 
 
+CREATE TABLE IF NOT EXISTS "private_evidence"."inboxes" (
+    "organization_id" "uuid" NOT NULL,
+    "credential" "uuid" NOT NULL,
+    "connected" timestamp with time zone NOT NULL,
+    "approved_by" "uuid" NOT NULL,
+    "folder" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "recursive" boolean NOT NULL,
+    "automatic" boolean NOT NULL,
+    "items" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "rules" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "pending" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "cursor_state" "jsonb",
+    "checked" timestamp with time zone,
+    "failed" boolean DEFAULT false NOT NULL,
+    "lease" "uuid",
+    "lease_until" timestamp with time zone,
+    "due" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "inboxes_folder_check" CHECK (("folder" ~ '^[a-zA-Z0-9_-]{10,200}$'::"text"))
+);
+
+
+ALTER TABLE "private_evidence"."inboxes" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "private_evidence"."scan_challenges" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "expires" timestamp with time zone DEFAULT ("now"() + '00:02:00'::interval) NOT NULL
+);
+
+
+ALTER TABLE "private_evidence"."scan_challenges" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private_evidence"."uses" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -28621,6 +28839,16 @@ ALTER TABLE ONLY "private_evidence"."events"
 
 
 
+ALTER TABLE ONLY "private_evidence"."inboxes"
+    ADD CONSTRAINT "inboxes_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "private_evidence"."scan_challenges"
+    ADD CONSTRAINT "scan_challenges_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "private_evidence"."uses"
     ADD CONSTRAINT "uses_pkey" PRIMARY KEY ("id");
 
@@ -29422,7 +29650,15 @@ CREATE INDEX "evidence_by_subject" ON "private_evidence"."documents" USING "btre
 
 
 
+CREATE INDEX "evidence_content" ON "private_evidence"."versions" USING "btree" ("organization_id", "sha256");
+
+
+
 CREATE INDEX "evidence_decision" ON "private_evidence"."events" USING "btree" ("version_id", "id" DESC) WHERE ("action" = ANY (ARRAY['verify'::"text", 'reject'::"text", 'revoke'::"text"]));
+
+
+
+CREATE INDEX "evidence_drive_ref" ON "private_evidence"."documents" USING "btree" ("organization_id", "drive_id") WHERE ("drive_id" IS NOT NULL);
 
 
 
@@ -31309,6 +31545,16 @@ ALTER TABLE ONLY "private_evidence"."events"
 
 
 
+ALTER TABLE ONLY "private_evidence"."inboxes"
+    ADD CONSTRAINT "inboxes_credential_fkey" FOREIGN KEY ("credential") REFERENCES "public"."google_workspace_credentials"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "private_evidence"."inboxes"
+    ADD CONSTRAINT "inboxes_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "private_evidence"."uses"
     ADD CONSTRAINT "uses_organization_id_document_id_version_id_fkey" FOREIGN KEY ("organization_id", "document_id", "version_id") REFERENCES "private_evidence"."versions"("organization_id", "document_id", "id") ON DELETE CASCADE;
 
@@ -32463,6 +32709,12 @@ ALTER TABLE "private_evidence"."documents" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private_evidence"."events" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private_evidence"."inboxes" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private_evidence"."scan_challenges" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private_evidence"."uses" ENABLE ROW LEVEL SECURITY;
@@ -34975,11 +35227,20 @@ GRANT ALL ON FUNCTION "pgmq_public"."send"("queue_name" "text", "message" "jsonb
 
 
 
+REVOKE ALL ON FUNCTION "private_evidence"."catalog"("org" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private_evidence"."decision"("v" "uuid") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private_evidence"."intake"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
 
 
 
@@ -35021,6 +35282,10 @@ REVOKE ALL ON FUNCTION "private_evidence"."related_before_rental"("org" "uuid", 
 
 
 REVOKE ALL ON FUNCTION "private_evidence"."related_before_transport"("org" "uuid", "target" "text", "item" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."schedule_scan"() FROM PUBLIC;
 
 
 
@@ -36485,6 +36750,11 @@ GRANT ALL ON FUNCTION "public"."prevent_invoice_details_reassignment"() TO "serv
 
 REVOKE ALL ON FUNCTION "public"."preview_account_deletion"("p_user_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."preview_account_deletion"("p_user_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."private_drive_worker"("p_action" "text", "p_org" "uuid", "p_params" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."private_drive_worker"("p_action" "text", "p_org" "uuid", "p_params" "jsonb") TO "service_role";
 
 
 

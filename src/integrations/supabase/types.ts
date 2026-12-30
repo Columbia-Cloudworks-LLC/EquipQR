@@ -7268,6 +7268,10 @@ export type Database = {
         Returns: undefined
       }
       preview_account_deletion: { Args: { p_user_id: string }; Returns: Json }
+      private_drive_worker: {
+        Args: { p_action: string; p_org: string; p_params: Json }
+        Returns: Json
+      }
       private_evidence: {
         Args: { p_action: string; p_org: string; p_params?: Json }
         Returns: Json

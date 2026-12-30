@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { InlineDocument, type Picked } from '@/features/private-evidence/InlineDocument';
 import { Link } from 'react-router-dom';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -112,30 +114,36 @@ export function Receipt(props: Props) {
   </fieldset>;
 }
 
-export function TripEvidence({ trip, draft, edit, guard }: Props & { guard: React.MouseEventHandler }) {
+export function TripEvidence({ org, trip, draft, edit, guard }: Props & { org: string; guard: React.MouseEventHandler }) {
+  const [added,setAdded] = useState<Picked[]>([]);
   const url = pathFor({ subject: 'transport', subjectId: trip.id });
   return <section className={box}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold">Trip evidence</h2>
       <Link className="font-medium text-primary hover:underline" onClick={guard} to={url}>Open private documents →</Link>
     </div>
-    <p className="text-muted-foreground">Save changes first. Upload and verify documents for this trip, then select versions here.
+    <p className="text-muted-foreground">Save changes first. Select a verified copy or add one here.
       Photos require JPEG or PNG. Check carrier coverage and permits through delivery.</p>
     <div className={grid}>
       {trip.requirements.map(row => {
         const id = draft.proofs[row.kind] ?? '';
-        const selected = row.options.find(option => option.id === id);
+        const options = [...added.filter(item => item.kind === row.kind),...row.options];
+        const selected = options.find(option => option.id === id);
         const editable = (row.incoming ? 'arrived' : 'planned') === trip.stage;
         if (!editable && !id) return null;
         const name = caption(documentKinds, row.kind);
         return <div className="min-w-0 space-y-1.5" key={row.kind}>
           <p className="font-medium">{name}{row.required && ' *'}</p>
           {editable && <select className={selectStyle} aria-label={name} value={id} onChange={e => edit('proofs', row.kind, e.target.value)}>
-            <option value="">{row.options.length ? 'Select version' : 'No verified version'}</option>
-            {row.options.map(option => <option key={option.id} value={option.id} disabled={!option.valid}>
+            <option value="">{options.length ? 'Select version' : 'No verified version'}</option>
+            {options.map(option => <option key={option.id} value={option.id} disabled={!option.valid}>
               {option.title} · v{option.version}{option.expires && ' · expires ' + option.expires}{!option.valid && ' · unavailable'}
             </option>)}
           </select>}
+          {editable && <InlineDocument org={org} context={{subject:'transport',subjectId:trip.id}} name={trip.manifest.name}
+            kinds={[row.kind]} imageOnly={['load_photo','delivery_photo'].includes(row.kind)}
+            lastDay={['carrier_cover','haul_permit'].includes(row.kind) ? trip.due?.slice(0,10) : undefined}
+            use={item => { setAdded([item,...added]); edit('proofs',row.kind,item.id); }} />}
           {selected && <Link to={url + '&document=' + selected.document} className="block text-primary hover:underline" onClick={guard}>
             {selected.title} · v{selected.version}{selected.pinned && ' · linked'} →
           </Link>}

@@ -170,7 +170,7 @@ export function Editor({ org, file, unit, start, saved }: Props) {
           </div>
           <div className="min-w-0 space-y-4">
             <Totals draft={draft} sale={selling || sold} />
-            {file && <Evidence file={file} selected={draft.proofs} update={proofs => setDraft({ ...draft, proofs })}
+            {file && <Evidence org={org} file={file} selected={draft.proofs} update={proofs => setDraft({ ...draft, proofs })}
               correcting={correcting} dirty={dirty} />}
             {!file && <p className="rounded-lg border p-4 text-sm text-muted-foreground">
               Save a draft with a machine name to start collecting documents. You can finish the intake later.</p>}

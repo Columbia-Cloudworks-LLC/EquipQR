@@ -1,3 +1,4 @@
+import { InlineDocument, type Picked } from '@/features/private-evidence/InlineDocument';
 import { useState } from 'react';
 import { actionTitles, strings } from './entries';
 import { Input } from '@/components/ui/input';
@@ -75,21 +76,26 @@ export function TermsForm({ file }: { file?: FinanceRecord }) {
   </>;
 }
 
-function ProofSelect({ file, slot }: { file: FinanceRecord; slot: Purpose }) {
+function ProofSelect({ org, file, slot }: { org: string; file: FinanceRecord; slot: Purpose }) {
   const category = purposes[slot];
-  const options = file.options.filter(option => option.valid && option.kind === category && option.id !== file.proofs[slot]);
-  return <label className={style}>{caption(documentKinds, category)}
-    <select aria-label={caption(documentKinds, category)} name="version" required defaultValue="" className={dropdown}>
-      <option value="">{options.length ? 'Choose verified version' : 'Upload and verify a version in private documents'}</option>
+  const [added,setAdded] = useState<Picked[]>([]);
+  const [selection,setSelection] = useState('');
+  const options = [...added,...file.options].filter(option => option.valid && option.kind === category && option.id !== file.proofs[slot]);
+  return <div className="space-y-2"><label className={style}>{caption(documentKinds, category)}
+    <select aria-label={caption(documentKinds, category)} name="version" required value={selection} onChange={e => setSelection(e.target.value)} className={dropdown}>
+      <option value="">{options.length ? 'Choose verified version' : 'Add a document below'}</option>
       {options.map(option => <option key={option.id} value={option.id}>
         {option.title} · v{option.version}{option.expires && ' · expires ' + option.expires}
         {option.review && ' · review ' + option.review}
       </option>)}
     </select>
-  </label>;
+  </label>
+    <InlineDocument org={org} name={file.name + ' · ' + file.lender} context={{subject:'finance',subjectId:file.id}}
+      kinds={[category]} use={item => { setAdded([item,...added]); setSelection(item.id); }} />
+  </div>;
 }
 
-function EvidenceForm({ file, replace }: { file: FinanceRecord; replace: boolean }) {
+function EvidenceForm({ org, file, replace }: { org: string; file: FinanceRecord; replace: boolean }) {
   const choices = evidenceSlots(file, replace);
   const [slot, setSlot] = useState(choices[0]);
   return <div className={grid}>
@@ -98,11 +104,11 @@ function EvidenceForm({ file, replace }: { file: FinanceRecord; replace: boolean
         {choices.map(key => <option key={key} value={key}>{caption(documentKinds,purposes[key])}</option>)}
       </select>
     </label>
-    <ProofSelect file={file} slot={slot} key={slot} />
+    <ProofSelect org={org} file={file} slot={slot} key={slot} />
   </div>;
 }
 
-function Transaction({ file, op }: { file: FinanceRecord; op: 'payment' | 'quote' | 'settle' | 'release' }) {
+function Transaction({ org, file, op }: { org: string; file: FinanceRecord; op: 'payment' | 'quote' | 'settle' | 'release' }) {
   const [payment, setPayment] = useState('');
   return <>
     {op === 'quote' && <p>Record the lender’s written figure. A principal payment retires this quote.</p>}
@@ -123,7 +129,7 @@ function Transaction({ file, op }: { file: FinanceRecord; op: 'payment' | 'quote
       </> : <>
         {op !== 'release' && field('amount', op === 'quote' ? 'Quoted payoff ($)' : 'Amount paid ($)', 'amount')}
         {op === 'quote' && field('until', 'Good through', 'date')}
-        <ProofSelect file={file} slot={op === 'settle' ? 'settlement' : op} />
+        <ProofSelect org={org} file={file} slot={op === 'settle' ? 'settlement' : op} />
       </>}
     </div>
     {payment && Number.isFinite(Number(payment)) && <p>Remaining principal · {dollars(file.balance - Math.round(Number(payment) * 100))}</p>}
@@ -131,8 +137,8 @@ function Transaction({ file, op }: { file: FinanceRecord; op: 'payment' | 'quote
   </>;
 }
 
-export function ChangeForm({ file, op, submit, close, busy, error }: {
-  file: FinanceRecord; op: LedgerAction; submit: (data: Record<string, string>) => void;
+export function ChangeForm({ org, file, op, submit, close, busy, error }: {
+  org: string; file: FinanceRecord; op: LedgerAction; submit: (data: Record<string, string>) => void;
   close: () => void; busy: boolean; error: string;
 }) {
   const note = ['terms', 'replace', 'reverse', 'void'].includes(op);
@@ -140,10 +146,10 @@ export function ChangeForm({ file, op, submit, close, busy, error }: {
     <fieldset className="min-w-0 space-y-4" disabled={busy}>
       <h2 className="text-lg font-semibold">{actionTitles[op]}</h2>
       {op === 'terms' ? <TermsForm file={file} /> : op === 'attach' || op === 'replace' ?
-        <EvidenceForm file={file} replace={op === 'replace'} /> : op === 'reverse' ?
+        <EvidenceForm org={org} file={file} replace={op === 'replace'} /> : op === 'reverse' ?
           <p>Restore the last principal payment to the balance. The original event and reversal stay in history.</p> :
           op === 'void' ? <p>Use only for an unused record entered in error. This removes the hold and keeps the history.</p> :
-            <Transaction file={file} op={op} />}
+            <Transaction org={org} file={file} op={op} />}
       {note && field('reason','Reason for this change')}
       {op !== 'attach' && <label className="flex items-start gap-2 font-medium">
         <input type="checkbox" required className="mt-0.5 size-4" />I reviewed the details for this machine and lender.

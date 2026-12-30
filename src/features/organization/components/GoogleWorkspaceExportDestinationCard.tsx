@@ -145,9 +145,10 @@ export function GoogleWorkspaceExportDestinationCard({
           description={
             <>
               <p>
-                Organization folder for {organizationName}
+                Export folder for {organizationName}
                 {workspaceDomain ? ` on ${workspaceDomain}` : ''}
               </p>
+              <p>For incoming files, connect a separate folder in Private documents.</p>
               {connectionStatus?.connected_email ? (
                 <p>Authorized by {connectionStatus.connected_email}</p>
               ) : null}
