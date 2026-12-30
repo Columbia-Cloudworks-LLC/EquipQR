@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,8 @@ export function CookieConsentBanner() {
     const root = document.documentElement;
     const resize = () => {
       const height = element.offsetHeight + 'px';
-      spacer.style.height = height;
+      spacer.style.height = publicPage || !DEVICE_NAVIGATION_ENABLED ? height : '0px';
+      if (!publicPage && DEVICE_NAVIGATION_ENABLED) root.style.setProperty('--dashboard-notice-height', height);
       if (publicPage) root.style.setProperty('--public-notice-height', height);
     };
     resize();
@@ -31,6 +33,7 @@ export function CookieConsentBanner() {
     observer?.observe(element);
     return () => {
       observer?.disconnect();
+      root.style.removeProperty('--dashboard-notice-height');
       if (publicPage) root.style.removeProperty('--public-notice-height');
     };
   }, [needsConsent, publicPage]);
@@ -44,6 +47,7 @@ export function CookieConsentBanner() {
     <div ref={space} className="shrink-0 print:hidden">
       <section
         ref={notice}
+        data-dashboard-notice={(!publicPage && DEVICE_NAVIGATION_ENABLED) || undefined}
         data-public-notice={publicPage || undefined}
         aria-label="Cookie consent"
         className="print:hidden fixed inset-x-0 bottom-0 z-(--z-cookie-banner) border-t border-border max-h-[50dvh] overflow-y-auto bg-background/95 p-4 shadow-lg backdrop-blur supports-backdrop-filter:bg-background/90"

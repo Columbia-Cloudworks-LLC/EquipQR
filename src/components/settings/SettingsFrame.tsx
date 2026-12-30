@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type PropsWithChildren } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Moon, Search, Sun } from 'lucide-react';
+import { ChevronDown, Menu, Moon, Search, Sun } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useSidebar } from '@/components/ui/sidebar-context';
 import { AppSidebar } from '@/routes/lazyDashboardPages';
@@ -20,7 +20,10 @@ import {
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { SettingsNav } from './SettingsNav';
-import { personalItems, searchItems, isShopAdmin } from './settingsRoutes';
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
+import { personalItems, searchItems, isShopAdmin, selectedSettingsPath, organizationItems, type SettingsItem } from './settingsRoutes';
 import { confirmSettingsNavigation } from './useSettingsDraft';
 import './settings.css';
 
@@ -119,7 +122,27 @@ function SettingsSearch() {
   );
 }
 
-export default function SettingsFrame({ children }: PropsWithChildren) {
+function SectionMenu({ name, items, active }: { name: string; items: SettingsItem[]; active: string }) {
+  const selected = items.some(item => item.to === active);
+  if (items.length === 1) return <Link to={items[0].to} aria-current={selected ? 'page' : undefined}>{items[0].label}</Link>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex min-h-11 items-center gap-1 border-b-2 border-transparent text-muted-foreground data-[selected=true]:border-primary data-[selected=true]:text-foreground"
+        data-selected={selected}>
+        {name}<ChevronDown size={14} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {items.map(({ to, label, icon: Icon }) => (
+          <DropdownMenuItem key={to} asChild>
+            <Link to={to} aria-current={active === to ? 'page' : undefined} className="min-h-11 aria-[current=page]:font-bold"><Icon />{label}</Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export default function SettingsFrame({ children, embedded }: PropsWithChildren<{ embedded?: boolean }>) {
   const { pathname, hash } = useLocation();
   const { currentOrganization: org } = useOrganization();
   const { user } = useAuth();
@@ -134,6 +157,28 @@ export default function SettingsFrame({ children }: PropsWithChildren) {
     main?.scrollTo?.({ top: 0 });
     if (document.activeElement !== document.body) main?.focus({ preventScroll: true });
   }, [pathname, hash, key]);
+
+  if (embedded) {
+    const active = selectedSettingsPath(pathname, hash);
+    return (
+      <div className="settings-surface min-h-full" data-light={light}
+        style={{ '--settings-accent': accent, '--settings-ink': sidebarInk(accent) } as CSSProperties}>
+        <nav aria-label="Settings" className="flex flex-wrap items-center gap-x-3 border-b px-3 text-xs font-medium sm:gap-x-5 sm:px-6 sm:text-sm">
+          <SectionMenu name="My account" items={personalItems} active={active} />
+          {org && <SectionMenu name="Organization" items={organizationItems(org)} active={active} />}
+          <div className="ml-auto flex items-center">
+            <SettingsSearch key={key} />
+            <button type="button" className="grid size-11 place-items-center rounded-lg hover:bg-accent"
+              aria-label={light ? 'Use dark settings theme' : 'Use light settings theme'}
+              onClick={() => setLight(value => !value)}>
+              {light ? <Moon size={17} /> : <Sun size={17} />}
+            </button>
+          </div>
+        </nav>
+        <div key={key}>{children}</div>
+      </div>
+    );
+  }
 
   return (
     <div

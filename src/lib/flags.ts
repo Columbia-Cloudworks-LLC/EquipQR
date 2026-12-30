@@ -70,3 +70,9 @@ export function isMFAEnabled(): boolean {
   return MFA_ENABLED;
 }
 
+
+// Roll out the signed-in shell on preview first. An explicit value takes
+// precedence so a preview can also exercise the previous layout.
+export const DEVICE_NAVIGATION_ENABLED = import.meta.env.VITE_ENABLE_DEVICE_NAVIGATION === 'true' ||
+  (import.meta.env.VITE_ENABLE_DEVICE_NAVIGATION !== 'false' &&
+    (import.meta.env.VITE_DEPLOY_ENV === 'preview' || (import.meta.env.DEV && import.meta.env.MODE !== 'test')));

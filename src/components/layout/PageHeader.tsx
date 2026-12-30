@@ -1,7 +1,8 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export interface BreadcrumbItem {
@@ -58,23 +59,25 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   descriptionStyle,
 }) => {
   useDocumentTitle(title);
+  const parent = DEVICE_NAVIGATION_ENABLED ? breadcrumbs?.slice().reverse().find(item => item.href) : undefined;
+  const back = backLink ?? (parent?.href ? { href: parent.href, label: parent.label } : undefined);
 
   return (
     <div className={cn(densityClasses[density], className)}>
-      {backLink && (
+      {back && (
         <div className="flex items-center">
           <Link
-            to={backLink.href}
+            to={back.href}
             className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            <span aria-hidden="true">←</span>
-            <span>{backLink.label}</span>
+            <ArrowLeft size={16} aria-hidden />
+            <span>{back.label}</span>
           </Link>
         </div>
       )}
 
       {/* Breadcrumbs */}
-      {breadcrumbs && breadcrumbs.length > 0 && (
+      {(!DEVICE_NAVIGATION_ENABLED || !back) && breadcrumbs && breadcrumbs.length > 0 && (
         <nav className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
           {breadcrumbs.map((item, index) => (
             <div key={`${item.label}-${index}`} className="flex min-w-0 max-w-full items-center gap-1.5">

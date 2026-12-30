@@ -130,3 +130,16 @@
   .settings-hero { padding-bottom: 8rem; background-size: auto 8.5rem; }
   .settings-header { gap: .3rem; }
 }
+
+.settings-surface .settings-search {
+  width: auto;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+@media (max-width: 639px) {
+  .settings-surface .settings-search span { display: none; }
+}

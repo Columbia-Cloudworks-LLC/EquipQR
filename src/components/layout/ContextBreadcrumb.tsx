@@ -38,7 +38,7 @@ import { getPageLabel } from './topBarRouteLabels';
  * Desktop users see the workspace, team filter and section. Mobile users
  * switch organizations and teams from a single button in the top bar.
  */
-const ContextBreadcrumb: React.FC = () => {
+const ContextBreadcrumb = ({ compact = false }: { compact?: boolean }) => {
   const location = useLocation();
   const isMobile = useIsMobile();
   const { teamMemberships: memberships } = useTeam();
@@ -65,10 +65,11 @@ const ContextBreadcrumb: React.FC = () => {
     setSelectedTeamId(team);
   }
 
-  if (isMobile) {
+  if (isMobile || compact) {
     return (
       <>
         <MobileWorkspaceSwitcher
+          compact={compact}
           showTeamSegment={showTeamSegment}
           teamLabel={teamLabel}
           onSelectTeam={selectTeam}

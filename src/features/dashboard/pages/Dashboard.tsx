@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
@@ -50,6 +51,8 @@ import {
 import { prioritizeWorkOrdersForDashboard } from '@/features/dashboard/utils/prioritizeWorkOrdersForDashboard';
 
 type DashboardRoleBucket = 'technician_requestor' | 'manager_admin' | 'viewer';
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Home' : 'Dashboard';
 
 const Dashboard = () => {
   useDocumentTitle('Dashboard');
@@ -217,7 +220,7 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         <PageHeader
-          title="Dashboard"
+          title={pageTitle}
           description="Select an organization to view your dashboard."
         />
       </Page>
@@ -228,7 +231,7 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         <PageHeader
-          title="Dashboard"
+          title={pageTitle}
           description={`Welcome to ${currentOrganization.name}`}
         />
         {user?.id && <InvitationInbox userId={user.id} />}
@@ -242,9 +245,9 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         {isMobile ? (
-          <h1 className="sr-only">Dashboard</h1>
+          <h1 className="sr-only">{pageTitle}</h1>
         ) : (
-          <PageHeader title="Dashboard" description="Loading your fleet overview..." />
+          <PageHeader title={pageTitle} description="Loading your fleet overview..." />
         )}
         <DashboardStatsGrid
           stats={null}
@@ -300,7 +303,7 @@ const Dashboard = () => {
         <div className="flex flex-col space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
-              <PageHeader title="Dashboard" />
+              <PageHeader title={pageTitle} />
             </div>
             {toolbar}
           </div>

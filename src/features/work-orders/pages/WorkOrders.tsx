@@ -1,3 +1,4 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { PartsDesk } from '../commercial/PartsDesk';
 import { WorkOrderAgenda } from '@/features/work-orders/calendar/WorkOrderAgenda';
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -66,6 +67,8 @@ import { getPreferenceLocalStorage, setPreferenceLocalStorage } from '@/lib/cook
 
 const VALID_SORT_FIELDS: readonly SortField[] = ['created', 'due_date', 'priority', 'status'];
 const VALID_SORT_DIRECTIONS: readonly SortDirection[] = ['asc', 'desc'];
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Work orders' : 'Work Orders';
 
 const WorkOrders = () => {
   const [showCards, setShowCards] = useState(false);
@@ -347,7 +350,7 @@ const WorkOrders = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader 
-          title="Work Orders" 
+          title={pageTitle}
           description="Loading team-based work orders..." 
         />
         <div className="grid gap-6">
@@ -364,7 +367,7 @@ const WorkOrders = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Work Orders"
+          title={pageTitle}
           description="Ask an organization admin to add you to a team to see its work orders."
           actions={<Button variant="outline" onClick={() => navigate('/dashboard/organization/settings#access')}>View my access</Button>}
         />
@@ -403,7 +406,7 @@ const WorkOrders = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-4">
         <PageHeader 
-          title="Work Orders" 
+          title={pageTitle}
           meta={isMobile ? undefined : getAccessBadge()}
           inlineMetaOnMobile
           inlineActions
@@ -425,9 +428,9 @@ const WorkOrders = () => {
           }
         />
 
-        {currentOrganization && <PaperworkLink org={currentOrganization.id} />}
+        {!DEVICE_NAVIGATION_ENABLED && currentOrganization && <PaperworkLink org={currentOrganization.id} />}
         {isMobile && canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
-        {canDeleteWorkOrders && currentOrganization && <DraftInbox key={currentOrganization.id} org={currentOrganization.id} />}
+        {canDeleteWorkOrders && currentOrganization && <DraftInbox key={'draft-inbox-' + currentOrganization.id} org={currentOrganization.id} />}
 
         {assignmentFailed && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">

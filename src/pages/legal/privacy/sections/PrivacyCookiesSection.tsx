@@ -64,6 +64,16 @@ export function PrivacyCookiesSection() {
                   ),
                 },
                 {
+                  label: <code>equipqr:navigation:v1:*</code>,
+                  content: (
+                    <>
+                      &mdash; If you accept optional storage, this browser remembers the order of your
+                      sidebar and mobile shortcuts separately for each account and organization.
+                      Rejecting optional storage clears these saved orders.
+                    </>
+                  ),
+                },
+                {
                   label: <code>equipqr_telemetry_consent</code>,
                   content: (
                     <>
