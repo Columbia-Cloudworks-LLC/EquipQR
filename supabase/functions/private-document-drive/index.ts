@@ -1,10 +1,13 @@
 import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import { requireUserPost } from "../_shared/user-request.ts";
-import { withCorrelationId } from "../_shared/supabase-clients.ts";
+import { handleCorsPreflightIfNeeded, withCorrelationId } from "../_shared/supabase-clients.ts";
 import { getCorsHeaders } from "../_shared/cors.ts";
 import { type DownloadItem, driveToken, folderInfo, readItem, scan, worker } from "../_shared/private-drive.ts";
 
-Deno.serve(withCorrelationId(async (req) => {
+export async function handle(req: Request) {
+  const preflight = handleCorsPreflightIfNeeded(req);
+  if (preflight) return preflight;
+
   const auth = await requireUserPost(req);
   if (auth instanceof Response) return auth;
   const headers = { ...getCorsHeaders(req), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -34,4 +37,6 @@ Deno.serve(withCorrelationId(async (req) => {
   } catch {
     return fail(409);
   }
-}));
+}
+
+if (import.meta.main) Deno.serve(withCorrelationId(handle));
