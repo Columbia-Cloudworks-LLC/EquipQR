@@ -1,6 +1,14 @@
 import { test, expect, type Page } from '../fixtures/equipqr-test';
 import { newPersonaPage } from '../shared/auth-helpers';
 
+async function requireDeviceNavigation(page: Page) {
+  // Wait for a dashboard layout so a slow or broken page cannot silently skip these tests.
+  const legacy = page.getByRole('navigation', { name: /^(Main|Primary) navigation$/ }).first();
+  await expect(page.locator('.device-shell').or(legacy).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\//);
+  test.skip(await legacy.isVisible(), 'Device navigation is disabled on this dashboard.');
+}
+
 async function edit(page: Page, mobile: boolean) {
   if (mobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: mobile ? 'Customize navigation' : 'Customize sidebar' }).click();
@@ -11,6 +19,7 @@ async function edit(page: Page, mobile: boolean) {
 
 test('owner previews, discards, saves and resets each layout independently @critical', async ({ page, gotoDashboard }) => {
   await gotoDashboard('/equipment');
+  await requireDeviceNavigation(page);
   const mobile = page.getByRole('navigation', { name: 'Bottom navigation' });
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   const phone = await mobile.isVisible();
@@ -63,6 +72,7 @@ test('technician without Parts gets Teams and no duplicate shortcuts @critical',
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/dashboard/work-orders');
+    await requireDeviceNavigation(page);
     await expect(page.getByRole('button', { name: 'Customize sidebar' })).toBeEnabled();
     const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
     await expect(sidebar.getByRole('link')).toHaveText(['Home', 'Work orders', 'Equipment', 'Teams']);
