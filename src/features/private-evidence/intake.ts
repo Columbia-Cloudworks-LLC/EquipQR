@@ -85,33 +85,43 @@ export const formatRecord = (r: Candidate) => r.name + (r.serial && !r.name.incl
 export function suggest(input: Selection, catalog: Catalog, docs: Summary[], rules: Inbox['rules'] = {}): Filing {
   const title = input.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim().slice(0,120);
   const content = input.text ?? '';
-  const text = clean([title, input.item?.path, content].join(' '));
+  const filename = clean(title);
+  const metadata = input.item?.path ? clean([title, input.item.path].join(' ')) : filename;
+  const text = content ? clean([title, input.item?.path, content].join(' ')) : metadata;
   const dates = extractDates(content);
   const sources = docs.filter(d => input.driveId && d.driveId === input.driveId && !d.archived && d.subject !== 'paper');
   if (sources.length === 1) {
     const renewal = sources[0];
     return { renewal, kind: renewal.kind, title, dates, target: renewal };
   }
-  const kind = (kinds.find(([pattern]) => pattern.test(clean(title))) ??
+  const kind = (kinds.find(([pattern]) => pattern.test(filename)) ??
     kinds.find(([pattern]) => pattern.test(text)))?.[1] ?? input.suggestedKind ?? '';
   const finance = ['payoff','lien_release','finance_agreement','payment_confirmation','financing_statement'].includes(kind);
   const permitted = new Set(subjectSchema.options.filter(subject => creationKinds(subject).some(([key]) => key === kind)));
   const candidates = catalog.records.filter(r => permitted.has(r.subject));
   const rule = input.item && rules[input.item.parent];
-  const scored = candidates.map(r => {
-    const serial = contains(text,r.serial);
-    const name = contains(text,r.name);
-    const lender = contains(text,r.lender);
-    const remembered = sameRecord(rule,r);
-    const specific = contains(text,r.subjectId.slice(-8));
-    let score = specific ? 15 : serial ? 8 : name ? 5 : 0;
-    if (finance && r.subject === 'finance' && (serial || lender || name)) score += lender ? 12 : 3;
-    if (remembered) score += 7;
-    if (score && r.subject === 'equipment' && !finance) score += 1;
-    if (score && r.subject === 'customer' && ['liability','property'].includes(kind)) score += 4;
-    return { r, score };
-  }).filter(row => row.score).sort((a,b) => b.score - a.score);
-  const target = scored.length && scored[0].score !== scored[1]?.score ? scored[0].r : undefined;
+  function bestMatch(value: string, folderRule?: Context) {
+    const scored = candidates.map(r => {
+      const serial = contains(value,r.serial);
+      const name = contains(value,r.name);
+      const lender = contains(value,r.lender);
+      const specific = contains(value,r.subjectId.slice(-8));
+      let score = specific ? 15 : serial ? 8 : name ? 5 : 0;
+      if (finance && r.subject === 'finance' && (serial || lender || name)) score += lender ? 12 : 3;
+      if (sameRecord(folderRule,r)) score += 7;
+      if (score && r.subject === 'equipment' && !finance) score += 1;
+      if (score && r.subject === 'customer' && ['liability','property'].includes(kind)) score += 4;
+      return { r, score };
+    }).filter(row => row.score).sort((a,b) => b.score - a.score);
+    return scored.length && scored[0].score !== scored[1]?.score ? scored[0].r : undefined;
+  }
+
+  let target = bestMatch(metadata,rule);
+  if (content) {
+    // Only keep a match the filename resolves on its own. A folder default can hide a tie.
+    const byName = rule || input.item?.path ? bestMatch(filename) : target;
+    if (!sameRecord(target,byName)) target = bestMatch(text,rule);
+  }
   const related = docs.filter(d => !d.archived && sameRecord(d,target) && d.kind === kind);
   const renewal = related.length === 1 && (!related[0].version || ['liability','property','resale','exemption','carrier_cover'].includes(kind))
     ? related[0] : undefined;
