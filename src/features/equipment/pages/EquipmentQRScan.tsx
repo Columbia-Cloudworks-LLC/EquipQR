@@ -706,7 +706,7 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
 
             {quickActions}
 
-            {!isOfflineView && <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />}
+            <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />
 
             <div className="text-sm" role="status">
               <p className="font-medium">

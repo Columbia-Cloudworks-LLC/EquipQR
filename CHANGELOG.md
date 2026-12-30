@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Added
+
+- **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. Review new matches or opt in to automatic assignment.
+
 ### Changed
 
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
