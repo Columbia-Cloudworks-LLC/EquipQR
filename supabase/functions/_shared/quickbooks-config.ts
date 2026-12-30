@@ -5,6 +5,8 @@
  * are defined once instead of duplicated across every QBO Edge Function.
  */
 
+import { isStablePreview, resolvePublicSiteUrl } from "./public-site-url.ts";
+
 /** Production base URL for the QuickBooks Data API (v3). */
 export const QBO_API_BASE_PRODUCTION =
   "https://quickbooks.api.intuit.com";
@@ -40,7 +42,7 @@ const envFlagTrue = (value: string | undefined): boolean => {
 /** Resolve QBO Data API host. Local dev with sandbox companies sets QBO_USE_SANDBOX=true. */
 export function resolveQboApiBase(): string {
   const explicit = Deno.env.get("QBO_API_BASE")?.trim().replace(/\/+$/, "");
-  if (envFlagTrue(Deno.env.get("QBO_USE_SANDBOX"))) {
+  if (isStablePreview(resolvePublicSiteUrl()) || envFlagTrue(Deno.env.get("QBO_USE_SANDBOX"))) {
     if (explicit && explicit !== QBO_API_BASE_SANDBOX) {
       throw new Error("QBO_API_BASE conflicts with QBO_USE_SANDBOX");
     }

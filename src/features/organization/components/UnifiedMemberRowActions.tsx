@@ -51,7 +51,7 @@ export function UnifiedMemberRowActions({
               disabled={resendPending}
             >
               <Mail className="h-4 w-4 mr-2" />
-              Resend Invitation
+              {member.email.toLowerCase().endsWith('.test') ? 'Renew in-app invitation' : 'Resend Invitation'}
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => onCancelInvitation(member.id)}

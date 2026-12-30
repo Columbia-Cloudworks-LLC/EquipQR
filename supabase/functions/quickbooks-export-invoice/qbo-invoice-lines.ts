@@ -28,6 +28,9 @@ export interface WorkOrderData {
   equipment_working_hours_at_creation: number | null;
   has_pm: boolean;
   quickbooks_sync_excluded?: boolean;
+  quickbooks_invoice_id?: string | null;
+  quickbooks_realm_id?: string | null;
+  quickbooks_invoice_environment?: string | null;
   equipment?: {
     name: string;
     manufacturer: string;

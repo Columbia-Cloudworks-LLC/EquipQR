@@ -1,3 +1,4 @@
+import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -230,6 +231,7 @@ const Dashboard = () => {
           title="Dashboard"
           description={`Welcome to ${currentOrganization.name}`}
         />
+        {user?.id && <InvitationInbox userId={user.id} />}
         <PaperworkLink org={currentOrganization.id} />
         <DashboardNoTeamsCard organizationName={currentOrganization.name} />
       </Page>
@@ -303,6 +305,7 @@ const Dashboard = () => {
             {toolbar}
           </div>
 
+          {user?.id && <InvitationInbox userId={user.id} />}
           <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
           {!selectedTeamId && dashboardStats?.completedWorkOrders === 0 &&
             (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (

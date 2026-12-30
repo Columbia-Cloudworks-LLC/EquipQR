@@ -268,6 +268,14 @@ export async function handleQuickBooksExportInvoice(
       );
     }
 
+    if ((credentials.environment && credentials.environment !== QBO_ENVIRONMENT) ||
+      (workOrder.quickbooks_invoice_id && (workOrder.quickbooks_realm_id !== credentials.realm_id ||
+        workOrder.quickbooks_invoice_environment !== QBO_ENVIRONMENT))) {
+      return Response.json({
+        success: false, error: "Check the original QuickBooks company and environment before exporting this invoice.",
+      }, { status: 409, headers: corsHeaders });
+    }
+
     const exportContext = await loadWorkOrderExportContext(
       supabaseClient,
       work_order_id,

@@ -12,7 +12,7 @@ const modes = {
     'import-equipment-csv', 'list-google-drive-destinations', 'manage-dsr-request',
     'manage-google-drive-destination-folder', 'places-autocomplete',
     'private-evidence-file', 'public-google-maps-key',
-    'quickbooks-export-invoice', 'quickbooks-search-customers', 'record-terms-acceptance',
+    'quickbooks-connection', 'quickbooks-export-invoice', 'quickbooks-search-customers', 'record-terms-acceptance',
     'resolve-inventory-scan', 'send-invitation-email', 'set-google-export-destination',
     'support-access', 'upload-to-google-drive',
   ],

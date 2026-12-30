@@ -318,10 +318,9 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
           </TooltipProvider>
         )}
 
-        <SimplifiedInvitationDialog
-          open={inviteDialogOpen}
-          onOpenChange={setInviteDialogOpen}
-        />
+        {inviteDialogOpen && (
+          <SimplifiedInvitationDialog key={organizationId} open onOpenChange={setInviteDialogOpen} />
+        )}
 
         {isGwsConnected && importSheetOpen && (
           <GoogleWorkspaceMemberImportSheet

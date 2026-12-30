@@ -113,25 +113,22 @@ export async function getConnectionStatus(
       p_organization_id: organizationId,
     });
 
-  if (error) {
-    // If error is permission-related, return not connected
-    console.error('Error fetching QuickBooks connection status:', error);
-    return { isConnected: false };
+  const result = data?.[0];
+  if (error || typeof result?.is_connected !== 'boolean') {
+    throw new Error('Could not check the QuickBooks connection. Please retry.');
   }
-
-  if (!data || data.length === 0) {
-    return { isConnected: false };
-  }
-
-  const result = data[0];
-
-  // If not connected, return early
-  if (!result.is_connected) {
-    return { isConnected: false };
-  }
+  if (!result.is_connected && !result.review_state) return { isConnected: false };
 
   return {
     isConnected: result.is_connected,
+    companyName: result.company_name ?? undefined,
+    environment: result.environment ?? undefined,
+    connectionId: result.connection_id ?? undefined,
+    reviewState: result.review_state ?? undefined,
+    canConfirm: result.can_confirm,
+    reviewDeadline: result.review_deadline ?? undefined,
+    mappingCount: result.mapping_count,
+    switching: result.switching,
     realmId: result.realm_id,
     connectedAt: result.connected_at,
     accessTokenExpiresAt: result.access_token_expires_at,
@@ -142,38 +139,20 @@ export async function getConnectionStatus(
   };
 }
 
-/**
- * Disconnects QuickBooks from an organization by deleting credentials
- * 
- * Note: This uses a secure RPC function with proper authorization checks.
- * Only admin/owner can disconnect QuickBooks.
- * 
- * @param organizationId - The organization ID to disconnect
- * @param realmId - Optional specific realm to disconnect (if multiple)
- */
-export async function disconnectQuickBooks(
+export async function updateQuickBooksConnection(
   organizationId: string,
-  realmId?: string
-): Promise<void> {
-  // Call secure RPC function that enforces admin/owner authorization
-  const { data, error } = await supabase
-    .rpc('disconnect_quickbooks', {
-      p_organization_id: organizationId,
-      p_realm_id: realmId || undefined,
-    });
-
-  if (error) {
-    throw new Error(`Failed to disconnect QuickBooks: ${error.message}`);
+  connectionId: string,
+  action: 'confirm' | 'revoke',
+  clearLinks = false,
+): Promise<'confirmed' | 'revoked' | 'pending'> {
+  const { data, error } = await supabase.functions.invoke('quickbooks-connection', {
+    body: { organizationId, connectionId, action, clearLinks },
+  });
+  if (error || (action === 'confirm' ? data?.result !== 'confirmed'
+    : data?.result !== 'revoked' && data?.result !== 'pending')) {
+    throw new Error('Could not update QuickBooks. Check the latest status and try again.');
   }
-
-  if (!data || data.length === 0) {
-    throw new Error('Unexpected response format from disconnect operation');
-  }
-
-  const result = data[0];
-  if (!result.success) {
-    throw new Error(result.message || 'Failed to disconnect QuickBooks');
-  }
+  return data.result;
 }
 
 /**

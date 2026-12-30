@@ -34,6 +34,9 @@ import { useGoogleWorkspaceConnect } from '@/features/organization/hooks/useGoog
 import { useGoogleWorkspaceDisconnect } from '@/features/organization/hooks/useGoogleWorkspaceDisconnect';
 import { canManageGoogleWorkspaceIntegration } from '@/features/organization/utils/googleWorkspaceManageAccess';
 
+import { useLocation } from 'react-router-dom';
+import { permissionLabel, WorkspacePermissions } from './WorkspacePermissions';
+
 const googleWorkspaceMark = <GoogleWorkspaceMarkIcon />;
 
 interface GoogleWorkspaceIntegrationProps {
@@ -52,6 +55,8 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
   const canManage = canManageGoogleWorkspaceIntegration(currentUserRole);
   const isConfigured = isGoogleWorkspaceConfigured();
   const organizationId = currentOrganization?.id;
+  const previous = useLocation().state?.workspaceReconnect;
+  const reconnect = !!organizationId && previous?.organizationId === organizationId;
 
   const { connect: connectDirectory, isConnecting: isConnectingDirectory } = useGoogleWorkspaceConnect({
     organizationId,
@@ -73,6 +78,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
     queryKey: googleWorkspace.connection(organizationId ?? ''),
     queryFn: () => getGoogleWorkspaceConnectionStatus(organizationId!),
     enabled: !!organizationId && canManage,
+    refetchOnWindowFocus: 'always',
     staleTime: 60 * 1000,
   });
 
@@ -158,7 +164,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
           icon={googleWorkspaceMark}
           description={
             connectionHealth === 'disconnected'
-              ? 'Import and manage organization members'
+              ? reconnect && previous.domain ? `Previously connected to ${previous.domain}` : 'Import and manage organization members'
               : `Domain: ${connectionStatus?.domain || 'Unknown'}`
           }
           badge={statusBadge}
@@ -176,7 +182,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
                   ) : (
                     <Link2 className="h-3.5 w-3.5 mr-1.5" />
                   )}
-                  Connect
+                  {reconnect ? `Reconnect to ${currentOrganization?.name}` : 'Connect'}
                 </Button>
               )}
 
@@ -276,7 +282,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
             Review users in People &amp; access before importing them.
           </p>
           <p className="text-xs text-muted-foreground">
-            Google may combine earlier approvals. Export features request additional Drive, Docs and Sheets permissions.
+            <WorkspacePermissions />
           </p>
           {connectionStatus?.is_connected && (
             <details>
@@ -285,7 +291,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
               {connectionStatus.scopes?.trim() ? (
                 <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {Array.from(new Set(connectionStatus.scopes.trim().split(/\s+/))).map(scope =>
-                    <li key={scope} className="break-all">{scope}</li>)}
+                    <li key={scope}>{permissionLabel(scope)} <span className="break-all">{scope}</span></li>)}
                 </ul>
               ) : <p>Google did not report the granted permissions.</p>}
             </details>

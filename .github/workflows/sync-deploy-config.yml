@@ -83,3 +83,9 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node dev/ci/sync-deploy-config.mjs
+
+      - name: Check the preview invitation sender
+        if: github.event_name == 'push' || (inputs.environment == 'preview' && inputs.mode == 'apply')
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: node dev/ci/check-preview-invite.mjs

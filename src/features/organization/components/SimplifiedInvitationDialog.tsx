@@ -35,6 +35,12 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
   const { currentOrganization } = useOrganization();
   const createInvitation = useCreateInvitation(currentOrganization?.id || '');
 
+  const close = () => {
+    setEmail('');
+    setRole('member');
+    onOpenChange(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -53,9 +59,6 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
         email: email.trim(),
         role,
       });
-
-      setEmail('');
-      setRole('member');
     } catch {
       // Swallowed: the mutation hook surfaces the error toast; rethrowing here
       // would only produce an unhandled rejection in the submit handler.
@@ -63,17 +66,17 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
       // Close on every terminal outcome (#1081): the mutation hook already
       // surfaces success/error toasts, so keeping the modal open on failure
       // only hides that feedback behind the dialog overlay.
-      onOpenChange(false);
+      close();
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !createInvitation.isPending) close(); }}>
+      <DialogContent className="w-[calc(100%_-_2rem)] max-h-[calc(100dvh_-_2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite New Member</DialogTitle>
           <DialogDescription>
-            Send an invitation to join your organization.
+            Invite someone to <strong>{currentOrganization?.name}</strong>.
           </DialogDescription>
         </DialogHeader>
         
@@ -93,7 +96,7 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
           <div className="space-y-2">
             <Label htmlFor="role">Role</Label>
             <Select value={role} onValueChange={(value: 'admin' | 'member') => setRole(value)}>
-              <SelectTrigger>
+              <SelectTrigger id="role">
                 <SelectValue placeholder="Select a role" />
               </SelectTrigger>
               <SelectContent>
@@ -101,13 +104,19 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
                 <SelectItem value="admin">Admin</SelectItem>
               </SelectContent>
             </Select>
+            <p className="text-sm text-muted-foreground" role="status">
+              {role === 'admin'
+                ? 'Admins can manage people and Google Workspace. QuickBooks access requires a separate grant.'
+                : 'Members can work with their teams. They cannot manage organization settings.'}
+            </p>
           </div>
           
           <div className="flex justify-end space-x-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              disabled={createInvitation.isPending}
+              onClick={close}
             >
               Cancel
             </Button>
@@ -123,4 +132,3 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
     </Dialog>
   );
 };
-

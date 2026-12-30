@@ -146,6 +146,9 @@ verify_jwt = false
 verify_jwt = true
 # Syncs Google Workspace directory users. Requires authenticated admin/owner.
 
+[functions.quickbooks-connection]
+verify_jwt = true
+
 [functions.quickbooks-refresh-tokens]
 verify_jwt = true
 # Called by cron job to refresh expiring tokens. Requires authentication with service role key.

@@ -22,6 +22,8 @@ export interface OrganizationInvitation {
   expiresAt: string;
   acceptedAt?: string;
   inviterName?: string;
+  deliveryStatus?: string;
+  attemptedAt?: string;
   slot_reserved?: boolean;
   slot_purchase_id?: string;
   declined_at?: string;
@@ -68,6 +70,8 @@ export const useOrganizationInvitations = (organizationId: string) => {
 
         return invitations.map(invitation => ({
           id: invitation.id,
+          deliveryStatus: invitation.delivery_status ?? undefined,
+          attemptedAt: invitation.attempted_at ?? undefined,
           email: invitation.email,
           role: invitation.role as 'admin' | 'member',
           status: invitation.status as 'pending' | 'accepted' | 'declined' | 'expired',
@@ -174,30 +178,22 @@ export const useCreateInvitation = (organizationId: string) => {
         }
 
         try {
-          await sendInvitationEmail(createdInvitation.id);
+          const inApp = await sendInvitationEmail(createdInvitation.id);
+          return { ...createdInvitation, inApp };
         } catch (emailError) {
           logger.error('[INVITATION] Failed to send invitation email');
           throw Object.assign(new Error('INVITATION_EMAIL_SEND_FAILED'), { cause: emailError });
         }
 
-        if (import.meta.env.DEV) {
-          logger.info('[INVITATION] Email sent successfully');
-        }
-
-        if (import.meta.env.DEV) {
-          logger.info('[INVITATION] Successfully created invitation');
-        }
-        return createdInvitation;
-        
       } catch (error) {
         await logInvitationMutationFailure('create_invitation', startTime, error, 'Failed to create invitation');
         throw error;
       }
     },
-    onSuccess: () => {
+    onSuccess: ({ inApp }) => {
       queryClient.invalidateQueries({ queryKey: ['organization-invitations', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['slot-availability', organizationId] });
-      toast.success('Invitation sent successfully');
+      toast.success(inApp ? 'Invitation available in EquipQR. Test addresses do not receive email.' : 'Invitation sent to the email provider');
     },
     onError: (error: Error) => {
       logger.error('Error creating invitation');
@@ -211,7 +207,7 @@ export const useCreateInvitation = (organizationId: string) => {
         queryClient.invalidateQueries({ queryKey: ['organization-invitations', organizationId] });
         queryClient.invalidateQueries({ queryKey: ['slot-availability', organizationId] });
         toast.error(
-          'Invitation was created but the email could not be sent. Use Resend after checking the address.'
+          'Invitation saved. Email failed. Your teammate can also review the invitation on their dashboard.'
         );
       } else if (error.message?.includes('INVITATION_ERROR')) {
         toast.error('Failed to send invitation - please try again');
@@ -252,18 +248,18 @@ export const useResendInvitation = (organizationId: string) => {
       }
 
       try {
-        await sendInvitationEmail(updatedInvitation.id);
+        return { ...updatedInvitation, inApp: await sendInvitationEmail(updatedInvitation.id) };
       } catch {
         throw new Error('Failed to send invitation email');
       }
 
-      return updatedInvitation;
     },
-    onSuccess: () => {
+    onSuccess: ({ inApp }) => {
       queryClient.invalidateQueries({ queryKey: ['organization-invitations', organizationId] });
-      toast.success('Invitation resent successfully');
+      toast.success(inApp ? 'Invitation renewed in EquipQR' : 'Invitation resent to the email provider');
     },
     onError: (error) => {
+      queryClient.invalidateQueries({ queryKey: ['organization-invitations', organizationId] });
       logger.error('Error resending invitation');
       if (error instanceof Error && error.message === 'Failed to send invitation email') {
         toast.error('Invitation was updated but the email could not be sent');

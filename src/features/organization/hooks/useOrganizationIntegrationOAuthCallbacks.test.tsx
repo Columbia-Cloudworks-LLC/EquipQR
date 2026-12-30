@@ -66,6 +66,14 @@ describe('useOrganizationIntegrationOAuthCallbacks', () => {
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
+  it('refreshes a company review without reporting an active connection', () => {
+    renderHook(() => useOrganizationIntegrationOAuthCallbacks(), {
+      wrapper: wrapper(['/dashboard/organization/integrations?qb_review=true']),
+    });
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['quickbooks', 'connection'] });
+  });
+
   it('shows Google Workspace success toast and invalidates workspace queries', () => {
     renderHook(() => useOrganizationIntegrationOAuthCallbacks(), {
       wrapper: wrapper(['/dashboard/organization/integrations?gw_connected=true']),

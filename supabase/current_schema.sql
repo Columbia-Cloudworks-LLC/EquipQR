@@ -4167,6 +4167,50 @@ $$;
 ALTER FUNCTION "public"."assert_org_operator_editable"("p_organization_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."audit_connection_activity"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  who uuid := auth.uid();
+  label text;
+  details jsonb;
+  workspace public.google_workspace_credentials;
+begin
+  if tg_table_name='organization_invitations' then
+    if tg_op='UPDATE' and new.status=old.status and new.role=old.role and new.expires_at=old.expires_at then return null; end if;
+    label := case when tg_op='INSERT' then 'Invitation created'
+      when new.status<>old.status then 'Invitation '||new.status
+      when new.role<>old.role then 'Invitation role changed' else 'Invitation renewed' end;
+    perform public.record_connection_event(new.organization_id,coalesce(who,new.accepted_by,new.invited_by),label,
+      jsonb_build_object('invitation_id',new.id,'role',new.role,'status',new.status));
+  elsif tg_table_name='invitation_deliveries' then
+    if new.outcome is null and new.sent_at is null then return null; end if;
+    label := case new.outcome when 'failed' then 'Invitation email failed'
+      when 'in_app' then 'Invitation available in app' else 'Invitation email accepted by provider' end;
+    perform public.record_connection_event(new.organization_id,new.actor,label,
+      jsonb_build_object('invitation_id',new.invitation_id,'attempted_at',new.started_at));
+  else
+    if tg_op='UPDATE' and new.connected_at is not distinct from old.connected_at then return null; end if;
+    if tg_op='DELETE' then workspace := old; else workspace := new; end if;
+    if who is null and tg_op<>'DELETE' then
+      select m.user_id into who from public.organization_members m join public.profiles p on p.id=m.user_id
+      where m.organization_id=workspace.organization_id and m.status='active'
+        and lower(p.email)=lower(workspace.connected_email) limit 1;
+    end if;
+    label := case tg_op when 'DELETE' then 'Google Workspace disconnected'
+      when 'UPDATE' then 'Google Workspace reauthorized' else 'Google Workspace connected' end;
+    details := jsonb_build_object('domain',workspace.domain);
+    perform public.record_connection_event(workspace.organization_id,who,label,details);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."audit_connection_activity"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."audit_equipment_changes"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -5008,26 +5052,84 @@ $$;
 ALTER FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") RETURNS boolean
-    LANGUAGE "plpgsql"
+CREATE OR REPLACE FUNCTION "public"."begin_quickbooks_revoke"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-DECLARE
-  actor uuid;
-BEGIN
-  SELECT user_id INTO actor FROM public.quickbooks_oauth_sessions
-  WHERE id=p_consent AND organization_id=p_org AND used_at IS NOT NULL AND expires_at > clock_timestamp()
-  FOR UPDATE;
-  IF NOT FOUND THEN RETURN false; END IF;
-  PERFORM 1 FROM public.organization_members WHERE organization_id=p_org AND user_id=actor AND status='active' FOR SHARE;
-  IF NOT FOUND OR public.can_user_manage_quickbooks(actor,p_org) IS NOT TRUE THEN RETURN false; END IF;
-  DELETE FROM public.quickbooks_oauth_sessions WHERE id=p_consent;
-  RETURN public.save_quickbooks_pair(p_org,p_realm,NULL,p_access,p_refresh,p_access_until,p_refresh_until,p_scopes);
-END;
+declare
+  r public.quickbooks_connection_reviews;
+  claim uuid := gen_random_uuid();
+  refresh_value text;
+begin
+  perform 1 from public.organizations where id=p_org for update;
+  if p_actor is not null then
+    if public.can_user_manage_quickbooks(p_actor,p_org) is not true then return null; end if;
+    if exists(select from public.quickbooks_credentials where organization_id=p_org and id=p_id) then
+      if not public.queue_quickbooks_disconnect(p_org,p_id,p_actor) then return null; end if;
+    end if;
+  end if;
+  select * into r from public.quickbooks_connection_reviews where id=p_id and organization_id=p_org
+    and status<>'disconnected' and (lease is null or retry_at<=clock_timestamp()) for update;
+  if not found or (r.status='review' and r.review_deadline>clock_timestamp()
+    and r.initiated_by is distinct from p_actor) then return null; end if;
+  if r.status='review' then
+    perform public.record_connection_event(p_org,p_actor,
+      case when r.review_deadline<=clock_timestamp() then 'QuickBooks review expired' else 'QuickBooks review canceled' end,
+      jsonb_build_object('company',r.company_name,'environment',r.environment));
+  end if;
+  update public.quickbooks_connection_reviews set status='revoking',lease=claim,
+    retry_at=clock_timestamp()+interval '1 minute' where id=r.id;
+  select decrypted_secret::jsonb->>'refresh' into refresh_value from vault.decrypted_secrets where id=r.secret_id;
+  if refresh_value is null then raise exception 'Missing grant'; end if;
+  return jsonb_build_object('claim',claim,'refresh',refresh_value);
+end;
 $$;
 
 
-ALTER FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."begin_quickbooks_revoke"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text", "p_company" "text", "p_environment" "text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  actor uuid;
+  secret uuid;
+  next_state text := case when p_company is null then 'revoking' else 'review' end;
+begin
+  perform 1 from public.organizations where id=p_org for update;
+  select user_id into actor from public.quickbooks_oauth_sessions
+    where id=p_consent and organization_id=p_org and used_at is not null and expires_at>clock_timestamp()
+    for update;
+  if not found then return false; end if;
+  perform 1 from public.organization_members where organization_id=p_org and user_id=actor and status='active' for share;
+  if not found or public.can_user_manage_quickbooks(actor,p_org) is not true then return false; end if;
+  if exists(select from public.quickbooks_credentials where organization_id=p_org)
+    or exists(select from public.quickbooks_connection_reviews where organization_id=p_org and status<>'disconnected')
+    then return false; end if;
+  if coalesce(length(p_access),0) not between 1 and 8192 or coalesce(length(p_refresh),0) not between 1 and 8192
+    or p_access_until is null or p_refresh_until is null or p_access_until<=now() or p_refresh_until<=now()
+    or (p_company is not null and length(trim(p_company)) not between 1 and 512) or p_environment is null
+    or coalesce(p_realm,'') !~ '^[0-9]{1,32}$' then raise exception 'Invalid QuickBooks response'; end if;
+  delete from public.quickbooks_oauth_sessions where id=p_consent;
+  secret := vault.create_secret(jsonb_build_object('version',1,'access',p_access,'refresh',p_refresh)::text);
+  insert into public.quickbooks_connection_reviews(id,organization_id,realm_id,company_name,environment,
+      status,initiated_by,secret_id,access_until,refresh_until,scopes)
+    values (p_consent,p_org,p_realm,p_company,p_environment,next_state,actor,secret,p_access_until,p_refresh_until,p_scopes)
+    on conflict (organization_id) do update set id=excluded.id,realm_id=excluded.realm_id,
+      company_name=excluded.company_name,environment=excluded.environment,status=excluded.status,initiated_by=actor,
+      secret_id=secret,access_until=p_access_until,refresh_until=p_refresh_until,scopes=p_scopes,
+      review_deadline=excluded.review_deadline,lease=null,retry_at=null;
+  perform public.record_connection_event(p_org,actor,
+    case when p_company is null then 'QuickBooks verification failed' else 'QuickBooks awaiting review' end,
+    jsonb_build_object('company',p_company,'environment',p_environment));
+  return true;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text", "p_company" "text", "p_environment" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."broadcast_notification"() RETURNS "trigger"
@@ -6858,6 +6960,43 @@ ALTER FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid"
 
 COMMENT ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") IS 'Marks product onboarding complete for the current user in the given organization. Idempotent.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.quickbooks_connection_reviews;
+  cleared integer := 0;
+begin
+  perform 1 from public.organizations where id=p_org for update;
+  select * into r from public.quickbooks_connection_reviews where organization_id=p_org and id=p_id
+    and initiated_by=p_actor and status='review' and review_deadline>clock_timestamp() for update;
+  if not found or public.can_user_manage_quickbooks(p_actor,p_org) is not true then return false; end if;
+  if r.last_realm is distinct from r.realm_id or (r.last_environment is not null and r.last_environment<>r.environment) then
+    cleared := public.quickbooks_mapping_count(p_org);
+    if cleared>0 and p_clear_links is not true then return false; end if;
+    if cleared>0 then
+      delete from public.quickbooks_team_customers where organization_id=p_org;
+      update public.customers set quickbooks_customer_id=null,quickbooks_display_name=null,
+        quickbooks_synced_at=null,quickbooks_tax_status_synced_at=null
+        where organization_id=p_org and quickbooks_customer_id is not null;
+    end if;
+  end if;
+  insert into public.quickbooks_credentials(organization_id,realm_id,company_name,environment,secret_id,
+      access_token_expires_at,refresh_token_expires_at,scopes)
+    values(p_org,r.realm_id,r.company_name,r.environment,r.secret_id,r.access_until,r.refresh_until,
+      coalesce(r.scopes,'com.intuit.quickbooks.accounting'));
+  delete from public.quickbooks_connection_reviews where id=r.id;
+  perform public.record_connection_event(p_org,p_actor,'QuickBooks connected',
+    jsonb_build_object('company',r.company_name,'environment',r.environment,'links_cleared',cleared));
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
@@ -9273,54 +9412,19 @@ COMMENT ON FUNCTION "public"."disconnect_google_workspace_internal"("p_organizat
 
 CREATE OR REPLACE FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text" DEFAULT NULL::"text") RETURNS TABLE("success" boolean, "message" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
+    SET "search_path" TO ''
     AS $$
-DECLARE
-  v_user_id UUID;
-  v_deleted_count INTEGER;
-BEGIN
-  -- Get current user ID
-  v_user_id := auth.uid();
-  
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  -- Validate user is a member of the organization
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-    AND om.user_id = v_user_id
-    AND om.status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'User is not a member of the specified organization';
-  END IF;
-
-  -- Validate user has QuickBooks management permission
-  IF NOT public.can_user_manage_quickbooks(v_user_id, p_organization_id) THEN
-    RAISE EXCEPTION 'You do not have permission to disconnect QuickBooks';
-  END IF;
-
-  -- Delete credentials (using SECURITY DEFINER to bypass RLS)
-  IF p_realm_id IS NOT NULL THEN
-    -- Delete specific realm
-    DELETE FROM public.quickbooks_credentials
-    WHERE organization_id = p_organization_id
-    AND realm_id = p_realm_id;
-  ELSE
-    -- Delete all credentials for organization
-    DELETE FROM public.quickbooks_credentials
-    WHERE organization_id = p_organization_id;
-  END IF;
-
-  GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
-
-  IF v_deleted_count = 0 THEN
-    RETURN QUERY SELECT false::BOOLEAN, 'No QuickBooks connection found to disconnect'::TEXT;
-  ELSE
-    RETURN QUERY SELECT true::BOOLEAN, 'QuickBooks disconnected successfully'::TEXT;
-  END IF;
-END;
+declare
+  target uuid;
+begin
+  select id into target from public.quickbooks_credentials where organization_id=p_organization_id
+    and (p_realm_id is null or realm_id=p_realm_id);
+  if public.queue_quickbooks_disconnect(p_organization_id,target,auth.uid()) then
+    return query select true,'Exports paused. Intuit revocation pending.'::text;
+  else
+    return query select false,'Could not disconnect QuickBooks. Refresh and try again.'::text;
+  end if;
+end;
 $$;
 
 
@@ -10176,6 +10280,30 @@ end $$;
 
 
 ALTER FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."finish_quickbooks_revoke"("p_id" "uuid", "p_claim" "uuid", "p_success" boolean) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  r public.quickbooks_connection_reviews;
+begin
+  update public.quickbooks_connection_reviews set lease=null,
+    retry_at=case when not p_success then clock_timestamp()+interval '15 minutes' end,
+    status=case when p_success then 'disconnected' else 'revoking' end,
+    secret_id=case when p_success then null else secret_id end
+    where id=p_id and status='revoking' and lease=p_claim returning * into r;
+  if not found then return false; end if;
+  perform public.record_connection_event(r.organization_id,r.initiated_by,
+    case when p_success then 'QuickBooks access revoked at Intuit' else 'QuickBooks revocation pending' end,
+    jsonb_build_object('company',r.company_name,'environment',r.environment));
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."finish_quickbooks_revoke"("p_id" "uuid", "p_claim" "uuid", "p_success" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."finished_paperwork"("p_organization_id" "uuid", "p_action" "text", "p_params" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
@@ -11616,49 +11744,44 @@ COMMENT ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") 
 
 
 
-CREATE OR REPLACE FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
+CREATE OR REPLACE FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid", "organization_id" "uuid", "organization_name" "text", "delivery_status" "text", "attempted_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
     AS $$
-DECLARE
-  is_admin_result boolean := false;
-BEGIN
-  -- Direct admin check
-  SELECT EXISTS (
-    SELECT 1 
-    FROM organization_members om
-    WHERE om.user_id = user_uuid 
-      AND om.organization_id = org_id 
-      AND om.role IN ('owner', 'admin')
-      AND om.status = 'active'
-  ) INTO is_admin_result;
-  
-  IF is_admin_result THEN
-    -- Admins see all invitations
-    RETURN QUERY
-    SELECT 
-      oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
-      oi.slot_purchase_id
-    FROM organization_invitations oi
-    WHERE oi.organization_id = org_id
-    ORDER BY oi.created_at DESC;
-  ELSE
-    -- Regular users see only their own invitations
-    RETURN QUERY
-    SELECT 
-      oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
-      oi.slot_purchase_id
-    FROM organization_invitations oi
-    WHERE oi.organization_id = org_id
-      AND oi.invited_by = user_uuid
-    ORDER BY oi.created_at DESC;
-  END IF;
-END;
+declare
+  caller uuid := auth.uid();
+  address text;
+  manager boolean;
+begin
+  if caller is null or user_uuid is distinct from caller then raise exception 'Sign in again'; end if;
+  if org_id is null then
+    select lower(u.email) into address from auth.users u
+      where u.id=caller and u.email_confirmed_at is not null and u.deleted_at is null;
+    if address is null then return; end if;
+  else
+    select m.role in ('owner','admin') into manager from public.organization_members m
+      where m.organization_id=org_id and m.user_id=caller and m.status='active';
+    if not found then return; end if;
+  end if;
+  return query
+  select i.id,i.email,i.role::text,i.status::text,i.message,i.created_at,i.expires_at,i.accepted_at,
+    i.declined_at,i.expired_at,i.slot_reserved,i.slot_purchase_id,i.organization_id,o.name,
+    case when d.sent_at is not null and d.outcome is distinct from 'in_app' then 'accepted'
+         when d.outcome is not null then d.outcome
+         when d.started_at > now()-interval '45 seconds' then 'sending'
+         when d.started_at is not null then 'unconfirmed' end,
+    d.started_at
+  from public.organization_invitations i join public.organizations o on o.id=i.organization_id
+  left join lateral (
+    select a.started_at,a.sent_at,a.outcome from public.invitation_deliveries a
+    where a.organization_id=i.organization_id and a.invitation_id=i.id and manager
+    order by a.started_at desc limit 1
+  ) d on true
+  where (i.organization_id=org_id and (manager or i.invited_by=caller))
+    or (org_id is null and lower(i.email)=address and i.status='pending'
+      and i.accepted_at is null and i.expires_at>now())
+  order by i.created_at desc;
+end;
 $$;
 
 
@@ -12399,82 +12522,33 @@ COMMENT ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id"
 
 
 
-CREATE OR REPLACE FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "realm_id" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "refresh_token_expires_at" timestamp with time zone, "is_access_token_valid" boolean, "is_refresh_token_valid" boolean, "scopes" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
+CREATE OR REPLACE FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "realm_id" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "refresh_token_expires_at" timestamp with time zone, "is_access_token_valid" boolean, "is_refresh_token_valid" boolean, "scopes" "text", "company_name" "text", "environment" "text", "connection_id" "uuid", "review_state" "text", "can_confirm" boolean, "review_deadline" timestamp with time zone, "mapping_count" integer, "switching" boolean)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
     AS $$
-DECLARE
-  v_user_id UUID;
-  v_credentials RECORD;
-BEGIN
-  -- Get current user ID
-  v_user_id := auth.uid();
-  
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  -- Validate user is a member of the organization
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-    AND om.user_id = v_user_id
-    AND om.status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'User is not a member of the specified organization';
-  END IF;
-
-  -- Validate user has QuickBooks management permission
-  IF NOT public.can_user_manage_quickbooks(v_user_id, p_organization_id) THEN
-    RAISE EXCEPTION 'You do not have permission to view QuickBooks connection status';
-  END IF;
-
-  -- Query credentials (using SECURITY DEFINER to bypass RLS)
-  SELECT 
-    qc.realm_id,
-    qc.created_at,
-    qc.access_token_expires_at,
-    qc.refresh_token_expires_at,
-    qc.scopes
-  INTO v_credentials
-  FROM public.quickbooks_credentials qc
-  WHERE qc.organization_id = p_organization_id
-  ORDER BY qc.created_at DESC
-  LIMIT 1;
-
-  -- If no credentials found, return not connected
-  IF v_credentials IS NULL THEN
-    RETURN QUERY SELECT 
-      false::BOOLEAN,
-      NULL::TEXT,
-      NULL::TIMESTAMPTZ,
-      NULL::TIMESTAMPTZ,
-      NULL::TIMESTAMPTZ,
-      false::BOOLEAN,
-      false::BOOLEAN,
-      NULL::TEXT;
-    RETURN;
-  END IF;
-
-  -- Return connection status with non-sensitive metadata
-  RETURN QUERY SELECT 
-    true::BOOLEAN,
-    v_credentials.realm_id,
-    v_credentials.created_at,
-    v_credentials.access_token_expires_at,
-    v_credentials.refresh_token_expires_at,
-    (v_credentials.access_token_expires_at > NOW())::BOOLEAN,
-    (v_credentials.refresh_token_expires_at > NOW())::BOOLEAN,
-    v_credentials.scopes;
-END;
+declare
+  c public.quickbooks_credentials;
+  r public.quickbooks_connection_reviews;
+begin
+  if public.can_user_manage_quickbooks(auth.uid(),p_organization_id) is not true then
+    raise exception 'You do not have permission to view QuickBooks connection status';
+  end if;
+  select * into c from public.quickbooks_credentials where organization_id=p_organization_id;
+  select * into r from public.quickbooks_connection_reviews where organization_id=p_organization_id and status<>'disconnected';
+  return query select c.id is not null,coalesce(c.realm_id,r.realm_id),c.created_at,
+    c.access_token_expires_at,c.refresh_token_expires_at,coalesce(c.access_token_expires_at>now(),false),
+    coalesce(c.refresh_token_expires_at>now(),false),c.scopes,coalesce(c.company_name,r.company_name),
+    coalesce(c.environment,r.environment),coalesce(c.id,r.id),
+    case when r.status='review' and r.review_deadline<=now() then 'expired' else r.status end,
+    coalesce(r.status='review' and r.initiated_by=auth.uid() and r.review_deadline>now(),false),
+    r.review_deadline,public.quickbooks_mapping_count(p_organization_id),
+    r.status is not null and (r.last_realm is distinct from r.realm_id or
+      (r.last_environment is not null and r.last_environment<>r.environment));
+end;
 $$;
 
 
 ALTER FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") OWNER TO "postgres";
-
-
-COMMENT ON FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") IS 'Returns non-sensitive QuickBooks connection metadata for an organization. Only admin/owner can access. Does NOT expose OAuth tokens.';
-
 
 
 CREATE OR REPLACE FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") RETURNS TABLE("grant_id" "uuid", "granted_at" timestamp with time zone, "expires_at" timestamp with time zone, "granted_by_name" "text", "source" "text")
@@ -17903,6 +17977,43 @@ COMMENT ON FUNCTION "public"."provision_organization"("p_request_id" "uuid", "p_
 
 
 
+CREATE OR REPLACE FUNCTION "public"."queue_quickbooks_disconnect"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  c public.quickbooks_credentials;
+begin
+  perform 1 from public.organizations where id=p_org for update;
+  if public.can_user_manage_quickbooks(p_actor,p_org) is not true then return false; end if;
+  select * into c from public.quickbooks_credentials where organization_id=p_org and id=p_id for update;
+  if not found or c.claimed_until>clock_timestamp() then return false; end if;
+  insert into public.quickbooks_connection_reviews(id,organization_id,realm_id,company_name,environment,
+      status,initiated_by,secret_id,last_realm,last_environment)
+    values (c.id,p_org,c.realm_id,c.company_name,c.environment,'revoking',p_actor,c.secret_id,c.realm_id,c.environment);
+  delete from public.quickbooks_credentials where id=c.id;
+  perform public.record_connection_event(p_org,p_actor,'QuickBooks disconnected locally',
+    jsonb_build_object('company',c.company_name,'environment',c.environment));
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."queue_quickbooks_disconnect"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."quickbooks_mapping_count"("p_org" "uuid") RETURNS integer
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select ((select count(*) from public.quickbooks_team_customers where organization_id=p_org)
+    + (select count(*) from public.customers where organization_id=p_org and quickbooks_customer_id is not null))::integer;
+$$;
+
+
+ALTER FUNCTION "public"."quickbooks_mapping_count"("p_org" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reconcile_google_workspace_directory"("p_organization_id" "uuid", "p_sync_started_at" timestamp with time zone) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -18013,6 +18124,21 @@ ALTER FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "uuid"[])
 
 COMMENT ON FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "uuid"[]) IS 'Service role / config sync: immediately removes support memberships for users absent from the current DFY_OPERATOR_USER_IDS allowlist and closes any open grant with no remaining support operators.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."record_connection_event"("p_org" "uuid", "p_actor" "uuid", "p_label" "text", "p_details" "jsonb") RETURNS "void"
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  insert into public.audit_log(organization_id,entity_type,entity_id,entity_name,action,
+    actor_id,actor_name,actor_email,changes,metadata)
+  select o.id,'organization',o.id,p_label,'UPDATE',p_actor,coalesce(p.name,'System'),p.email,
+    jsonb_build_object('activity',jsonb_build_object('old',null,'new',p_label)),p_details
+  from public.organizations o left join public.profiles p on p.id=p_actor where o.id=p_org;
+$$;
+
+
+ALTER FUNCTION "public"."record_connection_event"("p_org" "uuid", "p_actor" "uuid", "p_label" "text", "p_details" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."record_equipment_status_change"() RETURNS "trigger"
@@ -19823,12 +19949,14 @@ CREATE OR REPLACE FUNCTION "public"."retire_quickbooks_pair"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-BEGIN
-  IF TG_OP = 'DELETE' OR OLD.secret_id IS DISTINCT FROM NEW.secret_id THEN
-    DELETE FROM vault.secrets WHERE id = OLD.secret_id;
-  END IF;
-  RETURN NULL;
-END;
+begin
+  if tg_op='DELETE' or old.secret_id is distinct from new.secret_id then
+    delete from vault.secrets where id=old.secret_id
+      and not exists (select from public.quickbooks_credentials where secret_id=old.secret_id)
+      and not exists (select from public.quickbooks_connection_reviews where secret_id=old.secret_id);
+  end if;
+  return null;
+end;
 $$;
 
 
@@ -26481,7 +26609,10 @@ CREATE TABLE IF NOT EXISTS "public"."invitation_deliveries" (
     "actor" "uuid" NOT NULL,
     "recipient" "bytea" NOT NULL,
     "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "sent_at" timestamp with time zone
+    "sent_at" timestamp with time zone,
+    "outcome" "text",
+    "provider_id" "text",
+    CONSTRAINT "invitation_deliveries_outcome_check" CHECK (("outcome" = ANY (ARRAY['failed'::"text", 'accepted'::"text", 'in_app'::"text"])))
 );
 
 
@@ -27520,6 +27651,32 @@ COMMENT ON COLUMN "public"."quick_forms"."public_token_hash" IS 'SHA-256 hex dig
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."quickbooks_connection_reviews" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "realm_id" "text" NOT NULL,
+    "company_name" "text",
+    "environment" "text",
+    "status" "text" NOT NULL,
+    "initiated_by" "uuid",
+    "secret_id" "uuid",
+    "access_until" timestamp with time zone,
+    "refresh_until" timestamp with time zone,
+    "scopes" "text",
+    "review_deadline" timestamp with time zone DEFAULT ("now"() + '00:15:00'::interval) NOT NULL,
+    "last_realm" "text",
+    "last_environment" "text",
+    "lease" "uuid",
+    "retry_at" timestamp with time zone,
+    CONSTRAINT "quickbooks_connection_reviews_check" CHECK ((("status" = 'disconnected'::"text") = ("secret_id" IS NULL))),
+    CONSTRAINT "quickbooks_connection_reviews_environment_check" CHECK (("environment" = ANY (ARRAY['sandbox'::"text", 'production'::"text"]))),
+    CONSTRAINT "quickbooks_connection_reviews_status_check" CHECK (("status" = ANY (ARRAY['review'::"text", 'revoking'::"text", 'disconnected'::"text"])))
+);
+
+
+ALTER TABLE "public"."quickbooks_connection_reviews" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."quickbooks_credentials" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -27532,7 +27689,10 @@ CREATE TABLE IF NOT EXISTS "public"."quickbooks_credentials" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "secret_id" "uuid" NOT NULL,
     "refresh_claim" "uuid",
-    "claimed_until" timestamp with time zone
+    "claimed_until" timestamp with time zone,
+    "company_name" "text",
+    "environment" "text",
+    CONSTRAINT "quickbooks_credentials_environment_check" CHECK (("environment" = ANY (ARRAY['sandbox'::"text", 'production'::"text"])))
 );
 
 
@@ -28863,6 +29023,21 @@ ALTER TABLE ONLY "public"."quick_form_token_secrets"
 
 ALTER TABLE ONLY "public"."quick_forms"
     ADD CONSTRAINT "quick_forms_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_connection_reviews"
+    ADD CONSTRAINT "quickbooks_connection_reviews_organization_id_key" UNIQUE ("organization_id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_connection_reviews"
+    ADD CONSTRAINT "quickbooks_connection_reviews_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_connection_reviews"
+    ADD CONSTRAINT "quickbooks_connection_reviews_secret_id_key" UNIQUE ("secret_id");
 
 
 
@@ -30331,6 +30506,10 @@ CREATE INDEX "quick_forms_updated_by_idx" ON "public"."quick_forms" USING "btree
 
 
 
+CREATE UNIQUE INDEX "quickbooks_active_organization" ON "public"."quickbooks_credentials" USING "btree" ("organization_id");
+
+
+
 CREATE INDEX "support_access_events_grant_idx" ON "public"."support_access_events" USING "btree" ("grant_id", "recorded_at");
 
 
@@ -30667,6 +30846,14 @@ CREATE OR REPLACE TRIGGER "inventory_item_images_storage_trigger" AFTER INSERT O
 
 
 
+CREATE OR REPLACE TRIGGER "invitation_delivery_history" AFTER UPDATE OF "outcome", "sent_at" ON "public"."invitation_deliveries" FOR EACH ROW WHEN ((("new"."outcome" IS DISTINCT FROM "old"."outcome") OR ("new"."sent_at" IS DISTINCT FROM "old"."sent_at"))) EXECUTE FUNCTION "public"."audit_connection_activity"();
+
+
+
+CREATE OR REPLACE TRIGGER "invitation_history" AFTER INSERT OR UPDATE ON "public"."organization_invitations" FOR EACH ROW EXECUTE FUNCTION "public"."audit_connection_activity"();
+
+
+
 CREATE OR REPLACE TRIGGER "keep_group_organization" BEFORE UPDATE OF "organization_id" ON "public"."part_alternate_groups" FOR EACH ROW EXECUTE FUNCTION "public"."keep_record_organization"();
 
 
@@ -30772,6 +30959,10 @@ CREATE OR REPLACE TRIGGER "retire_legacy_team_customer" AFTER UPDATE OF "custome
 
 
 CREATE OR REPLACE TRIGGER "retire_quickbooks_pair" AFTER DELETE OR UPDATE OF "secret_id" ON "public"."quickbooks_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."retire_quickbooks_pair"();
+
+
+
+CREATE OR REPLACE TRIGGER "retire_review" AFTER DELETE OR UPDATE OF "secret_id" ON "public"."quickbooks_connection_reviews" FOR EACH ROW EXECUTE FUNCTION "public"."retire_quickbooks_pair"();
 
 
 
@@ -31016,6 +31207,10 @@ CREATE OR REPLACE TRIGGER "work_order_images_storage_trigger" AFTER INSERT OR DE
 
 
 CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER UPDATE ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."log_work_order_status_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "workspace_link_history" AFTER INSERT OR DELETE OR UPDATE ON "public"."google_workspace_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."audit_connection_activity"();
 
 
 
@@ -31855,6 +32050,11 @@ ALTER TABLE ONLY "public"."quick_forms"
 
 ALTER TABLE ONLY "public"."quick_forms"
     ADD CONSTRAINT "quick_forms_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "public"."profiles"("id");
+
+
+
+ALTER TABLE ONLY "public"."quickbooks_connection_reviews"
+    ADD CONSTRAINT "quickbooks_connection_reviews_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -33417,6 +33617,9 @@ CREATE POLICY "quick_forms_update_admin" ON "public"."quick_forms" FOR UPDATE US
 
 
 
+ALTER TABLE "public"."quickbooks_connection_reviews" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."quickbooks_credentials" ENABLE ROW LEVEL SECURITY;
 
 
@@ -34894,6 +35097,11 @@ GRANT ALL ON FUNCTION "public"."assert_org_operator_editable"("p_organization_id
 
 
 
+REVOKE ALL ON FUNCTION "public"."audit_connection_activity"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."audit_connection_activity"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."audit_equipment_changes"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."audit_equipment_changes"() TO "service_role";
 
@@ -34950,8 +35158,13 @@ GRANT ALL ON FUNCTION "public"."begin_directory_run"("p_org" "uuid", "p_actor" "
 
 
 
-REVOKE ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."begin_quickbooks_revoke"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."begin_quickbooks_revoke"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text", "p_company" "text", "p_environment" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."bind_quickbooks_consent"("p_consent" "uuid", "p_org" "uuid", "p_realm" "text", "p_access" "text", "p_refresh" "text", "p_access_until" timestamp with time zone, "p_refresh_until" timestamp with time zone, "p_scopes" "text", "p_company" "text", "p_environment" "text") TO "service_role";
 
 
 
@@ -35211,6 +35424,11 @@ GRANT ALL ON FUNCTION "public"."clear_rls_context"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) TO "service_role";
 
 
 
@@ -35537,6 +35755,11 @@ GRANT ALL ON FUNCTION "public"."finish_directory_run"("p_run" "uuid", "p_actor" 
 
 REVOKE ALL ON FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."finish_invoice_mirror"("p_org" "uuid", "p_job" "uuid", "p_key" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."finish_quickbooks_revoke"("p_id" "uuid", "p_claim" "uuid", "p_success" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."finish_quickbooks_revoke"("p_id" "uuid", "p_claim" "uuid", "p_success" boolean) TO "service_role";
 
 
 
@@ -36286,6 +36509,16 @@ GRANT ALL ON FUNCTION "public"."provision_organization"("p_request_id" "uuid", "
 
 
 
+REVOKE ALL ON FUNCTION "public"."queue_quickbooks_disconnect"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."queue_quickbooks_disconnect"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."quickbooks_mapping_count"("p_org" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."quickbooks_mapping_count"("p_org" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."reconcile_google_workspace_directory"("p_organization_id" "uuid", "p_sync_started_at" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reconcile_google_workspace_directory"("p_organization_id" "uuid", "p_sync_started_at" timestamp with time zone) TO "service_role";
 
@@ -36293,6 +36526,11 @@ GRANT ALL ON FUNCTION "public"."reconcile_google_workspace_directory"("p_organiz
 
 REVOKE ALL ON FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reconcile_support_operators"("p_operator_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."record_connection_event"("p_org" "uuid", "p_actor" "uuid", "p_label" "text", "p_details" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_connection_event"("p_org" "uuid", "p_actor" "uuid", "p_label" "text", "p_details" "jsonb") TO "service_role";
 
 
 
@@ -37445,6 +37683,10 @@ GRANT ALL ON TABLE "public"."quick_form_token_secrets" TO "service_role";
 
 GRANT ALL ON TABLE "public"."quick_forms" TO "authenticated";
 GRANT ALL ON TABLE "public"."quick_forms" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."quickbooks_connection_reviews" TO "service_role";
 
 
 

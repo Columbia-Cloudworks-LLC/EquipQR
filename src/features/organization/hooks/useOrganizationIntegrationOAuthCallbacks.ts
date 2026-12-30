@@ -1,3 +1,4 @@
+import { announceIntegrationChange, useIntegrationChanges } from './useIntegrationChanges';
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -13,6 +14,7 @@ import {
  * organization admin page that can serve as the OAuth return target.
  */
 export function useOrganizationIntegrationOAuthCallbacks() {
+  useIntegrationChanges();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
@@ -30,10 +32,13 @@ export function useOrganizationIntegrationOAuthCallbacks() {
       return;
     }
 
-    if (success) {
-      toast.success('QuickBooks connected successfully!');
+    const review = searchParams.get('qb_review') === 'true';
+    if (success || review) {
+      if (!review) toast.success('QuickBooks connected successfully!');
+      announceIntegrationChange('quickbooks');
       queryClient.invalidateQueries({ queryKey: ['quickbooks', 'connection'] });
       const newParams = new URLSearchParams(searchParams);
+      newParams.delete('qb_review');
       newParams.delete('qb_connected');
       newParams.delete('realm_id');
       setSearchParams(newParams, { replace: true });
@@ -52,6 +57,7 @@ export function useOrganizationIntegrationOAuthCallbacks() {
     }
 
     if (success === 'true') {
+      announceIntegrationChange('google');
       toast.success('Google Workspace connected successfully!');
       queryClient.invalidateQueries({ queryKey: googleWorkspace.root });
 

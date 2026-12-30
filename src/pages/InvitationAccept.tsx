@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { savePendingRedirect } from '@/utils/redirectValidation';
 import { z } from 'zod';
@@ -40,7 +40,8 @@ const acceptResponse = z.object({
 const InvitationAccept = () => {
   const { token } = useParams<{ token: string }>();
   const { user } = useAuth();
-  const identityKey = `${user?.id ?? 'guest'}:${token}`;
+  const [search] = useSearchParams();
+  const identityKey = `${user?.id ?? 'guest'}:${token}:${search.get('organization') ?? ''}`;
   return (
     <>
       <PageSEO title="Organization invitation" noindex />
@@ -56,8 +57,11 @@ const InvitationAccept = () => {
 function PendingInvitation() {
   const { user, isLoading } = useAuth();
   const email = user?.email?.trim().toLowerCase();
-  const organizationId = z.string().uuid().safeParse(user?.user_metadata?.invited_organization_id).data;
-  const [token, setToken] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const organizationId = z.string().uuid().safeParse(
+    params.get('organization') ?? user?.user_metadata?.invited_organization_id
+  ).data;
+  const [token, setToken] = useState<string | null>(null); // Kept in memory only.
   const [lookupFailed, setLookupFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 

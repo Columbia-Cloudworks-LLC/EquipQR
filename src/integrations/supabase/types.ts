@@ -6574,8 +6574,12 @@ export type Database = {
         }[]
       }
       get_invitations_atomic: {
-        Args: { org_id: string; user_uuid: string }
+        Args: { org_id: string | null; user_uuid: string }
         Returns: {
+          organization_id: string
+          organization_name: string
+          attempted_at: string | null
+          delivery_status: string | null
           accepted_at: string
           created_at: string
           declined_at: string
@@ -6754,6 +6758,14 @@ export type Database = {
       get_quickbooks_connection_status: {
         Args: { p_organization_id: string }
         Returns: {
+          company_name: string | null
+          environment: string | null
+          connection_id: string | null
+          review_state: string | null
+          can_confirm: boolean
+          review_deadline: string | null
+          mapping_count: number
+          switching: boolean
           access_token_expires_at: string
           connected_at: string
           is_access_token_valid: boolean

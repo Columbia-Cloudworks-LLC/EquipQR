@@ -34,6 +34,9 @@ import { useGoogleWorkspaceManageAccess } from '@/features/organization/hooks/us
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 
+import { WorkspacePermissions } from '@/features/organization/components/WorkspacePermissions';
+import { announceIntegrationChange } from '@/features/organization/hooks/useIntegrationChanges';
+
 const WorkspaceOnboarding = () => {
   const { user } = useAuth();
   const { refreshSession } = useSession();
@@ -72,6 +75,7 @@ const WorkspaceOnboarding = () => {
           title: 'Google Workspace connected',
           description: 'Your organization is now connected to Google Workspace.',
         });
+        announceIntegrationChange('google');
         // Refresh data after successful connection
         setPendingSwitch(true);
         void refetch();
@@ -299,7 +303,7 @@ const WorkspaceOnboarding = () => {
               </Button>
 
               <p className="text-sm text-muted-foreground">
-                You will be redirected to Google to authorize EquipQR to access your Workspace directory.
+                Google will ask to let EquipQR read your Workspace directory profiles. <WorkspacePermissions />
               </p>
             </CardContent>
           </Card>
@@ -443,4 +447,3 @@ const WorkspaceOnboarding = () => {
 };
 
 export default WorkspaceOnboarding;
-
