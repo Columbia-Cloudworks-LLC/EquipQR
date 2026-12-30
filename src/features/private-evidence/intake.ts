@@ -82,8 +82,14 @@ export function sameRecord(a?: Context, b?: Context) {
 export const recordKey = (c: Context) => c.subject + '/' + c.subjectId;
 export const formatRecord = (r: Candidate) => r.name + (r.serial && !r.name.includes(r.serial) ? ' · ' + r.serial : '');
 
+// Match private_evidence.drive_title, including the database's character limit.
+export function titleFromFilename(name: string) {
+  const stem = name.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim();
+  return Array.from(stem).slice(0, 120).join('').trimEnd();
+}
+
 export function suggest(input: Selection, catalog: Catalog, docs: Summary[], rules: Inbox['rules'] = {}): Filing {
-  const title = input.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim().slice(0,120);
+  const title = titleFromFilename(input.name);
   const content = input.text ?? '';
   const filename = clean(title);
   const metadata = input.item?.path ? clean([title, input.item.path].join(' ')) : filename;

@@ -92,6 +92,88 @@ select is(:'ref'::jsonb->>'version','0','a Drive link creates no verified proof'
 select is(public.private_evidence(:'org','details',jsonb_build_object('id',:'ref'::jsonb->>'id'))->>'driveId','test-document','URL saved privately');
 select throws_ok(format('select public.private_evidence(%L,''create'',%L)',:'org',
   '{"title":"Invalid","subject":"shop","kind":"other","driveId":"https://example.com"}'),'23514',null,'reject raw links');
+-- Link a second record to the same Drive ID using its suggested title.
+-- The previous record has a custom title, so the two must behave differently.
+reset role;
+select is(private_evidence.drive_title('  annual_policy.final.PDF'), 'annual policy.final', 'strip the last extension and replace underscores');
+select is(private_evidence.drive_title('___.pdf'), null, 'ignore empty filename stems');
+select is(length(private_evidence.drive_title(repeat('a',121)||'.pdf')),120,'Drive titles respect the title limit');
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease',
+  'batch','[{"id":"test-document","name":"Shop_policy.pdf"}]'::jsonb));
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select public.private_evidence(:'org','create','{"subject":"shop","kind":"liability","title":"Shop policy","driveId":"test-document"}') as policy \gset
+select (:'policy'::jsonb->>'id') as policy_id, gen_random_uuid() as version_id \gset
+select is(:'policy'::jsonb->>'followDriveTitle','true','suggested title follows Drive');
+select is(:'ref'::jsonb->>'followDriveTitle','false','manually named link does not follow');
+select public.private_evidence(:'org','create','{"subject":"shop","kind":"liability","title":"Shop policy","driveId":"test-document","followDriveTitle":false}') as pinned \gset
+select is(:'pinned'::jsonb->>'followDriveTitle','false','explicitly pinned title wins even on a name match');
+reset role;
+insert into storage.objects(bucket_id,name,metadata)
+values('private-evidence',concat_ws('/',:'org',:'policy_id',:'owner',:'version_id',repeat('a',64)),
+  '{"size":1024,"mimetype":"application/pdf"}');
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select public.private_evidence(:'org','upload',jsonb_build_object('id',:'policy_id','revision',1,'versionId',:'version_id',
+  'digest',repeat('a',64),'driveId','test-document','expiresOn','2028-12-31')) as saved \gset
+select is(:'saved'::jsonb->>'followDriveTitle','true','upload preserves title preference');
+reset role;
+insert into private_evidence.documents(organization_id,subject,subject_id,subject_name,kind,title,assigned_to,created_by,
+  drive_id,drive_folder,follow_drive_title,archived_at)
+select shop,'shop',shop,'Shop','other','Unaffected',:'owner',:'owner','test-document',folder,true,archived
+from (values (:'other'::uuid,'folder-abcdefgh',null::timestamptz),(:'org','other-folder',null),(:'org','folder-abcdefgh',now())) v(shop,folder,archived);
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','cursor','[]'::jsonb,
+  'batch','[{"id":"test-document","name":"Partial.pdf"}]'::jsonb));
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('failure',:'org',jsonb_build_object('lease',:'lease'));
+select is((select title from private_evidence.documents where id=:'policy_id'),'Shop policy','incomplete scans cannot rename documents');
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is((select title from private_evidence.documents where id=:'policy_id'),'Shop policy','missing file keeps last known title');
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','cursor','[]'::jsonb,
+  'batch','[{"id":"test-document","name":"Renamed_policy.pdf","path":"Nested/"}]'::jsonb));
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is((select count(*) from private_evidence.documents where title='Unaffected'),3::bigint,'other shops, folders and archived records stay untouched');
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease',
+  'batch','[{"id":"test-document","name":"Renamed_policy.pdf"}]'::jsonb));
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select public.private_evidence(:'org','details',jsonb_build_object('id',:'policy_id')) as renamed \gset
+select is(:'renamed'::jsonb->>'title','Renamed policy','complete scan updates the saved title by ID');
+select is(:'renamed'::jsonb->>'revision','3','repeat scan is a no-op');
+select is(:'renamed'::jsonb->'versions',:'saved'::jsonb->'versions','rename preserves every saved version and date');
+select is(public.private_evidence(:'org','details',jsonb_build_object('id',:'pinned'::jsonb->>'id'))->>'title','Shop policy','manual name survives scan');
+select throws_ok(format('select public.private_evidence(%L,''rename'',%L)',:'org',
+  jsonb_build_object('id',:'policy_id','revision',2,'title','Stale')), 'P0001','Reload the current document','stale edit rejected');
+select throws_ok(format('select public.private_evidence(%L,''rename'',%L)',:'org',
+  jsonb_build_object('id',:'policy_id','revision',3,'title','   ')), 'P0001',null,'blank title rejected');
+set local request.jwt.claim.sub=:'clerk';
+select throws_ok(format('select public.private_evidence(%L,''rename'',%L)',:'org',
+  jsonb_build_object('id',:'policy_id','revision',3,'title','Forbidden')), '42501',null,'only shop administrators can rename');
+set local request.jwt.claim.sub=:'owner';
+select public.private_evidence(:'org','rename',jsonb_build_object('id',:'policy_id','revision',3,'title','Office title')) as edited \gset
+select is(:'edited'::jsonb->>'followDriveTitle','false','manual edit turns following off');
+select is(:'edited'::jsonb#>>'{events,0,action}','rename','manual choice appears in activity');
+reset role;
+-- Even a temporary filename match must not opt a manual title back in.
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease',
+  'batch','[{"id":"test-document","name":"Office title.pdf"}]'::jsonb));
+select public.private_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.private_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease',
+  'batch','[{"id":"test-document","name":"Final.pdf"}]'::jsonb));
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select is(public.private_evidence(:'org','details',jsonb_build_object('id',:'policy_id'))->>'title','Office title','custom title stays pinned through later scans');
+select public.private_evidence(:'org','rename',jsonb_build_object('id',:'policy_id','revision',4,'title','Client guess','followDriveTitle',true)) as resumed \gset
+select is(:'resumed'::jsonb->>'title','Final','resuming uses the server inventory immediately');
+select is(:'resumed'::jsonb->'versions',:'saved'::jsonb->'versions','editing title never creates a version');
+
 select public.private_evidence(:'org','forget_folder');
 select is(public.private_evidence(:'org','inbox'),'{}'::jsonb,'disconnect clears indexed metadata');
 select is(public.private_evidence(:'org','details',jsonb_build_object('id',:'ref'::jsonb->>'id'))->>'driveId','test-document','filing survives disconnect');

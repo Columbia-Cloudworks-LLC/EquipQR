@@ -1,6 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { validateStorageQuota } from '@/utils/storageQuota';
-import { catalogSchema, inboxSchema, type DriveItem, type Filing, type Selection } from './intake';
+import { catalogSchema, inboxSchema, titleFromFilename, type DriveItem, type Filing, type Selection } from './intake';
 import { change, detail, rpc, upload } from './api';
 import { type Context } from './model';
 
@@ -40,7 +40,10 @@ export async function fileDocument(org: string, selection: Selection, filing: Fi
     await validateStorageQuota(org,file.size);
   }
   const context: Context = { subject: target.subject, subjectId: target.subjectId };
-  const doc = renewal ?? await change(org, 'create', { ...context, title, kind, driveId: selection.driveId });
+  const doc = renewal ?? await change(org, 'create', {
+    ...context, title, kind, driveId: selection.driveId,
+    ...(selection.driveId && { followDriveTitle: title === titleFromFilename(selection.name) }),
+  });
   if (!file) return { doc, version: undefined };
   try {
     const fields = Object.fromEntries(Object.entries({ ...dates, driveId: selection.driveId })

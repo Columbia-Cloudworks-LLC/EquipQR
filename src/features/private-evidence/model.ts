@@ -63,7 +63,7 @@ export const optionsSchema = z.array(z.object({ id: z.string(), name: z.string()
 export const decisions = { verify: 'Verified', reject: 'Rejected', revoke: 'Revoked' };
 export const actions = {
   ...decisions, request: 'Requested', assign: 'Assigned', flag: 'Team notice added', clear: 'Team notice cleared',
-  archive: 'Archived', upload: 'Uploaded', link: 'Linked', withdraw: 'Link withdrawn',
+  archive: 'Archived', rename: 'Title updated', upload: 'Uploaded', link: 'Linked', withdraw: 'Link withdrawn',
 };
 export type Change = Exclude<keyof typeof actions, 'upload' | 'request'>;
 const dates = {
@@ -77,7 +77,7 @@ const versionSchema = z.object({
 export type Version = z.infer<typeof versionSchema>;
 const summary = z.object({
   id: z.string(), kind: z.string(), title: z.string(), purpose: z.string().nullable(),
-  driveId: z.string().nullish(), driveFolder: z.string().nullish(), driveHash: z.string().nullish(),
+  followDriveTitle: z.boolean().optional(), driveId: z.string().nullish(), driveFolder: z.string().nullish(), driveHash: z.string().nullish(),
   subject: subjectSchema, subjectId: z.string(), subjectName: z.string(),
   assignedTo: z.string(), assignedName: z.string(), revision: z.number(), flagged: z.boolean(),
   archived: z.boolean(), version: z.number(), decision, neededBy: z.string().nullable(), ...dates,

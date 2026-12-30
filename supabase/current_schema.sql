@@ -3156,6 +3156,7 @@ CREATE TABLE IF NOT EXISTS "private_evidence"."documents" (
     "flagged" boolean DEFAULT false NOT NULL,
     "drive_id" "text",
     "drive_folder" "text",
+    "follow_drive_title" boolean DEFAULT false NOT NULL,
     CONSTRAINT "documents_drive_id_check" CHECK (("drive_id" ~ '^[a-zA-Z0-9_-]{10,200}$'::"text")),
     CONSTRAINT "documents_kind_check" CHECK (("kind" = ANY (ARRAY['ownership'::"text", 'lien'::"text", 'payoff'::"text", 'liability'::"text", 'property'::"text", 'resale'::"text", 'exemption'::"text", 'agriculture'::"text", 'timber'::"text", 'warranty'::"text", 'repair_approval'::"text", 'purchase_order'::"text", 'rental'::"text", 'inspection'::"text", 'training'::"text", 'other'::"text", 'serial_plate'::"text", 'lien_release'::"text", 'sale_bill'::"text", 'rental_photo'::"text", 'waiver'::"text", 'rental_consent'::"text", 'return_receipt'::"text", 'gate_pass'::"text", 'lading'::"text", 'carrier_cover'::"text", 'haul_permit'::"text", 'load_photo'::"text", 'delivery_photo'::"text", 'delivery_receipt'::"text", 'freight_invoice'::"text", 'transport_exception'::"text", 'finance_agreement'::"text", 'financing_statement'::"text", 'payment_confirmation'::"text"]))),
     CONSTRAINT "documents_purpose_check" CHECK (("length"("purpose") <= 600)),
@@ -3197,6 +3198,19 @@ $$;
 
 
 ALTER FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."drive_title"("filename" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $_$
+  select nullif(btrim(left(regexp_replace(
+    replace(regexp_replace(filename, '[.][^.]+$', ''), '_', ' '),
+    '^[[:space:]]+|[[:space:]]+$', '', 'g'), 120)), '')
+$_$;
+
+
+ALTER FUNCTION "private_evidence"."drive_title"("filename" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") RETURNS "text"
@@ -3268,6 +3282,7 @@ declare
   actor uuid:=auth.uid();
   owner_access boolean;
   source private_evidence.inboxes;
+  drive_name text;
   key_ text;
   dest jsonb;
   who uuid:=nullif(p_params->>'assignedTo','')::uuid;
@@ -3461,7 +3476,23 @@ begin
       end if;
     else
       version_key:=null;
-      if p_action='assign' then
+      if p_action='rename' then
+        if doc.drive_id is null or doc.drive_folder is null then raise exception 'Choose a folder document'; end if;
+        doc.follow_drive_title:=coalesce((p_params->>'followDriveTitle')::boolean,false);
+        if doc.follow_drive_title then
+          select private_evidence.drive_title(f.name) into doc.title
+          from private_evidence.inboxes i
+          cross join lateral jsonb_to_recordset(i.items) f(id text, name text)
+          where i.organization_id=p_org and i.folder=doc.drive_folder and f.id=doc.drive_id
+            and i.checked is not null and not i.failed;
+        else
+          doc.title:=btrim(p_params->>'title');
+        end if;
+        if doc.title is null or doc.title !~ '[^[:space:]]' or length(doc.title)>120 then
+          raise exception 'Choose a valid title or check the Drive file';
+        end if;
+        event_note:=case when doc.follow_drive_title then 'Following Drive filename' else 'Custom title' end || ' · ' || doc.title;
+      elsif p_action='assign' then
         if doc.subject='paper' and not exists(select from public.organization_members where organization_id=p_org
           and user_id=who and status='active' and role='owner') then raise exception 'Choose an active owner'; end if;
         doc.assigned_to:=who;
@@ -3484,12 +3515,23 @@ begin
       end if;
     end if;
     update private_evidence.documents set revision=revision+1,assigned_to=doc.assigned_to,needed_by=doc.needed_by,
+      title=doc.title,follow_drive_title=doc.follow_drive_title,
       archived_at=doc.archived_at,flagged=doc.flagged where id=doc.id and organization_id=p_org returning * into doc;
   end if;
   if p_action in ('create','upload') and p_params->>'driveId' is not null then
+    select i.folder,private_evidence.drive_title(f.name) into doc.drive_folder,drive_name
+    from private_evidence.inboxes i
+    cross join lateral jsonb_to_recordset(i.items) f(id text, name text)
+    where i.organization_id=p_org and f.id=p_params->>'driveId';
+    -- A new version must not undo an earlier title choice. Older clients
+    -- only send the title, so infer the default from the folder in that case.
+    if p_action='create' then
+      doc.follow_drive_title:=drive_name is not null and
+        coalesce((p_params->>'followDriveTitle')::boolean,doc.title=drive_name);
+    end if;
     update private_evidence.documents set drive_id=p_params->>'driveId',
-      drive_folder=(select folder from private_evidence.inboxes i where i.organization_id=p_org
-        and exists(select from jsonb_array_elements(i.items) file where file->>'id'=p_params->>'driveId'))
+      drive_folder=doc.drive_folder,follow_drive_title=doc.follow_drive_title,
+      title=case when doc.follow_drive_title then coalesce(drive_name,doc.title) else doc.title end
       where organization_id=p_org and id=doc.id returning * into doc;
   end if;
   insert into private_evidence.events(organization_id,document_id,version_id,action,actor,note)
@@ -3631,7 +3673,7 @@ CREATE OR REPLACE FUNCTION "private_evidence"."summary"("d" "private_evidence"."
   select jsonb_build_object('id',d.id,'subject',d.subject,'subjectId',d.subject_id,'subjectName',d.subject_name,
     'kind',d.kind,'title',d.title,'purpose',d.purpose,'assignedTo',d.assigned_to,'assignedName',private_evidence.person(d.assigned_to),
     'neededBy',d.needed_by,'revision',d.revision,'flagged',d.flagged,'archived',d.archived_at is not null,
-    'driveId',d.drive_id,'driveFolder',d.drive_folder,'driveHash',case when d.drive_id is not null then v.sha256 end,
+    'followDriveTitle',d.follow_drive_title,'driveId',d.drive_id,'driveFolder',d.drive_folder,'driveHash',case when d.drive_id is not null then v.sha256 end,
     'version',coalesce(v.version,0),'decision',private_evidence.decision(v.id),'validFrom',v.valid_from,
     'expiresOn',v.expires_on,'reviewOn',v.review_on)
   from (values (1)) as base(n) left join lateral (
@@ -3641,6 +3683,24 @@ $$;
 
 
 ALTER FUNCTION "private_evidence"."summary"("d" "private_evidence"."documents") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."sync_drive_titles"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  update private_evidence.documents d
+  set title=private_evidence.drive_title(f.name), revision=d.revision+1
+  from jsonb_to_recordset(new.items) f(id text, name text)
+  where d.organization_id=new.organization_id and d.drive_folder=new.folder
+    and d.drive_id=f.id and d.follow_drive_title and d.archived_at is null
+    and d.title<>private_evidence.drive_title(f.name);
+  return new;
+end $$;
+
+
+ALTER FUNCTION "private_evidence"."sync_drive_titles"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."_invoke_quickbooks_token_refresh_internal"() RETURNS "void"
@@ -26133,7 +26193,7 @@ CREATE TABLE IF NOT EXISTS "private_evidence"."events" (
     "actor" "uuid" NOT NULL,
     "occurred_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
     "note" "text",
-    CONSTRAINT "events_action_check" CHECK (("action" = ANY (ARRAY['request'::"text", 'upload'::"text", 'verify'::"text", 'reject'::"text", 'revoke'::"text", 'assign'::"text", 'archive'::"text", 'flag'::"text", 'clear'::"text", 'link'::"text", 'withdraw'::"text"]))),
+    CONSTRAINT "events_action_check" CHECK (("action" = ANY (ARRAY['request'::"text", 'upload'::"text", 'verify'::"text", 'reject'::"text", 'revoke'::"text", 'assign'::"text", 'archive'::"text", 'flag'::"text", 'clear'::"text", 'link'::"text", 'withdraw'::"text", 'rename'::"text"]))),
     CONSTRAINT "events_note_check" CHECK (("length"("note") <= 1000))
 );
 
@@ -30888,6 +30948,10 @@ CREATE OR REPLACE TRIGGER "transport_trade" BEFORE INSERT OR UPDATE ON "equipmen
 
 
 
+CREATE OR REPLACE TRIGGER "sync_drive_titles" AFTER UPDATE OF "checked" ON "private_evidence"."inboxes" FOR EACH ROW WHEN ((("new"."checked" IS DISTINCT FROM "old"."checked") AND ("new"."checked" IS NOT NULL) AND (NOT "new"."failed") AND ("new"."cursor_state" IS NULL))) EXECUTE FUNCTION "private_evidence"."sync_drive_titles"();
+
+
+
 CREATE OR REPLACE TRIGGER "audit_equipment_trigger" AFTER INSERT OR DELETE OR UPDATE ON "public"."equipment" FOR EACH ROW EXECUTE FUNCTION "public"."audit_equipment_changes"();
 
 
@@ -35225,6 +35289,10 @@ REVOKE ALL ON FUNCTION "private_evidence"."details"("d" "private_evidence"."docu
 
 
 
+REVOKE ALL ON FUNCTION "private_evidence"."drive_title"("filename" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private_evidence"."label"("org" "uuid", "subject" "text", "item" "uuid") FROM PUBLIC;
 
 
@@ -35271,6 +35339,10 @@ REVOKE ALL ON FUNCTION "private_evidence"."schedule_scan"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "private_evidence"."summary"("d" "private_evidence"."documents") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."sync_drive_titles"() FROM PUBLIC;
 
 
 

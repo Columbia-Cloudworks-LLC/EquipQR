@@ -188,6 +188,59 @@ describe('private documents', () => {
     expect(duplicate).toBeEnabled();
     expect(screen.getAllByText(/Possible renewal/)).toHaveLength(1);
   });
+  it.each([true, false])('saves the title preference when filing a folder link (follow=%s)', async follow => {
+    vi.mocked(api.rpc).mockImplementation(async (_org, action) => action === 'inbox' ? {
+      folder:'folder', items:[{ name:'Pump_service.pdf',id:'policy-file',hash:first.sha256,mime:first.contentType,
+        size:first.bytes,path:'',parent:'folder' }],
+    } : { records:[{...context,name:doc.subjectName,serial:null,lender:null}], hashes:[] });
+    show(<PrivateEvidence />, '/dashboard/private-evidence');
+    fireEvent.click(await screen.findByRole('button',{name:'Drive inbox'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Keep in Google Drive'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Review 1 file'}));
+    fireEvent.change(await screen.findByLabelText('File under'),{target:{value:'ticket/job'}});
+    fireEvent.change(await screen.findByLabelText('Document type'),{target:{value:'repair_approval'}});
+    const title = screen.getByLabelText('Title');
+    expect(title).toHaveValue('Pump service');
+    if (!follow) fireEvent.change(title,{target:{value:'My custom title'}});
+    fireEvent.click(button('Save link'));
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop','create',expect.objectContaining({
+      title:follow ? 'Pump service' : 'My custom title', driveId:'policy-file', followDriveTitle:follow,
+    })));
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('edits a saved title or resumes following the scanned filename (follow=%s)', async follow => {
+    const saved = { ...doc, driveId:'policy-file', driveFolder:'folder', followDriveTitle:!follow,
+      driveHash:first.sha256, title:follow ? 'My custom title' : 'Pump service', versions:[first], version:1 };
+    vi.mocked(api.detail).mockResolvedValue(saved);
+    vi.mocked(api.rpc).mockResolvedValue({ folder:'folder',checked:'2026-12-30', items:[
+      { id:'policy-file', name:'Pump_service.pdf', hash:first.sha256, size:first.bytes, mime:first.contentType, path:'',parent:'folder' },
+    ] });
+    show();
+    fireEvent.click(await screen.findByText(doc.title));
+    fireEvent.click(await screen.findByRole('button',{name:'Edit title'}));
+    const dialog = within(await screen.findByRole('dialog'));
+    const input = dialog.getByLabelText('Title');
+    const toggle = dialog.getByLabelText('Follow Drive filename');
+    const submit = dialog.getByRole('button',{name:'Save title'});
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(submit).toBeDisabled();
+    if (follow) {
+      fireEvent.click(toggle);
+      expect(input).toHaveValue('Pump service');
+    } else {
+      fireEvent.change(input,{target:{value:'  '}});
+      expect(toggle).not.toBeChecked();
+      expect(submit).toBeDisabled();
+      fireEvent.change(input,{target:{value:'Office copy'}});
+    }
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop','rename',expect.objectContaining({
+      id:doc.id,revision:doc.revision,title:follow ? 'Pump service' : 'Office copy',followDriveTitle:follow,
+    })));
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+
   it('keeps a pasted Drive link separate from copies and verified versions', async () => {
     show();
     fireEvent.click(await screen.findByRole('button', {name:'Add documents'}));
@@ -202,7 +255,7 @@ describe('private documents', () => {
     expect(screen.queryByRole('button',{name:'Select matches'})).toBeNull();
     fireEvent.click(button('Save link'));
     await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop','create',
-      {...context,title:'Authorization',kind:'repair_approval',driveId:'abcdefghijkl'}));
+      {...context,title:'Authorization',kind:'repair_approval',driveId:'abcdefghijkl',followDriveTitle:false}));
     expect(api.upload).not.toHaveBeenCalled();
     expect(api.change).toHaveBeenCalledTimes(1);
   });
