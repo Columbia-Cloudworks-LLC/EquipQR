@@ -155,4 +155,27 @@ describe('equipment financing register', () => {
     expect(screen.getByText('Other Bank · Awaiting release').closest('a')).toHaveAttribute('href', financePath + '?id=second');
     expect(screen.getAllByText(/^Balance /)).toHaveLength(1);
   });
+  it('checks a historical settlement against the payment day when adding proof inline', async () => {
+    show({ ...loan, stage: 'quoted', quote: { amount: '7400.35', day: '2024-01-01', until: '2024-01-31' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Record payoff' }));
+    fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2024-01-15' } });
+    click('Add document');
+    const original = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:payment');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      const file = new File(['test'], 'payment.png', { type: 'image/png' });
+      fireEvent.change(screen.getByLabelText('Choose private files'), { target: { files: [file] } });
+      fireEvent.load(await screen.findByRole('img', { name: 'Original document' }));
+      fireEvent.change(screen.getByLabelText(/What did you check/), { target: { value: 'Lender and payment date' } });
+      fireEvent.change(screen.getByLabelText('Expires on'), { target: { value: '2024-01-14' } });
+      expect(screen.getByRole('button', { name: 'Verify and use' })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('Expires on'), { target: { value: '2024-01-15' } });
+      expect(screen.getByRole('button', { name: 'Verify and use' })).toBeEnabled();
+    } finally {
+      URL.createObjectURL = original;
+      URL.revokeObjectURL = revoke;
+    }
+  });
 });

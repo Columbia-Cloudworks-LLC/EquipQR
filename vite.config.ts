@@ -1,3 +1,4 @@
+import { documentOcrAssets } from './dev/document-ocr-assets';
 import { defineConfig, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -111,6 +112,7 @@ export default defineConfig(({ mode, command }) => ({
     },
   },
   plugins: [
+    documentOcrAssets(),
     mode === 'development' && httpLogger(),
     react(),
     marketingPrerenderPlugin(),

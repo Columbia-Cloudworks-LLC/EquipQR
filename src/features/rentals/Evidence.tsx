@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { change, detail, keys, originalBlob, upload } from '@/features/private-evidence/api';
+import { InlineDocument } from '@/features/private-evidence/InlineDocument';
 import { pathFor } from '@/features/private-evidence/model';
 import type { Edit, Proof, Rental, Requirement, Sheets } from './model';
 import { control, panel } from './Forms';
@@ -105,6 +106,9 @@ function Slot({ org, file, draft, edit, guard, row }: Props & { row: Requirement
   const value = draft.proofs[row.slot] ?? '';
   const options = [...added, ...row.options];
   const choice = options.find(option => option.id === value);
+  const usable = options.filter(opt => opt.valid);
+  const policy = ['liability','property'].includes(row.kind);
+  const customer = policy && file.terms.customer ? {id:file.terms.customer,name:file.renter || 'this customer'} : undefined;
   const photo = row.kind === 'rental_photo';
   const select = (id: string) => edit('proofs', row.slot, id);
   const url = pathFor({ subject: 'rental', subjectId: file.id });
@@ -122,6 +126,13 @@ function Slot({ org, file, draft, edit, guard, row }: Props & { row: Requirement
       {choice && choice.valid && !choice.pinned && !editable && (row.incoming ? file.closed : file.out) &&
         <span className="text-xs text-destructive">Link withdrawn</span>}
       {choice && !choice.valid && <span className="text-xs text-destructive">Review required</span>}
+      {editable && !photo && !value && usable.length === 1 && <Button type="button" variant="outline" size="sm"
+        onClick={() => select(usable[0].id)}>Use {usable[0].title}{usable[0].expires && ' · expires ' + usable[0].expires}</Button>}
+      {editable && policy && file.due && options.some(o => !o.valid && o.expires && o.expires < (file.due ?? '')) &&
+        <p className="text-xs text-destructive">Coverage expires before the expected return on {file.due}. Add a renewal.</p>}
+      {editable && !photo && <InlineDocument org={org} context={{subject:'rental',subjectId:file.id}} customer={customer}
+        name={file.machine.name} kinds={[row.kind]} lastDay={row.incoming ? undefined : file.due ?? undefined}
+        use={item => { setAdded([item,...added]); select(item.id); }} />}
       {editable && photo && <Capture org={org} file={file} row={row} choose={item => { setAdded([item, ...added]); select(item.id); }} />}
       {photo && choice && <Original key={choice.id} org={org} proof={choice} label={row.label} />}
     </div>
@@ -141,7 +152,7 @@ export function Evidence(props: Props) {
         <Link to={pathFor({ subject: 'rental', subjectId: file.id })} onClick={guard}
           className="inline-flex items-center gap-2 font-medium text-primary hover:underline"><FolderLock className="size-4" />Open private documents →</Link>
       </div>
-      <p className="text-muted-foreground">Save changes before adding documents. Verify each version there, then select it here.
+      <p className="text-muted-foreground">Use a verified copy on file or add one here. Save the rental to keep your selections.
         Dispatch documents must cover the expected return date.</p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         {visible.filter(r => r.kind !== 'rental_photo').map(row => <Slot key={row.slot} row={row} {...props} />)}

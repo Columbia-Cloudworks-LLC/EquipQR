@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { InlineDocument, type Picked } from '@/features/private-evidence/InlineDocument';
+import { useState, useId } from 'react';
 import { BadgeCheck, ClipboardList, FileLock2, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
@@ -33,12 +34,15 @@ export function Totals({ draft, sale }: { draft: Draft; sale: boolean }) {
 
 type Requirement = FileRecord['requirements'][number];
 
-function ProofField({ row, value, disabled, choose, documents }: {
+function ProofField({ org, file, row, value, disabled, choose, documents }: {
+  org: string; file: FileRecord;
   row: Requirement; value: string; disabled: boolean; documents?: string; choose: (id: string) => void;
 }) {
   const id = useId();
-  const picked = row.options.find(option => option.id === value);
-  const valid = row.options.filter(option => option.valid || option.id === value);
+  const [added,setAdded] = useState<Picked[]>([]);
+  const options = [...added,...row.options];
+  const picked = options.find(option => option.id === value);
+  const valid = options.filter(option => option.valid || option.id === value);
   return <div className="min-w-0 space-y-1.5">
     <label className="flex items-center gap-2 font-medium" htmlFor={id}>
       {picked?.pinned && <BadgeCheck className="size-4 shrink-0 text-primary" />}{row.label}
@@ -50,6 +54,9 @@ function ProofField({ row, value, disabled, choose, documents }: {
         {option.valid ? '' : 'Check file · '}{option.caption}
       </option>)}
     </select>
+    {!disabled && <InlineDocument org={org} context={{subject:'acquisition',subjectId:file.id}} name={file.name}
+      kinds={row.kinds} firstDay={(row.side === 'sale' ? file.soldOn : file.day) ?? undefined} imageOnly={row.slot === 'plate'}
+      use={item => { setAdded([item,...added]); choose(item.id); }} />}
     {value && !picked?.valid && <p className="text-destructive">Review this version and its dates.</p>}
     {picked && <p className="break-words text-xs">{picked.pinned ? 'Linked · ' : ''}{picked.caption}</p>}
     {picked && documents && <Link className="inline-block text-xs font-medium text-primary hover:underline"
@@ -58,14 +65,15 @@ function ProofField({ row, value, disabled, choose, documents }: {
   </div>;
 }
 
-export function Evidence({ file, selected, update, correcting, dirty }: {
+export function Evidence({ org, file, selected, update, correcting, dirty }: {
+  org: string;
   file: FileRecord; selected: Fields; update: (fields: Fields) => void; correcting: boolean; dirty: boolean;
 }) {
   const documents = pathFor({ subject: 'acquisition', subjectId: file.id });
   const closed = file.stage === 'released' || file.stage === 'cancelled';
   return <section className={block}>
     <h2 className="flex items-center gap-2 font-semibold"><FileLock2 className="size-4" />Private evidence</h2>
-    <p className="text-xs text-muted-foreground">Save the dates and financing choices first. Upload and verify the files in Private documents, then select the versions here.</p>
+    <p className="text-xs text-muted-foreground">Save the dates and financing choices first. Use a verified version or add a file here. Save to keep the selection.</p>
     {dirty ? <p className="font-medium">Save before opening documents.</p> :
       <Link className="inline-block font-semibold text-primary hover:underline"
         to={documents}>Open private documents →</Link>}
@@ -75,7 +83,7 @@ export function Evidence({ file, selected, update, correcting, dirty }: {
       const committed = side === 'acquisition' ? file.stage !== 'draft' : file.stage !== 'selling';
       return <div key={side} className="space-y-3 border-t pt-3">
         <h3 className="font-semibold">{side === 'acquisition' ? 'Purchase' : 'Sale'} evidence</h3>
-        {rows.map(row => <ProofField key={row.slot} row={row} value={selected[row.slot] ?? ''}
+        {rows.map(row => <ProofField org={org} file={file} key={row.slot} row={row} value={selected[row.slot] ?? ''}
           disabled={closed || committed !== correcting} documents={dirty || correcting ? undefined : documents}
           choose={id => update({ ...selected, [row.slot]: id })} />)}
       </div>;

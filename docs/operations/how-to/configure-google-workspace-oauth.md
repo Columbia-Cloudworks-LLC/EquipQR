@@ -67,3 +67,13 @@ Google OAuth Verification Center expects a live
 App (`preview` variable `GOOGLE_WORKSPACE_CLIENT_ID`) and edge
 (`production` Edge secret of the same name) must match. Check and rotate via
 [agent-secrets-and-access.md](../reference/agent-secrets-and-access.md).
+
+## Enable the private document picker
+
+Enable Google Picker API and Google Drive API in the same Google Cloud project as the Workspace web client. Add each application origin to the authorized JavaScript origins for that client.
+
+Set `VITE_GOOGLE_PICKER_APP_ID` to the project number. Set `VITE_GOOGLE_PICKER_API_KEY` to a browser key restricted to Google Picker API and the authorized application origins. For deployment, set the GitHub environment variables `GOOGLE_PICKER_APP_ID` and `GOOGLE_PICKER_API_KEY`. The deploy sync adds the `VITE_` prefix. Rebuild the client. The picker reuses `VITE_GOOGLE_WORKSPACE_CLIENT_ID`. You can select files with a temporary per-file grant.
+
+Deploy `api/document-reader.ts` with the app. The `/document-ocr/` rewrite serves the pinned PDF and OCR resources on demand. The browser processes document contents locally. To verify the deployment, preview a sample PDF and read its dates from a scanned copy.
+
+For folder imports, deploy the inbox migration and the `private-document-drive`, `private-evidence-file` and `sync-private-drive` functions. Keep gateway verification enabled. The scheduler uses the existing project URL and service credential in Vault. Confirm that the `private-document-inbox` job runs and that the last completed check advances on an opted-in test folder. Each scan updates the file list. Reviewers decide which files to save.

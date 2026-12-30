@@ -10,7 +10,7 @@ const maxBytes = 10 * 1024 * 1024;
 export const fileTypes = 'application/pdf,image/png,image/jpeg';
 type Params = Record<string, Json | undefined>;
 
-async function rpc(org: string, action: string, params: Params = {}) {
+export async function rpc(org: string, action: string, params: Params = {}) {
   const { data, error } = await supabase.rpc('private_evidence', {
     p_org: org, p_action: action, p_params: params,
   });

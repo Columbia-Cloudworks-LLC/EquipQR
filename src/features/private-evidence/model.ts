@@ -77,6 +77,7 @@ const versionSchema = z.object({
 export type Version = z.infer<typeof versionSchema>;
 const summary = z.object({
   id: z.string(), kind: z.string(), title: z.string(), purpose: z.string().nullable(),
+  driveId: z.string().nullish(), driveFolder: z.string().nullish(), driveHash: z.string().nullish(),
   subject: subjectSchema, subjectId: z.string(), subjectName: z.string(),
   assignedTo: z.string(), assignedName: z.string(), revision: z.number(), flagged: z.boolean(),
   archived: z.boolean(), version: z.number(), decision, neededBy: z.string().nullable(), ...dates,
@@ -100,7 +101,7 @@ export const detailSchema = summary.extend({
   })),
 });
 export type DocumentDetail = z.infer<typeof detailSchema>;
-type Summary = z.infer<typeof summary>;
+export type Summary = z.infer<typeof summary>;
 
 export function caption(options: Record<string, string>, key: string) {
   return Object.hasOwn(options, key) ? options[key] : key;
@@ -113,9 +114,10 @@ export function canUse(version: Pick<Version, 'decision' | 'expiresOn' | 'validF
     (!version.reviewOn || day < version.reviewOn));
 }
 
-export function track(doc: Pick<Summary, 'archived' | 'version' | 'neededBy' | 'decision' | 'reviewOn' | 'validFrom' | 'expiresOn'>, today: string) {
+export function track(doc: Pick<Summary, 'driveId' | 'archived' | 'version' | 'neededBy' | 'decision' | 'reviewOn' | 'validFrom' | 'expiresOn'>, today: string) {
   const soon = new Date(Date.parse(today + 'T00:00:00Z') + 30 * 86400000).toISOString().slice(0, 10);
   if (doc.archived) return { group: 'Archived', label: 'Archived', priority: 6 };
+  if (!doc.version && doc.driveId) return { group: 'References', label: 'Drive link only', priority: 5 };
   if (!doc.version || doc.decision === 'reject' || doc.decision === 'revoke') {
     const late = doc.neededBy && doc.neededBy < today;
     return { group: 'Needs action', label: !doc.version ? late ? 'Missing · overdue' : 'Missing'

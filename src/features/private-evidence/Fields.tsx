@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { choices, keys, live, fileTypes } from './api';
+import { choices, keys, live } from './api';
 import { creationKinds, subjects, subjectSchema, type Context, type Choice, type Subject } from './model';
 
 export const control = 'block h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm';
@@ -83,8 +83,8 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
       new FormData(event.currentTarget).forEach((value, key) => { if (typeof value === 'string' && value.trim()) fields[key] = value.trim(); });
       save({ ...fields, ...context });
     }}>
-      <h2 className="text-lg font-semibold">New private document</h2>
-      <p className="text-sm text-muted-foreground">Start a record even if the file is missing. Add the first version after saving.</p>
+      <h2 className="text-lg font-semibold">Track a missing document</h2>
+      <p className="text-sm text-muted-foreground">Choose who will follow up. This creates an internal reminder without emailing the customer.</p>
       <fieldset className="min-w-0 space-y-4" disabled={busy}>
         {context ? <p className="text-sm">{subjects[context.subject]} · <strong>{recordName}</strong></p>
           : <RecordPicker org={org} owner={owner} onSubject={setSubject} />}
@@ -110,24 +110,5 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
         </div>
       </fieldset>
     </form>
-  );
-}
-
-export function UploadFields() {
-  return (
-    <>
-      <label htmlFor="private-file" className={label}><span>Original file</span>
-        <Input type="file" id="private-file" name="file" accept={fileTypes} required />
-      </label>
-      <p className="text-xs text-muted-foreground">PDF, JPEG or PNG up to 10 MB. Each upload requires its own review.</p>
-      <div className={pair}>
-        <label htmlFor="private-validFrom" className={label}><span>Valid from</span><Input type="date" id="private-validFrom" name="validFrom" /></label>
-        <label htmlFor="private-expiresOn" className={label}><span>Expires on</span><Input type="date" id="private-expiresOn" name="expiresOn" /></label>
-      </div>
-      <label htmlFor="private-reviewOn" className={label}><span>Next review</span><Input type="date" id="private-reviewOn" name="reviewOn" /></label>
-      <label htmlFor="private-terms" className={label}><span>Coverage or limitations for this version</span>
-        <Textarea id="private-terms" name="terms" maxLength={600} placeholder="Covered assets, work, exclusions or verification reference" />
-      </label>
-    </>
   );
 }
