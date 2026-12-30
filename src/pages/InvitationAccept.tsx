@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { savePendingRedirect } from '@/utils/redirectValidation';
@@ -118,7 +119,8 @@ function PendingInvitation() {
 
 function Invitation({ token }: { token: string | undefined }) {
   const navigate = useNavigate();
-  const { isLoading: sessionLoading, refreshSession, switchOrganization } = useSession();
+  const queryClient = useQueryClient();
+  const { isLoading: sessionLoading, refreshSession } = useSession();
   const { user, signOut } = useAuth();
   const [invitation, setInvitation] = useState<InvitationData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -250,15 +252,11 @@ function Invitation({ token }: { token: string | undefined }) {
         persistDashboardOrganizationSelection(invitedOrganizationId);
       }
 
+      // The refresh validates the saved selection against fresh memberships.
+      // A separate switch here would still see the pre-acceptance session.
       await refreshSession(true);
-
-      if (invitedOrganizationId) {
-        try {
-          await switchOrganization(invitedOrganizationId);
-        } catch (switchError) {
-          logger.warn('Could not switch session to invited organization after accept', switchError);
-        }
-      }
+      queryClient.removeQueries({ queryKey: ['simple-organizations', user.id], exact: true });
+      queryClient.removeQueries({ queryKey: ['my-invitations', user.id], exact: true });
 
       navigate('/dashboard', { replace: true });
 

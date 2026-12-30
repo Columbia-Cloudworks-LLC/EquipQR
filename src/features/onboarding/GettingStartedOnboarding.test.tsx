@@ -27,6 +27,11 @@ const mockCompleteMutation = vi.hoisted(() => ({
   isPending: false,
 }));
 
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'new-user' } }) }));
+vi.mock('@/features/organization/components/InvitationInbox', () => ({
+  InvitationInbox: ({ userId }: { userId: string }) => <div>Invitations for {userId}</div>,
+}));
+
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({
     organizationId: mockOrgContext.organizationId,
@@ -121,6 +126,13 @@ describe('GettingStartedOnboarding', () => {
     expect(screen.getByRole('button', { name: 'Retry setup' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Go to dashboard' })).toBeVisible();
     expect(screen.queryByLabelText('Loading onboarding')).toBeNull();
+  });
+
+  it('offers invitations before a new user has created a team', () => {
+    mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true, teams_count: 0, equipment_count: 0 });
+    renderWizard();
+    expect(screen.getByText('Invitations for new-user')).toBeVisible();
+    expect(screen.getByTestId('onboarding-step-create-team')).toBeVisible();
   });
 
   it('redirects non-admin members to dashboard', async () => {
