@@ -73,8 +73,8 @@ vi.mock('@/features/organization/hooks/useOrganizationInvitations', () => ({
     ],
     isLoading: false,
   }),
-  useResendInvitation: vi.fn().mockReturnValue({ mutateAsync: mockResend }),
-  useCancelInvitation: vi.fn().mockReturnValue({ mutateAsync: mockCancel }),
+  useResendInvitation: vi.fn().mockReturnValue({ mutate: mockResend }),
+  useCancelInvitation: vi.fn().mockReturnValue({ mutate: mockCancel }),
 }));
 
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
@@ -234,6 +234,22 @@ describe('UnifiedMembersList', () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+
+  it.each([
+    ['Resend Invitation', mockResend],
+    ['Cancel Invitation', mockCancel],
+  ] as const)('delegates %s to the mutation that reports the outcome', async (name, mutate) => {
+    const user = userEvent.setup();
+    customRender(
+      <UnifiedMembersList members={baseMembers} organizationId="org-1" currentUserRole="admin"
+        isLoading={false} canInviteMembers={true} />
+    );
+    const row = screen.getByRole('row', { name: /invitee@example.com/ });
+    await user.click(within(row).getByRole('button', { name: 'Member options' }));
+    await user.click(screen.getByRole('menuitem', { name }));
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate).toHaveBeenCalledWith('inv-1');
   });
 
   it('renders active members and pending invitations in a unified list', () => {
