@@ -131,10 +131,12 @@ export function Settlement({ file, draft, edit }: { file: Rental; draft: Sheets;
       {draft.inbound.damage === 'yes' && input('payer', 'Damage responsibility',
         { shop: 'Shop', renter: 'Renter', waiver: 'Waiver', split: 'Shared' })}
     </div>
-    {Number(draft.terms.deposit) > 0 && input('depositNote', 'Deposit decision · $' + draft.terms.deposit + ' held', 'notes')}
+    {file.depositHold && <p className="font-semibold">Deposit on hold until reviewed.</p>}
+    {Number(draft.terms.deposit) > 0 && <fieldset disabled={file.depositHold}>{input('depositNote', 'Deposit decision · $' + draft.terms.deposit + ' held', 'notes')}</fieldset>}
+    {file.rerentalHold && <p className="font-semibold">Re-rental on hold until reviewed.</p>}
     {input('resolution', 'Exception review and resolution', 'notes', 'Damage, attachments, disputed readings, unsigned return or coverage issues')}
     <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary"
-      checked={draft.settlement.ready === 'yes'} onChange={e => edit('settlement', 'ready', e.target.checked ? 'yes' : 'no')} />
+      disabled={file.rerentalHold} checked={draft.settlement.ready === 'yes'} onChange={e => edit('settlement', 'ready', e.target.checked ? 'yes' : 'no')} />
       I confirmed cleaning, inspection and readiness for the next use.
     </label>
   </fieldset>;

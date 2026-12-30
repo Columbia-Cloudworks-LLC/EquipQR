@@ -5,9 +5,11 @@ import { DollarSign } from 'lucide-react';
 import { useWorkOrderCosts } from '@/features/work-orders/hooks/useWorkOrderCosts';
 import { useWorkOrderEquipment } from '@/features/work-orders/hooks/useWorkOrderEquipment';
 import { OrderCommercial } from '../commercial/OrderCommercial';
+import { FieldServiceLines } from './FieldServiceLines';
 import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 
 interface WorkOrderCostsSectionProps {
+  hidePrices?: boolean;
   workOrderId: string;
   canAddCosts: boolean;
   canEditCosts: boolean;
@@ -22,9 +24,10 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
   canAddCosts,
   canEditCosts,
   primaryEquipmentId,
+  hidePrices = false,
   variant = 'default',
 }) => {
-  const { data: costs = [], isLoading } = useWorkOrderCosts(workOrderId);
+  const { data: costs = [], isLoading } = useWorkOrderCosts(workOrderId, !hidePrices);
   const { data: linkedEquipment = [] } = useWorkOrderEquipment(workOrderId);
   
   // Get all equipment IDs for this work order (for filtering compatible inventory items)
@@ -37,6 +40,18 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
     }
     return Array.from(ids);
   }, [junctionEquipmentIds, primaryEquipmentId]);
+
+  if (hidePrices) {
+    return (
+      <Card data-clarity-mask="true">
+        <CardHeader><CardTitle>Service parts &amp; labor</CardTitle></CardHeader>
+        <CardContent>
+          <FieldServiceLines workOrderId={workOrderId} />
+          {canAddCosts && <InlineEditWorkOrderCosts hidePrices canEdit costs={[]} workOrderId={workOrderId} equipmentIds={equipmentIds} />}
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -70,6 +85,11 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
         ) : null}
       </CardHeader>
       <CardContent className={isMobileField ? 'pt-0' : undefined}>
+        {costs.some(line => line.unit_price_cents === 0) && (
+          <p role="status" className="mb-3 rounded border p-3 text-sm">
+            Office review required. Check missing rates or confirm no charge for each zero-price line.
+          </p>
+        )}
         <InlineEditWorkOrderCosts
           costs={costs}
           workOrderId={workOrderId}

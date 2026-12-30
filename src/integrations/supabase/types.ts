@@ -5683,6 +5683,10 @@ export type Database = {
         Args: { p_organization_id: string; p_user_id?: string }
         Returns: boolean
       }
+      work_order_service_lines: {
+        Args: { p_job: string; p_org: string }
+        Returns: Json
+      }
       can_access_work_order_costs: {
         Args: { p_user_id?: string; p_work_order_id: string }
         Returns: boolean

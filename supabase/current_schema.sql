@@ -812,6 +812,9 @@ CREATE TABLE IF NOT EXISTS "equipment_rental"."files" (
     "closed_at" timestamp with time zone,
     "job_id" "uuid",
     "updated_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    "deposit_hold" boolean DEFAULT false NOT NULL,
+    "rerental_hold" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "disputed_turnaround" CHECK ((("stage" = 'returned'::"text") OR (NOT ("deposit_hold" OR "rerental_hold")))),
     CONSTRAINT "files_check" CHECK ((("off_at" >= "dispatched_at") AND ("pickup_at" >= "off_at") AND ("returned_at" >= "off_at") AND ("returned_at" >= "pickup_at") AND ("closed_at" >= "returned_at"))),
     CONSTRAINT "files_stage_check" CHECK (("stage" = ANY (ARRAY['draft'::"text", 'out'::"text", 'called'::"text", 'picked'::"text", 'returned'::"text", 'closed'::"text", 'cancelled'::"text"])))
 );
@@ -1061,6 +1064,19 @@ ALTER FUNCTION "equipment_rental"."guard_unit"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files") RETURNS "text"[]
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select equipment_rental.holds_before_disputes(f)
+    || case when f.deposit_hold then array['Deposit on hold pending dispute review.'] else array[]::text[] end
+    || case when f.rerental_hold then array['Re-rental on hold pending dispute review.'] else array[]::text[] end
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."holds_before_disputes"("f" "equipment_rental"."files") RETURNS "text"[]
     LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $_$
@@ -1086,7 +1102,7 @@ begin
 end $_$;
 
 
-ALTER FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."holds_before_disputes"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."holds_before_finance"("f" "equipment_rental"."files") RETURNS "text"[]
@@ -1200,6 +1216,54 @@ ALTER FUNCTION "equipment_rental"."kit"("sheet" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  f equipment_rental.files;
+  why text:=nullif(btrim(p->>'note'),'');
+  rev integer;
+begin
+  if op not in ('dispute','clear_deposit','clear_rerental','save') and
+      not (op='return' and coalesce(p->>'disputed','')='yes') then
+    return equipment_rental.manage_before_disputes(org,op,p);
+  end if;
+  if auth.uid() is null or not public.is_org_admin(auth.uid(),org) then
+    raise exception 'Active administrator required' using errcode='42501'; end if;
+  rev:=(p->>'revision')::integer;
+  if op='return' then
+    perform equipment_rental.manage_before_disputes(org,op,p);
+    op:='dispute';
+    rev:=rev+1;
+  end if;
+  select * into f from equipment_rental.files where organization_id=org and id=(p->>'id')::uuid for update;
+  if not found or f.revision is distinct from rev then raise exception 'Reload the current rental before continuing.'; end if;
+  if op='save' then
+    if f.deposit_hold and nullif(btrim(p#>>'{settlement,depositNote}'),'') is distinct from f.settlement->>'depositNote' then
+      raise exception 'Review the deposit hold first.'; end if;
+    if f.rerental_hold and p#>>'{settlement,ready}'='yes' then raise exception 'Review the re-rental hold first.'; end if;
+    return equipment_rental.manage_before_disputes(org,op,p);
+  end if;
+  if f.stage<>'returned' or why is null or length(why) not between 3 and 350 or p->>'confirmed' is distinct from 'yes'
+    or not ((op='dispute' and not (f.deposit_hold and f.rerental_hold))
+      or (op='clear_deposit' and f.deposit_hold) or (op='clear_rerental' and f.rerental_hold)) then
+    raise exception 'Confirm a current dispute action with a reason.'; end if;
+  update equipment_rental.files set
+    deposit_hold=case op when 'dispute' then true when 'clear_deposit' then false else deposit_hold end,
+    rerental_hold=case op when 'dispute' then true when 'clear_rerental' then false else rerental_hold end,
+    settlement=case when op='dispute' then settlement-'ready' else settlement end,
+    revision=revision+1,updated_at=clock_timestamp()
+    where organization_id=org and id=f.id returning * into f;
+  insert into equipment_rental.history(organization_id,file_id,revision,action,actor,note,snapshot)
+    values(org,f.id,f.revision,op,auth.uid(),why,to_jsonb(f));
+  return equipment_rental.details(f);
+end $$;
+
+
+ALTER FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -1327,7 +1391,7 @@ begin
 end $$;
 
 
-ALTER FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."options"("f" "equipment_rental"."files") RETURNS TABLE("slot" "text", "version_id" "uuid", "document_id" "uuid", "entry" "jsonb", "valid" boolean, "pinned" boolean)
@@ -1520,6 +1584,18 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+  select equipment_rental.summary_before_disputes(f) ||
+    jsonb_build_object('depositHold',f.deposit_hold,'rerentalHold',f.rerental_hold)
+$$;
+
+
+ALTER FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."files") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "equipment_rental"."summary_before_disputes"("f" "equipment_rental"."files") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
   select jsonb_build_object('id',f.id,'equipment',f.equipment_id,'machine',f.identity_at_start,'stage',f.stage,
     'revision',f.revision,'renter',f.terms->>'renter','due',f.terms->>'due','reference',f.terms->>'reference',
     'out',f.dispatched_at,'off',f.off_at,'pickup',f.pickup_at,'returned',f.returned_at,'closed',f.closed_at,
@@ -1528,7 +1604,7 @@ CREATE OR REPLACE FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."
 $$;
 
 
-ALTER FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."files") OWNER TO "postgres";
+ALTER FUNCTION "equipment_rental"."summary_before_disputes"("f" "equipment_rental"."files") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "equipment_rental"."warnings"("f" "equipment_rental"."files") RETURNS "text"[]
@@ -3200,6 +3276,53 @@ $$;
 ALTER FUNCTION "private_evidence"."details"("d" "private_evidence"."documents") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  actor uuid:=auth.uid();
+  prefix text:=org::text||'/'||actor::text||'/';
+  original uuid:=(p->>'id')::uuid;
+  paid uuid;
+  rework uuid;
+  entry jsonb;
+  created jsonb;
+begin
+  if actor is null or not public.is_org_admin(actor,org) then
+    raise exception 'Shop administrator required' using errcode='42501'; end if;
+  if op='drafts' then
+    return coalesce((select jsonb_agg(jsonb_build_object(
+        'id',split_part(o.name,'/',3),'name',left(coalesce(o.user_metadata->>'originalName','Document'),200),
+        'mixed',o.user_metadata->>'mixed' is not distinct from 'true','split',s.draft is not null)
+        order by o.created_at desc)
+      from storage.objects o left join private_evidence.draft_splits s
+        on s.organization_id=org and s.author=actor and s.draft::text=split_part(o.name,'/',3)
+      where o.bucket_id='paperwork-drafts' and starts_with(o.name,prefix)),'[]'::jsonb);
+  end if;
+  if op is distinct from 'split_draft' or original is null or p->>'reviewed' is distinct from 'yes'
+     or p#>>'{paid,job}' is not distinct from p#>>'{rework,job}' then
+    raise exception 'Review the two different jobs first.'; end if;
+  perform 1 from storage.objects where bucket_id='paperwork-drafts' and name=prefix||original::text for share;
+  if not found then raise exception 'Private draft unavailable.' using errcode='42501'; end if;
+  foreach entry in array array[p->'paid',p->'rework'] loop
+    if coalesce(length(btrim(entry->>'excerpt')),0) not between 3 and 600 or entry->>'job' is null then
+      raise exception 'Check both reviewed excerpts.'; end if;
+    created:=private_evidence.manage(org,'create',jsonb_build_object('subject','ticket','subjectId',entry->>'job',
+      'kind',case when paid is null then 'repair_approval' else 'warranty' end,
+      'title',case when paid is null then 'Paid repair · reviewed excerpt' else 'No-charge rework · reviewed excerpt' end,
+      'purpose',entry->>'excerpt'));
+    if paid is null then paid:=(created->>'id')::uuid; else rework:=(created->>'id')::uuid; end if;
+  end loop;
+  insert into private_evidence.draft_splits(organization_id,author,draft,paid,rework)
+    values(org,actor,original,paid,rework);
+  return 'true';
+end $$;
+
+
+ALTER FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private_evidence"."drive_title"("filename" "text") RETURNS "text"
     LANGUAGE "sql" IMMUTABLE STRICT
     SET "search_path" TO ''
@@ -3541,6 +3664,22 @@ end $_$;
 
 
 ALTER FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private_evidence"."own_draft"("path" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+  select (select auth.uid()) is not null
+    and split_part(path,'/',2)=(select auth.uid())::text
+    and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}$'
+    and exists(select from public.organization_members m
+      where m.user_id=(select auth.uid()) and m.status='active' and m.role in ('owner','admin')
+        and m.organization_id::text=split_part(path,'/',1))
+$_$;
+
+
+ALTER FUNCTION "private_evidence"."own_draft"("path" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private_evidence"."person"("actor" "uuid") RETURNS "text"
@@ -5776,7 +5915,7 @@ $$;
 ALTER FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") IS 'True when the user may see or manage cost line items (parts, pricing, labor) for the work order: org owner/admin, the work order assignee, or team owner/manager/technician on the work order''s team. Team requestors/viewers and plain org members are denied — customer-facing roles must stay oblivious to internal costing.';
+COMMENT ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") IS 'Operational permission to log work and consume assigned inventory. Does not grant price visibility.';
 
 
 
@@ -10307,8 +10446,8 @@ BEGIN
   FROM (
     SELECT
       wo.id,
-      wo.title,
-      wo.description,
+      case when v_is_admin then wo.title else repair_desk.service_text(wo.title) end as title,
+      case when v_is_admin then wo.description else repair_desk.service_text(wo.description) end as description,
       wo.status,
       wo.priority,
       wo.assignee_name,
@@ -17818,7 +17957,8 @@ CREATE OR REPLACE FUNCTION "public"."private_evidence"("p_org" "uuid", "p_action
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  select private_evidence.manage(p_org,p_action,p_params)
+  select case when p_action in ('drafts','split_draft') then private_evidence.drafts(p_org,p_action,p_params)
+    else private_evidence.manage(p_org,p_action,p_params) end
 $$;
 
 
@@ -18479,52 +18619,10 @@ ALTER FUNCTION "public"."record_support_event"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
-    LANGUAGE "plpgsql"
+    LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-DECLARE
-  actor uuid := auth.uid();
-  job_status text;
-  prior public.work_order_costs;
-BEGIN
-  SELECT status::text INTO job_status FROM public.work_orders
-    WHERE id = p_work_order_id AND organization_id = p_organization_id FOR SHARE;
-  IF NOT FOUND OR actor IS NULL OR public.can_access_work_order_costs(p_work_order_id, actor) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Work order unavailable' USING ERRCODE = '42501';
-  END IF;
-  IF p_cost_id IS NULL OR p_quantity IS NULL OR p_quantity <= 0 OR p_quantity = 'NaN'::numeric
-     OR p_quantity <> round(p_quantity, 2)
-     OR (p_item_id IS NOT NULL AND p_quantity <> trunc(p_quantity)) THEN
-    RAISE EXCEPTION 'Invalid charge' USING ERRCODE = '22023';
-  END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(p_cost_id::text, 0));
-  SELECT * INTO prior FROM public.work_order_costs WHERE id = p_cost_id;
-  IF FOUND THEN
-    IF ROW(prior.created_by, prior.work_order_id, prior.inventory_item_id, prior.description,
-           prior.quantity, prior.unit_price_cents) IS DISTINCT FROM
-       ROW(actor, p_work_order_id, p_item_id, p_description, p_quantity, p_unit_price_cents) THEN
-      RAISE EXCEPTION 'Charge id reused' USING ERRCODE = '22023';
-    END IF;
-    RETURN p_cost_id;
-  END IF;
-  IF job_status IN ('completed','cancelled') THEN
-    RAISE EXCEPTION 'Work order is closed';
-  END IF;
-  IF p_item_id IS NOT NULL THEN
-    IF EXISTS (SELECT 1 FROM public.inventory_transactions WHERE id = p_cost_id) THEN
-      RAISE EXCEPTION 'Previous charge changed. Check the work order before retrying.';
-    END IF;
-    PERFORM public.adjust_inventory_quantity_once(p_organization_id, p_cost_id, p_item_id,
-      -p_quantity::integer, 'Used in work order ' || p_work_order_id, p_work_order_id);
-  END IF;
-  INSERT INTO public.work_order_costs (
-    id, created_by, work_order_id, description, quantity, unit_price_cents, inventory_item_id, original_quantity
-  ) VALUES (
-    p_cost_id, actor, p_work_order_id, p_description, p_quantity, p_unit_price_cents,
-    p_item_id, CASE WHEN p_item_id IS NOT NULL THEN p_quantity END
-  );
-  RETURN p_cost_id;
-END;
+  select repair_desk.add_service_line(p_organization_id,p_cost_id,p_work_order_id,p_description,p_quantity,p_unit_price_cents,p_item_id)
 $$;
 
 
@@ -22670,6 +22768,93 @@ COMMENT ON FUNCTION "public"."validate_work_order_assignee"() IS 'Trigger functi
 
 
 
+CREATE OR REPLACE FUNCTION "public"."work_order_service_lines"("p_org" "uuid", "p_job" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.service_lines(p_org,p_job)
+$$;
+
+
+ALTER FUNCTION "public"."work_order_service_lines"("p_org" "uuid", "p_job" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  actor uuid := auth.uid();
+  job_status text;
+  office boolean:=public.is_org_admin(actor,p_organization_id);
+  base_cents numeric;
+  markup integer;
+  prior public.work_order_costs;
+BEGIN
+  SELECT w.status::text INTO job_status FROM public.work_orders w
+    join public.equipment e on e.id=w.equipment_id and e.organization_id=w.organization_id
+    WHERE w.id=p_work_order_id AND w.organization_id=p_organization_id
+      and service_passport.service_tag_team_access(w.organization_id,e.team_id,e.id) FOR SHARE OF w;
+  IF NOT FOUND OR actor IS NULL OR public.can_access_work_order_costs(p_work_order_id, actor) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Work order unavailable' USING ERRCODE = '42501';
+  END IF;
+  IF p_cost_id IS NULL OR p_quantity IS NULL OR p_quantity <= 0 OR p_quantity = 'NaN'::numeric
+     OR p_quantity <> round(p_quantity, 2)
+     OR (p_item_id IS NOT NULL AND p_quantity <> trunc(p_quantity)) THEN
+    RAISE EXCEPTION 'Invalid charge' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_cost_id::text, 0));
+  SELECT * INTO prior FROM public.work_order_costs WHERE id = p_cost_id;
+  IF FOUND THEN
+    IF ROW(prior.created_by, prior.work_order_id, prior.inventory_item_id, prior.description,
+           prior.quantity, prior.unit_price_cents) IS DISTINCT FROM
+       ROW(actor, p_work_order_id, p_item_id, p_description, p_quantity, case when office then p_unit_price_cents else prior.unit_price_cents end) THEN
+      RAISE EXCEPTION 'Charge id reused' USING ERRCODE = '22023';
+    END IF;
+    RETURN p_cost_id;
+  END IF;
+  IF job_status IN ('completed','cancelled') THEN
+    RAISE EXCEPTION 'Work order is closed';
+  END IF;
+  -- Clients outside the office submit quantities only. Never use a supplied
+  -- field price, including offline replays created before a rate changed.
+  if not coalesce(office,false) then
+    if p_item_id is not null then
+      if not public.can_access_inventory(p_organization_id,actor) then
+        raise exception 'Inventory access required' using errcode='42501'; end if;
+      select round(i.default_unit_cost*100) into base_cents from public.inventory_items i
+        where i.organization_id=p_organization_id and i.id=p_item_id;
+      select (t->>'bps')::integer into markup from repair_desk.pricing r,
+        lateral jsonb_array_elements(r.tiers) t where r.organization_id=p_organization_id
+        and (t->>'from')::numeric<=base_cents order by (t->>'from')::numeric desc limit 1;
+      p_unit_price_cents:=coalesce(round(base_cents*(10000+coalesce(markup,0))/10000),0)::integer;
+    else
+      select (settings->>'laborCents')::integer into p_unit_price_cents from repair_desk.paper_settings
+        where organization_id=p_organization_id and settings->>'enabled'='true';
+      p_unit_price_cents:=coalesce(p_unit_price_cents,0);
+    end if;
+  end if;
+  IF p_item_id IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM public.inventory_transactions WHERE id = p_cost_id) THEN
+      RAISE EXCEPTION 'Previous charge changed. Check the work order before retrying.';
+    END IF;
+    PERFORM public.adjust_inventory_quantity_once(p_organization_id, p_cost_id, p_item_id,
+      -p_quantity::integer, 'Used in work order ' || p_work_order_id, p_work_order_id);
+  END IF;
+  INSERT INTO public.work_order_costs (
+    id, created_by, work_order_id, description, quantity, unit_price_cents, inventory_item_id, original_quantity
+  ) VALUES (
+    p_cost_id, actor, p_work_order_id, p_description, p_quantity, p_unit_price_cents,
+    p_item_id, CASE WHEN p_item_id IS NOT NULL THEN p_quantity END
+  );
+  RETURN p_cost_id;
+END;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") RETURNS "jsonb"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -24499,6 +24684,33 @@ end $$;
 ALTER FUNCTION "repair_desk"."scope_status"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'description',repair_desk.service_text(c.description),
+    'quantity',c.quantity,'part',c.inventory_item_id is not null) order by c.created_at,c.id),'[]'::jsonb)
+  from public.work_order_costs c join public.work_orders w on w.id=c.work_order_id
+  join public.equipment e on e.id=w.equipment_id and e.organization_id=w.organization_id
+  where auth.uid() is not null and w.organization_id=org and w.id=job and public.is_org_member(auth.uid(),org)
+    and service_passport.service_tag_team_access(org,e.team_id,e.id)
+$$;
+
+
+ALTER FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."service_text"("input" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $_$
+  select regexp_replace(input,'([$£€]|\mUSD\s*)\s*[0-9][0-9,.]*([[:space:]]*/[[:space:]]*(hr|hour|unit))?|\m[0-9][0-9,.]*[[:space:]]*(USD|dollars?|/hr)\M','[price hidden]','gi')
+$_$;
+
+
+ALTER FUNCTION "repair_desk"."service_text"("input" "text") OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -26182,6 +26394,19 @@ CREATE TABLE IF NOT EXISTS "maintenance"."completed_operations" (
 
 
 ALTER TABLE "maintenance"."completed_operations" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "private_evidence"."draft_splits" (
+    "organization_id" "uuid" NOT NULL,
+    "author" "uuid" NOT NULL,
+    "draft" "uuid" NOT NULL,
+    "paid" "uuid" NOT NULL,
+    "rework" "uuid" NOT NULL,
+    "reviewed_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "private_evidence"."draft_splits" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "private_evidence"."events" (
@@ -28877,6 +29102,11 @@ ALTER TABLE ONLY "private_evidence"."documents"
 
 ALTER TABLE ONLY "private_evidence"."documents"
     ADD CONSTRAINT "documents_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "private_evidence"."draft_splits"
+    ADD CONSTRAINT "draft_splits_pkey" PRIMARY KEY ("organization_id", "author", "draft");
 
 
 
@@ -31585,6 +31815,11 @@ ALTER TABLE ONLY "private_evidence"."documents"
 
 
 
+ALTER TABLE ONLY "private_evidence"."draft_splits"
+    ADD CONSTRAINT "draft_splits_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "private_evidence"."events"
     ADD CONSTRAINT "events_organization_id_document_id_fkey" FOREIGN KEY ("organization_id", "document_id") REFERENCES "private_evidence"."documents"("organization_id", "id") ON DELETE CASCADE;
 
@@ -32756,6 +32991,9 @@ CREATE POLICY "operation_owner" ON "maintenance"."completed_operations" TO "auth
 
 
 ALTER TABLE "private_evidence"."documents" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "private_evidence"."draft_splits" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private_evidence"."events" ENABLE ROW LEVEL SECURITY;
@@ -34248,15 +34486,19 @@ CREATE POLICY "work_order_costs_delete_consolidated" ON "public"."work_order_cos
 
 
 
-CREATE POLICY "work_order_costs_insert_consolidated" ON "public"."work_order_costs" FOR INSERT WITH CHECK ((("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid"))));
+CREATE POLICY "work_order_costs_insert_consolidated" ON "public"."work_order_costs" FOR INSERT WITH CHECK ((("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT
+   FROM "public"."work_orders" "w"
+  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id"))))));
 
 
 
-CREATE POLICY "work_order_costs_select_consolidated" ON "public"."work_order_costs" FOR SELECT USING ("public"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")));
+CREATE POLICY "work_order_costs_select_consolidated" ON "public"."work_order_costs" FOR SELECT USING ((EXISTS ( SELECT
+   FROM "public"."work_orders" "w"
+  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id")))));
 
 
 
-COMMENT ON POLICY "work_order_costs_select_consolidated" ON "public"."work_order_costs" IS 'Only org owners/admins, the work order assignee, or team owner/manager/technician on the work order''s team can read cost rows. Requestors, viewers, and plain members see nothing.';
+COMMENT ON POLICY "work_order_costs_select_consolidated" ON "public"."work_order_costs" IS 'Only active organization owners and admins read priced rows. Crews use the service summary.';
 
 
 
@@ -34669,6 +34911,10 @@ REVOKE ALL ON FUNCTION "equipment_rental"."holds"("f" "equipment_rental"."files"
 
 
 
+REVOKE ALL ON FUNCTION "equipment_rental"."holds_before_disputes"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "equipment_rental"."holds_before_finance"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
@@ -34687,6 +34933,10 @@ REVOKE ALL ON FUNCTION "equipment_rental"."kit"("sheet" "jsonb") FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "equipment_rental"."manage"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "equipment_rental"."manage_before_disputes"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
 
 
 
@@ -34720,6 +34970,10 @@ REVOKE ALL ON FUNCTION "equipment_rental"."requirements_before_finance"("f" "equ
 
 
 REVOKE ALL ON FUNCTION "equipment_rental"."summary"("f" "equipment_rental"."files") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "equipment_rental"."summary_before_disputes"("f" "equipment_rental"."files") FROM PUBLIC;
 
 
 
@@ -35289,6 +35543,11 @@ REVOKE ALL ON FUNCTION "private_evidence"."details"("d" "private_evidence"."docu
 
 
 
+REVOKE ALL ON FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private_evidence"."drafts"("org" "uuid", "op" "text", "p" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "private_evidence"."drive_title"("filename" "text") FROM PUBLIC;
 
 
@@ -35311,6 +35570,11 @@ REVOKE ALL ON FUNCTION "private_evidence"."label_before_transport"("org" "uuid",
 
 REVOKE ALL ON FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private_evidence"."manage"("p_org" "uuid", "p_action" "text", "p_params" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private_evidence"."own_draft"("path" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private_evidence"."own_draft"("path" "text") TO "authenticated";
 
 
 
@@ -37341,6 +37605,18 @@ GRANT ALL ON FUNCTION "public"."validate_work_order_assignee"() TO "service_role
 
 
 
+REVOKE ALL ON FUNCTION "public"."work_order_service_lines"("p_org" "uuid", "p_job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."work_order_service_lines"("p_org" "uuid", "p_job" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."work_order_service_lines"("p_org" "uuid", "p_job" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") FROM PUBLIC;
 
 
@@ -37493,6 +37769,17 @@ REVOKE ALL ON FUNCTION "repair_desk"."scope_lines"("lines" "jsonb") FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."scope_status"("org" "uuid", "job" "uuid", "doc" "jsonb", "slip" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."service_text"("input" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."service_text"("input" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "repair_desk"."service_text"("input" "text") TO "service_role";
 
 
 

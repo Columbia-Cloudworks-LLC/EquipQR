@@ -1,3 +1,4 @@
+import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
 import { logger } from '@/utils/logger';
 
 import { supabase } from '@/integrations/supabase/client';
@@ -98,10 +99,12 @@ export const getTeamBasedWorkOrders = async (
       { equipmentIds: rows.map((wo) => wo.equipment_id) },
     );
 
-    return rows.map((wo, index) => toTeamBasedWorkOrder(wo, equipmentImageUrls[index]));
+    return rows.map((wo, index) => {
+      const order = toTeamBasedWorkOrder(wo, equipmentImageUrls[index]);
+      return isOrgAdmin ? order : fieldWorkOrder(order);
+    });
   } catch (error) {
     logger.error('Error in getTeamBasedWorkOrders:', error);
     throw error;
   }
 };
-

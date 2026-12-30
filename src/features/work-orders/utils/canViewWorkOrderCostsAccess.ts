@@ -1,6 +1,5 @@
 import type { TeamMembership } from '@/contexts/team-context';
 import {
-  UNASSIGNED_TEAM_ID,
   type SelectedTeamId,
 } from '@/contexts/selected-team-context';
 
@@ -11,12 +10,6 @@ export interface WorkOrderCostAccessContext {
   userId: string | undefined;
   isOrgAdmin: boolean;
   teamMemberships: TeamMembership[];
-}
-
-/** Assignee scope for dashboard/widget gating (mirrors assignee branch of RLS). */
-export interface WorkOrderCostAssigneeScope {
-  hasAssignedWorkOrders: boolean;
-  assignedTeamIds: ReadonlySet<string>;
 }
 
 export interface WorkOrderCostAccessWorkOrder {
@@ -32,7 +25,7 @@ function isOperationalTeamRole(role: TeamMembership['role'] | string): boolean {
 /**
  * Mirrors `public.can_access_work_order_costs` for client-side UI gating.
  */
-export function canViewWorkOrderCostsForWorkOrder(
+export function canLogWorkOrderUsage(
   workOrder: WorkOrderCostAccessWorkOrder | null | undefined,
   ctx: WorkOrderCostAccessContext,
 ): boolean {
@@ -59,42 +52,17 @@ export function canViewWorkOrderCostsForWorkOrder(
   );
 }
 
-/**
- * Dashboard / widget scope gate aligned with team selection in the TopBar.
- */
-export function canViewWorkOrderCostsForSelectedTeam(
-  selectedTeamId: SelectedTeamId,
+// Operational permissions follow the team. Pricing always follows the organization role.
+export function canViewWorkOrderCostsForWorkOrder(
+  workOrder: WorkOrderCostAccessWorkOrder | null | undefined,
   ctx: WorkOrderCostAccessContext,
-  assigneeScope: WorkOrderCostAssigneeScope = {
-    hasAssignedWorkOrders: false,
-    assignedTeamIds: new Set<string>(),
-  },
 ): boolean {
-  if (!ctx.userId) {
-    return false;
-  }
+  return Boolean(workOrder && ctx.userId && ctx.isOrgAdmin);
+}
 
-  if (ctx.isOrgAdmin) {
-    return true;
-  }
-
-  if (selectedTeamId === null) {
-    return (
-      assigneeScope.hasAssignedWorkOrders ||
-      ctx.teamMemberships.some((membership) => isOperationalTeamRole(membership.role))
-    );
-  }
-
-  if (selectedTeamId === UNASSIGNED_TEAM_ID) {
-    return false;
-  }
-
-  if (assigneeScope.assignedTeamIds.has(selectedTeamId)) {
-    return true;
-  }
-
-  return ctx.teamMemberships.some(
-    (membership) =>
-      membership.team_id === selectedTeamId && isOperationalTeamRole(membership.role),
-  );
+export function canViewWorkOrderCostsForSelectedTeam(
+  _selectedTeamId: SelectedTeamId,
+  ctx: WorkOrderCostAccessContext,
+): boolean {
+  return Boolean(ctx.userId && ctx.isOrgAdmin);
 }

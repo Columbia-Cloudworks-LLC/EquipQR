@@ -26,6 +26,7 @@ import type {
 type CostValidationPhase = 'pristine' | 'dirty';
 
 type UseInlineWorkOrderCostActionsParams = {
+  hidePrices?: boolean;
   workOrderId: string;
   costs: WorkOrderCost[];
   isEditing: boolean;
@@ -45,6 +46,7 @@ type UseInlineWorkOrderCostActionsParams = {
 };
 
 export function useInlineWorkOrderCostActions({
+  hidePrices = false,
   workOrderId,
   costs,
   isEditing,
@@ -78,7 +80,7 @@ export function useInlineWorkOrderCostActions({
       setCostValidationPhase('dirty');
       addFilledCost(line);
     }
-  });
+  }, hidePrices);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [costToDelete, setCostToDelete] = useState<{
     id: string;

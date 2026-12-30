@@ -1,3 +1,4 @@
+import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
 import { supabase } from '@/integrations/supabase/client'
 import { logger } from '@/utils/logger'
 import { batchResolveEquipmentDisplayImageUrls } from '@/services/imageUploadService'
@@ -127,7 +128,7 @@ export async function getFilteredList(
   }
 
   const mapped = await mapListRows(data)
-  return { data: mapped, count: cursor?.total ?? count ?? mapped.length }
+  return { data: contract.access.kind === 'org_admin' ? mapped : mapped.map(fieldWorkOrder), count: cursor?.total ?? count ?? mapped.length }
 }
 
 async function countMatchingContract(

@@ -1,3 +1,4 @@
+import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
 import { beginSubmission } from '@/utils/replayKey';
 import { BaseService, ApiResponse, PaginationParams, FilterParams } from '@/services/base/BaseService';
 import { applySupabasePaginationRange } from '@/services/supabaseQueryPagination';
@@ -99,7 +100,7 @@ export class WorkOrderService extends BaseService {
       }
 
       const workOrders = (data || []).map(wo => mapWorkOrderRow(wo as unknown as Record<string, unknown>));
-      return this.handleSuccess(workOrders);
+      return this.handleSuccess(filters.isOrgAdmin ? workOrders : workOrders.map(fieldWorkOrder));
     } catch (error) {
       return this.handleError(error);
     }
@@ -115,7 +116,8 @@ export class WorkOrderService extends BaseService {
     if (scope.userTeams?.length) query = query.in('equipment.team_id', scope.userTeams);
     const { data, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
     if (error) throw error;
-    return data.map(mapWorkOrderRow);
+    const rows = data.map(mapWorkOrderRow);
+    return filters.isOrgAdmin ? rows : rows.map(fieldWorkOrder);
   }
 
   async getById(
@@ -155,7 +157,8 @@ export class WorkOrderService extends BaseService {
         return this.handleError(new Error('Work order not found'));
       }
 
-      return this.handleSuccess(mapWorkOrderRow(data as unknown as Record<string, unknown>));
+      const row = mapWorkOrderRow({ ...data });
+      return this.handleSuccess(filters.isOrgAdmin ? row : fieldWorkOrder(row));
     } catch (error) {
       return this.handleError(error);
     }

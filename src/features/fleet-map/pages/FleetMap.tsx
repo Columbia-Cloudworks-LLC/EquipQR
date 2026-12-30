@@ -42,6 +42,7 @@ const FleetMap: React.FC = () => {
   const { selectedTeamId } = useSelectedTeam();
 
   const [source, setSource] = useState<FleetMapSource | 'all'>('all');
+  const [fitTarget, setFitTarget] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [focusEquipmentId, setFocusEquipmentId] = useState<string | null>(null);
 
@@ -233,6 +234,7 @@ const FleetMap: React.FC = () => {
             {panelOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{panelOpen ? 'Hide Panel' : 'Equipment'}</span>
           </Button>
+          <div ref={setFitTarget} />
         </div>
 
         <div className="flex-1" />
@@ -276,6 +278,10 @@ const FleetMap: React.FC = () => {
             // bubbling to the global "Something went wrong" page.
             <FleetMapErrorBoundary>
               <MapView
+                fitControl={{ target: fitTarget, reveal: () => {
+                  setPanelOpen(false);
+                  setFocusEquipmentId(null);
+                } }}
                 googleMapsKey={googleMapsKey}
                 mapId={googleMapsMapId}
                 equipmentLocations={equipmentLocations}

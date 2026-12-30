@@ -43,7 +43,7 @@ vi.mock('@/features/work-orders/components/WorkOrderNotesSection', () => ({
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderCostsSection', () => ({
-  default: () => <div>Work order costs</div>,
+  default: ({hidePrices}: {hidePrices:boolean}) => <div>{hidePrices ? 'Service parts and labor' : 'Work order costs'}</div>,
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderDetailsPMInfo', () => ({
@@ -232,5 +232,6 @@ describe('WorkOrderDetailsMobileContent', () => {
     }, { canViewWorkOrderCosts: false });
 
     expect(screen.queryByText('Work order costs')).not.toBeInTheDocument();
+    expect(screen.getByText('Service parts and labor')).toBeInTheDocument();
   });
 });

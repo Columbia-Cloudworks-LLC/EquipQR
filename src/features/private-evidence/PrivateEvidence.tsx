@@ -164,7 +164,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
           </div>
         )}
       </header>
-      {adding ? <IntakePage org={org} folder={adding === 'folder'} docs={data.documents} context={context}
+      {adding ? <IntakePage org={org} user={user} folder={adding === 'folder'} docs={data.documents} context={context}
           name={data.context} back={() => setAdding(undefined)} source={source.data ?? {items:[],rules:{}}}
           refresh={async () => { await source.refetch(); }} /> : id ? <RecordView key={id} {...details} id={id} name={data.context} today={today} back={back} /> :
         creating ? <CreateDocument {...details} user={user} recordName={data.context}

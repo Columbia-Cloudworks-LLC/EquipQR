@@ -28,6 +28,7 @@ import { useWorkOrderPartPickerItems } from '@/features/inventory/hooks/useInven
 type SortOption = 'default' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc';
 
 interface InventoryPartSelectorProps {
+  hidePrices?: boolean;
   open: boolean;
   onClose: () => void;
   onAddCustom?: () => void;
@@ -40,6 +41,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   onClose,
   onAddCustom,
   equipmentIds,
+  hidePrices = false,
   onSelect
 }) => {
   const { currentOrganization } = useOrganization();
@@ -100,14 +102,14 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     ? filteredAndSortedItems.find(item => item.id === selectedItemId)
     : null;
 
-  const pricing = usePricing(currentOrganization?.id);
+  const pricing = usePricing(hidePrices ? undefined : currentOrganization?.id);
   const { cents, bps } = sellingPrice(Math.round(Number(selectedItem?.default_unit_cost ?? 0) * 100), pricing.data ?? []);
   const offline = isOfflineFallback || pricing.isPaused;
-  const waitingForPrice = !offline && (pricing.isFetching || !pricing.data || pricing.isError);
+  const waitingForPrice = !hidePrices && !offline && (pricing.isFetching || !pricing.data || pricing.isError);
   const canAdd = !!selectedItem && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
   const handleSelect = () => {
     if (!canAdd || waitingForPrice) return;
-    onSelect(selectedItem.id, quantity, cents / 100);
+    onSelect(selectedItem.id, quantity, hidePrices ? 0 : cents / 100);
     // Reset state
     setSelectedItemId(null);
     setQuantity('1');
@@ -170,8 +172,8 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                     <SelectItem value="default">Alternates, then price</SelectItem>
                     <SelectItem value="name-asc">Name: A → Z</SelectItem>
                     <SelectItem value="name-desc">Name: Z → A</SelectItem>
-                    <SelectItem value="price-asc">Price: Low → High</SelectItem>
-                    <SelectItem value="price-desc">Price: High → Low</SelectItem>
+                    {!hidePrices && <SelectItem value="price-asc">Price: Low → High</SelectItem>}
+                    {!hidePrices && <SelectItem value="price-desc">Price: High → Low</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -245,7 +247,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                   </span>
                   <span className="shrink-0 text-right text-sm tabular-nums">
                     <span className="block font-medium">{item.quantity_on_hand > 0 ? `${item.quantity_on_hand} in stock` : 'Out of stock'}</span>
-                    {item.default_unit_cost != null && (
+                    {!hidePrices && item.default_unit_cost != null && (
                       <span className="text-muted-foreground">${Number(item.default_unit_cost).toFixed(2)}/unit</span>
                     )}
                   </span>
@@ -260,7 +262,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="truncate font-medium">{selectedItem.name}</p>
-                {canAdd && selectedItem.default_unit_cost != null && (
+                {!hidePrices && canAdd && selectedItem.default_unit_cost != null && (
                   <p className="text-sm text-muted-foreground">
                     Charge {money(quantity * cents)}{bps > 0 && ' · ' + (bps / 100) + '% markup'}
                   </p>
@@ -280,12 +282,12 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
               />
             </div>
           )}
-          {selectedItem && offline && (
+          {!hidePrices && selectedItem && offline && (
             <p role="status" className="text-sm text-muted-foreground">
               {pricing.data ? 'Using saved pricing. Check the charge when online.' : 'Offline without saved pricing. This will charge the part at cost. Check the price after sync.'}
             </p>
           )}
-          {selectedItem && !offline && pricing.isError && (
+          {!hidePrices && selectedItem && !offline && pricing.isError && (
             <Button type="button" variant="outline" onClick={() => void pricing.refetch()}>Retry part pricing</Button>
           )}
           {selectedItem && !canAdd && (
@@ -309,7 +311,3 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     </Dialog>
   );
 };
-
-
-
-

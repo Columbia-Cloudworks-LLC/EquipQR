@@ -168,6 +168,18 @@ select throws_ok(format('select public.equipment_rental(%L,''call'',%L)',:'org',
 select public.equipment_rental(:'org','pickup',jsonb_set(:'calloff','{revision}','4')) as loaded \gset
 select is(:'loaded'::jsonb->>'off',:'called'::jsonb->>'off','pickup preserves billing cutoff');
 select public.equipment_rental(:'org','return',jsonb_set(:'calloff','{revision}','5')) as yard \gset
+savepoint dispute_check;
+select jsonb_build_object('id',:'rent','revision',6,'confirmed','yes','note','Customer disputes damage') as challenge \gset
+select public.equipment_rental(:'org','dispute',:'challenge') as disputed \gset
+select ok(:'disputed'::jsonb @> '{"depositHold":true,"rerentalHold":true,"stage":"returned"}','receipt preserved with both holds');
+select throws_ok(format('select public.equipment_rental(%L,''save'',%L)',:'org',jsonb_set(:'challenge','{revision}','7')||
+  '{"settlement":{"depositNote":"Refunded"}}'::jsonb),'P0001','Review the deposit hold first.','no deposit decision during dispute');
+select throws_ok(format('select public.equipment_rental(%L,''clear_deposit'',%L)',:'org',jsonb_set(:'challenge','{revision}','7')-'note'),'P0001',null,'each release requires evidence');
+select public.equipment_rental(:'org','clear_deposit',jsonb_set(:'challenge','{revision}','7')||'{"note":"Deposit settled"}'::jsonb) as one_hold \gset
+select ok(:'one_hold'::jsonb @> '{"depositHold":false,"rerentalHold":true}','independent readiness hold');
+select public.equipment_rental(:'org','clear_rerental',jsonb_set(:'challenge','{revision}','8')||'{"note":"Damage reviewed"}'::jsonb) as cleared \gset
+select ok(:'cleared'::jsonb @> '{"depositHold":false,"rerentalHold":false,"history":[{"action":"clear_rerental","note":"Damage reviewed"},{"action":"clear_deposit","note":"Deposit settled"}]}','both decisions recorded');
+rollback to dispute_check;
 select is(:'yard'::jsonb->>'stage','returned','accept return despite revoked policy');
 select is(:'yard'::jsonb->>'off',:'called'::jsonb->>'off','return preserves billing cutoff');
 select throws_ok(format('select public.equipment_trade(%L,''offer'',%L)',:'org',:'trade'),'P0001',null,'turnaround still blocks sale');

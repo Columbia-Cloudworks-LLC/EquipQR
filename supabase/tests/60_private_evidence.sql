@@ -186,5 +186,37 @@ select ok(exists(select from jsonb_array_elements(public.private_evidence(:'org'
   where x->>'id'=:'second_machine_doc'),'multi-unit job includes documents for secondary equipment');
 select ok(not exists(select from jsonb_array_elements(public.private_evidence(:'org','list',:'slip')->'documents') x
   where x->>'id'=:'second_machine_doc'),'paper for the primary machine excludes secondary machine files');
+
+-- Reopening a draft uses the same active author and shop on every device.
+reset role;
+insert into public.work_orders(id,organization_id,equipment_id,title,description,created_by,priority)
+values(:'third',:'org',:'alternate','Warranty rework','Second job',:'owner','medium');
+set local role authenticated;
+set local request.jwt.claim.sub=:'owner';
+select :'org'||'/'||:'owner'||'/'||:'ticket' as path \gset
+insert into storage.objects(bucket_id,name,user_metadata) values
+  ('paperwork-drafts',:'path','{"originalName":"original.pdf","mixed":true}');
+select is(public.private_evidence(:'org','drafts')->0->>'name','original.pdf','owner reopens private original');
+select is(public.private_evidence(:'org','drafts')->0->>'mixed','true','split state retained');
+select jsonb_build_object('id',:'ticket','reviewed','yes',
+  'paid',jsonb_build_object('job',:'job','excerpt','Approved pump work'),
+  'rework',jsonb_build_object('job',:'third','excerpt','No charge for roller rework')) as split \gset
+set local request.jwt.claim.sub=:'outsider';
+select is((select count(*) from storage.objects where name=:'path'),0::bigint,'another admin cannot open the original');
+select is(public.private_evidence(:'org','drafts'),'[]'::jsonb,'no original metadata shown to another admin');
+select throws_ok(format('select public.private_evidence(%L,%L,%L)',:'org','split_draft',:'split'),
+  '42501',null,'only the author can split the draft');
+set local request.jwt.claim.sub=:'owner';
+select throws_ok(format('select public.private_evidence(%L,%L,%L)',:'org','split_draft',
+  jsonb_set(:'split','{rework,job}',to_jsonb(:'job'::text))),'P0001',null,'require separate destinations');
+select is(public.private_evidence(:'org','split_draft',:'split'),'true'::jsonb,'reviewed split succeeds');
+select is(public.private_evidence(:'org','drafts')->0->>'split','true','both excerpts marked as filed');
+select throws_ok(format('select public.private_evidence(%L,%L,%L)',:'org','split_draft',:'split'),
+  '23505',null,'a retry cannot create duplicate records');
+reset role;
+select is((select count(*) from private_evidence.documents where organization_id=:'org' and
+  ((subject_id=:'job' and kind='repair_approval' and purpose='Approved pump work')
+   or (subject_id=:'third' and kind='warranty' and purpose='No charge for roller rework'))),2::bigint,'reviewed excerpt saved to each job');
+select is((select count(*) from public.work_order_costs where work_order_id in (:'job',:'third')),0::bigint,'no automatic billing');
 select * from finish();
 rollback;

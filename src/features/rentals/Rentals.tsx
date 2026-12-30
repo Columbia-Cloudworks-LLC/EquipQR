@@ -112,6 +112,8 @@ function Register({ org, user, equipment, rows }: { org: string; user: string; e
           <p className="text-muted-foreground">{row.reference}</p></div>
         <div className="space-y-1"><strong className={matches(row, 'overdue', today) ? 'text-destructive' : ''}>
           {matches(row, 'overdue', today) ? 'Past due' : stages[row.stage]}</strong>
+          {row.depositHold && <span className="font-medium">Deposit on hold</span>}
+          {row.rerentalHold && <span className="font-medium">Re-rental on hold</span>}
           <p className="text-xs text-muted-foreground">{row.off ? 'Off ' + stamp(row.off) : row.due && 'Due ' + row.due}</p>
           {row.confirmation && <p className="font-mono text-xs">{row.confirmation}</p>}
         </div>

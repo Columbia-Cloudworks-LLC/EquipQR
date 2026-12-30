@@ -18,6 +18,9 @@ import { Inspections, panel, Settlement, Terms } from './Forms';
 import { Evidence } from './Evidence';
 
 const prompts = {
+  dispute: ['Open dispute', 'Hold the deposit decision and re-rental until each is reviewed. Receipt and billing cutoff stay unchanged.', 'What is disputed?'],
+  clear_deposit: ['Clear deposit hold', 'Allow the deposit decision to be recorded. This creates no charge or refund.', 'Deposit review reason'],
+  clear_rerental: ['Clear re-rental hold', 'Allow readiness review. All other return checks still apply.', 'Re-rental review reason'],
   dispatch: ['Dispatch equipment', 'Record handoff now and lock this inspection, agreement and evidence. The shop keeps ownership and the QR tag.', ''],
   cancel: ['Cancel reservation', 'Release this machine and keep the cancelled draft and document history.', 'Reason for cancellation'],
   call: ['Record call-off', 'Set the billing cutoff now. The unit stays out until it reaches the yard.', 'Caller, pickup location and access instructions'],
@@ -28,20 +31,25 @@ const prompts = {
 };
 
 function Confirm({ action, busy, close, confirm, error }: {
-  action: Action; busy: boolean; close: () => void; confirm: (note: string) => void; error: string;
+  action: Action; busy: boolean; close: () => void; confirm: (note: string, disputed: boolean) => void; error: string;
 }) {
+  const [disputed, setDisputed] = useState(false);
   const [note, setNote] = useState('');
   const [title, description, label] = prompts[action];
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <DialogContent data-clarity-mask="true">
       <DialogHeader><DialogTitle>{title}?</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+      {action === 'return' && <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={disputed} onChange={e => setDisputed(e.target.checked)} />
+        Disputed return · hold the deposit and re-rental. Include the dispute in the receipt note.
+      </label>}
       {label && <label className="grid gap-2 text-sm font-medium">{label}
         <Textarea value={note} autoComplete="off" maxLength={350} onChange={e => setNote(e.target.value)} />
       </label>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={close}>Go back</Button>
-        <Button disabled={busy || (!!label && note.trim().length < 3)} onClick={() => confirm(note.trim())}>{title}</Button>
+        <Button disabled={busy || (!!label && note.trim().length < 3)} onClick={() => confirm(note.trim(), disputed)}>{title}</Button>
       </div>
     </DialogContent>
   </Dialog>;
@@ -96,13 +104,13 @@ export function Editor({ org, file, saved, refresh }: {
     if (busy || (dirty && !window.confirm('Leave without saving these changes?'))) event.preventDefault();
   };
 
-  async function perform(action: Action | 'save', note?: string) {
+  async function perform(action: Action | 'save', note?: string, disputed = false) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
       const record = await manage(org, action, { id: file.id, revision: file.revision,
-        ...(action === 'save' ? draft : { note: note || undefined, confirmed: 'yes' }) });
+        ...(action === 'save' ? draft : { note: note || undefined, confirmed: 'yes', disputed: disputed ? 'yes' : undefined }) });
       for (const key of ['rentals', 'equipment-trade', 'transport']) {
         void cache.invalidateQueries({ queryKey: [key, org], refetchType: 'none' });
       }
@@ -166,8 +174,8 @@ export function Editor({ org, file, saved, refresh }: {
           {error && !ask && <p role="alert" className="text-destructive">{error}</p>}
           <div className="grid gap-2">
             {editable && <Button disabled={!dirty || busy} onClick={() => void perform('save')}>Save changes</Button>}
-            {allowed(file).map(action => <Button key={action} variant={['cancel', 'pickup', 'repair'].includes(action) ? 'outline' : 'default'}
-              disabled={busy || dirty || (['dispatch', 'close'].includes(action) && !!file.holds.length)}
+            {allowed(file).map(action => <Button key={action} variant={['cancel', 'pickup', 'repair', 'dispute', 'clear_deposit', 'clear_rerental'].includes(action) ? 'outline' : 'default'}
+              disabled={busy || dirty || (action === 'close' && (file.depositHold || file.rerentalHold)) || (['dispatch', 'close'].includes(action) && !!file.holds.length)}
               onClick={() => { setError(''); setAsk(action); }}>{prompts[action][0]}</Button>)}
           </div>
         </section>
@@ -188,6 +196,6 @@ export function Editor({ org, file, saved, refresh }: {
         </div>}
       </fieldset>
     </div>
-    {ask && <Confirm action={ask} busy={busy} close={() => setAsk(undefined)} error={error} confirm={note => void perform(ask, note)} />}
+    {ask && <Confirm action={ask} busy={busy} close={() => setAsk(undefined)} error={error} confirm={(note, disputed) => void perform(ask, note, disputed)} />}
   </article>;
 }
