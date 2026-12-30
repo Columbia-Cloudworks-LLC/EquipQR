@@ -41,7 +41,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
     formatTimed: formatDateTime,
   });
   const canViewLabor = useCanViewWorkOrderCostsForWorkOrder(workOrder);
-  const estimatedHoursValue = canViewLabor ? workOrder.estimated_hours : null;
+  const estimatedHoursValue = workOrder.estimated_hours;
   const completedDateValue = workOrder.completed_date;
 
   const assigneeLabel = assignment.id ? (

@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface InlineEditWorkOrderCostsProps {
+  hidePrices?: boolean;
   costs: WorkOrderCost[];
   workOrderId: string;
   equipmentIds: string[];
@@ -45,6 +46,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
   workOrderId,
   equipmentIds,
   canEdit,
+  hidePrices = false,
   compactMobile = false,
 }) => {
   const { formatDate } = useFormatTimestamp();
@@ -96,6 +98,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
     resetLaborForm,
     savingLabor,
   } = useInlineWorkOrderCostActions({
+    hidePrices,
     workOrderId,
     costs,
     isEditing,
@@ -160,13 +163,43 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
   // draft rows alone and never creates an empty line on a new ticket.
   const inventorySelector = showInventorySelector && canPickParts && (
     <InventoryPartSelector
+      hidePrices={hidePrices}
       open
       onClose={() => setShowInventorySelector(false)}
-      onAddCustom={inventoryFirst ? addCustomItem : undefined}
+      onAddCustom={!hidePrices && inventoryFirst ? addCustomItem : undefined}
       equipmentIds={equipmentIds}
       onSelect={handleAddFromInventory}
     />
   );
+
+  if (hidePrices) {
+    return canEdit ? (
+      <div className="flex flex-wrap gap-2 pt-3">
+        {canPickParts && <Button type="button" variant="outline" onClick={() => setShowInventorySelector(true)}>
+          <Package aria-hidden /> Add from inventory
+        </Button>}
+        <Button type="button" variant="outline" onClick={() => setLaborDialogOpen(true)}>
+          <Clock aria-hidden /> Add labor
+        </Button>
+        {inventorySelector}
+        <LaborCostDialog hidePrices
+          open={laborDialogOpen}
+          onOpenChange={(open) => {
+            setLaborDialogOpen(open);
+            if (!open) resetLaborForm();
+          }}
+          laborHours={laborHours}
+          laborRate={laborRate}
+          laborNote={laborNote}
+          onLaborHoursChange={setLaborHours}
+          onLaborRateChange={setLaborRate}
+          onLaborNoteChange={setLaborNote}
+          onConfirm={handleConfirmLabor}
+          isPending={savingLabor}
+        />
+      </div>
+    ) : null;
+  }
 
   if (!canEdit && costs.length === 0) {
     return (

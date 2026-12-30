@@ -139,7 +139,19 @@ export function Editor({ org, file, unit, start, saved }: Props) {
 
     {start && (start.owner !== 'shop' || !start.kind || !start.use) ?
       <p className="rounded-xl border bg-card p-5">Start from shop-owned equipment with a confirmed class and intended use. Check ownership on the equipment page first.</p> :
-      <form className="space-y-5" autoComplete="off" onSubmit={event => {
+      <form className="space-y-5 pb-24 [&_input]:scroll-my-32 [&_select]:scroll-my-32 [&_textarea]:scroll-my-32 md:pb-0"
+        onFocusCapture={event => {
+          const field = event.target;
+          if (!field.matches('input,select,textarea')) return;
+          requestAnimationFrame(() => {
+            if (document.activeElement !== field) return;
+            const rect = field.getBoundingClientRect();
+            const height = window.visualViewport?.height ?? window.innerHeight;
+            if (rect.bottom > height - 128 || rect.top < 96) {
+              field.scrollIntoView({ block: 'center', behavior: 'instant' });
+            }
+          });
+        }} autoComplete="off" onSubmit={event => {
         event.preventDefault();
         if (!locked && !sold && !correcting) void perform(file ? 'save' : 'create');
       }}>
@@ -187,7 +199,7 @@ export function Editor({ org, file, unit, start, saved }: Props) {
             {file && <Activity file={file} />}
           </div>
         </fieldset>
-        {!locked && <div className="sticky bottom-16 z-10 space-y-2 rounded-xl border bg-card p-3 shadow-lg md:bottom-3">
+        {!locked && <div className="space-y-2 rounded-xl border bg-card p-3 shadow-lg md:sticky md:bottom-3 md:z-10">
           {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
           {correcting && <p className="text-sm">Choose replacement versions for the confirmed documents and record a reason.</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">

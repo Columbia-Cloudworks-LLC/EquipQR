@@ -146,7 +146,8 @@ const WorkOrderDetails = () => {
     initializePMChecklist,
   });
 
-  const canEditInlineFields = canEdit && !isWorkOrderLocked;
+  const canEditInlineFields = canEdit && !isWorkOrderLocked &&
+    ![workOrder?.description, workOrder?.title].some(text => text?.includes('[price hidden]'));
   const canEditAssignment = permissionLevels.canAssign && !isWorkOrderLocked;
   const canEditEquipmentLocation =
     canEditInlineFields &&
@@ -250,7 +251,7 @@ const WorkOrderDetails = () => {
   }, [handleCancelPMChange]);
 
   const canCaptureCosts =
-    canViewWorkOrderCosts && (canAddCosts || canEditCosts) && !isWorkOrderLocked;
+    (canAddCosts || canEditCosts) && !isWorkOrderLocked;
 
   const workTimer = useWorkTimer(workOrderId, currentOrganization?.id, user?.id, canCaptureCosts);
   const offlineQueue = useOfflineQueue();
@@ -408,7 +409,7 @@ const WorkOrderDetails = () => {
         />
       )}
       {(canCaptureCosts || workTimer.entryId) && (
-        <LaborTimer key={'labor-' + workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
+        <LaborTimer hidePrices={!canViewWorkOrderCosts} key={'labor-' + workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
       )}
       {equipment && !isWorkOrderLocked && (
         <EquipmentQROpenWorkOrders
@@ -470,7 +471,7 @@ const WorkOrderDetails = () => {
                     {canCompletePmGate || isWorkOrderLocked ? 'View PM' : getPMActionLabel(pmChecklist)}
                   </Button>
                 )}
-                {canViewWorkOrderCosts && <Button variant="outline" onClick={scrollToCostsSection}>Parts &amp; labor</Button>}
+                <Button variant="outline" onClick={scrollToCostsSection}>Parts &amp; labor</Button>
                 <Button variant="outline" onClick={() => notesSectionRef.current?.scrollIntoView({ block: 'start' })}>
                   Notes &amp; activity
                 </Button>

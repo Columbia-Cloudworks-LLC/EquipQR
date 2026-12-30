@@ -72,7 +72,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
 
   const isPendingSync = Boolean((workOrder as MergedWorkOrder)._isPendingSync);
   const showInvoiceRow =
-    Boolean(workOrder.invoiceStatus ?? workOrder.invoice_status) || isPendingSync;
+    (canViewCosts && Boolean(workOrder.invoiceStatus ?? workOrder.invoice_status)) || isPendingSync;
 
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -156,13 +156,13 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
             ) : null}
             {showInvoiceRow ? (
               <div className="flex flex-wrap items-center gap-1">
-                <QuickBooksInvoiceStatusBadge
+                {canViewCosts && (<QuickBooksInvoiceStatusBadge
                   status={workOrder.invoiceStatus ?? workOrder.invoice_status}
                   invoiceNumber={workOrder.quickbooksInvoiceNumber ?? workOrder.quickbooks_invoice_number}
                   balanceCents={workOrder.invoiceBalanceCents ?? workOrder.invoice_balance_cents}
                   paidAt={workOrder.invoicePaidAt ?? workOrder.invoice_paid_at}
                   className="max-w-full whitespace-normal wrap-anywhere rounded-md px-1.5 py-0.5 text-[11px]"
-                />
+                />)}
                 {isPendingSync ? (
                   <PendingSyncBadge className="shrink-0 text-[10px]" />
                 ) : null}

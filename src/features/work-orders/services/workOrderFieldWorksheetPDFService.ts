@@ -1,3 +1,4 @@
+import { serviceText } from '../utils/fieldService';
 import type jsPDF from 'jspdf';
 import { logger } from '@/utils/logger';
 import { formatStatus, formatPriority } from '@/features/work-orders/utils/workOrderHelpers';
@@ -693,7 +694,7 @@ export class WorkOrderFieldWorksheetPDFGenerator {
       this.generateEquipmentSection(equipment);
     }
 
-    this.generateDescriptionSection(workOrder.description);
+    this.generateDescriptionSection(serviceText(workOrder.description));
 
     // PM Checklist — summary page then detail pages
     if (pmData && workOrder.has_pm) {

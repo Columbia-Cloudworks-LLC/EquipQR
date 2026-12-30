@@ -314,6 +314,26 @@ describe('InlineEditWorkOrderCosts labor preset', () => {
     } satisfies WorkOrderCost);
   });
 
+  it('keeps inventory quantities available without offering prices or custom charges in the field', async () => {
+    const user = userEvent.setup();
+    render(<InlineEditWorkOrderCosts hidePrices costs={[]} workOrderId="wo-1" equipmentIds={['eq-1']} canEdit />);
+    await user.click(screen.getByRole('button', {name: /add from inventory/i}));
+    await user.click(screen.getByRole('radio', {name: /oil filter/i}));
+    expect(screen.getByLabelText('Quantity')).toBeInTheDocument();
+    expect(screen.queryByText(/\$12|markup|custom item/i)).not.toBeInTheDocument();
+  });
+
+  it('lets a technician submit hours without setting a price', async () => {
+    const user = userEvent.setup();
+    render(<InlineEditWorkOrderCosts hidePrices costs={[]} workOrderId="wo-1" equipmentIds={['eq-1']} canEdit />);
+    await user.click(screen.getByRole('button', {name:/add labor/i}));
+    expect(screen.queryByLabelText(/hourly rate/i)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^hours$/i), '3');
+    await user.click(screen.getByRole('button', {name:/save labor/i}));
+    await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge',
+      expect.objectContaining({ p_description: 'Labor', p_quantity: 3, p_unit_price_cents: 0 })));
+  });
+
   it('creates labor via dialog without calling inventory adjustment', async () => {
     const user = userEvent.setup();
     render(

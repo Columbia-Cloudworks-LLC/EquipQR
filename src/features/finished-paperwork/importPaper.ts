@@ -1,3 +1,4 @@
+import { billingReview } from './importReview';
 import Papa from 'papaparse';
 import type { Desk, Paper } from './contract';
 import { draftProposal } from './proposal';
@@ -104,13 +105,10 @@ function readPaper(row: Row): Paper {
   const serviceDate = serviceDay(value('service_date'));
   const meter = value('hour_meter');
   const serial = value('serial_or_unit_id');
-  const noCharge = /do not bill|no charge|warranty|internal rework|\$0(?:\D|$)/i.test(status);
-  const holds: string[] = [];
-  if (/\bpo\b|purchase order/i.test(status)) holds.push('Missing PO');
+  const { internal: noCharge, holds } = billingReview(status, value('labor_and_billing_notes'));
   if (/\btax\b|exempt/i.test(status)) holds.push('Tax exemption');
   if (/signed|signature|attach/i.test(status)) holds.push('Signed document');
-  if (!holds.length && (noCharge || /hold|wait|pending|already billed|paid/i.test(status)))
-    holds.push(noCharge ? 'Confirm internal work' : 'Other');
+  if (!holds.length && /hold|wait|pending|already billed|paid/i.test(status)) holds.push('Other');
   if (!serviceDate) holds.push('Service date');
   if (/\b(?:qty|quantity) reduced|already (?:issued|deducted|taken)/i.test(value('parts_and_inventory_notes'))) {
     holds.push('Parts or stock');

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   APIProvider,
@@ -192,6 +193,7 @@ function buildStarMarkerSvg(fillColor: string, strokeColor: string): string {
 }
 
 interface MapViewProps {
+  fitControl?: { target: HTMLDivElement | null; reveal: () => void };
   googleMapsKey: string;
   /**
    * Cloud-managed Map ID required for vector maps + Advanced Markers.
@@ -471,6 +473,7 @@ const TeamHQMarker: React.FC<TeamHQMarkerProps> = ({
  * the marker / info window components which require the provider context.
  */
 const MapContent: React.FC<{
+  fitControl?: MapViewProps['fitControl'];
   filteredLocations: EquipmentLocation[];
   teamHQLocations: TeamHQLocation[];
   focusEquipmentId?: string | null;
@@ -481,6 +484,7 @@ const MapContent: React.FC<{
   teamHQLocations,
   focusEquipmentId,
   onMarkerClick,
+  fitControl,
   sourceControl,
 }) => {
   const map = useMap();
@@ -679,18 +683,23 @@ const MapContent: React.FC<{
         />
       ))}
 
-      {/* Fit All button — bottom-left mirrors the legend on the right.
-           Visible when the equipment panel is closed; behind the panel when open (z-20). */}
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={fitAllMarkers}
-        title="Fit all markers in view"
-        aria-label="Fit all markers in view"
-        className="absolute bottom-16 left-4 z-10 h-8 w-8 p-0 bg-background/95 backdrop-blur-sm border-border/80 shadow-xl hover:bg-background"
-      >
-        <Maximize2 className="h-3.5 w-3.5" />
-      </Button>
+      {fitControl?.target && createPortal(
+        <Button
+          type="button" variant="outline" size="sm"
+          className="h-11 gap-1.5 sm:h-8"
+          title="Fit all markers in view" aria-label="Fit all markers in view"
+          disabled={!map || !(visibleLocations.length || teamHQLocations.length)}
+          onClick={() => {
+            fitControl.reveal();
+            setSelectedMarkerId(null);
+            setSelectedHQId(null);
+            fitAllMarkers();
+          }}
+        >
+          <Maximize2 aria-hidden className="h-4 w-4" />
+          Fit all
+        </Button>, fitControl.target
+      )}
 
       {/* Map Legend — bottom-right to avoid conflict with Google's top-right controls */}
       <div className="absolute bottom-6 right-4 bg-background/95 backdrop-blur-sm border border-border/80 rounded-xl px-3.5 py-3 shadow-xl z-10 max-w-[220px]">
@@ -751,6 +760,7 @@ export const MapView: React.FC<MapViewProps> = ({
   teamHQLocations = [],
   focusEquipmentId,
   onMarkerClick,
+  fitControl,
   sourceControl,
 }) => {
   const totalMarkerCount = filteredLocations.length + teamHQLocations.length;
@@ -853,6 +863,7 @@ export const MapView: React.FC<MapViewProps> = ({
         >
           <MapContent
             filteredLocations={filteredLocations}
+            fitControl={fitControl}
             sourceControl={sourceControl}
             teamHQLocations={teamHQLocations}
             focusEquipmentId={focusEquipmentId}

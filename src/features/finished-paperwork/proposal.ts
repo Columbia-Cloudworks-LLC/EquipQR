@@ -1,4 +1,5 @@
 import type { Desk, Paper, PaperLine } from './contract';
+import { billingReview, readDurations } from './importReview';
 import { addLine, counted, normalize } from './model';
 
 type Source = Record<string, string>;
@@ -191,16 +192,12 @@ function materials(raw: string): PaperLine[] {
   return lines;
 }
 
-function charges(raw: string): PaperLine[] {
+function charges(raw: string, durations: ReturnType<typeof readDurations>): PaperLine[] {
   const lines: PaperLine[] = [];
-  for (const m of raw.matchAll(
-    /(\d+(?:\.\d+)?)\s*(hrs?|hours?|mins?|minutes?)\b([^+.]*?(?:\$\d+(?:\.\d+)?\/hr)?)(?=\s*\+|\.\s|$)/gi,
-  )) {
-    const travel = /\b(?:travel|drive|driving|rt|road)\b/i.test(m[3]);
-    const quantity = Number(m[1]) * (/^h/i.test(m[2]) ? 60 : 1);
-    const rate = amount(/\$\s*([\d,.]+)\s*\/\s*hr/i.exec(m[0])?.[1]);
+  for (const { evidence, travel, quantity } of durations.entries) {
+    const rate = amount(/\$\s*([\d,.]+)\s*\/\s*hr/i.exec(evidence)?.[1]);
     lines.push(
-      proposal(m[0], {
+      proposal(evidence, {
         kind: travel ? 'travel' : 'labor',
         description: travel ? 'Travel time' : 'Labor',
         quantity,
@@ -249,7 +246,8 @@ export function draftProposal(paper: Paper, source: Source) {
   const billing = source.labor_and_billing_notes ?? '';
   const material = source.parts_and_inventory_notes ?? '';
   const service = source.raw_tech_notes ?? '';
-  const lines = [...charges(billing), ...materials(material)];
+  const durations = readDurations(billing);
+  const lines = [...charges(billing, durations), ...materials(material)];
   if (/core credit/i.test(source.invoice_status_note ?? '')) {
     lines.push(
       proposal(source.invoice_status_note, {
@@ -260,19 +258,19 @@ export function draftProposal(paper: Paper, source: Source) {
       }),
     );
   }
-  const po = /\bPO\s*#\s*([a-z0-9][a-z0-9-]{2,})/i.exec(billing)?.[1];
+  const { po, holds: checks } = billingReview(source.invoice_status_note ?? '', billing);
   const related = /(?:rework on|follow.up (?:from|on))\s+(?:ticket|WO|order)\s*#?\s*([a-z0-9-]+)/i.exec(
     billing,
   )?.[1];
   const ceilingCents = amount(
     /(?:up to|limit(?: of)?|not to exceed)\s*\$([\d,]+(?:\.\d{1,2})?)/i.exec(service)?.[1],
   );
-  const holds = new Set(paper.holds);
+  const holds = new Set([...paper.holds, ...checks]);
+  if (durations.review) holds.add('Confirm time');
   if (lines.some((l) => l.priorRequired)) holds.add('Parts or stock');
   if (lines.some((l) => l.includedPieces && l.unit === 'lot')) holds.add('Vendor amount');
   if (lines.some((l) => l.percentBps)) holds.add('Percentage base');
   if (/\b(?:tax exempt cert|verify (?:the )?tax|exempt status)\b/i.test(billing)) holds.add('Tax exemption');
-  if (/\bneeds? (?:a )?PO\b/i.test(billing) && !po) holds.add('Missing PO');
   if (/\bcore (?:credit|return)|\bold core\b/i.test([billing, material, source.invoice_status_note].join(' ')))
     holds.add('Core return');
   return {

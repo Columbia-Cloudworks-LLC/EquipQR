@@ -10,7 +10,7 @@ import { parseCostDecimal } from '../utils/workOrderCostFormatters';
 import type { AddFilledWorkOrderCostInput } from './useWorkOrderCostsState';
 
 /** Manual entries and timed labor share the same offline queue and invoice line. */
-export function useLaborEntry(workOrderId: string, onSaved?: (line: AddFilledWorkOrderCostInput) => void) {
+export function useLaborEntry(workOrderId: string, onSaved?: (line: AddFilledWorkOrderCostInput) => void, hidePrices = false) {
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
   const { toast } = useAppToast();
@@ -46,7 +46,7 @@ export function useLaborEntry(workOrderId: string, onSaved?: (line: AddFilledWor
 
   async function handleConfirmLabor() {
     const hours = parseCostDecimal(laborHours);
-    const rate = parseCostDecimal(laborRate);
+    const rate = hidePrices ? 0 : parseCostDecimal(laborRate);
     if (hours === null || hours <= 0) {
       toast({ title: 'Invalid hours', description: 'Enter positive hours with up to two decimal places.', variant: 'error' });
       return;

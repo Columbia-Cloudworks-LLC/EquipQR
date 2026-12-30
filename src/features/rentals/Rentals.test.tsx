@@ -125,8 +125,9 @@ describe('rentals and returns', () => {
 
   it('offers one repair only after saving the damage finding', () => {
     const file: Rental = { ...onRent, stage: 'returned', inbound: { damage: 'yes' } };
-    expect(allowed(file)).toEqual(['repair', 'close']);
-    expect(allowed({ ...file, job: 'job' })).toEqual(['close']);
+    expect(allowed(file)).toEqual(['repair', 'dispute', 'close']);
+    expect(allowed({ ...file, job: 'job' })).toEqual(['dispute', 'close']);
+    expect(allowed({ ...file, depositHold:true, rerentalHold:true })).toEqual(['repair','clear_deposit','clear_rerental','close']);
     expect(allowed({ ...file, stage: 'closed' })).toEqual([]);
   });
 

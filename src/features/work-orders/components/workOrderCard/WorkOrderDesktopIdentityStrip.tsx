@@ -1,3 +1,5 @@
+import { useCanViewWorkOrderCostsForWorkOrder } from '../../hooks/useCanViewWorkOrderCosts';
+import { serviceText } from '../../utils/fieldService';
 import React from 'react';
 import { CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +24,7 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
   isAboveTheFold,
 }) => {
   const machineHours = formatWorkOrderMachineHours(workOrder.equipmentWorkingHours);
+  const canViewCosts = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const showDescription = workOrder.description && workOrder.description !== workOrder.title;
   const equipmentLine = [workOrder.equipmentModel, machineHours].filter(Boolean).join(' \u2022 ');
 
@@ -41,7 +44,7 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         </CardTitle>
         {showDescription && (
           <p className="text-sm text-muted-foreground mt-0.5 truncate">
-            {workOrder.description}
+            {canViewCosts ? workOrder.description : serviceText(workOrder.description ?? '')}
           </p>
         )}
         {workOrder.equipmentName && (
@@ -66,12 +69,12 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         >
           {formatWorkOrderPriorityLabel(workOrder.priority)}
         </Badge>
-        <QuickBooksInvoiceStatusBadge
+        {canViewCosts && (<QuickBooksInvoiceStatusBadge
           status={workOrder.invoiceStatus ?? workOrder.invoice_status}
           invoiceNumber={workOrder.quickbooksInvoiceNumber ?? workOrder.quickbooks_invoice_number}
           balanceCents={workOrder.invoiceBalanceCents ?? workOrder.invoice_balance_cents}
           paidAt={workOrder.invoicePaidAt ?? workOrder.invoice_paid_at}
-        />
+        />)}
         {(workOrder as MergedWorkOrder)._isPendingSync && <PendingSyncBadge />}
       </div>
     </div>

@@ -138,10 +138,20 @@ export function PaperImport({ org, desk, onSaved }: { org: string; desk: Desk; o
                 <li key={id} className="p-2">
                   <strong>{paper.reference}</strong> · {paper.customer || 'Customer unknown'} ·{' '}
                   {paper.serviceDate || 'Check date'}
+                  {!duplicate && (
+                    <div className="mt-1 space-y-1 break-words text-xs">
+                      <p>{paper.holds.includes('Resolve billing conflict') ? 'Choose billable or internal work before posting'
+                        : paper.disposition === 'internal' ? 'Proposed internal work · no charge' : 'Proposed billable work'}</p>
+                      {paper.po && <p>Proposed PO <strong>{paper.po}</strong> · verify against the original</p>}
+                      {paper.source?.invoice_status_note && <p>Billing note · {paper.source.invoice_status_note}</p>}
+                      {paper.source?.labor_and_billing_notes && <p>Time and billing · {paper.source.labor_and_billing_notes}</p>}
+                      {paper.holds.includes('Confirm time') && <p>Check clock times, return travel and breaks before entering minutes.</p>}
+                    </div>
+                  )}
                   {!duplicate && !!paper.lines.length && (
                     <details className="mt-1 text-xs">
                       <summary className="cursor-pointer font-medium">
-                        {paper.lines.length} proposed lines · review source
+                        {paper.lines.length} proposed {paper.lines.length === 1 ? 'line' : 'lines'} · review source
                       </summary>
                       <ul className="divide-y">
                         {paper.lines.map((line) => (

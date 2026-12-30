@@ -16,7 +16,8 @@ import {
   canUsePrivateWorkOrderNotes,
   isWorkOrderEditLocked,
 } from '@/features/work-orders/utils/workOrderNotePermissions';
-import { canViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/utils/canViewWorkOrderCostsAccess';
+import { fieldWorkOrder } from '../../utils/fieldService';
+import { canLogWorkOrderUsage, canViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/utils/canViewWorkOrderCostsAccess';
 import type { Tables } from '@/integrations/supabase/types';
 
 /**
@@ -58,7 +59,10 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     getUserTeamIds(),
     fetchedWorkOrder?.equipmentTeamId,
   );
-  const workOrder = workOrderAccessible ? fetchedWorkOrder : undefined;
+  const workOrder = useMemo(() => {
+    if (!workOrderAccessible || !fetchedWorkOrder) return undefined;
+    return isOrgAdmin ? fetchedWorkOrder : fieldWorkOrder(fetchedWorkOrder);
+  }, [workOrderAccessible, fetchedWorkOrder, isOrgAdmin]);
 
   const { data: freshEquipment } = useEquipmentById(
     currentOrganization?.id,
@@ -101,15 +105,10 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
   const canAddNotes = canAddWorkOrderNotes(notePermissionInput);
   const canUsePrivateNotes = canUsePrivateWorkOrderNotes(notePermissionInput);
 
-  const canViewWorkOrderCosts = canViewWorkOrderCostsForWorkOrder(workOrder, {
-    userId: user?.id,
-    isOrgAdmin: permissionLevels.isManager,
-    teamMemberships,
-  });
-
-  // Calculate permissions — cost visibility mirrors RLS (`can_access_work_order_costs`)
-  const canAddCosts = canViewWorkOrderCosts;
-  const canEditCosts = permissionLevels.isManager;
+  const costContext = { userId: user?.id, isOrgAdmin, teamMemberships };
+  const canViewWorkOrderCosts = canViewWorkOrderCostsForWorkOrder(workOrder, costContext);
+  const canAddCosts = canLogWorkOrderUsage(workOrder, costContext);
+  const canEditCosts = canViewWorkOrderCosts;
   const baseCanAddNotes = canAddNotes;
   const baseCanUpload = permissionLevels.isManager || createdByCurrentUser;
   const canUpload = baseCanUpload && !isWorkOrderLocked;

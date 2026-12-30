@@ -16,7 +16,8 @@
     "service_tag_team_access",
     "support_grant_is_live",
     "user_is_org_admin",
-    "user_is_org_member"
+    "user_is_org_member",
+    "owns_paperwork_draft"
   ],
   "authenticatedPublicRpc": [
     "accept_invitation_atomic",
@@ -136,7 +137,11 @@
     "update_historical_work_order_note_timestamp",
     "update_manual_external_customer_contact",
     "update_member_quickbooks_permission",
-    "update_work_order_note"
+    "update_work_order_note",
+    "manage_private_drafts",
+    "manage_rental_returns",
+    "service_lines",
+    "add_service_line"
   ],
   "invokerClientRpc": [
     "assert_inventory_read_access",
@@ -188,6 +193,7 @@
     "review_estimate",
     "save_inventory_grid_row",
     "search_shop",
-    "service_file"
+    "service_file",
+    "work_order_service_lines"
   ]
 }

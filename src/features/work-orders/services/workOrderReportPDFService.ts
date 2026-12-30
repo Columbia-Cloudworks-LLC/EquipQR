@@ -1,3 +1,4 @@
+import { serviceText } from '../utils/fieldService';
 // jsPDF is loaded dynamically to reduce initial bundle size (~150KB)
 // It's only needed when a user explicitly triggers a PDF export
 import type jsPDF from 'jspdf';
@@ -761,7 +762,7 @@ export class WorkOrderReportPDFGenerator {
     }
     
     this.generateAssignmentSection(workOrder);
-    this.generateDescriptionSection(workOrder.description);
+    this.generateDescriptionSection(includeCosts ? workOrder.description : serviceText(workOrder.description));
     
     // Page 2+: PM Checklist (always starts on a new page)
     if (pmData && workOrder.has_pm) {

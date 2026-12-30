@@ -47,6 +47,10 @@ const help: Record<string, string> = {
   'Customer or payer': 'The shop owner can verify the original name and link the billing customer.',
   'Service date': 'Check the dispatch record for the missing service year.',
   'Tax exemption': 'Verify the certificate and QuickBooks tax status before billing.',
+  'Verify PO': 'Check the proposed number against the original PO and enter the verified number in billing.',
+  'Confirm PO waiver': 'Verify who authorized work without a purchase order.',
+  'Resolve billing conflict': 'Choose billable or internal work and record who confirmed the decision.',
+  'Confirm time': 'Check start, return travel and breaks. Enter any missing minutes before release.',
   'Missing PO': 'Obtain the purchase order and enter its number in billing.',
   'Signed document': 'Check the signed sheet and record where it is filed.',
   'Parts or stock': 'The stock lead can verify the item, location and prior issue.',
@@ -85,7 +89,7 @@ function HoldPanel({
   function change(reason: string, checked: boolean) {
     const releasing = !checked && saved.holds.includes(reason);
     const note = resolution[reason]?.trim();
-    if (releasing && !note) {
+    if (releasing && (!note || (reason === 'Verify PO' && !paper.po?.trim()))) {
       setNeedNote(reason);
       document.getElementById(resolutionId(reason))?.focus();
       return;
@@ -133,7 +137,7 @@ function HoldPanel({
               />
               {needNote === h && !resolution[h]?.trim() && (
                 <p role="alert" className="text-sm text-destructive">
-                  Enter what resolved this specific issue, then uncheck the hold.
+                  {h === 'Verify PO' && !paper.po?.trim() ? 'Enter the verified PO number in billing first.' : 'Enter what resolved this specific issue, then uncheck the hold.'}
                 </p>
               )}
             </>

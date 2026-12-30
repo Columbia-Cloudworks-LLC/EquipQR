@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { discard, keepDraft, mixedApproval, myDrafts, reopen, type PersonalDraft } from './drafts';
+import { SplitDraft } from './SplitDraft';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,9 +16,9 @@ import { DateFields } from './InlineDocument';
 import { categorize, driveId, formatRecord, recordKey, sameRecord, suggest, type Catalog, type Filing, type Inbox, type Selection } from './intake';
 import { catalog, fileDocument, fingerprint, fromDrive } from './sources';
 
-type Props = { org: string; docs: Summary[]; context?: Context; name: string | null; back: () => void;
+type Props = { user: string; org: string; docs: Summary[]; context?: Context; name: string | null; back: () => void;
   folder: boolean; source: Inbox; refresh: () => Promise<void> };
-type Row = Filing & { input: Selection; duplicate: boolean; checked: boolean; remember?: boolean; read?: boolean; saved?: boolean; error?: string };
+type Row = Filing & { mixed?: boolean; draft?: PersonalDraft; input: Selection; duplicate: boolean; checked: boolean; remember?: boolean; read?: boolean; saved?: boolean; error?: string };
 
 export function IntakePage(props: Props) {
   const records = useQuery({ ...live,queryKey:[...keys(props.org),'catalog'],queryFn:() => catalog(props.org) });
@@ -29,11 +31,13 @@ export function IntakePage(props: Props) {
   </div>;
 }
 
-const group = (r: Row) => r.saved ? 'Saved' : r.duplicate ? 'Duplicates' : r.renewal ? 'Existing records' :
+const group = (r: Row) => r.saved ? 'Saved' : r.mixed ? 'Needs a decision' : r.duplicate ? 'Duplicates' : r.renewal ? 'Existing records' :
   r.target && r.kind && r.title.trim() ? 'Matched' : 'Needs a decision';
 
-function Batch({ org, docs, context, name, folder, source, catalog }: Props & { catalog: Catalog }) {
+function Batch({ org, user, docs, context, name, folder, source, catalog }: Props & { catalog: Catalog }) {
   const cache = useQueryClient();
+  const drafts = useQuery({ ...live,queryKey:[...keys(org),'drafts',user],queryFn:()=>myDrafts(org),enabled:!folder });
+
   const [rows,setRows] = useState<Row[]>([]);
   const [link,setLink] = useState('');
   const [reference,setReference] = useState(false);
@@ -44,6 +48,22 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
   const [limit,setLimit] = useState(25);
   const [snapshot,setSnapshot] = useState<string | null>();
   const [skip,setSkip] = useState(true);
+  // Each mode has its own staging area. Device copies must never be submitted as Drive links.
+  const parked = useRef<{ rows: Row[]; status: string; filter: string; opened?: number; limit: number;
+    snapshot?: string | null; skip: boolean }>({ rows: [], status: '', filter: 'All', limit: 25, skip: true });
+  function switchMode(next: boolean) {
+    if (next === reference || busy) return;
+    const restore = parked.current;
+    parked.current = { rows, status, filter, opened, limit, snapshot, skip };
+    setRows(restore.rows);
+    setStatus(restore.status);
+    setFilter(restore.filter);
+    setOpened(restore.opened);
+    setLimit(restore.limit);
+    setSnapshot(restore.snapshot);
+    setSkip(restore.skip);
+    setReference(next);
+  }
   const [ai,setAi] = useState(false);
   const [available,setAvailable] = useState(false);
   useEffect(() => {
@@ -70,6 +90,7 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
     return { ...filing,input,duplicate,checked:false };
   }
   async function load(inputs: Selection[]) {
+    if (rows.some(r => !r.saved) && !window.confirm('Replace the pending files and their unsaved filing choices?')) return;
     setBusy(true); setStatus('Checking for duplicates…');
     try {
       for (const input of inputs) if (input.file) input.hash = await fingerprint(input.file);
@@ -78,6 +99,52 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
       setFilter('All'); setOpened(inputs.length === 1 ? 0 : undefined);
       setLimit(25); setSnapshot(source.checked); setStatus('');
     } catch { setStatus('Unable to read the selected files. Please try again.'); }
+    finally { setBusy(false); }
+  }
+  async function preserve(i: number, mixed: boolean) {
+    const row = rows[i];
+    setBusy(true);
+    try {
+      const file = row.input.file ?? (row.input.item && await fromDrive(org,row.input.item));
+      if (!file) throw new Error('Select an original before saving a private draft.');
+      if (!mixed && !row.read) {
+        const text = await import('./readDocument').then(module => module.extractText(file)).catch(() => '');
+        mixed = mixedApproval(text);
+      }
+      const draft = await keepDraft(org,user,file,mixed);
+      edit(i,{draft,mixed,checked:false,input:{...row.input,file},error:undefined});
+      setStatus('Saved to My drafts. Only you can reopen the original in this shop.');
+      setOpened(i);
+      setFilter('All');
+      await drafts.refetch();
+    } catch(e) { edit(i,{error:e instanceof Error ? e.message : 'Could not save the draft.'}); }
+    finally { setBusy(false); }
+  }
+  async function openDraft(draft: PersonalDraft) {
+    setBusy(true);
+    try {
+      const file = await reopen(org,user,draft);
+      const input = {file,name:draft.name,hash:await fingerprint(file)};
+      const row = build(input,catalog.hashes.includes(input.hash));
+      const position = rows.findIndex(r=>r.draft?.id === draft.id);
+      if (position === -1) setRows([...rows,{...row,draft,mixed:draft.mixed}]);
+      setOpened(position === -1 ? rows.length : position);
+      setLimit(rows.length+25);
+      setFilter('All');
+      setStatus('Private draft opened. Review the original before filing.');
+    } catch(e) { setStatus(e instanceof Error ? e.message : 'Could not open the draft.'); }
+    finally { setBusy(false); }
+  }
+  async function removeDraft(draft: PersonalDraft) {
+    if (!window.confirm('Remove this private original from My drafts on all devices? Filed records stay unchanged.')) return;
+    setBusy(true);
+    try {
+      await discard(org,user,draft.id);
+      setRows(old=>old.filter(row=>row.draft?.id!==draft.id));
+      setOpened(undefined);
+      setStatus('Private draft removed.');
+      await drafts.refetch();
+    } catch(e) { setStatus(e instanceof Error ? e.message : 'Could not remove this draft.'); }
     finally { setBusy(false); }
   }
   async function inspect(indices: number[], read: boolean) {
@@ -94,7 +161,7 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
           const text = await import('./readDocument').then(module => module.extractText(file));
           const suggestedKind = ai && !row.kind ? await classifyLocally(text).catch(() => '') : '';
           const next = build({ ...row.input,text,suggestedKind },row.duplicate);
-          edit(i,{...next,read:true,input:{ ...row.input,file:indices.length === 1 ? file : row.input.file },
+          edit(i,{...next,read:true,mixed:row.mixed || mixedApproval(text),input:{ ...row.input,file:indices.length === 1 ? file : row.input.file },
             title:row.title,dates:{...next.dates,...row.dates},error:undefined});
         }
       } catch { failures++; edit(i,{ error:'Could not read the file. Check Drive access or enter the details yourself.' }); }
@@ -126,13 +193,13 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
     await cache.invalidateQueries({queryKey:keys(org)});
     setBusy(false);
   }
-  const valid = (r: Row) => !r.saved && (!skip || !r.duplicate) && !!(r.target && r.kind && r.title.trim()) && !(reference && r.renewal);
+  const valid = (r: Row) => !r.mixed && !r.draft?.split && !r.saved && (!skip || !r.duplicate) && !!(r.target && r.kind && r.title.trim()) && !(reference && r.renewal);
   return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
     <div className={panel}>
       <h2 className="font-semibold">{folder ? 'Review folder contents' : 'Add documents'}</h2>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" type="button" variant={reference ? 'outline' : 'default'} onClick={() => { setReference(false); setRows([]); }}>Save private copies</Button>
-        <Button size="sm" type="button" variant={reference ? 'default' : 'outline'} onClick={() => { setReference(true); setRows([]); }}>Keep in Google Drive</Button>
+        <Button size="sm" type="button" variant={reference ? 'outline' : 'default'} onClick={() => switchMode(false)}>Save private copies</Button>
+        <Button size="sm" type="button" variant={reference ? 'default' : 'outline'} onClick={() => switchMode(true)}>Keep in Google Drive</Button>
       </div>
       <p className="text-muted-foreground">{reference ? 'Links open in Drive under Google’s permissions. A verified copy is required to support a transaction.'
         : 'Save a private copy for review. Check each original before verifying. The source file stays where it is.'}</p>
@@ -148,6 +215,16 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
         </div>}
       </>}
     </div>
+    {!folder && !reference && <section className={panel} data-clarity-mask="true">
+      <h3 className="font-semibold">My drafts</h3>
+      <p>Only you can open these originals in this shop, including on your other devices.</p>
+      {drafts.isError && <Button type="button" variant="outline" onClick={()=>void drafts.refetch()}>Retry loading my drafts</Button>}
+      {drafts.data?.map(d=><div key={d.id} className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 break-words">{d.name}{d.split ? ' · Excerpts filed' : d.mixed ? ' · Needs split' : ''}</span>
+        <Button type="button" variant="outline" size="sm" onClick={()=>void openDraft(d)}>Open draft</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={()=>void removeDraft(d)}>Remove draft</Button>
+      </div>)}
+    </section>}
     {status && <p role="status" className="font-medium">{status}</p>}
     {!!rows.length && <>
       {!single && <div className="flex flex-wrap gap-2">
@@ -186,6 +263,19 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
         </div>
         {!r.saved && <>
           {opened === i && r.input.file && <Preview file={r.input.file} />}
+          {!reference && !r.draft && <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={()=>void preserve(i,!!r.mixed)}>Save to My drafts</Button>
+            {!r.mixed && <Button type="button" variant="outline" onClick={()=>void preserve(i,true)}>Save privately and split</Button>}
+          </div>}
+          {!reference && r.draft && !r.mixed && !r.draft.split &&
+            <Button type="button" variant="outline" onClick={()=>edit(i,{mixed:true,checked:false})}>Split between jobs</Button>}
+          {r.draft?.split ? <p>Both excerpts are filed. This original remains private.</p> :
+            r.mixed ? r.draft ? <SplitDraft org={org} id={r.draft.id} records={records} done={()=>{
+              if (!r.draft) return;
+              edit(i,{draft:{...r.draft,split:true}});
+              void cache.invalidateQueries({queryKey:keys(org)});
+              setStatus('Both reviewed excerpts were filed. The original remains in My drafts.');
+            }} /> : <p>Possible paid repair and no-charge rework. Save the original to My drafts to split it privately.</p> :
           <details open={rows.length === 1 || !r.target || !r.kind || !r.title.trim()} className="space-y-3">
             <summary className="cursor-pointer font-medium text-primary">Check filing details</summary>
           <div className={pair}>
@@ -214,8 +304,8 @@ function Batch({ org, docs, context, name, folder, source, catalog }: Props & { 
           {!reference && <DateFields dates={r.dates} edit={dates => edit(i,{dates})} />}
           {folder && r.target && r.input.item && <label className="flex items-center gap-2"><input type="checkbox"
             checked={!!r.remember} onChange={e => edit(i,{remember:e.target.checked})} /> Remember this folder’s destination</label>}
-          </details>
-          {single && <Button type="button" disabled={!valid(r)} onClick={() => void save()}>
+          </details>}
+          {single && !r.mixed && !r.draft?.split && <Button type="button" disabled={!valid(r)} onClick={() => void save()}>
             {reference ? 'Save link' : 'Save for review'}
           </Button>}
         </>}

@@ -108,16 +108,15 @@ export function WorkOrderDetailsDesktopContent({
         />
       </div>
 
-      {canViewWorkOrderCosts && (
         <div {...stagger(1)} ref={costsSectionRef} className="scroll-mt-4">
           <WorkOrderCostsSection
+            hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
             primaryEquipmentId={workOrder.equipment_id}
           />
         </div>
-      )}
 
       <WorkOrderPMManagementActions
         canManage={canManagePM}
@@ -182,7 +181,7 @@ export function WorkOrderDetailsDesktopContent({
             canAddNotes={canAddNotes}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
-            showLaborHours={canViewWorkOrderCosts}
+            showLaborHours
             isHistorical={Boolean(workOrder.is_historical)}
             canEditNoteTimestamps={permissionLevels.isManager}
             hideInlineAddButton={hideInlineNoteAddButton}

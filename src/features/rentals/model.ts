@@ -15,6 +15,7 @@ export const statusSchema = z.object({
 });
 export const unitsSchema = z.array(z.object({ id: z.string(), name: z.string(), serial: optional, use: z.string() }));
 const summary = z.object({
+  depositHold: z.boolean().optional(), rerentalHold: z.boolean().optional(),
   id: z.string(), equipment: z.string(), revision: z.number(), stage,
   machine: z.object({ name: z.string(), serial: z.string().optional(), make: z.string().optional(),
     model: z.string().optional(), kind: z.string(), use: z.string(), trade: optional, financed: z.boolean() }),
@@ -68,18 +69,26 @@ export function matches(row: Row, group: string, today: string) {
 }
 
 export const rentalActions = {
+  dispute: 'Dispute opened', clear_deposit: 'Deposit hold cleared', clear_rerental: 'Re-rental hold cleared',
   create: 'Rental reserved', save: 'Changes saved', dispatch: 'Dispatched', cancel: 'Reservation cancelled',
   call: 'Called off', pickup: 'Picked up', return: 'Returned to yard', repair: 'Work order created', close: 'Turnaround complete',
 };
 export type Action = Exclude<keyof typeof rentalActions, 'create' | 'save'>;
-export function allowed(file: Pick<Rental, 'stage' | 'job' | 'inbound' | 'trips'>): Action[] {
+export function allowed(file: Pick<Rental, 'stage' | 'job' | 'inbound' | 'trips' | 'depositHold' | 'rerentalHold'>): Action[] {
   const pickupBooked = file.trips?.some(t => t.leg === 'pickup' && t.stage === 'planned');
   switch (file.stage) {
     case 'draft': return ['dispatch', 'cancel'];
     case 'out': return pickupBooked ? ['call', 'return'] : ['call', 'pickup', 'return'];
     case 'called': return pickupBooked ? ['return'] : ['pickup', 'return'];
     case 'picked': return ['return'];
-    case 'returned': return !file.job && file.inbound.damage === 'yes' ? ['repair', 'close'] : ['close'];
+    case 'returned': {
+      const actions: Action[] = [];
+      if (!file.job && file.inbound.damage === 'yes') actions.push('repair');
+      if (!file.depositHold && !file.rerentalHold) actions.push('dispute');
+      if (file.depositHold) actions.push('clear_deposit');
+      if (file.rerentalHold) actions.push('clear_rerental');
+      return [...actions, 'close'];
+    }
     default: return [];
   }
 }

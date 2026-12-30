@@ -21,14 +21,14 @@ import {
 import type { WorkOrderCost } from '@/features/work-orders/types/workOrderCosts';
 import { inventory as inventoryQueryKeys } from '@/lib/queryKeys';
 
-export const useWorkOrderCosts = (workOrderId: string) => {
+export const useWorkOrderCosts = (workOrderId: string, enabled = true) => {
   // A work order created offline has no costs on the server yet, and its
   // placeholder id is never sent there.
   const isUnsynced = isOfflinePlaceholderId(workOrderId);
   const query = useQuery({
     queryKey: ['work-order-costs', workOrderId],
     queryFn: () => getWorkOrderCosts(workOrderId),
-    enabled: !!workOrderId && !isUnsynced
+    enabled: enabled && !!workOrderId && !isUnsynced
   });
 
   // Parts added from inventory with no connection wait in the offline queue;

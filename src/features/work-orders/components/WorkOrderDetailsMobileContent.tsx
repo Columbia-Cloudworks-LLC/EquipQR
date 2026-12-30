@@ -352,10 +352,10 @@ export function WorkOrderDetailsMobileContent({
           equipment_id: workOrder.equipment_id,
           organization_id: workOrder.organization_id,
           equipmentTeamId: equipment?.team_id,
-          invoice_status: (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null,
-          quickbooks_invoice_number: workOrder.quickbooks_invoice_number,
-          invoice_balance_cents: workOrder.invoice_balance_cents,
-          invoice_paid_at: workOrder.invoice_paid_at,
+          invoice_status: canViewWorkOrderCosts ? (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null : null,
+          quickbooks_invoice_number: canViewWorkOrderCosts ? workOrder.quickbooks_invoice_number : null,
+          invoice_balance_cents: canViewWorkOrderCosts ? workOrder.invoice_balance_cents : null,
+          invoice_paid_at: canViewWorkOrderCosts ? workOrder.invoice_paid_at : null,
         }}
         assignee={assigneeNameSummary}
         organizationId={currentOrganization.id}
@@ -413,7 +413,7 @@ export function WorkOrderDetailsMobileContent({
             ...workOrder,
             created_at: workOrder.created_date,
             due_date: workOrder.due_date ?? undefined,
-            estimated_hours: canViewWorkOrderCosts ? workOrder.estimated_hours ?? undefined : undefined,
+            estimated_hours: workOrder.estimated_hours ?? undefined,
             equipment_working_hours_at_creation:
               workOrder.equipment_working_hours_at_creation ?? undefined,
             has_pm: workOrder.has_pm ?? undefined,
@@ -480,7 +480,7 @@ export function WorkOrderDetailsMobileContent({
             canAddNotes={canAddNotes}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
-            showLaborHours={canViewWorkOrderCosts}
+            showLaborHours
             isHistorical={Boolean(workOrder.is_historical)}
             canEditNoteTimestamps={permissionLevels.isManager}
             hideInlineAddButton={hideInlineNoteAddButton}
@@ -491,9 +491,9 @@ export function WorkOrderDetailsMobileContent({
         </div>
       </div>
 
-      {canViewWorkOrderCosts && (
         <div {...stagger(5)} ref={costsSectionRef} className="scroll-mt-20">
           <WorkOrderCostsSection
+            hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
@@ -501,7 +501,6 @@ export function WorkOrderDetailsMobileContent({
             variant="mobileField"
           />
         </div>
-      )}
 
       <div {...stagger(6)}>
         <section className="border-t pt-2">

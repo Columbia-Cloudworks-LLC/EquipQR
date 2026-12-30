@@ -122,10 +122,10 @@ describe('WorkOrderDesktopCard assignee chip (#1731)', () => {
     mockGetDetailedPermissions.mockReturnValue({ canEdit: true, canEditAssignment: true });
   });
 
-  it.each([false, true])('uses the work order labor grant for estimates (%s)', allowed => {
+  it.each([false, true])('shows estimated hours regardless of price access (%s)', allowed => {
     laborAccess.mockReturnValueOnce(allowed);
     render(<WorkOrderDesktopCard workOrder={{ ...workOrder, estimated_hours: 4 }} />);
-    expect(Boolean(screen.queryByText('Est. 4h'))).toBe(allowed);
+    expect(screen.getByText('Est. 4h')).toBeInTheDocument();
   });
 
   it('opens Quick Assignment on click without navigating', async () => {

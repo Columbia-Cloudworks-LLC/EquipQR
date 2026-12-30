@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 
 export type LaborCostDialogProps = {
+  hidePrices?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   laborHours: string;
@@ -29,6 +30,7 @@ export function LaborCostDialog({
   open,
   onOpenChange,
   laborHours,
+  hidePrices = false,
   laborRate,
   laborNote,
   onLaborHoursChange,
@@ -44,7 +46,7 @@ export function LaborCostDialog({
         <DialogHeader>
           <DialogTitle>Add labor</DialogTitle>
           <DialogDescription>
-            {elapsed
+            {hidePrices ? 'Review the hours worked and add an optional service note.' : elapsed
               ? `Timed ${elapsed}. Review decimal hours and rate before adding a labor charge. Enter hours manually for short sessions.`
               : 'Billable hours × hourly rate. Saved as a normal cost line (no inventory change).'}
           </DialogDescription>
@@ -61,7 +63,7 @@ export function LaborCostDialog({
               disabled={isPending}
             />
           </div>
-          <div className="space-y-2">
+          {!hidePrices && <div className="space-y-2">
             <Label htmlFor="labor-rate">Hourly rate (USD)</Label>
             <Input
               id="labor-rate"
@@ -71,7 +73,7 @@ export function LaborCostDialog({
               onChange={(e) => onLaborRateChange(e.target.value)}
               disabled={isPending}
             />
-          </div>
+          </div>}
           <div className="space-y-2">
             <Label htmlFor="labor-note">Note (optional)</Label>
             <Input
