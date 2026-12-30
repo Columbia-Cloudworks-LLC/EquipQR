@@ -69,7 +69,7 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
       <CategorySelect value={category} onChange={setCategory} />
     </div>
     <details className="rounded-lg border p-3" open={rulesOpen} onToggle={e=>setRulesOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">Compatibility rules · {models.length} models</summary>
+      <summary className="cursor-pointer font-medium">Compatibility rules · {models.length} {models.length===1?'model':'models'}</summary>
       <p className="my-2 text-muted-foreground">Exact make and model matches appear for admin review. Individual selections and exclusions take priority.</p>
       <div className="max-h-40 overflow-y-auto">
         {options.map(m=><label key={modelKey(m)} className="flex items-center gap-2 py-2">

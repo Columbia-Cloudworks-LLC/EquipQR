@@ -44,7 +44,7 @@ export function MachinePicker({machines,selected,onChange,equipment}:Props) {
       </select>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onClick={()=>onChange(unique([...selected,...visible]))}>Select all {filtered.length} matches</Button>
+      <Button size="sm" variant="outline" onClick={()=>onChange(unique([...selected,...visible]))}>Select all {filtered.length} {filtered.length===1?'match':'matches'}</Button>
       <Button size="sm" variant="ghost" onClick={()=>onChange(selected.filter(id=>!visible.has(id)))}>Clear matches</Button>
     </div>
     <div className="max-h-60 divide-y overflow-y-auto rounded-md border">

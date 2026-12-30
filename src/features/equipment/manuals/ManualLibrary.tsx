@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useReducer, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, FileText, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,7 +12,7 @@ import { DriveFolder } from '@/features/private-evidence/DriveFolder';
 import { categories, libraryAction } from './manualFiles';
 import { assigned, loadCatalog, loadInbox, suggested, type Document } from './libraryModel';
 import { ManualEditor } from './ManualEditor';
-import { ImportManuals } from './ImportManuals';
+import { ImportManuals, type ImportDraft } from './ImportManuals';
 
 const tabs = { library:'Library', add:'Add manuals', folder:'Drive folder' };
 type Tab = keyof typeof tabs;
@@ -24,6 +24,12 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const [edit,setEdit] = useState<Document>();
   const [busy,setBusy] = useState(false);
   const [picker,setPicker] = useState(false);
+  // Radix remounts the content when the external picker takes focus.
+  // Keep the draft and authorization result outside that subtree.
+  const [draft,updateDraft] = useReducer(
+    (current:ImportDraft,patch:Partial<ImportDraft>)=>({...current,...patch}),
+    {reference:false,link:'',ready:false,status:'',error:''},
+  );
   const [inputs,setInputs] = useState<Selection[]>([]);
   const [review,setReview] = useState(false);
   const { user } = useAuth();
@@ -101,7 +107,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
               <DriveFolder org={org} source={source} refresh={async()=>{await inbox.refetch();}}
                 disconnectManuals={async()=>{await libraryAction(org,'forget_folder');}} /> :
               inbox.isError ? <Button onClick={()=>void inbox.refetch()}>Retry loading the folder</Button> : <p>Loading folder…</p>)}
-            {tab!=='library' && <ImportManuals {...{org,equipment,inputs,setInputs,setBusy,setPicker,refresh}}
+            {tab!=='library' && <ImportManuals {...{org,equipment,inputs,setInputs,setBusy,setPicker,refresh,draft,updateDraft}}
               folder={tab==='folder'} source={source} catalog={catalog.data} />}
           </>}
         </fieldset>}

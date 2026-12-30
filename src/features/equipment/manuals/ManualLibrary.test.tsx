@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { chooseFiles } from '@/features/private-evidence/googlePicker';
 import ManualLibrary from './ManualLibrary';
 
 const rpc = vi.hoisted(()=>vi.fn());
@@ -8,6 +9,10 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc}}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'owner'}})}));
 vi.mock('@/hooks/useFormatTimestamp',()=>({useFormatTimestamp:()=>({formatDate:(s:string)=>s})}));
 vi.mock('@/features/private-evidence/DriveFolder',()=>({DriveFolder:()=>null}));
+
+vi.mock('@/features/private-evidence/googlePicker',()=>({
+  pickerConfigured:true, loadPicker:vi.fn().mockResolvedValue(undefined), chooseFiles:vi.fn(),
+}));
 
 const machine={id:'a',name:'Excavator',make:'CAT',model:'320',serial:'EX-014',team:'North',teamId:'n'};
 const machines=[machine,{...machine,id:'b',name:'Digger',serial:'EX-015'}];
@@ -37,6 +42,24 @@ it('keeps future matches in review until the admin explicitly enables automatic 
   await waitFor(()=>expect(rpc).toHaveBeenCalledWith('equipment_manuals',expect.objectContaining({
     p_action:'edit',p_params:expect.objectContaining({automatic:true,models:manual.models,attach:[],detach:[]}),
   })));
+});
+it('preserves link mode and explains cancellation after the Google popup closes',async()=>{
+  const picker = vi.mocked(chooseFiles);
+  let cancel:()=>void = ()=>{};
+  picker.mockImplementationOnce(()=>new Promise((_,reject)=>{
+    cancel=()=>reject(new Error('Google Drive authorization cancelled or unavailable.'));
+  }));
+  open('a');
+  fireEvent.click(await screen.findByText('Keep in Google Drive'));
+  const link = 'https://drive.google.com/file/d/example_doc/view';
+  fireEvent.change(screen.getByLabelText('Google Drive file link'),{target:{value:link}});
+  fireEvent.click(screen.getByText('Google Drive'));
+  fireEvent.click(await screen.findByText('Choose from Google Drive'));
+  await waitFor(()=>expect(picker).toHaveBeenCalledWith(true,true,expect.any(Function)));
+  cancel();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Google Drive authorization cancelled');
+  expect(screen.getByLabelText('Google Drive file link')).toHaveValue(link);
+  expect(screen.getByText('Choose from Google Drive')).toBeEnabled();
 });
 it('attaches a library copy directly to another machine without uploading',async()=>{
   open('b');
