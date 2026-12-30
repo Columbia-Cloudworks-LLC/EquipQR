@@ -15,22 +15,55 @@ const catalog: Catalog = { hashes:[],records:[
   { subject:'finance',subjectId:'loanB',name:'CAT 320 · Bank B',serial:'EX-014',lender:'Bank B' },
 ] };
 describe('private document intake', () => {
+  it.each([
+    ['Liability Insurance Copy.pdf','liability','12/31/2027','2027-12-31'],
+    ['Training.png','training','12/31/2028','2028-12-31'],
+    ['Warranty.pdf','warranty','07/31/2029','2029-07-31'],
+  ])('keeps the shop named in %s when text also matches an equipment serial', (file,kind,expiry,expiresOn) => {
+    const shop = { subject:'shop' as const,subjectId:'shop-id',name:'My Organization',serial:null,lender:null };
+    const records: Catalog['records'] = [
+      shop, { subject:'equipment',subjectId:'machine-id',name:'Excavator',serial:'test',lender:null },
+    ];
+    const name = 'My Organization - QA1885 - ' + file;
+    const input = { name,item:{ id:'drive-file',name,mime:file.endsWith('.png') ? 'image/png' : 'application/pdf',
+      hash:'x',size:8,path:'Nested',parent:'folder' } };
+    const text = 'EQUIPQR PREVIEW TEST 1885\nMy Organization\nExpires on ' + expiry;
+    expect(suggest(input,{ records,hashes:[] },[]).target).toEqual(shop);
+    expect(suggest({ ...input,text },{ records,hashes:[] },[])).toMatchObject({ target:shop,kind,dates:{ expiresOn } });
+  });
+  it('uses document text to identify a record when the filename has no match', () => {
+    const filing = suggest({ name:'scan.png',text:'EX-014 Warranty' },catalog,[]);
+    expect(filing).toMatchObject({ target:{ subjectId:'excavator' },kind:'warranty' });
+  });
   it('recognizes a serial and distinguishes the right lender from another loan', () => {
     expect(suggest({name:'EX-014_title.pdf'},catalog,[]).target?.subjectId).toBe('excavator');
     expect(suggest({name:'EX-014_payoff.pdf'},catalog,[]).target).toBeUndefined();
     expect(suggest({name:'EX-014_payoff.pdf',text:'Bank A'},catalog,[]).target?.subjectId).toBe('loanA');
   });
+  it('can resolve a shared serial even when a folder default favors the other loan', () => {
+    const name = 'EX-014_payoff.pdf';
+    const item = { id:'inbox',name,mime:'application/pdf',hash:'x',size:8,path:'',parent:'p' };
+    const rules = { p:{ subject:'finance' as const,subjectId:'loanB' } };
+    expect(suggest({name,item},catalog,[],rules).target?.subjectId).toBe('loanB');
+    expect(suggest({name,item,text:'Bank A'},catalog,[],rules).target?.subjectId).toBe('loanA');
+  });
   it('matches reusable coverage and suggests a renewal without approving it', () => {
     const r = suggest({name:'Apex Construction COI 2027.pdf'},catalog,[doc]);
     expect(r.renewal?.id).toBe('doc');
     expect(r.kind).toBe('liability');
-    expect(suggest({name:'scan.png',driveId:doc.driveId ?? ''},catalog,[doc]).renewal).toEqual(doc);
+    expect(suggest({name:'EX-014_title.pdf',driveId:doc.driveId ?? '',text:'EX-014'},catalog,[doc]).renewal).toEqual(doc);
     expect(suggest({name:'scan.png',driveId:doc.driveId ?? ''},catalog,[{ ...doc,archived:true }]).renewal).toBeUndefined();
   });
   it('remembers a folder only when the destination still exists', () => {
     const input = {name:'COI.jpg',item:{ id:'inbox',name:'COI.jpg',mime:'image/jpeg',hash:'x',size:8,path:'',parent:'p' }};
     expect(suggest(input,catalog,[],{p:target}).target).toMatchObject(target);
     expect(suggest(input,catalog,[],{p:{...target,subjectId:'gone'}}).target).toBeUndefined();
+  });
+  it('lets a serial in the text resolve a generic filename with a folder default', () => {
+    const name = 'Warranty.jpg';
+    const item = { id:'inbox',name,mime:'image/jpeg',hash:'x',size:8,path:'',parent:'p' };
+    expect(suggest({name,item},catalog,[],{p:target}).target).toMatchObject(target);
+    expect(suggest({name,item,text:'EX-014'},catalog,[],{p:target}).target?.subjectId).toBe('excavator');
   });
   it('leaves conflicting dates and malformed dates empty', () => {
     expect(extractDates('Effective date: 01/12/2026 Expires on 2027-01-12')).toEqual({validFrom:'2026-01-12',expiresOn:'2027-01-12'});
