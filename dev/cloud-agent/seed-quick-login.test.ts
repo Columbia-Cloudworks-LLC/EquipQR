@@ -9,6 +9,7 @@ import {
   CLOUD_AGENT_EQUIPMENT_SERIAL,
   CLOUD_AGENT_METRO_EQUIPMENT_SERIAL,
   ensureWorkspaceOrgIsNotPersonal,
+  getOwnerOrgId,
   formatAnonKeyAssignment,
   resolveDevPassword,
   resolveKeysFromPayload,
@@ -29,6 +30,40 @@ describe('cloud-agent seed-quick-login helpers', () => {
     expect(() => resolveDevPassword()).toThrow(/CLOUD_AGENT_QUICK_LOGIN_PASSWORD/);
     process.env.CLOUD_AGENT_QUICK_LOGIN_PASSWORD = 'override-pass';
     expect(resolveDevPassword()).toBe('override-pass');
+  });
+
+  describe('quick-login workspace selection', () => {
+    function ownerQuery(ids: string[]) {
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        limit: vi.fn(async (count: number) => ({
+          data: ids.slice(0, count).map(organization_id => ({ organization_id })),
+          error: null,
+        })),
+      };
+      return { from: vi.fn(() => query), query };
+    }
+
+    it('looks up only active owner memberships for the fixture user', async () => {
+      const admin = ownerQuery(['org-apex']);
+      await expect(getOwnerOrgId(admin, 'user-alex')).resolves.toBe('org-apex');
+      expect(admin.from).toHaveBeenCalledWith('organization_members');
+      expect(admin.query.eq.mock.calls).toEqual([
+        ['user_id', 'user-alex'],
+        ['role', 'owner'],
+        ['status', 'active'],
+      ]);
+    });
+
+    it('refuses to seed an arbitrary organization when the owner has two active workspaces', async () => {
+      const admin = ownerQuery(['older-apex', 'current-apex']);
+      await expect(getOwnerOrgId(admin, 'user-alex')).rejects.toThrow(/multiple active owner memberships/i);
+    });
+
+    it('reports a missing trigger-created workspace so the caller can retry', async () => {
+      await expect(getOwnerOrgId(ownerQuery([]), 'user-alex')).rejects.toThrow(/no owner membership/i);
+    });
   });
 
   it('removes Alex Apex personal-org flag once Apex becomes a shared workspace', async () => {
