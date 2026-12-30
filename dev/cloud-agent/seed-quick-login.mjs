@@ -397,23 +397,26 @@ async function ensureAuthUser(admin, persona) {
   return data.user.id;
 }
 
-async function getOwnerOrgId(admin, userId) {
+export async function getOwnerOrgId(admin, userId) {
+  // Looking up just one row can silently rebrand and populate the wrong workspace.
   const { data, error } = await admin
     .from('organization_members')
-    .select('organization_id, role, status')
+    .select('organization_id')
     .eq('user_id', userId)
     .eq('role', 'owner')
     .eq('status', 'active')
-    .limit(1)
-    .maybeSingle();
+    .limit(2);
 
   if (error) {
     throw new Error(`organization_members lookup failed: ${error.message}`);
   }
-  if (!data?.organization_id) {
+  if (data?.length > 1) {
+    throw new Error('Multiple active owner memberships. Resolve the fixture ownership before seeding.');
+  }
+  if (!data?.[0]?.organization_id) {
     throw new Error(`No owner membership found for user ${userId}`);
   }
-  return data.organization_id;
+  return data[0].organization_id;
 }
 
 async function upgradeOrg(admin, orgId, persona, userId) {
