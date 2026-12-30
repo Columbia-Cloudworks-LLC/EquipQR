@@ -167,6 +167,27 @@ describe('private documents', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Needs action 1/ }));
     expect(screen.getByText('Reassign')).toBeInTheDocument();
   });
+  it('shows a renewal hint only for changed Drive files, even when duplicates are selectable', async () => {
+    const saved = { ...doc,version:1,driveId:'original-file',linked:[] };
+    const updated = { ...saved,id:'second',title:'Updated labor',driveId:'changed-file' };
+    const item = { name:'Original.pdf',id:saved.driveId,hash:first.sha256,mime:first.contentType,
+      size:first.bytes,path:'',parent:'folder' };
+    vi.mocked(api.list).mockResolvedValue({ context:null,reviewers:[],documents:[saved,updated],owner:true });
+    vi.mocked(api.rpc).mockImplementation(async (_org,action) => action === 'inbox' ? {
+      folder:'folder',name:'Records',items:[item,{ ...item,id:updated.driveId,name:'Revised.pdf',hash:'b'.repeat(64) }],
+    } : { records:[{ ...context,name:doc.subjectName,serial:null,lender:null }],hashes:[first.sha256] });
+    show(<PrivateEvidence />, '/dashboard/private-evidence');
+    fireEvent.click(await screen.findByRole('button',{name:'Drive inbox'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Review 2 files'}));
+
+    const duplicate = await screen.findByRole('checkbox',{name:'Select Original'});
+    expect(duplicate).toBeDisabled();
+    expect(screen.getByText('Duplicates')).toBeInTheDocument();
+    expect(screen.getByText('Existing records · Possible renewal')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Skip duplicates'));
+    expect(duplicate).toBeEnabled();
+    expect(screen.getAllByText(/Possible renewal/)).toHaveLength(1);
+  });
   it('keeps a pasted Drive link separate from copies and verified versions', async () => {
     show();
     fireEvent.click(await screen.findByRole('button', {name:'Add documents'}));
