@@ -1,3 +1,4 @@
+import type { Intake, SavedSheet } from './useManifestSync';
 import { refreshPartViews } from '../utils/refreshPartViews';
 import { ReceiptGuide } from './ReceiptGuide';
 import { BulkReview } from './BulkReview';
@@ -16,7 +17,7 @@ import { inventory as inventoryKeys } from '@/lib/queryKeys';
 import { useInventoryItems } from '../hooks/useInventory';
 import { command, getJob } from './client';
 import { Field, grid, input, panel, row } from './Controls';
-import { includesLot, type Fields, type Payload, type Work } from './model';
+import { includesLot, type Fields, type Payload, type Snapshot, type Work } from './model';
 import { Count } from './Count';
 import { Manifest } from './Manifest';
 import { Labels } from './Labels';
@@ -34,12 +35,14 @@ function Workspace({ user, org }: { user: string; org: string }) {
   const [params, setParams] = useSearchParams();
   const jobId = params.get('job') || '';
   const current = params.get('lot');
+  const [intake, setIntake] = useState<Intake>();
+  const active = intake?.job === jobId ? intake : undefined;
   const [busy, setBusy] = useState(false);
   const { formatTime } = useFormatTimestamp();
   const [lastSave, setLastSave] = useState<{ job: string; time: Date }>();
   const [failure, setFailure] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState('');
+  const [creating, setCreating] = useState(params.get('new') === '1');
+  const [title, setTitle] = useState(params.get('sku') ? 'New delivery · ' + params.get('sku') + ' · ' : '');
   const [sources, setSources] = useState('C1, C2');
   const online = useBrowserOnline();
   const cache = useQueryClient();
@@ -51,6 +54,14 @@ function Workspace({ user, org }: { user: string; org: string }) {
     refetchOnWindowFocus: true,
     retry: false,
   });
+  const onSaved = useCallback(
+    (sheet: SavedSheet) => {
+      cache.setQueryData<Snapshot>(['receipt', org, user, jobId], (old) =>
+        old ? { ...old, ...sheet } : old
+      );
+    },
+    [cache, org, user, jobId]
+  );
   const data = query.data;
   const { data: catalog = [], isSuccess: catalogReady } = useInventoryItems(data?.manager ? org : undefined);
   const job = data?.jobs.find((j) => j.id === jobId);
@@ -59,6 +70,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
     setParams({ job: id, view: section, ...(lotId ? { lot: lotId } : {}) });
   const refresh = useCallback(async () => {
     refreshPartViews(cache, org, 'inventory');
+    void cache.invalidateQueries({ queryKey: ['receipt-matches', org] });
     await cache.invalidateQueries({ queryKey: ['receipt', org, user] });
     await Promise.all([
       cache.invalidateQueries({ queryKey: inventoryKeys.listPrefix(org) }),
@@ -96,7 +108,22 @@ function Workspace({ user, org }: { user: string; org: string }) {
     : ['Count', 'Lots', 'Labels'];
   const section = sections.find((s) => s === params.get('view')) ?? 'Count';
   const work: Work | undefined =
-    data && job ? { job, data, org, user, catalog, send, online, busy, refresh, run } : undefined;
+    data && job
+      ? {
+          job,
+          data,
+          org,
+          user,
+          catalog,
+          send,
+          online,
+          busy,
+          refresh,
+          run,
+          manifestPending: (active?.pending ?? data.remaining ?? 0) + (data.otherPending ?? 0),
+          manifestSaving: active?.saving,
+        }
+      : undefined;
   return (
     <Page maxWidth="full" padding="responsive">
       <div className="mx-auto max-w-6xl space-y-5">
@@ -118,6 +145,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
           </div>
         </div>
         {data && <ReceiptGuide w={work} manager={data.manager} goto={goto} />}
+        {active?.message && <p role="alert">{active.message}</p>}
         {query.isPending && <p role="status">Loading receipts…</p>}
         {query.isError && <p role="alert">{query.error.message}</p>}
         {failure && (
@@ -229,7 +257,9 @@ function Workspace({ user, org }: { user: string; org: string }) {
                   Waiting for the Parts catalog before matching or posting stock. Refresh if unavailable.
                 </p>
               )}
-              {section === 'Manifest' && catalogReady && <Manifest w={work} />}
+              {work.data.manager && catalogReady && (
+                <Manifest w={work} visible={section === 'Manifest'} notify={setIntake} onSaved={onSaved} />
+              )}
               {section === 'Lots' && <Lots w={work} goto={goto} />}
               {section === 'Labels' && <Labels w={work} focus={lot} />}
               {section === 'Decisions' && catalogReady && !lot && (
@@ -326,7 +356,9 @@ function Setup({ w }: { w: Work }) {
                   w.busy ||
                   !w.online ||
                   (!closed &&
-                    (!!w.data.devices.length ||
+                    (!!w.manifestPending ||
+                      !!w.manifestSaving ||
+                      !!w.data.devices.length ||
                       !lots.length ||
                       lots.some((l) => !l.approved_at || l.label !== 'verified')))
                 }

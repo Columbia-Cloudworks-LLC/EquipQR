@@ -1,4 +1,4 @@
-import { matchNumber } from '../utils/inventorySearch';
+import { matchNumber, normalized } from '../utils/inventorySearch';
 import { z } from 'zod';
 import type { InventoryItem } from '../types/inventory';
 
@@ -50,8 +50,20 @@ const lot = z.object({
   listing: z.string().nullish(),
   proceeds: z.number().nullish(),
 });
+export const manifestDraft = z.object({
+  text: z.string(),
+  mapping: textFields,
+  accepted: textFields,
+  reasons: textFields,
+  errors: z.array(z.string()).default([]),
+  posted: textFields.default({}),
+});
 export const snapshot = z.object({
   manager: z.boolean(),
+  draft: manifestDraft.nullish(),
+  remaining: z.number().optional(),
+  revision: z.string().nullish(),
+  otherPending: z.number().optional(),
   asOf: z.string().optional(),
   people: textFields.optional(),
   canReleaseSale: z.boolean().default(false),
@@ -78,7 +90,10 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type Lot = z.infer<typeof lot>;
 export type Job = z.infer<typeof job>;
 export type Fields = Record<string, string>;
-export type Payload = Record<string, string | number | Fields | string[] | Destination[] | null>;
+export type Payload = Record<
+  string,
+  string | number | Fields | z.infer<typeof manifestDraft> | string[] | Destination[] | null
+>;
 export type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
   run: (fn: () => Promise<void>) => Promise<void>;
@@ -89,6 +104,8 @@ export interface Work {
   catalog: InventoryItem[];
   send: Change;
   busy: boolean;
+  manifestPending?: number;
+  manifestSaving?: boolean;
   online: boolean;
   refresh: () => Promise<void>;
 }
@@ -119,7 +136,7 @@ export function count(value: string, pack: string, measure: string) {
     );
   return Math.round(raw);
 }
-export const normalized = (s?: string | null) => s?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '';
+export { normalized };
 export const marks = ['sku', 'barcode', 'mpn', 'oem', 'aftermarket', 'casting', 'alias'];
 export const receiptMatch = (item: InventoryItem, fields: Fields) =>
   matchNumber(
@@ -260,6 +277,7 @@ export function summarize(lots: Lot[]) {
   let avoided = 0,
     net = 0,
     actual = 0,
+    priced = 0,
     unknownCost = 0,
     unknownNet = 0,
     open = 0;
@@ -274,9 +292,10 @@ export function summarize(lots: Lot[]) {
     else if (l.proceeds == null) net += a.net;
     else actual += l.proceeds;
     if (a.keep && !l.decision?.replacement) unknownCost++;
+    else if (a.keep) priced++;
     if (!l.approved_at) open++;
   }
-  return { balances, avoided, net, actual, unknownCost, unknownNet, open };
+  return { balances, avoided, net, actual, priced, unknownCost, unknownNet, open };
 }
 
 export const transitions: Record<string, string[]> = {

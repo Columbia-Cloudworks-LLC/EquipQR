@@ -1,3 +1,4 @@
+import { proposal, missingPacket } from './economics';
 import { arrayToCsv } from '@/utils/exportUtils';
 import {
   allocation,
@@ -60,6 +61,10 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
       'Actual net',
       'Higher net alternatives',
       'Exceptions / next steps',
+      'Priced shop lots',
+      'Total shop lots',
+      'Proposed only · approval required',
+      'Incomplete seller packets',
     ],
     [...summary.balances].map(([unit, b]) => {
       const group = lots.filter((l) => l.unit === unit);
@@ -78,7 +83,7 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
         b.sell,
         b.hold,
         b.scrap,
-        t.avoided.toFixed(2),
+        !t.priced && t.unknownCost ? 'Unknown' : t.avoided.toFixed(2),
         t.unknownCost,
         t.net.toFixed(2),
         t.unknownNet,
@@ -93,6 +98,18 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
               ' · '
             )
           )
+          .join(' / '),
+        t.priced,
+        t.priced + t.unknownCost,
+        group
+          .flatMap((l) => {
+            const q = proposal(l);
+            return q ? [l.tag + ' · ' + q.channel + ' net ' + q.net + ' · best ' + q.best] : [];
+          })
+          .join(' / '),
+        group
+          .filter((l) => missingPacket(l).length)
+          .map((l) => l.tag + ' · ' + missingPacket(l).join(', '))
           .join(' / '),
       ].map(String);
     })
@@ -168,10 +185,26 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
       'Separated from tag',
       'Original count before separation',
       'Original expected before separation',
+      'Proposed channel',
+      'Proposed price',
+      'Proposed floor',
+      'Proposed comparable',
+      'Proposed comparable date',
+      'Proposed expenses',
+      'Proposed net',
+      'Proposed options',
+      'Best proposed net',
+      'Approval required',
+      'Missing seller details',
+      'Replacement price',
+      'Quote source',
+      'Quote date',
+      'Physical identity evidence',
     ],
     lots.map((l) => {
       const a = allocation(l);
       const d = l.decision ?? {};
+      const q = proposal(l);
       return [
         status?.status ?? 'Preliminary',
         status?.asOf,
@@ -244,6 +277,21 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         l.split_from,
         l.original_qty,
         l.original_expected,
+        q?.channel,
+        q?.asking,
+        q?.floor,
+        q?.comparison,
+        q?.date,
+        q?.costs,
+        q?.net,
+        q?.alternatives,
+        q?.best,
+        q ? 'Owner or administrator' : '',
+        missingPacket(l).join(' / '),
+        d.replacement,
+        d.quoteSource,
+        d.quoteDate,
+        d.identityEvidence,
       ].map((v) => String(v ?? ''));
     })
   );

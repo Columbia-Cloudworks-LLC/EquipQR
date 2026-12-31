@@ -1,3 +1,4 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
 import { matchNumber, inventoryLocation } from '../utils/inventorySearch';
 import React, { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -147,7 +148,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   }, [open, editingItem?.id]);
 
   const onSubmit = async (data: InventoryItemFormData) => {
-    if (!currentOrganization) {
+    if (!currentOrganization || openingConflict) {
       return;
     }
 
@@ -235,6 +236,8 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     },
     retry: false,
   });
+  const lots = useReceiptMatches(open && !editingItem ? org : undefined, mark);
+  const openingConflict = !editingItem && !!lots.data?.length && Number(form.watch('quantity_on_hand')) > 0;
   const dirty = form.formState.isDirty;
   const requestClose = () => {
     if (!dirty || window.confirm('Discard unsaved inventory changes?')) onClose();
@@ -279,6 +282,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 pb-safe-bottom">
             <InventoryItemFormBasicFields form={form} editingItem={editingItem} />
+            {!editingItem && <ReceiptMatches result={lots} opening />}
             {lookup && lookup === mark && !editingItem && !!candidates.data?.rows.length && (
               <aside className="space-y-2 rounded-md border p-3 text-sm" role="status">
                 <strong>Possible matches · check before creating another part</strong>
@@ -343,7 +347,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
               <Button type="button" variant="outline" onClick={requestClose} disabled={isFormDisabled}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isFormDisabled}>
+              <Button type="submit" disabled={isFormDisabled || openingConflict}>
                 {isMutating
                   ? 'Saving...'
                   : editingDataLoadError

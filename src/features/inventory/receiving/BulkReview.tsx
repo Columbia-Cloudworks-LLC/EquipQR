@@ -1,3 +1,4 @@
+import { SharedSku } from './Identity';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Check, Field, grid, panel, row } from './Controls';
@@ -102,6 +103,7 @@ export function BulkReview({ w, choose }: { w: Work; choose: (id: string) => voi
   return (
     <section className={panel}>
       <h2 className="font-semibold">Review by exception</h2>
+      <SharedSku w={w} />
       <p className="text-sm">
         Only inspected, uniquely identified stock can be approved together. Check other lots individually.
         Sale and reservation decisions stay separate.

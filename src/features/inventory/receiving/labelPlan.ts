@@ -63,3 +63,18 @@ export function printTags(job: string, l: Lot, mode: string, plan: ReturnType<ty
     })
   );
 }
+
+export function printBatches<T extends { plan: { count: number } }>(lots: T[]) {
+  const batches: T[][] = [];
+  let size = 0;
+  for (const lot of lots) {
+    if (!batches.length || batches[batches.length - 1].length >= 250 || size + lot.plan.count > 1000) {
+      batches.push([]);
+      size = 0;
+    }
+    batches[batches.length - 1].push(lot);
+    size += lot.plan.count;
+  }
+  return batches;
+}
+export const holdLabel = (l: Lot) => !l.approved_at || destinations(l).every((g) => g.purpose === 'HOLD');

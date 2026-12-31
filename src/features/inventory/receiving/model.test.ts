@@ -1,3 +1,5 @@
+import { proposal, quotePlan, missingPacket } from './economics';
+import { printBatches } from './labelPlan';
 import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { sellerArchive } from './seller';
@@ -267,4 +269,56 @@ it('keeps verified stickers at unchanged destinations after a move', () => {
   const labels = prepareLabels(moved, 'lot', 1);
   expect(labels.count).toBe(1);
   expect(printTags('job', moved, 'lot', labels)[0].url).toContain('copy=5');
+});
+
+describe('warehouse closeout', () => {
+  it('splits print batches at either limit without splitting an individual lot', () => {
+    const plans = Array.from({ length: 208 }, () => ({ plan: { count: 6 } }));
+    const pages = printBatches(plans);
+    expect(pages.map((p) => p.length)).toEqual([166, 42]);
+    expect(pages.flat()).toEqual(plans);
+    expect(
+      printBatches(Array.from({ length: 501 }, () => ({ plan: { count: 1 } }))).map((p) => p.length)
+    ).toEqual([250, 250, 1]);
+  });
+  it('shows a pending sale without inflating approved proceeds', () => {
+    const pending = {
+      ...lot,
+      proposal: { ...plan, channel: 'eBay', comparisonLocal: '94', comparison: 'Sold sample' },
+    };
+    expect(proposal(pending)).toMatchObject({ net: '76.00', best: 'Local pickup 94.00' });
+    expect(summarize([pending]).net).toBe(0);
+    expect(ownerCsv('Test', [pending], '2026-12-31')).toContain('Local pickup 94.00');
+    expect(missingPacket({ ...pending, sale_status: 'reserved', decision: plan, data: {} })).toContain(
+      'add weight'
+    );
+  });
+  it('distinguishes missing prices from free parts and prices repeated lots once', () => {
+    const a = { ...lot, decision: { keep: '4' }, approved_at: 'today' };
+    const b = { ...a, tag: 'T2', id: 'other' };
+    const data = snapshot.parse({ manager: true, jobs: [], bins: [], devices: [], events: [], lots: [a, b] });
+    const status = closeout(
+      { id: 'id', title: 'title', closed: [], containers: ['C1'], counters: [] },
+      data,
+      true
+    );
+    expect(decisionSummary('Test', [a, b], status)).toContain('Unknown');
+    expect(quotePlan([a, b], [['cat1r0749', '12.50']], 'sku')).toMatchObject({ amount: 100, errors: [] });
+    expect(
+      quotePlan(
+        [a, b],
+        [
+          ['T2', '1'],
+          ['T2', '2'],
+        ],
+        'tag'
+      ).errors
+    ).toHaveLength(1);
+    expect(quotePlan([a], [['C2-1', '-1']], 'tag').errors).toHaveLength(1);
+    expect(summarize([{ ...a, decision: { keep: '4', replacement: '0' } }])).toMatchObject({
+      priced: 1,
+      unknownCost: 0,
+      avoided: 0,
+    });
+  });
 });

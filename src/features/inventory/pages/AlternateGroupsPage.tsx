@@ -214,7 +214,7 @@ const AlternateGroupsPage: React.FC = () => {
       <div className="space-y-6">
         <PageHeader
           title={pageTitle}
-          description="Manage groups of interchangeable parts. Parts in the same group can substitute for each other."
+          description="Check verification, replacement direction and equipment fit before substituting a part. Unverified groups are candidates only."
           hideDescriptionOnMobile
           actions={
             canEdit && (
@@ -275,7 +275,7 @@ const AlternateGroupsPage: React.FC = () => {
                 <>
                   <h3 className="text-lg font-semibold mb-2">No alternate groups yet</h3>
                   <p className="text-muted-foreground mb-4">
-                    Group interchangeable or compatible parts — OEM, aftermarket, or equivalent substitutes that technicians can swap for each other.
+                    Group interchangeable or compatible parts and document the equipment fit before verifying a substitution.
                   </p>
                   {canEdit && (
                     <Button onClick={() => setShowCreateDialog(true)}>
@@ -387,6 +387,14 @@ const AlternateGroupsPage: React.FC = () => {
                         </>
                       )}
                     </div>
+                    <p className="text-sm text-muted-foreground">
+                      {group.status === 'verified'
+                        ? 'Verified'
+                        : group.status === 'deprecated'
+                          ? 'Deprecated · do not use'
+                          : 'Unverified · check before use'}
+                      {group.replaces_primary && ' · Replaces primary only'}
+                    </p>
                   </CardHeader>
                   <CardContent>
                     <AlternateGroupListCardContent
@@ -569,4 +577,3 @@ const AlternateGroupsPage: React.FC = () => {
 };
 
 export default AlternateGroupsPage;
-
