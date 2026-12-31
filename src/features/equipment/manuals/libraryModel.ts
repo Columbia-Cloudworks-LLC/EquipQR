@@ -17,7 +17,7 @@ const document = z.object({
   // false = directly attached, true = expressly excluded, absent = use rule.
   assignments:z.record(z.string(),z.boolean()),
 });
-const catalog = z.object({ documents:document.array(), machines:machine.array() });
+const catalog = z.object({ catalogStamp:z.string().optional(), documents:document.array(), machines:machine.array() });
 export type Machine = z.infer<typeof machine>;
 export type Model = z.infer<typeof model>;
 export type Document = z.infer<typeof document>;
@@ -44,7 +44,9 @@ export function pendingDriveFiles(items:Inbox['items'],catalog:ManualCatalog) {
 }
 
 // Status belongs to the shop's folder connection, never to the crew's PDF.
-const manualInbox = inboxSchema.extend({missing:z.array(z.string()).default([])});
+const manualInbox = inboxSchema.extend({
+  missing:z.array(z.string()).default([]), catalogStamp:z.string().nullish(),
+});
 export const loadInbox = async (org:string,statusOnly=false) =>
   manualInbox.parse(await libraryAction(org,'inbox',statusOnly ? {statusOnly:true} : {}));
 

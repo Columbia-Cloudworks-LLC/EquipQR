@@ -48,6 +48,25 @@ select is(public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',
 select is(public.manual_drive_worker('file',:'org','{"id":"safety-file-01"}')->>'folder','manual_folder_01','approved root');
 set local role authenticated;
 set local request.jwt.claim.sub = :'owner';
+-- Compare the same Drive inventory before and after another admin deletes a
+-- copy. A different PDF with an identical document count must not mask a change.
+select public.equipment_manuals(:'org','inbox')->>'catalogStamp' as before_copy \gset
+select is(:'before_copy',public.equipment_manuals(:'org','catalog')->>'catalogStamp','empty catalog marker matches the folder');
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp',null::text,'missing-source poll skips the catalog marker');
+select :'org'||'/library/'||gen_random_uuid()||'.pdf' as temp_pdf \gset
+insert into storage.objects(bucket_id,name,metadata) values
+  ('equipment-manuals',:'temp_pdf','{"size":512,"mimetype":"application/pdf"}');
+select public.equipment_manuals(:'org','create',jsonb_build_object(
+  'name','Folder copy','category','manual','driveId','safety-file-01','path',:'temp_pdf','hash',repeat('f',64)))#>>'{}' as temp_doc \gset
+select public.equipment_manuals(:'org','catalog')->>'catalogStamp' as with_copy \gset
+select isnt(:'with_copy'::text,:'before_copy'::text,'creation changes the marker');
+select is(:'with_copy',public.equipment_manuals(:'org','inbox')->>'catalogStamp','folder and catalog report the same marker');
+select public.equipment_manuals(:'org','delete',jsonb_build_object('id',:'temp_doc','revision',1));
+select is(public.equipment_manuals(:'org','inbox')->>'catalogStamp',:'before_copy','deletion invalidates the marker without rescanning Drive');
+select public.equipment_manuals(:'org','create',jsonb_build_object(
+  'name','Another link','category','manual','driveId','sample_link_02'))#>>'{}' as replacement \gset
+select isnt(public.equipment_manuals(:'org','inbox')->>'catalogStamp',:'with_copy','replacement with the same count has a different marker');
+select public.equipment_manuals(:'org','delete',jsonb_build_object('id',:'replacement','revision',1));
 insert into storage.objects(bucket_id,name,metadata) values
 ('equipment-manuals',:'pdf','{"size":2048,"mimetype":"application/pdf"}'),
 ('equipment-manuals',:'v2','{"size":16384,"mimetype":"application/pdf"}');
@@ -74,7 +93,9 @@ select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'doc','
 select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine')),'[]'::jsonb,'exclusions win');
 select throws_ok(format('select public.equipment_manuals(%L,''assign'',%L)',:'org',
   jsonb_build_object('id',:'doc','attach',array[:'other_machine',gen_random_uuid()::text])),'P0001',null,'invalid selection fails as a unit');
+select public.equipment_manuals(:'org','catalog')->>'catalogStamp' as before_publish \gset
 select public.equipment_manuals(:'org','publish',jsonb_build_object('id',:'doc','revision',5,'hash',repeat('b',64),'path',:'v2'));
+select isnt(public.equipment_manuals(:'org','inbox')->>'catalogStamp',:'before_publish','approval changes the catalog marker');
 select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'->0->'versions'),2,'previous version retained');
 select throws_ok(format('select public.equipment_manuals(%L,''delete'',%L)',:'org',
   jsonb_build_object('id',:'doc','revision',6)),'P0001',null,'linked documents cannot be deleted');
@@ -110,6 +131,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = :'tech';
 select throws_ok(format('select public.equipment_manuals(%L,''inbox'',''{"statusOnly":true}'')',:'org'),'42501',null,'crew cannot read source status');
 select ok(not (public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0 ? 'missing'),'no source status in crew list');
+select ok(not (public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0 ? 'catalogStamp'),'no catalog marker in crew list');
 set local request.jwt.claim.sub = :'outsider';
 select throws_ok(format('select public.equipment_manuals(%L,''inbox'')',:'org'),'42501',null,'other shop admin cannot read source status');
 reset role;

@@ -49,16 +49,16 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const client = useQueryClient();
   const online = useBrowserOnline();
   const live = { enabled:!!user && online, gcTime:0, staleTime:0, retry:false } as const;
-  // Scanning changes the saved inbox. Approval in another session changes
-  // only the catalog. Read both without starting a scan or disturbing a review.
+  // Poll the saved folder without starting a Drive scan or disturbing a review.
   const watchingFolder = live.enabled && tab==='folder' && !busy && !inputs.length;
   const inbox = useQuery({ ...live,enabled:watchingFolder,queryKey:['manual-inbox',user?.id,org],
     queryFn:()=>loadInbox(org),refetchInterval:watchingFolder ? 5000 : false,
     refetchOnWindowFocus:true,refetchOnReconnect:true });
   const catalog = useQuery({ ...live,queryKey:['manual-library',user?.id,org],queryFn:()=>loadCatalog(org),
     refetchOnWindowFocus:tab!=='folder' || watchingFolder,refetchOnReconnect:tab!=='folder' || watchingFolder,
-    // A full catalog includes the fleet. Stop polling it once all PDFs match.
+    // Keep the previous pending-file check during a rolling database deploy.
     refetchInterval:q=>watchingFolder && inbox.data?.folder && q.state.data &&
+      (!inbox.data.catalogStamp || !q.state.data.catalogStamp) &&
       pendingDriveFiles(inbox.data.items,q.state.data).length ? 5000 : false });
   // Equipment changes in another session don't invalidate this client's cache.
   // Check one row while the library is visible to avoid reloading all versions on each tick.
@@ -72,6 +72,17 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
     queryFn:()=>loadFleetStamp(org),refetchInterval:5000,refetchOnWindowFocus:true });
   const lastStamp = useRef<string>(undefined);
   const {refetch} = catalog;
+  const folderStamp = inbox.data?.catalogStamp;
+  const catalogStamp = catalog.data?.catalogStamp;
+  // Deleting a copy changes the catalog even when there are no files to
+  // review. Only a newer folder response can invalidate the loaded catalog.
+  // A later poll retries a failed refresh without cancelling a slow one.
+  useEffect(()=>{
+    if (!watchingFolder || !folderStamp || !catalogStamp || folderStamp===catalogStamp ||
+        inbox.dataUpdatedAt<=catalog.dataUpdatedAt) return;
+    void refetch({cancelRefetch:false});
+  },[watchingFolder,folderStamp,catalogStamp,inbox.dataUpdatedAt,catalog.dataUpdatedAt,refetch]);
+
   const machineCount = catalog.data?.machines.length;
   useEffect(()=>{
     if (!watch || !fleet.data) return;
