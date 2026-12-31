@@ -164,7 +164,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
                 <div className="flex min-w-0 items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
                   <Label htmlFor="low-stock-mobile-sheet" className="text-base font-medium">
-                    Low stock only
+                    Low stock including zero and negative
                   </Label>
                 </div>
                 <Switch

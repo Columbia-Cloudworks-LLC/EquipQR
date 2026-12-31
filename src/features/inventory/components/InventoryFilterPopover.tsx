@@ -53,7 +53,7 @@ const InventoryFilterPopover: React.FC<InventoryFilterPopoverProps> = ({
                 htmlFor="inv-filter-low-stock"
                 className="text-sm font-medium cursor-pointer"
               >
-                Low Stock Only
+                Low stock including zero and negative
               </label>
             </div>
             <Switch

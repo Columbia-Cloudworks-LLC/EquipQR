@@ -16,6 +16,7 @@ interface InventoryToolbarProps {
   onClearFilters: () => void;
   canExport?: boolean;
   items?: InventoryItem[];
+  scope?: import('../utils/inventoryScope').DownloadScope;
   selectedItems?: InventoryItem[];
   toolbarControls?: React.ReactNode;
   density?: InventoryTableDensity;
@@ -29,6 +30,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
   uniqueLocations,
   onFilterChange,
   onClearFilters,
+  scope,
   canExport = false,
   items = [],
   selectedItems = [],
@@ -93,7 +95,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           <InventoryDownloadMenu
             canExport={canExport}
             items={items}
-            selectedItems={selectedItems}
+            scope={scope} selectedItems={selectedItems}
           />
 
           {density && onDensityChange && (
@@ -128,7 +130,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           {filters.lowStockOnly && (
             <Badge variant="secondary" className="flex items-center gap-1 text-xs h-5 px-2">
               <AlertTriangle className="h-3 w-3 text-destructive" />
-              Low Stock
+              At or below threshold
               <button
                 onClick={() => onFilterChange({ lowStockOnly: false })}
                 className="ml-0.5 hover:text-foreground"

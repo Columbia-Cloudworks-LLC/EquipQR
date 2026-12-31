@@ -1,3 +1,4 @@
+import { loadInventoryScope } from '../utils/inventoryScope';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -84,6 +85,7 @@ const InventoryList = () => {
   const isMobile = useIsMobile();
   const { toast } = useAppToast();
 
+  const [loadingScope, setLoadingScope] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showManagersSheet, setShowManagersSheet] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
@@ -120,7 +122,7 @@ const InventoryList = () => {
     setMobilePage(1);
   }, [filters, quickFilters]);
 
-  const { data: items = [], window: resultPage, isPending: isInventoryPending, isError, refetch } = useInventoryItems(
+  const { data: items = [], window: resultPage, isPlaceholderData, isPending: isInventoryPending, isError, refetch } = useInventoryItems(
     currentOrganization?.id, filters, { page: {
       index: isMobile ? mobilePage : desktopPage, size: isMobile ? mobilePageSize : desktopPageSize, quick: quickFilters,
     } },
@@ -362,6 +364,29 @@ const InventoryList = () => {
     );
   }
 
+  const loadMatches = async () => {
+    if (isPlaceholderData) throw new Error('Waiting for filters');
+    if (!resultPage) return viewModels.map(row => row.item);
+    return loadInventoryScope(currentOrganization.id, filters, quickFilters, total);
+  };
+
+  async function openBulk() {
+    if (loadingScope || isPlaceholderData || !currentOrganization) return;
+    if (!hasActiveFilters) {
+      navigate('/dashboard/inventory/bulk');
+      return;
+    }
+    setLoadingScope(true);
+    try {
+      const matches = await loadMatches();
+      navigate('/dashboard/inventory/bulk?matched=1', {
+        state: { org: currentOrganization.id, ids: matches.map(item => item.id) },
+      });
+    } catch {
+      toast({ title: 'Could not verify the selection. Refresh and retry.' });
+    } finally { setLoadingScope(false); }
+  }
+
   const desktopToolbarControls = (
     <div className="flex items-center gap-2">
       <InventorySavedViewsMenu
@@ -399,7 +424,7 @@ const InventoryList = () => {
               canManage={canManage}
               onOpenManagersSheet={() => setShowManagersSheet(true)}
               onAddItem={handleAddItem}
-              onNavigateBulk={() => navigate('/dashboard/inventory/bulk')}
+              onNavigateBulk={() => void openBulk()}
             />
           }
         />
@@ -427,11 +452,12 @@ const InventoryList = () => {
           uniqueLocations={uniqueLocations}
           activeFilterCount={activeFilterCount}
           canExport={canCreate}
-          items={viewModels.map(row => row.item)}
+          items={paginatedDesktopRows.map(row => row.item)}
+          scope={{ load: loadMatches, total, busy: Boolean(isPlaceholderData || loadingScope) }}
           toolbarControls={!isMobile ? desktopToolbarControls : undefined}
           density={!isMobile ? tablePrefs.density : undefined}
           onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
-          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} /> : undefined}
+          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total} /> : undefined}
           quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
           onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
           onClearFilters={() => {

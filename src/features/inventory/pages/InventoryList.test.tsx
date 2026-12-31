@@ -230,7 +230,7 @@ describe('InventoryList — mobile', () => {
     renderUntilCatalogVisible();
 
     fireEvent.click(screen.getByRole('button', { name: /open filters/i }));
-    fireEvent.click(screen.getByRole('switch', { name: /low stock only/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /low stock including zero/i }));
 
     await waitFor(() => {
       expect(screen.queryByText('Healthy Part')).not.toBeInTheDocument();

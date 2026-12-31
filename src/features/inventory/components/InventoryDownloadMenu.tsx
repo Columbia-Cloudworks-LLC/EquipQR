@@ -1,4 +1,5 @@
 import React from 'react';
+import { toast } from 'sonner';
 import { ChevronDown } from 'lucide-react';
 import { ExportFormatMenuItems } from '@/components/common/ExportFormatMenuItems';
 import { Button } from '@/components/ui/button';
@@ -23,15 +24,18 @@ import { arrayToCsv, downloadCsv, downloadJson, filenameWithDate } from '@/utils
 interface InventoryDownloadMenuProps {
   canExport: boolean;
   items: InventoryItem[];
+  scope?: import('../utils/inventoryScope').DownloadScope;
   selectedItems?: InventoryItem[];
 }
 
 const InventoryDownloadMenu: React.FC<InventoryDownloadMenuProps> = ({
+  scope,
   canExport,
   items,
   selectedItems = [],
 }) => {
   const { formatDate } = useFormatTimestamp();
+  const [pending, setPending] = React.useState(false);
   const hasSelection = selectedItems.length > 0;
 
   if (!canExport) {
@@ -55,15 +59,20 @@ const InventoryDownloadMenu: React.FC<InventoryDownloadMenuProps> = ({
     );
   }
 
-  const handleExportAllCsv = () => {
-    const rows = itemsToAllExportRows(items, formatDate);
-    const csv = arrayToCsv(getAllExportHeaders(), rows);
-    downloadCsv(csv, filenameWithDate('inventory', 'csv'));
-  };
-
-  const handleExportAllJson = () => {
-    downloadJson(itemsToJsonExport(items), filenameWithDate('inventory', 'json'));
-  };
+  async function exportMatches(format: 'csv' | 'json', pageOnly = false) {
+    setPending(true);
+    try {
+      const data = scope && !pageOnly ? await scope.load() : items;
+      const filename = filenameWithDate(pageOnly ? 'inventory-page' : 'inventory', format);
+      if (format === 'csv') {
+        downloadCsv(arrayToCsv(getAllExportHeaders(), itemsToAllExportRows(data, formatDate)), filename);
+      } else downloadJson(itemsToJsonExport(data), filename);
+    } catch {
+      toast.error('Could not verify the complete inventory. Refresh and retry.');
+    } finally {
+      setPending(false);
+    }
+  }
 
   const handleExportSelectedCsv = () => {
     const rows = itemsToAllExportRows(selectedItems, formatDate);
@@ -82,7 +91,7 @@ const InventoryDownloadMenu: React.FC<InventoryDownloadMenuProps> = ({
           variant="outline"
           size="sm"
           className="h-8 gap-1.5 text-sm font-normal"
-          aria-label="Download inventory"
+          disabled={pending || scope?.busy} aria-label="Download inventory"
         >
           Download
           <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -90,13 +99,19 @@ const InventoryDownloadMenu: React.FC<InventoryDownloadMenuProps> = ({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="text-xs text-muted-foreground font-normal">
-          Export all fields
+          All matches ({scope?.total ?? items.length})
         </DropdownMenuLabel>
         <ExportFormatMenuItems
-          onExportCsv={handleExportAllCsv}
-          onExportJson={handleExportAllJson}
+          onExportCsv={() => void exportMatches('csv')}
+          onExportJson={() => void exportMatches('json')}
         />
 
+        {scope && scope.total > items.length && <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>This page ({items.length})</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => void exportMatches('csv', true)}>CSV (page)</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportMatches('json', true)}>JSON (page)</DropdownMenuItem>
+        </>}
         {hasSelection && (
           <>
             <DropdownMenuSeparator />

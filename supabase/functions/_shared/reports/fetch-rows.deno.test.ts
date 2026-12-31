@@ -48,8 +48,10 @@ Deno.test("REPORT_COLUMN_WHITELISTS cover all seven Fleet Export Console types",
   }
 });
 
-Deno.test("formatUnitCost converts cents to dollar string", () => {
-  assertEquals(formatUnitCost(1250), "$12.50");
+Deno.test("formatUnitCost preserves dollar units and distinguishes missing prices", () => {
+  assertEquals(formatUnitCost(18.4), "$18.40");
+  assertEquals(formatUnitCost(86), "$86.00");
+  assertEquals(formatUnitCost(0), "$0.00");
   assertEquals(formatUnitCost(null), "");
 });
 
@@ -96,7 +98,7 @@ Deno.test("buildReportCsv formats inventory rows with explicit columns", () => {
     sku: "FLT-1",
     quantity_on_hand: 2,
     low_stock_threshold: 5,
-    default_unit_cost: 999,
+    default_unit_cost: 9.99,
     location: "Shelf A",
     created_at: "2026-01-15T12:00:00Z",
   }], ["name", "sku", "is_low_stock", "default_unit_cost"]);

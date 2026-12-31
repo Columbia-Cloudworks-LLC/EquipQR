@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 
 type InventoryHealthSummaryProps = {
   metadata: InventoryListMetadata;
+  matched?: number;
   className?: string;
 };
 
@@ -10,12 +11,13 @@ function formatCurrency(value: number): string {
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: 'USD',
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
 export function InventoryHealthSummary({
   metadata,
+  matched,
   className,
 }: InventoryHealthSummaryProps) {
   const stats = [
@@ -32,13 +34,14 @@ export function InventoryHealthSummary({
       tone: 'text-muted-foreground',
     },
     {
-      label: 'Est. value',
+      label: 'Known cost',
       value: formatCurrency(metadata.estimatedInventoryValue),
       tone: 'text-foreground',
     },
   ];
 
-  return (
+  return (<>
+    <p className="text-xs text-muted-foreground">Organization totals · {metadata.totalCount - metadata.missingUnitCostCount} of {metadata.totalCount} priced · {matched ?? metadata.totalCount} matching items</p>
     <div
       className={cn(
         'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6',
@@ -57,6 +60,6 @@ export function InventoryHealthSummary({
           </p>
         </div>
       ))}
-    </div>
+    </div></>
   );
 }
