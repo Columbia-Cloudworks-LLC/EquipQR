@@ -66,6 +66,8 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
 
   const timelineEvents = useMemo(() => {
     const historyEvents: TimelineEvent[] = historyRows.map((history) => {
+      // A paper service slip records completion directly, without a submission event.
+      const recordedService = isHistorical && history.old_status === null && history.new_status === 'completed';
       const metadata = history.metadata as { assignee_id?: string } | null;
       const assigneeSuffix =
         history.new_status === 'assigned' && metadata?.assignee_id
@@ -74,8 +76,10 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
 
       return {
         id: history.id,
-        title: getStatusChangeTitle(history.old_status, history.new_status),
-        description: `${getStatusChangeDescription(history.old_status, history.new_status, history.reason ?? undefined)}${assigneeSuffix}`,
+        title: recordedService ? 'Service date' : getStatusChangeTitle(history.old_status, history.new_status),
+        description: recordedService
+          ? 'Work completed'
+          : `${getStatusChangeDescription(history.old_status, history.new_status, history.reason ?? undefined)}${assigneeSuffix}`,
         timestamp: history.changed_at,
         type: history.new_status,
         icon: getStatusIcon(history.new_status),

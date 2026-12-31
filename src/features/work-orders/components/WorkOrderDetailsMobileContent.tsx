@@ -406,6 +406,7 @@ export function WorkOrderDetailsMobileContent({
 
       <WorkOrderDetailsStatusLockWarning
         workOrder={workOrder}
+        pmStatus={pmData?.status}
         isWorkOrderLocked={isWorkOrderLocked}
         baseCanAddNotes={baseCanAddNotes}
         isAdmin={permissionLevels.isManager}

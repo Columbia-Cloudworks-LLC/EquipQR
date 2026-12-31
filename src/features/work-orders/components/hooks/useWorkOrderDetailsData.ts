@@ -12,7 +12,7 @@ import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWo
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { areRecordsOnAccessibleTeam, isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import {
-  canAddWorkOrderNotes,
+  getWorkOrderNoteAccess,
   canUsePrivateWorkOrderNotes,
   isWorkOrderEditLocked,
 } from '@/features/work-orders/utils/workOrderNotePermissions';
@@ -108,14 +108,13 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     teamMemberships,
   };
 
-  const canAddNotes = canAddWorkOrderNotes(notePermissionInput);
+  const { canAddNotes, baseCanAddNotes } = getWorkOrderNoteAccess(notePermissionInput);
   const canUsePrivateNotes = canUsePrivateWorkOrderNotes(notePermissionInput);
 
   const costContext = { userId: user?.id, isOrgAdmin, teamMemberships };
   const canViewWorkOrderCosts = canViewWorkOrderCostsForWorkOrder(workOrder, costContext);
   const canAddCosts = canLogWorkOrderUsage(workOrder, costContext);
   const canEditCosts = canViewWorkOrderCosts;
-  const baseCanAddNotes = canAddNotes;
   const baseCanUpload = permissionLevels.isManager || createdByCurrentUser;
   const canUpload = baseCanUpload && !isWorkOrderLocked;
   const canEdit = formMode === 'manager' || (formMode === 'requestor' && createdByCurrentUser);

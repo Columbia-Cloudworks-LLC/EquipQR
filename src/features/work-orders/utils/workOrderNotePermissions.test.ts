@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canAddWorkOrderNotes,
+  getWorkOrderNoteAccess,
   canUsePrivateWorkOrderNotes,
   isWorkOrderCancelled,
   isWorkOrderEditLocked,
@@ -17,6 +18,17 @@ const baseInput: WorkOrderNotePermissionInput = {
 };
 
 describe('workOrderNotePermissions', () => {
+  it.each(['completed', 'cancelled'] as const)('hides the editor on %s orders even for admins', status => {
+    const access = getWorkOrderNoteAccess({ ...baseInput, isOrgAdmin: true, status });
+    expect(access.canAddNotes).toBe(false);
+    expect(access.baseCanAddNotes).toBe(status === 'completed');
+  });
+
+  it('allows the editor for an active team member but not an unrelated viewer', () => {
+    expect(getWorkOrderNoteAccess(baseInput).canAddNotes).toBe(true);
+    expect(getWorkOrderNoteAccess({ ...baseInput, teamMemberships: [] }).canAddNotes).toBe(false);
+  });
+
   it('blocks note creation on cancelled work orders', () => {
     expect(
       canAddWorkOrderNotes({

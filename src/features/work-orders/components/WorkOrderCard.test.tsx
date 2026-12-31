@@ -141,6 +141,23 @@ describe('WorkOrderCard', () => {
     mockUseCanViewWorkOrderCosts.mockReturnValue(true);
   });
 
+  it.each(['desktop', 'mobile', 'compact'] as const)('labels later paperwork entry in the %s card', variant => {
+    const order = {
+      ...baseWorkOrder,
+      is_historical: true,
+      status: 'completed' as const,
+      historical_start_date: '2026-03-02T00:00:00Z',
+      completed_date: '2026-03-02T00:00:00Z',
+      due_date: null,
+    };
+    const { rerender } = render(<WorkOrderCard workOrder={order} variant={variant} />);
+    expect(screen.getByText(/Entered.*2026-04-01/)).toBeInTheDocument();
+
+    rerender(<WorkOrderCard workOrder={{ ...order, created_date: order.historical_start_date }} variant={variant} />);
+    expect(screen.getByText(/Created.*2026-03-02/)).toBeInTheDocument();
+    expect(screen.queryByText(/Entered/)).not.toBeInTheDocument();
+  });
+
   describe('desktop variant', () => {
     it('shows a clock only when the due is timed', () => {
       render(

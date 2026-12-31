@@ -17,7 +17,8 @@ import { logger } from '@/utils/logger';
 import type { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
 
 interface WorkOrderDetailsStatusLockWarningProps {
-  workOrder: Pick<WorkOrderLike, 'id' | 'status'>;
+  workOrder: Pick<WorkOrderLike, 'id' | 'status' | 'has_pm'>;
+  pmStatus?: string;
   isWorkOrderLocked: boolean;
   baseCanAddNotes: boolean;
   isAdmin?: boolean;
@@ -26,6 +27,7 @@ interface WorkOrderDetailsStatusLockWarningProps {
 
 export const WorkOrderDetailsStatusLockWarning: React.FC<WorkOrderDetailsStatusLockWarningProps> = ({
   workOrder,
+  pmStatus,
   isWorkOrderLocked,
   baseCanAddNotes,
   isAdmin = false,
@@ -70,6 +72,9 @@ export const WorkOrderDetailsStatusLockWarning: React.FC<WorkOrderDetailsStatusL
 
   if (!isWorkOrderLocked || !baseCanAddNotes) return null;
 
+  const checklistMessage = workOrder.has_pm && pmStatus === 'completed'
+    ? ' The PM checklist stays completed.'
+    : '';
   const canRevert = isAdmin && (workOrder.status === 'completed' || workOrder.status === 'cancelled');
 
   return (
@@ -83,8 +88,7 @@ export const WorkOrderDetailsStatusLockWarning: React.FC<WorkOrderDetailsStatusL
       {canRevert && (
         <div className="space-y-2">
           <p className="text-xs text-warning/90 dark:text-warning">
-            Need to edit the work order without changing the PM checklist? Reopen work order.
-            The PM stays completed.
+            Reopen this work order to make changes.{checklistMessage}
           </p>
           <Button
             variant="outline"
@@ -101,9 +105,8 @@ export const WorkOrderDetailsStatusLockWarning: React.FC<WorkOrderDetailsStatusL
               <AlertDialogHeader>
                 <AlertDialogTitle>Reopen work order?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This will change the work order status from {workOrder.status} back to accepted.
-                  The PM checklist stays completed. This action can only be performed by an
-                  organization owner or administrator.
+                  The status will change from {workOrder.status} to accepted. You can then edit
+                  notes, images, and costs.{checklistMessage}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

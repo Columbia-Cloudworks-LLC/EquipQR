@@ -15,6 +15,7 @@ import {
   formatStatus,
   isOverdue,
   isTerminalStatus,
+  workOrderRecordDateLabel,
 } from '@/features/work-orders/utils/workOrderHelpers';
 import { formatDueDisplay, parseDue } from '@/features/work-orders/calendar';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
@@ -68,7 +69,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
   });
   const dateLabel = dueLabel
     ? (isWorkOrderOverdue ? `Overdue ${dueLabel}` : `Due ${dueLabel}`)
-    : 'Created ' + formatRelative(createdDateValue);
+    : `${workOrderRecordDateLabel(workOrder)} ${formatRelative(createdDateValue)}`;
 
   const isPendingSync = Boolean((workOrder as MergedWorkOrder)._isPendingSync);
   const showInvoiceRow =
@@ -220,6 +221,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
               <WorkOrderQuickActions
                 workOrderId={workOrder.id}
                 identity={workOrder}
+                createdBy={workOrder.created_by}
                 workOrderStatus={workOrder.status}
                 equipmentTeamId={workOrder.equipmentTeamId}
                 canDelete={canDelete}

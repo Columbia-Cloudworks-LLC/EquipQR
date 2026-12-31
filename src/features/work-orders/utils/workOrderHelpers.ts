@@ -6,7 +6,18 @@ import { isDueOverdue, parseDue } from '@/features/work-orders/calendar/dueDate'
  * All components should import from here instead of defining locally.
  */
 
-import type { WorkOrderStatus, WorkOrderPriority } from '@/features/work-orders/types/workOrder';
+import type { WorkOrder, WorkOrderStatus, WorkOrderPriority } from '@/features/work-orders/types/workOrder';
+
+// Paperwork can be entered after service. Other historical records backdate
+// created_date itself, so it cannot always be described as the entry date.
+export function workOrderRecordDateLabel(
+  order: Pick<WorkOrder, 'is_historical' | 'historical_start_date' | 'completed_date' | 'created_date'>,
+) {
+  const serviceDate = order.historical_start_date ?? order.completed_date;
+  return order.is_historical && serviceDate && Date.parse(order.created_date) > Date.parse(serviceDate)
+    ? 'Entered'
+    : 'Created';
+}
 
 // ============================================
 // Color Utilities

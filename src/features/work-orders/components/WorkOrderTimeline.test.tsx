@@ -114,6 +114,29 @@ describe('WorkOrderTimeline', () => {
     expect(screen.getByText('2024-01-05T16:00:00Z').closest('div')?.parentElement).not.toHaveClass('pr-12');
   });
 
+  it('shows the service date when a backfilled job starts with a completion event', () => {
+    mockUseWorkOrderTimeline.mockReturnValue({
+      data: [{
+        id: 'paperwork',
+        old_status: null,
+        new_status: 'completed',
+        is_historical_creation: true,
+        changed_at: '2026-11-25T12:00:00Z',
+      }],
+      isLoading: false,
+    });
+
+    render(<WorkOrderTimeline workOrder={buildWorkOrder({
+      status: 'completed',
+      is_historical: true,
+      created_date: '2026-12-27T12:00:00Z',
+    })} />);
+
+    expect(screen.getByText('Service date')).toBeInTheDocument();
+    expect(screen.getByText('2026-11-25T12:00:00Z')).toBeInTheDocument();
+    expect(screen.queryByText(/created|was submitted/i)).not.toBeInTheDocument();
+  });
+
   it('shows one consolidated creation event for a fresh assigned work order', () => {
     mockUseWorkOrderTimeline.mockReturnValue({
       data: [],

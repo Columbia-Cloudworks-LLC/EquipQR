@@ -4,6 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { render, screen } from '@vitest-harness/utils/test-utils';
 import { WorkOrderQuickActions } from './WorkOrderQuickActions';
 
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'technician' } }),
+}));
+
+vi.mock('@/contexts/OrganizationContext', () => ({
+  useOrganization: () => ({ currentOrganization: { userRole: 'member' } }),
+}));
+
+vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
+  useTeamMembership: () => ({ teamMemberships: [{ teamId: 'team-1', role: 'technician' }] }),
+}));
+
 vi.mock('@/hooks/useQuickBooksAccess', () => ({
   useQuickBooksAccess: () => ({ data: false }),
 }));
@@ -27,12 +39,32 @@ describe('WorkOrderQuickActions', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['completed', 'cancelled'] as const)('keeps reports but hides Add Note on %s jobs', async status => {
+    const user = userEvent.setup({ delay: null });
+    render(<WorkOrderQuickActions {...baseProps} workOrderStatus={status} />);
+    await user.click(screen.getByRole('button', { name: 'Quick actions' }));
+
+    expect(screen.queryByRole('menuitem', { name: 'Add Note' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Service Report PDF' })).toBeInTheDocument();
+  });
+
+  it('hides Add Note on another team’s job unless the user created it', async () => {
+    const user = userEvent.setup({ delay: null });
+    const props = { ...baseProps, equipmentTeamId: 'other-team' };
+    const { rerender } = render(<WorkOrderQuickActions {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Quick actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Add Note' })).not.toBeInTheDocument();
+    rerender(<WorkOrderQuickActions {...props} createdBy="technician" />);
+    expect(screen.getByRole('menuitem', { name: 'Add Note' })).toBeInTheDocument();
+  });
+
   it('shows delete menu item when admin can delete', async () => {
     const onDeleteClick = vi.fn();
     const user = userEvent.setup({ delay: null });
     render(
       <WorkOrderQuickActions
         {...baseProps}
+        workOrderStatus="cancelled"
         identity={{ title: 'Repair pump', equipmentName: 'Excavator', status: 'cancelled' }}
         canDelete
         onDeleteClick={onDeleteClick}
@@ -60,6 +92,7 @@ describe('WorkOrderQuickActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Quick actions' }));
 
+    expect(screen.getByRole('menuitem', { name: 'Add Note' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /delete work order/i })).not.toBeInTheDocument();
   });
 });

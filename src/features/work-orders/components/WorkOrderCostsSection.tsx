@@ -78,9 +78,9 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           <DollarSign className={isMobileField ? 'h-4 w-4' : 'h-5 w-5'} />
           Itemized Costs
         </CardTitle>
-        {isMobileField ? (
+        {isMobileField && canAddCosts ? (
           <p className="text-xs text-muted-foreground pt-1">
-            Parts and labor — tap to add without leaving the job screen.
+            Use Add cost to record parts or labor.
           </p>
         ) : null}
       </CardHeader>

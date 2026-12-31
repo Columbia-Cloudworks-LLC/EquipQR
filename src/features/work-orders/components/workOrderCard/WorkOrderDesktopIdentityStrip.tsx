@@ -58,6 +58,7 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         <WorkOrderQuickActions
           workOrderId={workOrder.id}
           identity={workOrder}
+          createdBy={workOrder.created_by}
           workOrderStatus={workOrder.status}
           equipmentTeamId={workOrder.equipmentTeamId}
         />

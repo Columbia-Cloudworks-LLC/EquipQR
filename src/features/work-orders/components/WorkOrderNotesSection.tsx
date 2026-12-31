@@ -299,7 +299,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       />
 
       {/* Empty State - Show when no notes, no form, and user cannot add notes */}
-      {visibleNotes.length === 0 && !showForm && !canAddNotes && (
+      {visibleNotes.length === 0 && !showForm && !canAddNotes && !composerLockMessage && (
         <Card>
           <CardContent className="p-6">
             <div className="text-center text-muted-foreground">
