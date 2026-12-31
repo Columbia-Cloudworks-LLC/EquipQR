@@ -13,7 +13,7 @@ import { pinPdf, savedPdf, savedPdfs, unpinPdf } from './offlineManuals';
 const ManualLibrary = lazy(() => import('./ManualLibrary'));
 type Props = { org:string; equipment:string; manage?:boolean };
 type FileProps = Props & {
-  file:Manual; user:string; online:boolean; saved:boolean; refresh:()=>void;
+  file:Manual; user:string; online:boolean; saved?:Manual; refresh:()=>void;
 };
 
 function FileRow({ file, user, org, equipment, manage, online, saved, refresh }:FileProps) {
@@ -47,9 +47,9 @@ function FileRow({ file, user, org, equipment, manage, online, saved, refresh }:
       <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm font-medium">{file.name}</p>
-        <p className="text-xs text-muted-foreground">{categories[file.category]} · {file.driveId ?
+        <p aria-live="polite" className="text-xs text-muted-foreground">{categories[file.category]} · {file.driveId ?
           'Google Drive access required' : 'v' + file.version + ' · ' + Math.ceil(file.size/1024).toLocaleString() + ' KB'}
-          {saved && ' · Saved offline'}</p>
+          {saved && (saved.path===file.path ? ' · Saved offline' : ' · Offline v'+saved.version+' · Retrying update')}</p>
       </div>
       {file.driveId ? <Button asChild variant="outline" size="icon">
         <a href={driveUrl(file.driveId)} target="_blank" rel="noopener noreferrer" aria-label={'Open in Drive ' + file.name}><ExternalLink /></a>
@@ -89,6 +89,8 @@ export function EquipmentManuals({ org, equipment, manage = false }:Props) {
       return { files,saved };
     },
     enabled:!!user, networkMode:'always', gcTime:0, staleTime:0, retry:false,
+    refetchInterval:online && open ? 5000 : false,
+    refetchOnWindowFocus:true, refetchOnReconnect:true,
   });
   const refresh = () => { void refetch(); };
   if (!user || ((!manage || !online) && !data?.files.length && !isError)) return null;
@@ -112,7 +114,7 @@ export function EquipmentManuals({ org, equipment, manage = false }:Props) {
           : !data.files.length ? <p className="text-sm text-muted-foreground">No manuals attached yet.</p>
           : <ul className="min-w-0 divide-y">
             {data.files.map(file => <FileRow key={file.id} {...{ org,equipment,manage,online,file,refresh }}
-              user={user.id} saved={data.saved.some(s=>s.id===file.id)} />)}
+              user={user.id} saved={data.saved.find(s=>s.id===file.id)} />)}
           </ul>}
         {manage && online && <Button onClick={() => {setOpen(false);setLibrary(true);}}>
           <Plus /> Attach or manage manuals

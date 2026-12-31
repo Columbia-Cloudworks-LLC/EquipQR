@@ -57,7 +57,11 @@ To remove a link from an archived record, open **Manage** and uncheck the record
 
 ## Save a PDF for field work
 
-While online, open **Manuals and documents** on the machine and select **Save offline for 7 days**. Keep the equipment record available on the same device. Reconnect to check for revisions before use. Signing out removes saved manuals. Drive links require a connection.
+While online, open **Manuals and documents** on the machine and select **Save offline for 7 days**. Keep the equipment record available on the same device.
+
+When an admin publishes a revision, an open dialog checks for it every five seconds. While the app is online, it also checks saved manuals for the active shop every five minutes and when you reconnect. Updates keep the original seven-day expiry.
+
+Before going offline, check that the latest version says **Saved offline**. If you see **Retrying update**, the device still has the previous version. Leave the app connected until the download finishes. Signing out removes saved manuals. Drive links require a connection.
 
 ## Related pages
 

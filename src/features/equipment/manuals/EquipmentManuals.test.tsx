@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { EquipmentManuals } from './EquipmentManuals';
 
-const files = vi.hoisted(() => ({ listManuals: vi.fn(), downloadPdf: vi.fn(), detach: vi.fn() }));
+const files = vi.hoisted(() => ({ savedPdfs: vi.fn(), listManuals: vi.fn(), downloadPdf: vi.fn(), detach: vi.fn() }));
 vi.mock('./manualFiles', () => ({ ...files, categories: { manual: 'Service manual' } }));
-vi.mock('./offlineManuals',()=>({savedPdfs:vi.fn().mockResolvedValue([])}));
+vi.mock('./offlineManuals',()=>({savedPdfs:files.savedPdfs}));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'tech' } }) }));
 
 function show(manage = false) {
@@ -17,6 +17,7 @@ function show(manage = false) {
 const file = { id:'pump',version:1, name: 'Pump.pdf', path: 'org/loader/test', size: 1024, category: 'manual' };
 beforeEach(() => {
   vi.clearAllMocks();
+  files.savedPdfs.mockResolvedValue([]);
   files.listManuals.mockResolvedValue([file]);
 });
 
@@ -45,4 +46,38 @@ it('does not show an empty document button for a viewer', async () => {
   show();
   await waitFor(() => expect(files.listManuals).toHaveBeenCalledWith('org', 'loader'));
   expect(screen.queryByText(/Manuals and documents/)).toBeNull();
+});
+
+it('refreshes the open dialog and download without polling an unpinned closed dialog',async()=>{
+  vi.useFakeTimers();
+  try {
+    const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+    show();
+    await tick(50);
+    fireEvent.click(screen.getByRole('button',{name:'Manuals and documents (1)'}));
+    await tick(50);
+    expect(screen.getByText(/v1 ·/)).toBeVisible();
+    const revised={...file,version:2,path:'org/library/new.pdf'};
+    files.listManuals.mockResolvedValue([revised]);
+    await tick(5100);
+    expect(screen.getByText(/v2 ·/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Download Pump.pdf'}));
+    expect(files.downloadPdf).toHaveBeenCalledWith(revised);
+    await tick(50);
+    fireEvent.keyDown(screen.getByRole('dialog'),{key:'Escape'});
+    await tick(50);
+    const calls=files.listManuals.mock.calls.length;
+    await tick(15000);
+    expect(files.listManuals).toHaveBeenCalledTimes(calls);
+  } finally {vi.useRealTimers();}
+});
+
+it('distinguishes a retained older copy from the current published download',async()=>{
+  files.savedPdfs.mockResolvedValue([file]);
+  files.listManuals.mockResolvedValue([{...file,version:2,path:'org/library/new.pdf'}]);
+  show();
+  fireEvent.click(await screen.findByRole('button',{name:'Manuals and documents (1)'}));
+  expect(screen.getByText(/v2 .*Offline v1 · Retrying update/)).toBeVisible();
+  expect(screen.queryByText(/Saved offline/)).toBeNull();
+  expect(screen.getByRole('button',{name:'Remove offline copy'})).toBeEnabled();
 });
