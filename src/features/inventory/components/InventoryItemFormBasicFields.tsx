@@ -170,11 +170,12 @@ export function InventoryItemFormBasicFields({
           render={({ field }) => (
             <FormItem>
               <FormLabel>Low Stock Threshold</FormLabel>
+              <FormDescription>Use 0 for one-time stock. It will not appear on reorder lists.</FormDescription>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
-                  min={1}
+                  min={0}
                   required
                   inputMode="numeric"
                   value={field.value ?? ''}

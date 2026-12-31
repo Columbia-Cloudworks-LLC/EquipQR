@@ -17,7 +17,8 @@
     "support_grant_is_live",
     "user_is_org_admin",
     "user_is_org_member",
-    "owns_paperwork_draft"
+    "owns_paperwork_draft",
+    "photo_access"
   ],
   "authenticatedPublicRpc": [
     "accept_invitation_atomic",
@@ -139,6 +140,7 @@
     "update_member_quickbooks_permission",
     "update_work_order_note",
     "manage_private_drafts",
+    "receiving_command",
     "manage_rental_returns",
     "service_lines",
     "add_service_line"
@@ -175,6 +177,8 @@
     "historical_timeline_allowed_next_statuses",
     "import_shop_rows",
     "inventory_window",
+    "inventory_number",
+    "receive_inventory",
     "is_parts_consumer",
     "is_parts_manager",
     "latest_scans_for_equipment_ids",

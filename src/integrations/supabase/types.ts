@@ -6940,6 +6940,11 @@ export type Database = {
         }
         Returns: Json
       }
+      inventory_number: { Args: { value: string }; Returns: string }
+      receive_inventory: {
+        Args: { p_org: string; p_action: string; p_params: Json }
+        Returns: Json
+      }
       inventory_window: {
         Args: { p_filters: Json; p_org: string; p_skip: number; p_take: number }
         Returns: Json

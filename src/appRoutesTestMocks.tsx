@@ -254,6 +254,7 @@ vi.mock('@/routes/lazyDashboardPages', () => ({
   WorkspaceOnboarding: () => null,
   GettingStartedOnboarding: () => null,
   InventoryList: () => null,
+  Receiving: () => null,
   BulkInventory: () => null,
   InventoryItemDetail: () => null,
   PartLookup: () => null,

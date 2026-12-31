@@ -56,7 +56,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           <div className="relative min-w-48 max-w-[320px] flex-1">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search by name, SKU, or external ID..."
+              placeholder="Search name, SKU, barcode or bin..."
               value={filters.search ?? ''}
               onChange={(e) => onFilterChange({ search: e.target.value })}
               className="h-8 pl-8 text-sm bg-transparent"

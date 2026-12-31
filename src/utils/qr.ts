@@ -56,6 +56,7 @@ const RESERVED_QR_FIRST_SEGMENTS = new Set([
 
 export type ParseEquipQRTargetResult =
   | { ok: true; kind: 'equipment'; equipmentId: string; path: string; orgId?: string }
+  | { ok: true; kind: 'receiving'; path: string }
   | { ok: true; kind: 'inventory'; itemId: string; path: string }
   | { ok: true; kind: 'workOrder'; workOrderId: string; path: string }
   | { ok: true; kind: 'operatorCheckIn'; token: string; path: string }
@@ -92,6 +93,20 @@ export function parseEquipQRTarget(
     // Check before URL normalization can remove dot segments. Only decode each identifier once.
     const rawPath = trimmed.split(/[?#]/, 1)[0];
     if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(rawPath)) return malformed;
+    if (url.pathname === '/dashboard/inventory/receiving') {
+      const query = url.searchParams;
+      const job = query.get('job');
+      const lot = query.get('lot');
+      const bin = query.get('bin');
+      const copy = query.get('copy');
+      if (!job || !/^[a-f0-9-]{36}$/i.test(job)) return malformed;
+      const prefix = '/dashboard/inventory/receiving?job=' + job;
+      if (bin && /^[A-Z0-9][A-Z0-9._-]{0,47}$/.test(bin)) {
+        return {ok:true,kind:'receiving',path:prefix+'&view=Lots&bin='+encodeURIComponent(bin)};
+      }
+      if (!lot || !/^[a-f0-9-]{36}$/i.test(lot) || !copy || !/^\d+$/.test(copy)) return malformed;
+      return {ok:true,kind:'receiving',path:prefix+'&view=Labels&lot='+lot+'&copy='+copy};
+    }
     const segments = url.pathname.replace(/\/$/, '').split('/');
     if (segments[1] !== 'qr' || ![3, 4].includes(segments.length)) return unsupported;
     const legacy = segments.length === 3;

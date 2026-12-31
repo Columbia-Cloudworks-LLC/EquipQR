@@ -133,7 +133,10 @@ export function filterInventoryOffline(items: readonly InventoryItem[], filters:
     !!value && value.toLowerCase().includes(needle);
 
   const matching = items.filter((item) => {
-    if (search && !has(item.name, search) && !has(item.sku, search) && !has(item.external_id, search)) {
+    const number = search?.replace(/[^a-z0-9]/g, '');
+    const matchesNumber = number && [item.sku, item.external_id].some(value =>
+      value?.toLowerCase().replace(/[^a-z0-9]/g, '').includes(number));
+    if (search && !matchesNumber && !has(item.location, search) && !has(item.name, search) && !has(item.sku, search) && !has(item.external_id, search)) {
       return false;
     }
     if (location && item.location !== location) return false;

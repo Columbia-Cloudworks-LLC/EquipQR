@@ -35,6 +35,7 @@ vi.mock('@/routes/lazyDashboardPages', () => {
     GettingStartedOnboarding: stub('Getting Started Onboarding Route'),
     Reports: stub('Reports Route'),
     InventoryList: stub('Inventory List Route'),
+    Receiving: stub('Receiving Route'),
     BulkInventory: stub('Bulk Inventory Route'),
     InventoryItemDetail: stub('Inventory Item Detail Route'),
     PartLookup: stub('Part Lookup Route'),

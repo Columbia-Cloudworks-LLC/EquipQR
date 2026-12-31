@@ -22,7 +22,7 @@ async function prepare(userId: string) {
     }
   }
   const saved = await addresses();
-  const legacyReads = saved.filter(key => key.startsWith(readPrefix(userId)) && !/-v1-[0-9a-f]{64}$/.test(key));
+  const legacyReads = saved.filter(key => key.startsWith(readPrefix(userId)) && !key.includes('-v1-receiving-') && !/-v1-[0-9a-f]{64}$/.test(key));
   if (legacyReads.length) await delMany(legacyReads);
   await protectLegacyPhotos(userId, saved);
 }
@@ -39,6 +39,7 @@ async function signOut(userId: string) {
   // Losing an unsent attachment or its only key is irreversible. Treat
   // damaged queues and interrupted syncs as pending, including in other orgs.
   if (Object.keys(localStorage).some(key => key.startsWith(queuePrefix(userId)))) return;
+  if ((await addresses()).some(key => key.startsWith(`equipqr:receiving:${userId}:`))) return;
   await Promise.all([clearOfflineBlobsForUser(userId), forgetOfflineKey(userId)]);
 }
 
