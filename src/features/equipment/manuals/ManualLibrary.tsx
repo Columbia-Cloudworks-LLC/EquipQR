@@ -63,25 +63,27 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   // Equipment changes in another session don't invalidate this client's cache.
   // Check one row while the library is visible to avoid reloading all versions on each tick.
   const watch = live.enabled && tab==='library' && !busy && !!catalog.data;
-  // Poll just the missing IDs while the library is open, never the full Drive
-  // inventory. Source changes do not alter a manual's approved revision.
+  // The status snapshot includes assignment changes even without a connected
+  // folder. It omits the Drive inventory and never starts a scan.
   const status = useQuery({ ...live,queryKey:['manual-inbox',user?.id,org,'status'],
-    enabled:watch && !!catalog.data?.documents.some(d=>!!d.driveId && !!d.versions.length),
-    queryFn:()=>loadInbox(org,true),refetchInterval:q=>q.state.data?.folder ? 5000 : false });
+    enabled:watch && (!!catalog.data?.catalogStamp || !!catalog.data?.documents.some(d=>!!d.driveId && !!d.versions.length)),
+    queryFn:()=>loadInbox(org,true),
+    refetchInterval:q=>catalog.data?.catalogStamp || q.state.data?.folder ? 5000 : false });
   const fleet = useQuery({ ...live,enabled:watch,queryKey:['manual-fleet',user?.id,org],
     queryFn:()=>loadFleetStamp(org),refetchInterval:5000,refetchOnWindowFocus:true });
   const lastStamp = useRef<string>(undefined);
   const {refetch} = catalog;
-  const folderStamp = inbox.data?.catalogStamp;
+  const snapshot = watchingFolder ? inbox : watch ? status : undefined;
+  const latestStamp = snapshot?.data?.catalogStamp;
+  const observedAt = snapshot?.dataUpdatedAt;
   const catalogStamp = catalog.data?.catalogStamp;
-  // Deleting a copy changes the catalog even when there are no files to
-  // review. Only a newer folder response can invalidate the loaded catalog.
-  // A later poll retries a failed refresh without cancelling a slow one.
+  // Only a newer snapshot can invalidate the catalog. Retry failed reads on
+  // the next poll without cancelling a slow refresh or disturbing a review.
   useEffect(()=>{
-    if (!watchingFolder || !folderStamp || !catalogStamp || folderStamp===catalogStamp ||
-        inbox.dataUpdatedAt<=catalog.dataUpdatedAt) return;
+    if (!latestStamp || !catalogStamp || latestStamp===catalogStamp ||
+        !observedAt || observedAt<=catalog.dataUpdatedAt) return;
     void refetch({cancelRefetch:false});
-  },[watchingFolder,folderStamp,catalogStamp,inbox.dataUpdatedAt,catalog.dataUpdatedAt,refetch]);
+  },[latestStamp,catalogStamp,observedAt,catalog.dataUpdatedAt,refetch]);
 
   const machineCount = catalog.data?.machines.length;
   useEffect(()=>{

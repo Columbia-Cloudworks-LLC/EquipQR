@@ -209,7 +209,7 @@ const changedError='Manual changed. Refresh the library and review again.';
 const approvedManual={...manual,revision:2,versions:[{...manual.versions[0],version:2,hash:item.hash},...manual.versions]};
 
 async function reviewRace({publish=false,items=[item],after=[approvedManual],error=publish?changedError:duplicateError,
-  failRefresh=false}={}) {
+  failRefresh=false,added=-1}={}) {
   let submitted=false;
   rpc.mockImplementation(async (_,p)=>{
     if (p.p_action==='inbox') return {data:{folder:'manual_folder',items}};
@@ -219,6 +219,7 @@ async function reviewRace({publish=false,items=[item],after=[approvedManual],err
     }
     if (p.p_action==='assign') return {data:'doc'};
     submitted=true;
+    if (added>=0 && p.p_action==='create' && p.p_params.mergeAssignments) return {data:{alreadyApproved:manual.id,added}};
     if (p.p_params.driveId==='saved_source') return {data:'other'};
     return {error:{code:'P0001',message:p.p_params.driveId==='failed_source'?'Manual unavailable':error}};
   });
@@ -267,17 +268,31 @@ it('finishes when the approved manual already covers the selected machines',asyn
   expect(screen.queryByText(/Attach to|retry/i)).not.toBeInTheDocument();
   expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
 });
-it('offers only unfulfilled equipment links on the approved copy and never uploads it again',async()=>{
-  await reviewRace({items:[{...item,name:'CAT 320.pdf'}]});
+it.each([0,1,2])('finishes a competing Drive approval with %i new links in one submit',async added=>{
+  const merged={...approvedManual,assignments:{a:false,b:false}};
+  await reviewRace({items:[{...item,name:'CAT 320.pdf'}],added,after:[merged]});
   fireEvent.click(screen.getByText('Attach to 2 machines'));
   expect(await screen.findByText(alreadyApproved)).toBeVisible();
-  expect(screen.getByText('Attach to 1 machine')).toBeEnabled();
-  expect(screen.getByText('Done')).toBeEnabled();
-  expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
-  fireEvent.click(screen.getByText('Attach to 1 machine'));
-  expect(await screen.findByText('Manual saved')).toBeVisible();
-  expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'assign',p_params:{id:'doc',attach:['b']}});
+  if (added) expect(screen.getByText('Attached to '+added+(added===1?' machine':' machines')+' on the existing copy.')).toBeVisible();
+  expect(screen.queryByRole('button',{name:/Attach to/})).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'create',
+    p_params:expect.objectContaining({mergeAssignments:true,driveId:item.id,hash:item.hash,attach:['a','b']})});
+  expect(rpc.mock.calls.filter(([,p])=>['assign','create','publish'].includes(p.p_action))).toHaveLength(1);
   expect(store.upload).toHaveBeenCalledTimes(1);
+  expect(store.remove).toHaveBeenCalledWith([store.upload.mock.calls[0][0]]);
+  fireEvent.click(screen.getByText('Done'));
+  expect(await screen.findByText('Review 0 files')).toBeDisabled();
+  fireEvent.click(screen.getByText('Library'));
+  expect(await screen.findByText(/v2 · 2 machines/)).toBeVisible();
+});
+it('keeps unconfirmed links actionable if the merge is rejected',async()=>{
+  await reviewRace({items:[{...item,name:'CAT 320.pdf'}]});
+  fireEvent.click(screen.getByText('Attach to 2 machines'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(duplicateError);
+  expect(screen.queryByText(alreadyApproved)).not.toBeInTheDocument();
+  expect(screen.queryByText('Done')).not.toBeInTheDocument();
+  expect(screen.getByText('Attach to 2 machines')).toBeEnabled();
 });
 it('separates successful, already approved and failed rows in a batch',async()=>{
   const saved={...item,id:'saved_source',hash:'two',name:'Other.pdf'};
@@ -292,6 +307,36 @@ it('separates successful, already approved and failed rows in a batch',async()=>
   expect(screen.getByLabelText(saved.name)).toBeDisabled();
   expect(screen.getByLabelText(failed.name)).toBeChecked();
   expect(screen.getByText('Save selection (1)')).toBeEnabled();
+});
+
+it.each([true,false])('refreshes the open machine count after a peer assignment (folder connected %s)',async connected=>{
+  vi.useFakeTimers();
+  try {
+    let linked=false;
+    const folder=connected?'manual_folder':undefined;
+    rpc.mockImplementation(async (_,p)=>{
+      const catalogStamp=linked?'both':'first';
+      const copy=linked ? {...manual,revision:2,assignments:{a:false,b:false}} : manual;
+      return {data:p.p_action==='catalog'?{catalogStamp,machines,documents:[copy]}:{folder,catalogStamp}};
+    });
+    const view=open();
+    await tick(60);
+    const dialog=screen.getByRole('dialog');
+    const search=screen.getByLabelText('Search manual library');
+    fireEvent.change(search,{target:{value:'Service'}});
+    expect(screen.getByText(/v1 · 1 machine$/)).toBeVisible();
+    await tick(5100);
+    expect(catalogCalls()).toHaveLength(1);
+    linked=true;
+    await tick(5100);
+    expect(screen.getByText(/v1 · 2 machines/)).toBeVisible();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(search).toHaveValue('Service');
+    await tick(10200);
+    expect(catalogCalls()).toHaveLength(2);
+    expect(rpc.mock.calls.every(([,p])=>p.p_action==='catalog' || (p.p_action==='inbox' && p.p_params.statusOnly))).toBe(true);
+    view.unmount();
+  } finally {vi.useRealTimers();}
 });
 
 it('updates an open Drive review count after another admin approves, without rescanning Drive',async()=>{

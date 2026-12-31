@@ -17,7 +17,7 @@ type Props = {
 type Row = {
   input:Selection; name:string; category:Category; ids:string[]; checked:boolean;
   publish?:Document; duplicate?:Document; repeated:boolean; error?:string;
-  outcome?:'saved' | 'approved' | 'attach';
+  outcome?:'saved' | 'approved'; added?:number;
 };
 
 function prepareRows(inputs:Selection[],catalog:ManualCatalog,equipment?:string):Row[] {
@@ -39,11 +39,12 @@ function prepareRows(inputs:Selection[],catalog:ManualCatalog,equipment?:string)
 function reconcileApproval(row:Row,doc:Document | undefined,machines:ManualCatalog['machines']):Partial<Row> | undefined {
   if (!doc || !row.input.hash || doc.versions[0]?.hash!==row.input.hash ||
       (row.publish && doc.id!==row.publish.id)) return;
-  // An admin can approve the same PDF for a different set of machines.
-  // Keep outstanding attachments explicit and reuse the approved copy.
-  const linked = new Set(row.ids.length ? machines.filter(m=>assigned(doc,m)).map(m=>m.id) : []);
-  const ids = row.ids.filter(id=>!linked.has(id));
-  return {outcome:ids.length?'attach':'approved',duplicate:doc,publish:undefined,ids,checked:false,error:undefined};
+  // A server without the atomic merge must never report unsaved links as done.
+  if (row.ids.length) {
+    const linked = new Set(machines.filter(m=>assigned(doc,m)).map(m=>m.id));
+    if (row.ids.some(id=>!linked.has(id))) return;
+  }
+  return {outcome:'approved',checked:false,error:undefined};
 }
 
 function valid(row:Row) {
@@ -89,21 +90,26 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
 
   async function submit() {
     setBusy(true);
-    let count=0;
+    let count=0,processed=0;
     const failures = new Map<number,unknown>();
     try {
       for (const [index,row] of rows.entries()) {
         if (!valid(row) || (!single && !row.checked)) continue;
-        setStatus('Saving '+(count+failures.size+1)+' of '+selection.length+'…');
+        setStatus('Saving '+(++processed)+' of '+selection.length+'…');
         try {
           if (row.duplicate) {
             await libraryAction(org,'assign',{id:row.duplicate.id,attach:row.ids});
           } else {
             const file=await manualFile(row.input);
-            await saveManual(org,{
+            const result=await saveManual(org,{
               id:row.publish?.id,revision:row.publish?.revision,driveId:row.input.driveId,
               name:row.name,category:row.category,hash:row.input.hash,attach:row.ids,
+              mergeAssignments:!!row.input.driveId && !row.publish && row.ids.length>0,
             },file);
+            if (typeof result!=='string') {
+              update(index,{outcome:'approved',added:result.added,checked:false,error:undefined});
+              continue;
+            }
           }
           count++;update(index,{outcome:'saved',checked:false,error:undefined});
         } catch (reason) {
@@ -155,9 +161,8 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
             disabled={!valid(row)} onChange={e=>update(i,{checked:e.target.checked})}/>}
           {input.item?.path}{input.name || 'Google Drive link'}
         </label>
-        {(row.outcome==='approved' || row.outcome==='attach') &&
-          <p role="status">Already approved by another admin</p>}
-        {row.outcome==='attach' && <p>Review the remaining equipment and attach it to the existing copy.</p>}
+        {row.outcome==='approved' && <p role="status">Already approved by another admin</p>}
+        {!!row.added && <p>Attached to {machinesLabel(row.added)} on the existing copy.</p>}
         {row.outcome==='saved' && <p>Saved</p>}
         {row.repeated && <p>Duplicate in this batch. Use the first entry.</p>}
         {!row.repeated && row.outcome!=='saved' && row.outcome!=='approved' && <>

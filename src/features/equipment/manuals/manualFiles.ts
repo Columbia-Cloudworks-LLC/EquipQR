@@ -47,6 +47,11 @@ export async function validatePdf(file: Blob) {
   if (await file.slice(0,5).text() !== '%PDF-') throw new Error('Choose a valid PDF file.');
 }
 
+// A racing Drive import can commit its assignments without registering its upload.
+const publication = z.union([z.string(), z.object({
+  alreadyApproved:z.string(), added:z.number().int().nonnegative(),
+})]);
+
 export async function saveManual(org: string, params: Params, file?: File) {
   const action = params.id ? 'publish' : 'create';
   if (!file) return z.string().parse(await libraryAction(org,action,params));
@@ -55,13 +60,15 @@ export async function saveManual(org: string, params: Params, file?: File) {
   const path = org + '/library/' + crypto.randomUUID() + '.pdf';
   const { error } = await bucket().upload(path,file,{ upsert:false, contentType:'application/pdf' });
   if (error) throw new Error('Could not upload this PDF. Check your connection and access.');
+  let registered=false;
   try {
-    return z.string().parse(await libraryAction(org,action,{ ...params,path }));
-  } catch (err) {
-    // Storage refuses to remove any registered version, including when a
-    // successful publication lost its network response.
-    await bucket().remove([path]).catch(() => undefined);
-    throw err;
+    const result=publication.parse(await libraryAction(org,action,{ ...params,path }));
+    registered=typeof result==='string';
+    return result;
+  } finally {
+    // A merged approval uses the winner's file. Storage also protects a
+    // registered version if a successful publication lost its response.
+    if (!registered) await bucket().remove([path]).catch(() => undefined);
   }
 }
 
