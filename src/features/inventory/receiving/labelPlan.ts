@@ -1,44 +1,106 @@
 import type { Lot, Destination } from './model';
 import { tagPath } from './printing';
 
-export const destinations = (l: Lot): Destination[] =>
-  (l.destinations ?? [{ bin: l.bin, purpose: 'HOLD', qty: l.qty }]).filter(
-    (g) =>
-      l.label !== 'pending' ||
-      !l.stickers?.some((s) => s.bin === g.bin && s.purpose === g.purpose && s.state === 'verified')
-  );
-export function prepareLabels(l: Lot, mode: string, repeats: number) {
-  const groups = destinations(l);
+export const groupLabel = (d: Destination) => d.purpose + ' / ' + d.bin;
+export const allDestinations = (l: Lot): Destination[] =>
+  l.destinations ?? [{ bin: l.bin, purpose: 'HOLD', qty: l.qty }];
+const issued = (l: Lot, g: Destination) =>
+  l.label === 'pending' ? (l.stickers?.filter((s) => s.bin === g.bin && s.purpose === g.purpose) ?? []) : [];
+
+export const destinations = (l: Lot, scope = 'All'): Destination[] =>
+  allDestinations(l).filter((g) => {
+    const copies = issued(l, g);
+    if (copies.length >= (copies[0]?.needed ?? 1)) return false;
+    return (
+      scope === 'All' ||
+      (scope === 'Final' && g.purpose !== 'HOLD') ||
+      (scope === 'Hold' && g.purpose === 'HOLD') ||
+      scope === groupLabel(g)
+    );
+  });
+export function prepareLabels(l: Lot, mode: string, repeats: number, scope = 'All') {
+  const groups = destinations(l, scope);
   const packs = Number(l.data.quantity);
   const size = mode === 'piece' ? 1 : mode === 'pack' ? (l.qty ?? 0) / packs : null;
-  if (!groups.length) return { issue: 'No remaining units', count: 0, groups: [] };
-  if (mode === 'piece' && l.unit !== 'ea')
-    return { issue: 'Measured stock needs a lot label', count: 0, groups: [] };
+  const invalid = (issue: string) => ({ issue, count: 0, groups: [] });
+  if (!groups.length) return invalid('No remaining units in this selection');
+  if (mode === 'lot' && repeats > 999) return invalid('Choose 1 to 999 copies of a lot label');
+  if (mode === 'piece' && l.unit !== 'ea') return invalid('Measured stock needs a lot label');
   if (
     mode === 'pack' &&
     (!Number.isInteger(packs) || packs < 1 || !Number.isInteger(size) || !size || size < 1)
   )
-    return { issue: 'No whole packs. Choose lot or piece labels', count: 0, groups: [] };
-  const parts = groups.map((g) => ({
-    ...g,
-    count: size === null ? repeats : (g.qty ?? 0) / size,
-    qty: size ?? g.qty,
-  }));
-  if (parts.some((g) => !Number.isInteger(g.count) || g.count <= 0))
+    return invalid('No whole packs. Choose lot or piece labels');
+  const parts = groups.map((g) => {
+    const already = issued(l, g);
+    const needed = size === null ? repeats : (g.qty ?? 0) / size;
     return {
-      issue: mode === 'pack' ? 'Split pack. Use lot or piece labels' : 'Choose a positive whole quantity',
-      count: 0,
-      groups: [],
+      ...g,
+      destination: g,
+      needed,
+      offset: already.length,
+      count: needed - already.length,
+      resume: already[0],
+      qty: size ?? g.qty,
     };
-  const count = parts.reduce((n, g) => n + g.count, 0);
-  return { issue: count > 999 ? 'Maximum 999 labels per lot' : '', count, groups: parts };
+  });
+  for (const g of parts) {
+    if (g.resume && (g.resume.mode !== mode || g.resume.needed !== g.needed))
+      return invalid('Resume per ' + g.resume.mode + ' labels (' + g.resume.needed + ' total)');
+    if (!Number.isInteger(g.count) || g.count <= 0)
+      return invalid(
+        mode === 'pack' ? 'Split pack. Use lot or piece labels' : 'Choose a positive whole quantity'
+      );
+  }
+  return { issue: '', count: parts.reduce((n, g) => n + g.count, 0), groups: parts };
+}
+
+type Plan = ReturnType<typeof prepareLabels>;
+type LabelRun = { l: Lot; plan: Plan };
+
+// A range advances both the lot version and the QR sequence only after the
+// previous PDF commits. An interrupted run resumes from persisted stickers.
+export function printRanges({ l, plan }: LabelRun) {
+  const runs: (LabelRun & { last: boolean })[] = [];
+  let start = 0;
+  // Keep the number of generated PDFs in a single download bounded.
+  while (start < plan.count && runs.length < 5) {
+    let count = Math.min(1000, plan.count - start);
+    let skip = start,
+      space = count;
+    const groups = plan.groups.flatMap((g) => {
+      if (skip >= g.count) {
+        skip -= g.count;
+        return [];
+      }
+      if (!space) return [];
+      const take = Math.min(space, g.count - skip);
+      const next = { ...g, count: take, offset: g.offset + skip };
+      // Resuming a previous reprint must not also replace an untouched
+      // destination in that same command.
+      if (skip > 0 && l.label !== 'pending') {
+        count -= space - take;
+        space = take;
+      }
+      skip = 0;
+      space -= take;
+      return [next];
+    });
+    runs.push({
+      l: { ...l, copies: l.copies + start, version: l.version + runs.length },
+      plan: { issue: '', groups, count },
+      last: start + count === plan.count,
+    });
+    start += count;
+  }
+  return runs;
 }
 
 export function printTags(job: string, l: Lot, mode: string, plan: ReturnType<typeof prepareLabels>) {
   if (plan.issue) throw Error(plan.issue);
   let index = 0;
   return plan.groups.flatMap((g) =>
-    Array.from({ length: g.count }, () => {
+    Array.from({ length: g.count }, (_, i) => {
       index++;
       return {
         copies: 1,
@@ -49,9 +111,9 @@ export function printTags(job: string, l: Lot, mode: string, plan: ReturnType<ty
           l.data.name || 'Unknown',
           (mode === 'pack' ? 'Pack' : mode === 'piece' ? 'Piece' : 'Label') +
             ' ' +
-            index +
+            (g.offset + i + 1) +
             ' of ' +
-            plan.count +
+            g.needed +
             ' / ' +
             (g.qty ?? '?') +
             ' ' +
@@ -77,4 +139,3 @@ export function printBatches<T extends { plan: { count: number } }>(lots: T[]) {
   }
   return batches;
 }
-export const holdLabel = (l: Lot) => !l.approved_at || destinations(l).every((g) => g.purpose === 'HOLD');

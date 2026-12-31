@@ -53,7 +53,15 @@ select pg_temp.receive('receive',jsonb_build_object('version',0,'source','C1','t
 select '{"version":1,"decision":{"keep":"1","fit":"shop","reason":"restock","test":"sealed","fitConfirmed":"true","finalLabels":"true"}}' as approval \gset
 select ok(pg_temp.rejected('approve',:'approval'),'direct SKU cannot hide a pending alternate');
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'failed approval posts nothing');
-select pg_temp.receive('approve',jsonb_set(:'approval','{decision,identityEvidence}','"Stamped CAT 1R-0749"'));
+select ok(pg_temp.rejected('approve',jsonb_set(:'approval','{decision,identityEvidence}','"unknown"')),
+ 'free text alone cannot release a conflicting marking');
+select ok(pg_temp.rejected('approve',jsonb_set(:'approval','{decision}',(:'approval'::jsonb->'decision')||
+ '{"identityManufacturer":"unknown","identityEvidence":"CAT1R0749"}')),'reject placeholder manufacturer');
+select ok(pg_temp.rejected('approve',jsonb_set(:'approval','{decision}',(:'approval'::jsonb->'decision')||
+ '{"identityManufacturer":"CAT","identityEvidence":"GN105295"}')),'reject substitute number');
+select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'no mixed stock released');
+select pg_temp.receive('approve',jsonb_set(:'approval','{decision}',(:'approval'::jsonb->'decision')||
+ '{"identityManufacturer":"CAT","identityEvidence":"CAT1R0749"}'));
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),4,'individual review releases one unit');
 select pg_temp.receive('quotes',jsonb_build_object('source','vendor','asof','2026-12-01','versions',
  jsonb_build_object(:'lot','2'),'prices',jsonb_build_object(:'lot','15.45')));

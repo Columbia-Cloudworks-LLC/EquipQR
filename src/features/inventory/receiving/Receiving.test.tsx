@@ -525,6 +525,10 @@ describe('manifest reconciliation and warehouse scanning', () => {
           p_action: 'manifest',
           p_params: expect.objectContaining({
             remaining: 1,
+            outcomes: [
+              expect.objectContaining({ state: 'pending', tag: 'ONE', row: 2 }),
+              expect.objectContaining({ state: 'skipped', tag: 'TWO', row: 3 }),
+            ],
             draft: expect.objectContaining({ text: input }),
           }),
         })
@@ -542,16 +546,14 @@ describe('manifest reconciliation and warehouse scanning', () => {
     const w = setup();
     const local = 'source,tag,bin\nC1,LOCAL,A-02';
     const text = 'source,tag,bin\nC1,REMOTE,A-02';
-    rpc
-      .mockResolvedValueOnce({ error: { message: 'Manifest changed elsewhere.' } })
-      .mockResolvedValueOnce({
-        data: {
-          ...w.data,
-          revision: 'remote',
-          remaining: 1,
-          draft: { text, mapping: {}, accepted: {}, reasons: {} },
-        },
-      });
+    rpc.mockResolvedValueOnce({ error: { message: 'Manifest changed elsewhere.' } }).mockResolvedValueOnce({
+      data: {
+        ...w.data,
+        revision: 'remote',
+        remaining: 1,
+        draft: { text, mapping: {}, accepted: {}, reasons: {} },
+      },
+    });
     render(<Manifest w={w} notify={vi.fn()} />);
     await screen.findByLabelText('Manifest');
     change('Manifest', local);
@@ -590,6 +592,52 @@ describe('manifest reconciliation and warehouse scanning', () => {
     expect(screen.getByLabelText('Match TWO')).toHaveValue('');
   });
 
+  it('routes an unlinked cross-receipt carton back to the existing lot', () => {
+    const w = setup();
+    w.data.priorLots = [
+      {
+        id: 'earlier',
+        job: 'other',
+        title: 'First load',
+        keys: ['part1'],
+        restricted: true,
+        tag: 'S-01',
+        claimed: '2026-12-30',
+      },
+    ];
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin,sku,quantity\nC1,S01,A-02,PART-1,12');
+    expect(screen.getByText(/Possible repeat receipt/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /First load/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('lot=earlier')
+    );
+    expect(screen.getByText(/0 ready · 1 need review/)).toBeVisible();
+    change('Delivery reference S01', 'BOL-22');
+    expect(screen.getByText(/1 ready · 0 need review/)).toBeVisible();
+  });
+
+  it('keeps a split lot in both print queues and selects just the requested purpose', () => {
+    const w = setup();
+    Object.assign(w.data.lots[0], {
+      label: 'pending',
+      destinations: [
+        { purpose: 'HOLD', bin: 'A-02', qty: 4 },
+        { purpose: 'SHOP', bin: 'B-01', qty: 6 },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <Labels w={w} />
+      </MemoryRouter>
+    );
+    change('Label quantity', 'Per piece');
+    fireEvent.click(screen.getByText('Select final labels (1)'));
+    expect(screen.getByText(/6 labels for open/)).toBeVisible();
+    fireEvent.click(screen.getByText('Select hold labels (1)'));
+    expect(screen.getByText(/4 labels for open/)).toBeVisible();
+  });
+
   it('serializes two scans of the same lot and retains a rejected sticker across the save', async () => {
     const w = setup();
     const l = w.data.lots[0];
@@ -606,6 +654,7 @@ describe('manifest reconciliation and warehouse scanning', () => {
     const code = (copy: number) => 'https://preview.equipqr.app' + tagPath(job, id, copy);
     scan('A-02');
     scan(code(1));
+    scan(code(1));
     scan(code(2));
     scan(code(99));
     await waitFor(() => expect(w.refresh).toHaveBeenCalled());
@@ -613,7 +662,8 @@ describe('manifest reconciliation and warehouse scanning', () => {
       [1, 3],
       [2, 4],
     ]);
-    expect(screen.getByRole('alert')).toHaveTextContent(/superseded/);
+    expect(screen.getByText(/TEST-1 #1 · already scanned/)).toBeVisible();
+    expect(screen.getByText(/TEST-1 #\? · already scanned/)).toBeVisible();
     expect(screen.getByText(/Verified TEST-1/)).toBeVisible();
     scan(code(1));
     expect(rpc).toHaveBeenCalledTimes(2);

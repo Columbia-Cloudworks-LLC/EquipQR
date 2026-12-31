@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { del } from 'idb-keyval';
 import { z } from 'zod';
 import { command, getJob, readPrivate, savePrivate, scope } from './client';
-import { manifestDraft, type Snapshot, type Work } from './model';
+import { manifestDraft, snapshot, type SourceRow, type Snapshot, type Work } from './model';
 
 export type Draft = z.infer<typeof manifestDraft>;
-export type SavedSheet = Pick<Snapshot, 'revision' | 'draft' | 'remaining'>;
+export type SavedSheet = Pick<Snapshot, 'revision' | 'draft' | 'remaining' | 'sheets'>;
 export type Intake = { job: string; pending: number; saving: boolean; message: string };
 const localDraft = z.object({ draft: manifestDraft, base: z.string().nullable(), revision: z.string() });
 
@@ -13,6 +13,7 @@ export function useManifestSync(
   w: Work,
   draft: Draft,
   pending: number,
+  outcomes: SourceRow[],
   restore: (d: Draft) => void,
   notify?: (state: Intake) => void,
   onSaved?: (sheet: SavedSheet) => void
@@ -69,9 +70,16 @@ export function useManifestSync(
         .then(async () => {
           if (active.current !== revision) return;
           const parent = base.current;
-          await command(org, job, 'manifest', { request: revision, base: parent, draft, remaining: pending });
+          const response = await command(org, job, 'manifest', {
+            request: revision,
+            base: parent,
+            draft,
+            remaining: pending,
+            outcomes,
+          });
           base.current = revision;
-          onSaved?.({ revision, draft, remaining: pending });
+          const summary = snapshot.pick({ sheets: true }).parse(response);
+          onSaved?.({ revision, draft, remaining: pending, ...summary });
           last.current = value;
           if (active.current === revision) {
             active.current = '';
@@ -83,7 +91,7 @@ export function useManifestSync(
         .catch((e) => setError(e instanceof Error ? e.message : 'Manifest sync failed.'));
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [draft, job, key, notify, onSaved, online, org, pending, ready, retry, user, value]);
+  }, [draft, job, key, notify, onSaved, online, org, outcomes, pending, ready, retry, user, value]);
   useEffect(() => {
     notify?.({ job, pending, saving: !ready || saving, message: error });
   }, [job, notify, pending, ready, saving, error]);

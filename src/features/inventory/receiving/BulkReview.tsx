@@ -1,3 +1,4 @@
+import { conflictingLot } from './claims';
 import { SharedSku } from './Identity';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import { runBatch } from './client';
 
 export function reviewGroup(l: Lot, w: Work, repeated: Set<string>, lookup: ReturnType<typeof receiptIndex>) {
   if (l.approved_at || w.job.closed.includes(l.container)) return 'Posted';
+  if (conflictingLot(w.data, l.data, l)) return 'Check delivery';
   if (l.proposal) return 'Proposal';
   if (l.qty == null || l.qty === 0 || (l.expected != null && l.expected !== l.qty)) return 'Check count';
   if (!conditionReady(l.data.condition) || l.data.defects?.trim() || l.data.expiry || l.data.serial)

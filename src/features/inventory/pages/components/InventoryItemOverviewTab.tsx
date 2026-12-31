@@ -146,6 +146,9 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-1.5">
+              {item.availableUnits != null && item.availableUnits !== item.quantity_on_hand && (
+                <p className="text-lg font-semibold">{item.availableUnits} available</p>
+              )}
               <Label className="text-muted-foreground">Quantity on Hand</Label>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 <p className="text-2xl font-bold">{item.quantity_on_hand}</p>

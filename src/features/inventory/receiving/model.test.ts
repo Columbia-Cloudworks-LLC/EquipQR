@@ -1,10 +1,11 @@
+import { conflictingLot, verifiedIdentity } from './claims';
 import { proposal, quotePlan, missingPacket } from './economics';
-import { printBatches } from './labelPlan';
+import { printBatches, printRanges } from './labelPlan';
 import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { sellerArchive } from './seller';
 import { parseSheet } from './manifestCsv';
-import { ownerCsv, decisionSummary, closeout } from './ownerCsv';
+import { sourceCsv, ownerCsv, decisionSummary, closeout } from './ownerCsv';
 import {
   blankLine,
   count,
@@ -320,5 +321,94 @@ describe('warehouse closeout', () => {
       unknownCost: 0,
       avoided: 0,
     });
+  });
+});
+
+describe('Stock controls', () => {
+  const job = { id: 'one', containers: ['C1', 'C2'], title: 'First', counters: [], closed: ['C1', 'C2'] };
+  const data = snapshot.parse({
+    manager: true,
+    asOf: 'now',
+    bins: [],
+    jobs: [job],
+    lots: [],
+    devices: [],
+    events: [],
+    sheets: [
+      {
+        actor: 'user',
+        name: 'Alex',
+        revision: 'rev',
+        remaining: 1,
+        rows: [
+          { row: 2, state: 'pending', tag: 'V206', source: 'C1', reason: 'Choose match' },
+          { row: 3, state: 'skipped', tag: 'V003', source: 'C2', reason: 'No packing slip' },
+        ],
+      },
+    ],
+    priorLots: [
+      {
+        id: 'a',
+        job: 'other',
+        tag: 'A-001',
+        title: 'Other',
+        restricted: true,
+        keys: ['00123'],
+        delivery: 'SLIP-1',
+        claimed: 'yesterday',
+      },
+    ],
+  });
+  it('checks physical marks even when tags differ and preserves leading zeros', () => {
+    expect(conflictingLot(data, { tag: 'A001' })).toBeDefined();
+    expect(conflictingLot(data, { tag: 'B', barcode: '00-123' })).toBeDefined();
+    expect(conflictingLot(data, { tag: 'B', barcode: '123' })).toBeUndefined();
+    expect(conflictingLot(data, { tag: 'A001', delivery: 'slip1' })).toBeDefined();
+    expect(conflictingLot(data, { tag: 'A001', delivery: 'SLIP-2' })).toBeUndefined();
+  });
+  it('requires independently recorded maker and direct number', () => {
+    const part = { ...lot, data: { manufacturer: 'Bobcat' } };
+    const d = { identityManufacturer: 'Bobcat', identityEvidence: 'HF-BOB-S770' };
+    expect(verifiedIdentity(part, d, true)).toBe(true);
+    expect(verifiedIdentity(part, d, false)).toBe(false);
+    for (const maker of ['', 'unknown', 'N/A', 'CAT'])
+      expect(verifiedIdentity(part, { ...d, identityManufacturer: maker }, true)).toBe(false);
+  });
+  it('retains unposted exceptions outside physical counts and honours the container filter', () => {
+    const status = closeout(job, data, true);
+    expect(status.status).toBe('Preliminary');
+    for (const csv of [
+      sourceCsv(job.title, status),
+      ownerCsv(job.title, [], 'today', status),
+      decisionSummary(job.title, [], status),
+    ]) {
+      for (const field of ['Alex', 'V206', 'V003', 'No packing slip', 'Choose match'])
+        expect(csv).toContain(field);
+    }
+    expect(sourceCsv(job.title, closeout(job, data, true, 'C1'))).not.toContain('V003');
+  });
+  it('prints a large lot in bounded ranges and resumes at the next unique sticker', () => {
+    const large = { ...lot, qty: 1001, copies: 4, label: 'pending' };
+    const first = prepareLabels(large, 'piece', 1);
+    const runs = printRanges({ l: large, plan: first });
+    expect(runs.map((r) => r.plan.count)).toEqual([1000, 1]);
+    const end = printTags('j', runs[1].l, 'piece', runs[1].plan);
+    expect(end[0].url).toContain('copy=1005');
+    expect(end[0].lines).toContain('Piece 1001 of 1001 / 1 ea');
+    const next = {
+      ...large,
+      copies: 1004,
+      stickers: Array.from({ length: 1000 }, (_, i) => ({
+        copy: i + 5,
+        purpose: 'HOLD',
+        bin: large.bin,
+        qty: 1,
+        state: 'printed',
+        mode: 'piece',
+        needed: 1001,
+      })),
+    };
+    expect(prepareLabels(next, 'lot', 1).issue).toContain('Resume');
+    expect(printTags('j', next, 'piece', prepareLabels(next, 'piece', 1))).toEqual(end);
   });
 });

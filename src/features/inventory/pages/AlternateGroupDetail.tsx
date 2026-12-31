@@ -1,3 +1,4 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
 import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -52,6 +53,11 @@ const AlternateGroupDetail: React.FC = () => {
 
   const { data: inventoryItems = [] } = useInventoryItems(currentOrganization?.id);
 
+  const numbers = (group?.members ?? [])
+    .flatMap((member) => [member.inventory_sku, member.identifier_value])
+    .filter(Boolean)
+    .join('\n');
+  const receiptHits = useReceiptMatches(canEdit ? currentOrganization?.id : undefined, numbers);
   const dialogs = useAlternateGroupDetailDialogs({
     organizationId: currentOrganization?.id,
     groupId,
@@ -178,6 +184,7 @@ const AlternateGroupDetail: React.FC = () => {
           </Card>
         )}
 
+        {canEdit && <ReceiptMatches result={receiptHits} heldOnly />}
         <AlternateGroupMembersSection
           inventoryMembers={inventoryMembers}
           identifierMembers={identifierMembers}

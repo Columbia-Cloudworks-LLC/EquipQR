@@ -1,3 +1,4 @@
+import { getStockHealthPresentation } from '../utils/stockHealth';
 import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import React from 'react';
 import {
@@ -52,6 +53,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
   search,
 }) => {
   const match = searchMatch(item, search);
+  const limited = item.availableUnits != null && item.availableUnits !== item.quantity_on_hand;
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onShowQR(item);
@@ -119,14 +121,20 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                   getQuantityClassName(item)
                 )}
               >
-                {item.quantity_on_hand}
+                {limited ? item.availableUnits : item.quantity_on_hand}
               </span>
               <span className="pb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                on hand
+                {limited ? 'available' : 'on hand'}
               </span>
             </div>
+            {limited && (
+              <p className="text-xs text-muted-foreground">
+                {item.quantity_on_hand} on hand
+                {item.availableUnits === 0 && ' · ' + getStockHealthPresentation(item).label}
+              </p>
+            )}
             <InventoryStockBar
-              quantityOnHand={item.quantity_on_hand}
+              quantityOnHand={item.availableUnits ?? item.quantity_on_hand}
               lowStockThreshold={item.low_stock_threshold}
             />
           </div>

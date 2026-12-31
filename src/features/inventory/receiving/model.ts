@@ -10,9 +10,14 @@ const job = z.object({
   counters: z.array(z.string()),
   closed: z.array(z.string()),
 });
-const destination = z.object({ purpose: z.string(), bin: z.string(), qty: z.number().nullable() });
+export const destination = z.object({ purpose: z.string(), bin: z.string(), qty: z.number().nullable() });
 export type Destination = z.infer<typeof destination>;
-const sticker = destination.extend({ copy: z.number(), state: z.string() });
+const sticker = destination.extend({
+  needed: z.number().optional(),
+  mode: z.string().optional(),
+  copy: z.number(),
+  state: z.string(),
+});
 export type Sticker = z.infer<typeof sticker>;
 const lot = z.object({
   id: z.string(),
@@ -29,6 +34,7 @@ const lot = z.object({
   item: z.string().nullable(),
   version: z.number(),
   counted_by: z.string().nullable(),
+  claimed_at: z.string().optional(),
   counted_at: z.string().nullable(),
   label: z.string(),
   copies: z.number(),
@@ -50,7 +56,16 @@ const lot = z.object({
   listing: z.string().nullish(),
   proceeds: z.number().nullish(),
 });
+export const sourceRow = z.object({
+  row: z.number(),
+  source: z.string(),
+  tag: z.string(),
+  state: z.enum(['posted', 'skipped', 'failed', 'pending']),
+  reason: z.string(),
+});
+export type SourceRow = z.infer<typeof sourceRow>;
 export const manifestDraft = z.object({
+  sheetId: z.string().optional(),
   text: z.string(),
   mapping: textFields,
   accepted: textFields,
@@ -63,6 +78,34 @@ export const snapshot = z.object({
   draft: manifestDraft.nullish(),
   remaining: z.number().optional(),
   revision: z.string().nullish(),
+  priorLots: z
+    .array(
+      z.object({
+        id: z.string(),
+        job: z.string(),
+        tag: z.string(),
+        title: z.string(),
+        delivery: z.string().nullish(),
+        item: z.string().nullish(),
+        restricted: z.boolean(),
+        keys: z.array(z.string()),
+        claimed: z.string(),
+      })
+    )
+    .optional(),
+  handoff: z.string().nullish(),
+  sheets: z
+    .array(
+      z.object({
+        actor: z.string(),
+        revision: z.string(),
+        saved: z.string().nullish(),
+        name: z.string(),
+        remaining: z.number(),
+        rows: z.array(sourceRow),
+      })
+    )
+    .optional(),
   otherPending: z.number().optional(),
   asOf: z.string().optional(),
   people: textFields.optional(),
@@ -92,7 +135,7 @@ export type Job = z.infer<typeof job>;
 export type Fields = Record<string, string>;
 export type Payload = Record<
   string,
-  string | number | Fields | z.infer<typeof manifestDraft> | string[] | Destination[] | null
+  string | number | Fields | z.infer<typeof manifestDraft> | string[] | Destination[] | SourceRow[] | null
 >;
 export type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
