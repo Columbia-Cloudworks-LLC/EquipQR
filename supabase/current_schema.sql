@@ -3206,7 +3206,9 @@ begin
   elsif p_action='inbox' then
     return coalesce((select jsonb_build_object('folder',folder,'name',name,'recursive',recursive,
       'automatic',automatic,'checked',checked,'failed',failed,'scanning',cursor_state is not null or lease_until>now() is true,
-      'items',items) from manual_library.inboxes where organization_id=p_org),'{}');
+      'missing',missing_manuals,
+      'items',case when p_params->>'statusOnly'='true' then '[]'::jsonb else items end)
+      from manual_library.inboxes where organization_id=p_org),'{}');
   elsif p_action='forget_folder' then
     delete from manual_library.inboxes where organization_id=p_org and (approved_by=actor or exists(
       select from public.organization_members where organization_id=p_org and user_id=actor and role='owner' and status='active'));
@@ -16161,6 +16163,18 @@ begin
     finished:=p_action='commit' and not (p_params ? 'cursor');
     update manual_library.inboxes set lease=null,lease_until=null,failed=p_action='failure',
       items=case when finished then pending||(p_params->'batch') else items end,
+      -- Compare complete inventories by Drive ID, never by title or fingerprint.
+      -- A picker import outside this folder has never been in its inventory.
+      missing_manuals=case when finished then array(
+        select m.id from manual_library.documents m
+        where m.organization_id=p_org and m.current_version>0 and m.drive_id is not null
+          and (m.id=any(src.missing_manuals) or m.drive_id in (
+            select item->>'id' from jsonb_array_elements(src.items) item))
+          and not exists (
+            select from jsonb_array_elements(src.pending||(p_params->'batch')) item
+            where item->>'id'=m.drive_id)
+        order by m.id
+      ) else missing_manuals end,
       pending=case when finished or p_action='failure' then '[]'::jsonb else pending||(p_params->'batch') end,
       checked=case when finished then clock_timestamp() else checked end,
       cursor_state=p_params->'cursor',
@@ -27938,6 +27952,7 @@ CREATE TABLE IF NOT EXISTS "manual_library"."inboxes" (
     "lease" "uuid",
     "lease_until" timestamp with time zone,
     "due" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "missing_manuals" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
     CONSTRAINT "inboxes_folder_check" CHECK (("folder" ~ '^[a-zA-Z0-9_-]{10,200}$'::"text"))
 );
 

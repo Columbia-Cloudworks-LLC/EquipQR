@@ -35,6 +35,7 @@ function open(equipment?:string) {
     <ManualLibrary org="org" equipment={equipment} onClose={()=>{}} />
   </QueryClientProvider>);
 }
+const catalogCalls=()=>rpc.mock.calls.filter(([,p])=>p.p_action==='catalog');
 const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
 
 it('refreshes review suggestions in place when another user adds a machine',async()=>{
@@ -48,7 +49,7 @@ it('refreshes review suggestions in place when another user adds a machine',asyn
     fireEvent.click(screen.getByLabelText('Needs assignment review'));
     expect(screen.getByText('No matching manuals.')).toBeInTheDocument();
     await tick(5000);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(catalogCalls()).toHaveLength(1);
     fleet.limit.mockResolvedValue({count:2,data:[{id:'b',updated_at:'today'}]});
     await tick(5100);
     expect(screen.getByText('1 suggested match')).toBeInTheDocument();
@@ -58,7 +59,7 @@ it('refreshes review suggestions in place when another user adds a machine',asyn
     expect(fleet.eq).toHaveBeenCalledWith('organization_id','org');
     expect(fleet.is).toHaveBeenCalledWith('service_released_at',null);
     await tick(5000);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(catalogCalls()).toHaveLength(2);
     view.unmount();
     const calls=fleet.limit.mock.calls.length;
     await tick(10000);
@@ -80,7 +81,7 @@ it('updates matches after a model correction without resetting the current edit'
     expect(screen.getByText('Select 1 suggested matches')).toBeVisible();
     expect(screen.getByLabelText('Manual title')).toHaveValue('Draft title');
     expect(screen.getByLabelText(/Automatically assign/)).not.toBeChecked();
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(catalogCalls()).toHaveLength(2);
   } finally {vi.useRealTimers();}
 });
 it('keeps the draft mounted through a failed background refresh and retry',async()=>{
@@ -92,7 +93,12 @@ it('keeps the draft mounted through a failed background refresh and retry',async
     const title=screen.getByLabelText('Manual title');
     fireEvent.change(title,{target:{value:'Unsaved edit'}});
     fireEvent.click(screen.getByLabelText(/Automatically assign/));
-    rpc.mockResolvedValueOnce({error:{code:'503'}});
+    let fail=true;
+    rpc.mockImplementation(async (_,p)=>{
+      if (p.p_action==='inbox') return {data:{folder:'manual_folder',items:[]}};
+      if (fail) {fail=false;return {error:{code:'503'}};}
+      return {data:{documents:[manual],machines}};
+    });
     fleet.limit.mockResolvedValue({count:2,data:[{id:'b',updated_at:'later'}]});
     await tick(5100);
     expect(title).toBeInTheDocument();
@@ -102,7 +108,7 @@ it('keeps the draft mounted through a failed background refresh and retry',async
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Manual title')).toHaveValue('Unsaved edit');
     expect(screen.getByLabelText(/Automatically assign/)).toBeChecked();
-    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(catalogCalls()).toHaveLength(3);
   } finally {vi.useRealTimers();}
 });
 it('keeps future matches in review until the admin explicitly enables automatic assignment',async()=>{
@@ -207,10 +213,9 @@ it('updates an open Drive review count after another admin approves, without res
     expect(screen.getByText('1 PDFs · 1 up to date')).toBeVisible();
     expect(screen.getByText('Review 0 files')).toBeDisabled();
     expect(screen.getByRole('dialog')).toBe(dialog);
-    const calls=()=>rpc.mock.calls.filter(([,p])=>p.p_action==='catalog').length;
-    const before=calls();
+    const before=catalogCalls().length;
     await tick(10500);
-    expect(calls()).toBe(before);
+    expect(catalogCalls()).toHaveLength(before);
     candidates=[{...item,hash:'third'}];
     await tick(5100);
     expect(screen.getByText('Review 1 file')).toBeEnabled();
@@ -220,4 +225,62 @@ it('updates an open Drive review count after another admin approves, without res
     await tick(10000);
     expect(rpc).toHaveBeenCalledTimes(final);
   } finally {vi.useRealTimers();}
+});
+
+it('marks only the missing shop copy and updates the open library, editor and folder without rescanning',async()=>{
+  vi.useFakeTimers();
+  try {
+    const other = {...manual,id:'other',name:'Another manual',driveId:'other_source'};
+    const documents = [manual,other];
+    let missing:string[]=[];
+    rpc.mockImplementation(async (_,p)=>({data:p.p_action==='catalog' ? {documents,machines} :
+      {folder:'manual_folder',items:[],missing}}));
+    const view=open();
+    await tick(80);
+    expect(screen.queryByText('Source missing')).not.toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith('equipment_manuals',{
+      p_org:'org',p_action:'inbox',p_params:{statusOnly:true},
+    });
+    missing=['doc'];
+    await tick(5100);
+    expect(screen.getByText('Source missing').parentElement).toHaveTextContent('Service');
+    expect(screen.getByText('Source missing').parentElement).toHaveTextContent('v1 · 1 machine');
+    expect(catalogCalls()).toHaveLength(1);
+    fireEvent.click(screen.getAllByText('Manage')[0]);
+    const title=screen.getByLabelText('Manual title');
+    fireEvent.change(title,{target:{value:'Keep this draft'}});
+    expect(screen.getByRole('status')).toHaveTextContent('Approved copies stay available');
+    missing=[];
+    await tick(5100);
+    expect(screen.queryByText('Source missing')).not.toBeInTheDocument();
+    expect(title).toHaveValue('Keep this draft');
+    fireEvent.click(screen.getByText('Back to library'));
+    fireEvent.click(screen.getByText('Drive folder'));
+    await tick(80);
+    missing=['doc','other'];
+    await tick(5100);
+    const notice=screen.getByRole('status');
+    expect(notice).toHaveTextContent('Source missing');
+    expect(notice).toHaveTextContent('Service');
+    expect(notice).toHaveTextContent('Another manual');
+    expect(screen.getByText('Review 0 files')).toBeDisabled();
+    missing=[];
+    await tick(5100);
+    expect(screen.queryByText('Source missing')).not.toBeInTheDocument();
+    expect(rpc.mock.calls.every(([,p])=>['catalog','inbox'].includes(p.p_action))).toBe(true);
+    view.unmount();
+    const count=rpc.mock.calls.length;
+    await tick(5100);
+    expect(rpc).toHaveBeenCalledTimes(count);
+  } finally {vi.useRealTimers();}
+});
+
+it('skips background source checks for uploads and Drive links without a shop copy',async()=>{
+  rpc.mockResolvedValue({data:{machines,documents:[
+    {...manual,driveId:null},{...manual,id:'link',name:'Link only',versions:[]},
+  ]}});
+  open();
+  expect(await screen.findByText('Link only')).toBeVisible();
+  expect(screen.queryByText('Source missing')).not.toBeInTheDocument();
+  expect(rpc).toHaveBeenCalledTimes(1);
 });
