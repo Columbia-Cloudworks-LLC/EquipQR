@@ -71,7 +71,7 @@ function main() {
 
   // Include explicitly classified, additive grants after the last bulk
   // lockdown. Match the GRANT itself so a comment alone grants no exemption.
-  const additive = /^-- rpc-allowlist: (authenticatedPublicRpc|invokerClientRpc|anonPublicRpc|rlsPredicateHelpers)\r?\nGRANT EXECUTE ON FUNCTION (public|service_passport|shop_floor|repair_desk|maintenance|private_evidence|equipment_rental|manual_library)\.([a-z0-9_]+)\([^;]*\) TO (authenticated|anon);$/gim;
+  const additive = /^-- rpc-allowlist: (authenticatedPublicRpc|invokerClientRpc|anonPublicRpc|rlsPredicateHelpers)\r?\nGRANT EXECUTE ON FUNCTION (public|service_passport|shop_floor|repair_desk|maintenance|private_evidence|equipment_rental|manual_library|warehouse)\.([a-z0-9_]+)\([^;]*\) TO (authenticated|anon);$/gim;
   for (const file of fs.readdirSync(migrationsDir)) {
     if (!file.endsWith('.sql') || file <= path.basename(migrationPath)) continue;
     const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');

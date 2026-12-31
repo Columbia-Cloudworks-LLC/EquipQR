@@ -30,6 +30,7 @@ import {
   Reports,
   InventoryList,
   BulkInventory,
+  Receiving,
   InventoryItemDetail,
   PartLookup,
   AlternateGroupsPage,
@@ -81,6 +82,7 @@ export const dashboardRouteElements = (
     <Route path="/quick-forms" element={<QuickFormsPage />} />
     <Route path="/operator/provision" element={<ProvisionYardPage />} />
     <Route path="/inventory" element={<InventoryAccessGuard><InventoryList /></InventoryAccessGuard>} />
+    <Route path="/inventory/receiving" element={<Receiving />} />
     <Route path="/inventory/bulk" element={<InventoryAccessGuard><BulkInventory /></InventoryAccessGuard>} />
     <Route path="/inventory/:itemId" element={<InventoryAccessGuard><InventoryItemDetail /></InventoryAccessGuard>} />
     <Route path="/part-lookup" element={<InventoryAccessGuard title="Part lookup access required"><PartLookup /></InventoryAccessGuard>} />

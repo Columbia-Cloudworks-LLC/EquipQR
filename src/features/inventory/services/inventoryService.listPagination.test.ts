@@ -134,32 +134,27 @@ describe('getInventoryItems list pagination', () => {
     ]);
   });
 
-  it('applies search and location filters on each batch query', async () => {
-    const rows = [makeInventoryRow(0, { name: 'Hydraulic Oil', location: 'Warehouse A' })];
+  it('keeps organization and location constraints while matching normalized numbers locally', async () => {
+    const rows = [makeInventoryRow(0, { sku: 'CAT-1R-0749' }), makeInventoryRow(2)];
     const { mockQuery } = createRangeMock(rows);
+    const matches = await getInventoryItems(organizationId, { search: '1R0749', location: 'Warehouse A' });
 
-    await getInventoryItems(organizationId, {
-      search: 'hydraulic',
-      location: 'Warehouse A',
-    });
-
-    expect(mockQuery.or).toHaveBeenCalledWith(
-      'name.ilike.%hydraulic%,sku.ilike.%hydraulic%,external_id.ilike.%hydraulic%',
-    );
+    expect(matches.map(item => item.id)).toEqual(['item-0']);
+    expect(mockQuery.eq).toHaveBeenCalledWith('organization_id', organizationId);
+    expect(mockQuery.eq).toHaveBeenCalledWith('part_identifiers.organization_id', organizationId);
     expect(mockQuery.eq).toHaveBeenCalledWith('location', 'Warehouse A');
+    expect(mockQuery.or).not.toHaveBeenCalled();
   });
 
-  it('sanitizes search terms before building the PostgREST filter', async () => {
-    const rows = [makeInventoryRow(0, { name: 'Bracket (Heavy)' })];
-    const { mockQuery } = createRangeMock(rows);
+  it('retains aliases in downloads and treats filter punctuation as plain text', async () => {
+    const row = { ...makeInventoryRow(0, { name: 'Bracket (Heavy)' }), part_identifiers: [{ norm_value: 'OE-123' }] };
+    const { mockQuery } = createRangeMock([row, makeInventoryRow(1)]);
+    const matches = await getInventoryItems(organizationId, { search: 'oe123' });
 
-    await getInventoryItems(organizationId, {
-      search: 'bracket,(heavy)',
-    });
-
-    expect(mockQuery.or).toHaveBeenCalledWith(
-      'name.ilike.%bracket heavy%,sku.ilike.%bracket heavy%,external_id.ilike.%bracket heavy%',
-    );
+    expect(mockQuery.select).toHaveBeenCalledWith('*,part_identifiers(norm_value)');
+    expect(matches.map(item => item.part_identifiers)).toEqual([row.part_identifiers]);
+    expect(await getInventoryItems(organizationId, { search: '(heavy)' })).toHaveLength(1);
+    expect(mockQuery.or).not.toHaveBeenCalled();
   });
 
   it('uses a stable id tiebreaker when sorting batched pages', async () => {

@@ -42,6 +42,7 @@ export interface InventoryItem extends InventoryItemRow {
   // Computed fields from joins (camelCase for React conventions)
   createdByName?: string;
   compatibleEquipmentCount?: number;
+  part_identifiers?: Array<{ norm_value: string }>;
   isLowStock?: boolean;
 }
 

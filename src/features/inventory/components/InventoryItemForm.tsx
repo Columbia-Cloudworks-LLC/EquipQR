@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { inventoryWindow } from '../services/inventoryService';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -214,6 +216,23 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     }
   };
 
+  const mark = (form.watch('sku') || form.watch('external_id') || '').trim();
+  const [lookup, setLookup] = React.useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLookup(mark), 300);
+    return () => window.clearTimeout(timer);
+  }, [mark]);
+  const org = currentOrganization?.id;
+  const candidates = useQuery({
+    queryKey: ['inventory-possible-duplicates', org, lookup],
+    enabled: Boolean(org && open && !editingItem && lookup && lookup === mark),
+    queryFn: () => inventoryWindow(org ?? '', { search: lookup }, { index: 1, size: 6, quick: [] }),
+    retry: false,
+  });
+  const dirty = form.formState.isDirty;
+  const requestClose = () => {
+    if (!dirty || window.confirm('Discard unsaved inventory changes?')) onClose();
+  };
   const selectedEquipmentIds = form.watch('compatibleEquipmentIds') || [];
 
   const handleEquipmentToggle = (equipmentId: string, checked: boolean) => {
@@ -238,7 +257,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   const relationshipsAvailable = !editingItem || relationshipsLoaded;
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}>
       <DialogContent className="max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto pb-safe-bottom">
         <DialogHeader>
           <DialogTitle>
@@ -254,6 +273,18 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 pb-safe-bottom">
             <InventoryItemFormBasicFields form={form} editingItem={editingItem} />
+            {lookup && lookup === mark && !editingItem && !!candidates.data?.rows.length && (
+              <aside className="space-y-2 rounded-md border p-3 text-sm" role="status">
+                <strong>Possible matches · check before creating another part</strong>
+                {candidates.data.rows.map(part => (
+                  <a key={part.id} className="flex items-center gap-2 underline"
+                    href={'/dashboard/inventory/' + part.id} target="_blank" rel="noreferrer">
+                    {part.image_url && <img className="size-10 rounded object-cover" src={part.image_url} alt="" />}
+                    {part.name} · {part.sku} · {part.location} · {part.quantity_on_hand} on hand
+                  </a>
+                ))}
+              </aside>
+            )}
 
             {!relationshipsAvailable ? (
               <p role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -303,7 +334,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
             )}
 
             <div className="sticky bottom-0 z-10 -mx-6 flex justify-end space-x-2 border-t bg-background/95 px-6 py-3 pb-safe-bottom backdrop-blur supports-[backdrop-filter]:bg-background/90">
-              <Button type="button" variant="outline" onClick={onClose} disabled={isFormDisabled}>
+              <Button type="button" variant="outline" onClick={requestClose} disabled={isFormDisabled}>
                 Cancel
               </Button>
               <Button type="submit" disabled={isFormDisabled}>

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Plus, Table2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +25,7 @@ export function InventoryListPageActions({
 }: InventoryListPageActionsProps) {
   return (
     <div className="flex items-center gap-2">
+      <Button asChild variant="outline"><Link to="/dashboard/inventory/receiving">Receiving</Link></Button>
       {canCreate && (
         <Button className="md:hidden" onClick={onAddItem} aria-label="Add inventory item">
           <Plus aria-hidden /> Add item

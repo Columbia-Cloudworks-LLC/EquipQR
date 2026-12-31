@@ -13,6 +13,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **Parts receiving** — Import shipments, count offline, verify lot labels and put parts away by bin. Review shop needs and prepare approved sale drafts and owner reports.
 - **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. Review new matches or opt in to automatic assignment.
 
 ### Changed
@@ -24,6 +25,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Inventory** — Download every matching part or just the current page. Bulk edits keep your filters and reports preserve dollar amounts.
 - **Dashboard** — Keep totals, deadlines and maintenance alerts in sync with the selected team.
 - **Audit log** — Review and export changes for the selected dates, including note and image details.
 - **Paperwork** — Review travel, labor, purchase orders and warranty wording before importing a slip.

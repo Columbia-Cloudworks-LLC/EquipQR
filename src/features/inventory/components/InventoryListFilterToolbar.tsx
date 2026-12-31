@@ -9,6 +9,7 @@ type InventoryListFilterToolbarProps = {
   activeFilterCount: number;
   canExport: boolean;
   items: InventoryItem[];
+  scope?: import('../utils/inventoryScope').DownloadScope;
   selectedItems?: InventoryItem[];
   toolbarControls?: React.ReactNode;
   density?: InventoryTableDensity;
@@ -24,6 +25,7 @@ export function InventoryListFilterToolbar({
   filters,
   uniqueLocations,
   activeFilterCount,
+  scope,
   canExport,
   items,
   selectedItems,
@@ -56,7 +58,7 @@ export function InventoryListFilterToolbar({
       onClearFilters={onClearFilters}
       canExport={canExport}
       items={items}
-      selectedItems={selectedItems}
+      scope={scope} selectedItems={selectedItems}
       toolbarControls={toolbarControls}
       density={density}
       onDensityChange={onDensityChange}

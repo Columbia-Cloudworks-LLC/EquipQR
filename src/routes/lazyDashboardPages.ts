@@ -38,6 +38,7 @@ export const GettingStartedOnboarding = lazyWithRetry(
   'GettingStartedOnboarding',
 );
 export const InventoryList = lazyWithRetry(() => import('@/features/inventory/pages/InventoryList'), 'InventoryList');
+export const Receiving = lazyWithRetry(() => import('@/features/inventory/receiving/Receiving'), 'Receiving');
 export const BulkInventory = lazyWithRetry(() => import('@/features/inventory/pages/BulkInventory'), 'BulkInventory');
 export const InventoryItemDetail = lazyWithRetry(() => import('@/features/inventory/pages/InventoryItemDetail'), 'InventoryItemDetail');
 export const PartLookup = lazyWithRetry(() => import('@/features/inventory/pages/PartLookup'), 'PartLookup');

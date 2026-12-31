@@ -181,7 +181,7 @@ const BannerWrapper: React.FC<{
   children: React.ReactNode;
 }> = ({ variant, children }) => (
   <Alert
-    className={`mx-2 mt-2 mb-0 flex items-center gap-3 py-2.5 px-4 ${variantStyles[variant]}`}
+    className={`mx-2 mt-2 mb-0 w-auto flex items-center gap-3 py-2.5 px-4 ${variantStyles[variant]}`}
     role="status"
     aria-live="polite"
   >

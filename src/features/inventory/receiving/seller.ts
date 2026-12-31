@@ -1,0 +1,106 @@
+import { strToU8, zipSync } from 'fflate';
+import { arrayToCsv } from '@/utils/exportUtils';
+import { allocation, type Lot } from './model';
+
+// Marketplace content is deliberately allowlisted. Never include signed URLs,
+// receiver notes, serials, purchase costs or internal approval details.
+export function listingCsv(l: Lot) {
+  const d = l.decision ?? {};
+  return arrayToCsv(
+    [
+      'Title',
+      'Brand',
+      'MPN',
+      'Condition',
+      'Defects',
+      'Description',
+      'Dimensions',
+      'Weight',
+      'Units',
+      'Unit',
+      'Lot price',
+      'Channel',
+    ],
+    [
+      [
+        l.data.name,
+        l.data.manufacturer,
+        l.data.mpn,
+        l.data.condition,
+        l.data.defects,
+        d.publicNotes,
+        l.data.dimensions,
+        l.data.weight,
+        String(allocation(l).sell),
+        l.unit,
+        d.price,
+        d.channel,
+      ].map((x) => x || ''),
+    ]
+  );
+}
+
+export function sellerArchive(l: Lot, photos: Uint8Array[]) {
+  if (!l.approved_at || !allocation(l).sell) throw Error('Approve an active sale allocation first.');
+  const d = l.decision ?? {};
+  const files: Record<string, Uint8Array> = {
+    'public/listing-draft.csv': strToU8(listingCsv(l)),
+    'internal/do-not-publish.csv': strToU8(
+      arrayToCsv(
+        [
+          'Tag',
+          'Pickup bin',
+          'Quantity',
+          'Unit',
+          'Minimum price',
+          'Inspection',
+          'Approval date',
+          'Listing reference',
+        ],
+        [
+          [
+            l.tag,
+            l.bin,
+            String(allocation(l).sell),
+            l.unit,
+            d.floor || 'Unset',
+            d.test || '',
+            l.approved_at,
+            l.listing || '',
+          ],
+        ]
+      )
+    ),
+  };
+  photos.forEach((bytes, i) => {
+    files['public/photo-' + (i + 1) + '.jpg'] = bytes;
+  });
+  return zipSync(files, { level: 0 });
+}
+
+// Only explicitly selected, re-encoded image pixels leave the private bucket.
+// Strip embedded metadata including device location and original filenames.
+export async function productPhoto(blob: Blob) {
+  const image = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 2048 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw Error('Cannot prepare photo.');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const output = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (result) => (result ? resolve(result) : reject(Error('Cannot prepare photo.'))),
+        'image/jpeg',
+        0.92
+      )
+    );
+    return new Uint8Array(await output.arrayBuffer());
+  } finally {
+    image.close();
+  }
+}

@@ -97,9 +97,10 @@ describe('inventoryItemFormSchema', () => {
     expect(messages({ ...valid, quantity_on_hand: 1.5 })).toEqual(['quantity_on_hand: Quantity must be an integer']);
   });
 
-  it('requires a whole low-stock threshold of at least 1', () => {
-    expect(messages({ ...valid, low_stock_threshold: 0 })).toEqual([
-      'low_stock_threshold: Low stock threshold must be at least 1',
+  it('requires a nonnegative whole threshold and supports non-replenished stock', () => {
+    expect(messages({ ...valid, low_stock_threshold: 0 })).toEqual([]);
+    expect(messages({ ...valid, low_stock_threshold: -1 })).toEqual([
+      'low_stock_threshold: Low stock threshold cannot be negative',
     ]);
     expect(messages({ ...valid, low_stock_threshold: 2.5 })).toEqual([
       'low_stock_threshold: Low stock threshold must be an integer',

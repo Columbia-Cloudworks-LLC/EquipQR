@@ -48,7 +48,7 @@ const bulkEditSchema = z.object({
   external_id: z.string().max(100).nullable().optional(),
   location: z.string().max(255).nullable().optional(),
   quantity_on_hand: z.number().int().min(-10000).optional(),
-  low_stock_threshold: z.number().int().min(1).optional(),
+  low_stock_threshold: z.number().int().min(0).optional(),
   default_unit_cost: z.number().min(0).max(999999.99).nullable().optional(),
 }).partial();
 

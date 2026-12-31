@@ -3,6 +3,9 @@ import { cn } from '@/lib/utils';
 
 type InventoryHealthSummaryProps = {
   metadata: InventoryListMetadata;
+  matched?: number;
+  priced?: number;
+  knownCost?: number;
   className?: string;
 };
 
@@ -10,14 +13,20 @@ function formatCurrency(value: number): string {
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: 'USD',
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
 export function InventoryHealthSummary({
   metadata,
+  matched,
+  priced,
+  knownCost,
   className,
 }: InventoryHealthSummaryProps) {
+  const coverage = (n: number, total: number) => total > 0
+    ? n + ' of ' + total + ' priced (' + (100 * n / total).toFixed(1) + '%)'
+    : 'No items';
   const stats = [
     { label: 'Total', value: metadata.totalCount, tone: 'text-foreground' },
     { label: 'Low stock', value: metadata.lowStockCount, tone: 'text-warning' },
@@ -32,13 +41,19 @@ export function InventoryHealthSummary({
       tone: 'text-muted-foreground',
     },
     {
-      label: 'Est. value',
-      value: formatCurrency(metadata.estimatedInventoryValue),
+      label: 'Known cost',
+      value: metadata.missingUnitCostCount === metadata.totalCount ? '—' : formatCurrency(metadata.estimatedInventoryValue),
       tone: 'text-foreground',
     },
   ];
 
-  return (
+  return (<>
+    <div className="space-y-1 text-sm">
+      {matched != null && priced != null && knownCost != null && (
+        <p>Current results · {coverage(priced, matched)} · Known cost {priced ? formatCurrency(knownCost) : 'unavailable'}</p>
+      )}
+      <p className="text-muted-foreground">Organization totals · {coverage(metadata.totalCount - metadata.missingUnitCostCount, metadata.totalCount)}</p>
+    </div>
     <div
       className={cn(
         'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6',
@@ -57,6 +72,6 @@ export function InventoryHealthSummary({
           </p>
         </div>
       ))}
-    </div>
+    </div></>
   );
 }
