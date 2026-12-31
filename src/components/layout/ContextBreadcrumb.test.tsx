@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -331,6 +331,30 @@ describe('ContextBreadcrumb', () => {
     expect(
       screen.queryByRole('button', { name: /switch organization/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it('shows the mobile team scroll hint only when there is more content below', async () => {
+    mockIsMobileRef.current = true;
+    const user = userEvent.setup();
+    renderWithTeamContext({
+      teamMemberships: [
+        { team_id: 't1', team_name: 'Service', role: 'manager', joined_date: '2026-01-01' },
+      ],
+      initialEntries: ['/dashboard'],
+    });
+    await user.click(screen.getByRole('button', { name: /workspace: test org, all teams/i }));
+    const heading = screen.getByRole('heading', { name: /team filter/i });
+    const area = heading.closest('section')?.parentElement;
+    if (!area) throw new Error('Missing workspace scroll area');
+    const hint = () => screen.queryByText(/scroll to see all teams/i);
+    expect(hint()).not.toBeInTheDocument();
+    Object.defineProperties(area, { clientHeight: { value: 400 }, scrollHeight: { value: 600 } });
+    fireEvent.scroll(area);
+    expect(hint()).toBeInTheDocument();
+    fireEvent.scroll(area, { target: { scrollTop: 199.5 } });
+    expect(hint()).not.toBeInTheDocument();
+    fireEvent.scroll(area, { target: { scrollTop: 0 } });
+    expect(hint()).toBeInTheDocument();
   });
 
   it('shows side-by-side org and team avatars on mobile when both images exist', () => {

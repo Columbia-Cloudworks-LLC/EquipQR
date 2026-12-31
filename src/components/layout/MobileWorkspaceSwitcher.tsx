@@ -51,7 +51,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
 }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [teamList, setTeamList] = useState<HTMLUListElement | null>(null);
+  const [scrollArea, setScrollArea] = useState<HTMLDivElement | null>(null);
   const [hasTeamsBelow, setHasTeamsBelow] = useState(false);
 
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } =
@@ -63,15 +63,21 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   const canCreateTeams = canCreateTeam();
 
   React.useEffect(() => {
-    const lastTeam = teamList?.lastElementChild;
-    if (!lastTeam || typeof IntersectionObserver === 'undefined') return;
-
-    const observer = new IntersectionObserver(([entry]) => {
-      setHasTeamsBelow(entry.intersectionRatio < 1);
-    }, { threshold: 1 });
-    observer.observe(lastTeam);
-    return () => observer.disconnect();
-  }, [teamList, teamMemberships, currentOrganization?.id]);
+    if (!scrollArea) return;
+    const updateHint = () => {
+      const remaining = scrollArea.scrollHeight - scrollArea.clientHeight - scrollArea.scrollTop;
+      setHasTeamsBelow(remaining > 2);
+    };
+    updateHint();
+    scrollArea.addEventListener('scroll', updateHint, { passive: true });
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHint) : null;
+    observer?.observe(scrollArea);
+    for (const section of Array.from(scrollArea.children)) observer?.observe(section);
+    return () => {
+      scrollArea.removeEventListener('scroll', updateHint);
+      observer?.disconnect();
+    };
+  }, [scrollArea, showTeamSegment]);
 
   if (!currentOrganization || isLoading) {
     return (
@@ -167,7 +173,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain">
+        <div ref={setScrollArea} className="min-h-0 space-y-6 overflow-y-auto overscroll-contain">
           <section aria-labelledby="mobile-workspace-org-heading">
             <h3
               id="mobile-workspace-org-heading"
@@ -247,7 +253,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                 )}
               </div>
               {hasTeamsBelow && <p className="mb-1 text-xs text-muted-foreground">Scroll to see all teams ↓</p>}
-              <ul ref={setTeamList} className="space-y-1">
+              <ul className="space-y-1">
                 <TeamFilterOption
                   label="All teams"
                   selected={selectedTeamId === null}
