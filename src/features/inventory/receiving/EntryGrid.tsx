@@ -26,12 +26,14 @@ export function EntryGrid({
   text,
   change,
   fields,
+  rows,
   invalid,
 }: {
   w: Work;
   text: string;
-  change: (s: string) => void;
+  change: (s: string, editedRow: number) => void;
   fields: string[];
+  rows: { saved: Fields }[];
   invalid: string;
 }) {
   const open = w.job.containers.filter((c) => !w.job.closed.includes(c));
@@ -43,7 +45,7 @@ export function EntryGrid({
   const [condition, setCondition] = useState('untested');
   const [mode, setMode] = useState(modes[0]);
   const [lotTag, setLotTag] = useState('');
-  const [previous, setPrevious] = useState<{ before: string; after: string }>();
+  const [previous, setPrevious] = useState<{ before: string; after: string; editedRow: number }>();
   const [activeRow, setActiveRow] = useState(0);
   const [message, setMessage] = useState('');
   const scanner = useRef<HTMLInputElement>(null);
@@ -55,21 +57,28 @@ export function EntryGrid({
   // Extend the sheet only to store scanner fields it does not already map.
   const extra = columns.filter((k) => !fields.includes(k));
   const outputFields = [...fields, ...extra];
-  const lines: Fields[] = sheet.rows.map((values) =>
-    Object.fromEntries(columns.map((k) => [k, values[fields.indexOf(k)] ?? '']))
+  // Adding a scanner column must preserve an existing lot's saved value.
+  // A blank in a column the supplier actually included is still an edit.
+  const lines: Fields[] = sheet.rows.map((values, index) =>
+    Object.fromEntries(
+      columns.map((k) => {
+        const column = fields.indexOf(k);
+        return [k, column < 0 ? (rows[index].saved[k] ?? '') : values[column]];
+      })
+    )
   );
   const cursor = Math.min(activeRow, lines.length - 1);
   const current = lines[cursor];
   const start = Math.max(0, Math.floor(cursor / 25) * 25);
-  const save = (list: Fields[]) => {
+  const save = (list: Fields[], editedRow: number) => {
     const encoded = Papa.unparse([
       [...sheet.headers, ...extra],
       ...list.map((line, index) =>
         outputFields.map((k, i) => (columns.includes(k) ? line[k] : (sheet.rows[index]?.[i] ?? '')))
       ),
     ]);
-    setPrevious({ before: text, after: encoded });
-    change(encoded);
+    setPrevious({ before: text, after: encoded, editedRow });
+    change(encoded, editedRow);
   };
   const append = (barcode = '', amount = '1') => {
     const matches = barcode ? w.catalog.filter((i) => matchNumber(i, [barcode]).direct) : [];
@@ -103,7 +112,8 @@ export function EntryGrid({
       serial: '',
     };
     const prior = lines.find((l) => l.tag.trim().toUpperCase() === tag);
-    setActiveRow(prior ? lines.indexOf(prior) : lines.length);
+    const editedRow = prior ? lines.indexOf(prior) : lines.length;
+    setActiveRow(editedRow);
     if (prior) {
       if (
         !increment ||
@@ -113,8 +123,8 @@ export function EntryGrid({
         return setMessage('Different part, lot or counting details. Start a separate tag.');
       }
       prior.quantity = String(Number(prior.quantity) + 1);
-      save(lines);
-    } else save([...lines, next]);
+      save(lines, editedRow);
+    } else save([...lines, next], editedRow);
     setMessage(
       tag + ' · ' + (part?.name || barcode || 'Blank row') + ' · ' + (prior?.quantity || amount) + ' packs'
     );
@@ -180,7 +190,7 @@ export function EntryGrid({
           variant="ghost"
           disabled={!previous || previous.after !== text}
           onClick={() => {
-            if (previous?.after === text) change(previous.before);
+            if (previous?.after === text) change(previous.before, previous.editedRow);
             setPrevious(undefined);
             setMessage('Last entry undone');
             scanner.current?.focus();
@@ -223,7 +233,7 @@ export function EntryGrid({
                 value={current[k]}
                 onChange={(v) => {
                   current[k] = v;
-                  save(lines);
+                  save(lines, cursor);
                 }}
               />
             ))}
@@ -267,7 +277,7 @@ export function EntryGrid({
                         value={line[k]}
                         onChange={(e) => {
                           line[k] = e.target.value;
-                          save(lines);
+                          save(lines, start + index);
                         }}
                       />
                     </td>

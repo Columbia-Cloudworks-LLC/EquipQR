@@ -87,7 +87,7 @@ export function Manifest({
     [sheetId, text, mapping, accepted, reasons, errors, posted]
   );
   const sheet = useMemo(() => parseSheet(text), [text]);
-  const change = (value: string, replace = false, gridEdit = false) => {
+  const change = (value: string, replace = false, gridRow?: number) => {
     if (
       replace &&
       text &&
@@ -98,7 +98,7 @@ export function Manifest({
     if (replace && value !== text) setSheetId(crypto.randomUUID());
     const next = parseSheet(value);
     const sameHeaders =
-      !replace && (gridEdit || JSON.stringify(sheet.headers) === JSON.stringify(next.headers));
+      !replace && (gridRow !== undefined || JSON.stringify(sheet.headers) === JSON.stringify(next.headers));
     // Preserve row decisions when the scanner appends another lot. Edits invalidate only changed rows.
     const unchanged = (fields: Fields) =>
       Object.fromEntries(
@@ -108,10 +108,10 @@ export function Manifest({
             sameHeaders &&
             next.rows[index] &&
             sheet.rows[index] &&
-            Array.from(
-              { length: Math.max(next.rows[index].length, sheet.rows[index].length) },
-              (_, i) => (next.rows[index][i] ?? '') === (sheet.rows[index][i] ?? '')
-            ).every(Boolean)
+            (gridRow !== undefined
+              ? gridRow !== index
+              : next.rows[index].length === sheet.rows[index].length &&
+                next.rows[index].every((value, i) => value === sheet.rows[index][i]))
           );
         })
       );
@@ -156,7 +156,9 @@ export function Manifest({
         group.push(tag);
         skus.set(sku, group);
       }
-      const saved = prior ? editLine(prior) : {};
+      const saved: Fields = prior
+        ? { condition: 'untested', pack: '1', measure: 'each', ...editLine(prior) }
+        : {};
       // An empty manifest count requests a blind count. A retry must not erase a physical count.
       if (prior && !f.quantity) delete f.quantity;
       if (accepted[index + ':delivery'] !== undefined) f.delivery = accepted[index + ':delivery'];
@@ -235,7 +237,20 @@ export function Manifest({
         issue = '';
         changes.length = 0;
       }
-      return { line, counted, index, status, issue, duplicate, conflict, candidates, changes, key, sku };
+      return {
+        line,
+        saved,
+        counted,
+        index,
+        status,
+        issue,
+        duplicate,
+        conflict,
+        candidates,
+        changes,
+        key,
+        sku,
+      };
     });
     return rows.map((r) => ({ ...r, similar: skus.get(r.sku) ?? [] }));
   }, [sheet, w.catalog, w.data, w.job, mapping, posted, accepted]);
@@ -350,7 +365,8 @@ export function Manifest({
         <EntryGrid
           w={w}
           text={text}
-          change={(value) => change(value, false, true)}
+          change={(value, index) => change(value, false, index)}
+          rows={lines}
           fields={sheet.headers.map(dest)}
           invalid={invalid}
         />

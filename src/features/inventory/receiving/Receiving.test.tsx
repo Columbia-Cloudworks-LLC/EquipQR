@@ -241,6 +241,46 @@ describe('receiving screens', () => {
     expect(screen.getByLabelText('Match PO1')).toHaveValue('skip');
   });
 
+  it('retains omitted values and prior decisions on a partial supplier sheet when scanning or editing', () => {
+    const w = setup();
+    const lot = w.data.lots[0];
+    lot.item = 'part';
+    w.data.lots.push({
+      ...lot,
+      id: 'other',
+      tag: 'TAG-2',
+      item: null,
+      qty: 1,
+      expected: 1,
+      data: { sku: '0002', condition: 'opened', serial: '00077', quantity: '1', pack: '1', measure: 'each' },
+    });
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin\nC1,TEST-1,A-02\nC1,TAG-2,B-01');
+    expect(screen.getByText('Already received')).toBeVisible();
+    change('Resolve TAG-2', 'correct');
+    change('Correction reason TAG-2', 'Found in next bin');
+    const scan = screen.getByLabelText('Scan number and press Enter');
+    fireEvent.change(scan, { target: { value: '000331' } });
+    fireEvent.keyDown(scan, { key: 'Enter' });
+    expect(screen.queryByText(/Linked part changed/)).toBeNull();
+    expect(screen.getByText('Already received')).toBeVisible();
+    expect(screen.getByLabelText('Resolve TAG-2')).toHaveValue('correct');
+    expect(screen.getByLabelText('Correction reason TAG-2')).toHaveValue('Found in next bin');
+    expect(screen.getByLabelText('sku row 1')).toHaveValue('0012');
+    expect(screen.getByLabelText('pack row 1')).toHaveValue('12');
+    expect(screen.getByLabelText('quantity row 1')).toHaveValue('2');
+    expect(screen.getByLabelText('condition row 1')).toHaveValue('sealed');
+    expect(screen.getByLabelText('serial row 2')).toHaveValue('00077');
+    fireEvent.click(screen.getByText('Undo last entry'));
+    expect(screen.getByLabelText('Correction reason TAG-2')).toHaveValue('Found in next bin');
+    change('bin row 1', 'B-01');
+    expect(screen.getByLabelText('serial row 2')).toHaveValue('00077');
+    expect(screen.getByLabelText('Resolve TAG-2')).toHaveValue('correct');
+    change('serial row 2', '');
+    expect(screen.getByText(/00077 → blank/)).toBeVisible();
+    expect(screen.getByLabelText('Resolve TAG-2')).not.toHaveValue('correct');
+  });
+
   it('does not offer an identical serial in both containers for import', () => {
     render(<Manifest w={setup()} />);
     change(
