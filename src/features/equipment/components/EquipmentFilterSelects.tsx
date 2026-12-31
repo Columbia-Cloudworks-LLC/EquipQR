@@ -19,7 +19,7 @@ export type EquipmentStatusSelectLabels = {
 };
 
 const DEFAULT_STATUS_LABELS: EquipmentStatusSelectLabels = {
-  all: 'All Status',
+  all: 'All statuses',
   active: 'Active',
   maintenance: 'Maintenance',
   inactive: 'Inactive',

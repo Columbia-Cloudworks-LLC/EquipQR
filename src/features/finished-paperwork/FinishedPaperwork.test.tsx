@@ -23,6 +23,7 @@ import { shopSuggestion } from './proposal';
 import { counted, findMatches, newSlip, percentageAmount, proposedCharges, readiness, summarize } from './model';
 import FinishedPaperwork from './FinishedPaperwork';
 
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrganization: { id: 'org' } }),
 }));

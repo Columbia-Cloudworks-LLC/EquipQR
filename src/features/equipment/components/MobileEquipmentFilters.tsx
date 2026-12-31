@@ -10,7 +10,6 @@ import {
 } from '@/components/ui/sheet';
 import { MobileListPersonalizationSheet } from '@/components/common/MobileListPersonalizationSheet';
 import { MobileToolbarSheetContent } from '@/components/common/MobileToolbarSheetContent';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Search, X } from 'lucide-react';
 import { MobileListSortSection } from '@/components/common/MobileListSortSection';
 import { MobileFilterSheetTrigger } from '@/components/common/MobileFilterSheetTrigger';
@@ -133,18 +132,17 @@ export const MobileEquipmentFilters: React.FC<MobileEquipmentFiltersProps> = ({
         <Sheet open={isFilterSheetOpen} onOpenChange={handleFilterSheetOpenChange}>
           <MobileFilterSheetTrigger activeFilterCount={activeFilterCount} />
 
-          <MobileToolbarSheetContent className="flex flex-col overflow-hidden p-0">
-            <div className="shrink-0 p-6 pb-4">
+          <MobileToolbarSheetContent>
+            <div className="pb-4">
               <SheetHeader>
                 <SheetTitle>Filter Equipment</SheetTitle>
                 <SheetDescription>
-                  Filter equipment by status, manufacturer, or location. Team scope is set from the
-                  breadcrumb at the top of the screen.
+                  Filter equipment by status, manufacturer, or location. Choose a team in the workspace menu.
                 </SheetDescription>
               </SheetHeader>
             </div>
 
-            <ScrollArea className="min-h-0 flex-1 px-6">
+            <div>
               <div className="space-y-6 pb-6">
                 <MobileQuickFilterChips
                   presets={EQUIPMENT_QUICK_FILTERS}
@@ -163,7 +161,7 @@ export const MobileEquipmentFilters: React.FC<MobileEquipmentFiltersProps> = ({
                       <EquipmentStatusSelect
                         value={filters.status}
                         onValueChange={(value) => onFilterChange('status', value)}
-                        placeholder="All Status"
+                        placeholder="All statuses"
                         triggerId={mobileStatusFilterId}
                         triggerClassName="h-12"
                       />
@@ -204,7 +202,7 @@ export const MobileEquipmentFilters: React.FC<MobileEquipmentFiltersProps> = ({
                   </Button>
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           </MobileToolbarSheetContent>
         </Sheet>
       </div>

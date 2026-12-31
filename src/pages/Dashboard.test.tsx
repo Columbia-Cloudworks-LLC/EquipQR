@@ -8,6 +8,8 @@ import { useSession } from '@/hooks/useSession';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import Dashboard from '@/features/dashboard/pages/Dashboard';
+
+vi.mock('@/features/reviews/components/GoogleReviewPrompt', () => ({ GoogleReviewPrompt: () => null }));
 import * as useSimpleOrganizationModule from '@/hooks/useSimpleOrganization';
 import * as useTeamBasedDashboardModule from '@/features/teams/hooks/useTeamBasedDashboard';
 import * as useDashboardLayoutModule from '@/features/dashboard/hooks/useDashboardLayout';

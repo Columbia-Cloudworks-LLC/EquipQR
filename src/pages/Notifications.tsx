@@ -102,7 +102,7 @@ const Notifications: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="mx-auto max-w-7xl space-y-6 p-3 sm:p-6 lg:p-8">
         <div>
           <h1 data-route-heading="true" tabIndex={-1} className="text-3xl font-bold">Notifications</h1>
           <p className="text-muted-foreground mt-2">
@@ -119,7 +119,7 @@ const Notifications: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-3 sm:p-6 lg:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 data-route-heading="true" tabIndex={-1} className="text-2xl font-bold flex flex-wrap items-center gap-2 sm:text-3xl">
@@ -164,7 +164,7 @@ const Notifications: React.FC = () => {
           <CardTitle className="text-lg flex flex-wrap items-center gap-2">
             <Calendar className="h-5 w-5" />
             Notification History
-            <Badge variant="secondary">{filteredNotifications.length} notifications</Badge>
+            <Badge variant="secondary">{filteredNotifications.length} {filteredNotifications.length === 1 ? 'notification' : 'notifications'}</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent>

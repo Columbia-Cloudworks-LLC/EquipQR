@@ -111,7 +111,7 @@ function Board({ rows, ...props }: BoardProps & { rows: TripRow[] }) {
           {label}<strong className="block text-xl tabular-nums">{rows.filter(row => tripMatches(row, key, now)).length}</strong>
         </button>)}
     </div>
-    <Input type="search" autoComplete="off" aria-label="Search trips" placeholder="Machine, serial, ticket, driver, party or address"
+    <Input type="search" autoComplete="off" aria-label="Search trips" placeholder="Machine, ticket or driver"
       value={search} onChange={e => setSearch(e.target.value)} />
     <div className="flex flex-wrap gap-2">
       {Object.entries({ active: 'Active', ...tripStages, issues: 'Exceptions', late: 'Late', all: 'All' }).map(([key, label]) =>

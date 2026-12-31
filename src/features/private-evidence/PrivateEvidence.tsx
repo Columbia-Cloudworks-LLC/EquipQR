@@ -28,7 +28,13 @@ export default function PrivateEvidence() {
   const { user } = useAuth();
   const [params] = useSearchParams();
   if (!org || !user || !isShopAdmin(org)) {
-    return <p className="p-6">Private documents require active owner or administrator access.</p>;
+    return (
+      <section className="mx-auto max-w-lg space-y-3 px-5 py-12">
+        <h1 className="text-2xl font-semibold">Private documents</h1>
+        <p>Private documents require active owner or administrator access.</p>
+        <Link className="inline-flex min-h-11 items-center font-medium underline" to="/dashboard">Back to Home</Link>
+      </section>
+    );
   }
   const subject = subjectSchema.safeParse(params.get('subject'));
   const subjectId = params.get('subjectId');
@@ -123,7 +129,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
   ];
   const reset = () => { setMine(false); setSearch(''); setKind(''); setGroup('Active'); setLinked(false); };
   return (
-    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-6" data-clarity-mask="true">
+    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-3 p-4 sm:space-y-5 sm:p-6" data-clarity-mask="true">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
@@ -149,7 +155,6 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               </Link>
             </>
           ) : <p className="max-w-2xl text-sm text-muted-foreground">
-            Track titles, insurance and signed agreements. See what’s missing, what expires soon and which copy covered each job.
             Only owners and admins can open these files. Finished paperwork is owner-only.
           </p>}
         </div>
@@ -158,7 +163,9 @@ function Register({ org, context, user }: { org: string; context?: Context; user
             <Button size="icon" aria-label="Refresh documents" variant="outline" disabled={query.isFetching}
               onClick={() => void query.refetch()}><RefreshCw className={query.isFetching ? 'animate-spin' : ''} /></Button>
             <Button onClick={() => setAdding('files')}><Plus />Add documents</Button>
-            <Button variant="outline" onClick={() => setCreating(true)}>Track a missing document</Button>
+            <Button variant="outline" onClick={() => setCreating(true)}>
+              Track a missing document
+            </Button>
             {!context && <Button variant="outline" onClick={() => setAdding('folder')}>
               {source.data?.folder ? 'Drive inbox' : 'Connect Google Drive'}</Button>}
           </div>
@@ -170,7 +177,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
         creating ? <CreateDocument {...details} user={user} recordName={data.context}
           save={fields => void create(fields)} cancel={() => setCreating(false)} busy={busy} /> :
         <>
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="hidden grid-cols-3 gap-2 sm:grid sm:gap-4">
             {summaries.map(card => <div className="rounded-xl border bg-card p-3 sm:p-4" key={card.title}>
               <p className="text-2xl font-semibold tabular-nums">{card.count}</p>
               <p className="text-xs text-muted-foreground">{card.title}</p>
@@ -199,7 +206,11 @@ function Register({ org, context, user }: { org: string; context?: Context; user
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linked}
                   onChange={e => setLinked(e.target.checked)} />Linked here</label>}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <select aria-label="Document status" className={control + ' w-full sm:hidden'}
+              value={group} onChange={e => { setGroup(e.target.value); setLimit(25); }}>
+              {groups.map(value => <option key={value} value={value}>{value} · {select(value).length}</option>)}
+            </select>
+            <div className="hidden flex-wrap gap-2 sm:flex">
               {groups.map(value => (
                 <Button key={value} size="sm" aria-pressed={group === value}
                   variant={group === value ? 'default' : 'outline'} onClick={() => { setGroup(value); setLimit(25); }}>
@@ -213,7 +224,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
                 context?.subject === 'rental' ? 'Verify a version here, then select it on the rental. Check the document history for return links. ' :
                 context?.subject === 'acquisition' ? 'Verify a version here, then select it in the purchase or sale checklist. ' :
                 context && 'Related documents appear here. Only versions marked “Linked here” support this record. '}
-              Upcoming includes dates within 30 days and coverage that starts later.
+              {group === 'Upcoming' && 'Upcoming includes dates within 30 days and coverage that starts later.'}
             </p>
           </section>
           <section className="divide-y rounded-xl border bg-card" aria-label="Private document register">

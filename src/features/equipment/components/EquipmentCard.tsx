@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { QrCode, MapPin, Calendar, Forklift, Clock } from 'lucide-react';
+import { QrCode, MapPin, Calendar, Clock } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import { getEquipmentCardDisplayModel } from "@/features/equipment/utils/getEquipmentCardDisplayModel";
 import { getEquipmentCardPmReadout } from "@/features/equipment/utils/getEquipmentCardPmReadout";
@@ -18,7 +18,7 @@ import { EquipmentCardWorkOrderMenu } from './EquipmentCardWorkOrderMenu';
 import type { EquipmentPMStatus } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { isOfflineEquipmentId } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import { toast } from 'sonner';
-import { displayableImageSrc } from '@/services/imageUploadService';
+import { EquipmentCardImage } from './EquipmentCardImage';
 import { getEquipmentViewTransitionStyle } from '@/features/equipment/transitions/equipmentViewTransitionNames';
 import { useEquipmentCardTransition } from '@/features/equipment/transitions/useEquipmentCardTransition';
 
@@ -50,6 +50,7 @@ export const EQUIPMENT_ABOVE_FOLD_IMAGE_COUNT = 6;
 interface EquipmentCardProps {
   equipment: Equipment;
   onShowQRCode: (id: string) => void;
+  canCreateWorkOrder?: boolean;
   viewMode?: EquipmentViewMode;
   pmStatus?: EquipmentPMStatus;
   /** List/grid index — first N cards load images eagerly to avoid lazy-load intervention warnings. */
@@ -58,6 +59,7 @@ interface EquipmentCardProps {
 
 const EquipmentCard: React.FC<EquipmentCardProps> = ({
   equipment,
+  canCreateWorkOrder = true,
   onShowQRCode,
   viewMode = 'grid',
   pmStatus,
@@ -73,7 +75,6 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
   const statusTintClass = viewMode === 'grid' ? getEquipmentStatusBackgroundTint(equipment.status) : '';
   const imageLoading =
     listIndex < EQUIPMENT_ABOVE_FOLD_IMAGE_COUNT ? ('eager' as const) : ('lazy' as const);
-  const resolvedImageSrc = displayableImageSrc(equipment.image_url);
   const isTransitionActive = activeEquipmentId === equipment.id;
 
   const handleCardClick = () => {
@@ -142,28 +143,13 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
               className="relative aspect-[4/5] w-full overflow-hidden rounded-md bg-muted"
               style={getEquipmentViewTransitionStyle('image', isTransitionActive)}
             >
-              {resolvedImageSrc ? (
-                <img
-                  src={resolvedImageSrc}
-                  alt={display.imageAlt}
-                  className="absolute inset-0 h-full w-full object-cover"
-                  loading={imageLoading}
-                  decoding="async"
-                  onError={(e) => {
-                    e.currentTarget.src = display.imageFallbackSrc;
-                  }}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <Forklift className="h-[45%] w-[45%] text-muted-foreground/50" />
-                </div>
-              )}
+              <EquipmentCardImage url={equipment.image_url} alt={display.imageAlt} loading={imageLoading} />
             </div>
           </div>
 
           <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-1.5">
             <span
-              className="truncate text-sm font-semibold leading-tight"
+              className="line-clamp-2 break-words text-sm font-semibold leading-tight"
               style={getEquipmentViewTransitionStyle('name', isTransitionActive)}
             >
               {equipment.name}
@@ -190,9 +176,14 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
             </Button>
           </div>
 
-          <div className="col-start-2 row-start-2 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <Calendar className="h-3 w-3 flex-shrink-0" />
-            <span className="truncate font-tabular">{display.lastMaintenanceMobileDisplay}</span>
+          <div className="col-span-2 col-start-2 row-start-2 min-w-0 space-y-1 text-xs text-muted-foreground">
+            {equipment.serial_number?.trim() && (
+              <p className="break-all font-mono">S/N {display.serialDisplay}</p>
+            )}
+            <div className="flex items-center gap-1">
+              <Calendar className="h-3 w-3 flex-shrink-0" />
+              <span className="truncate font-tabular">{display.lastMaintenanceMobileDisplay}</span>
+            </div>
           </div>
 
           <div className="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -218,7 +209,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
           <div className="relative z-20 col-start-3 row-start-4 self-end">
             {equipment.service_released_at ? (
               <span className="text-xs font-medium text-muted-foreground">Released</span>
-            ) : (
+            ) : canCreateWorkOrder && (
               <EquipmentCardWorkOrderMenu
                 equipmentId={equipment.id}
                 pmStatus={pmStatus}
@@ -234,6 +225,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
       {viewMode === 'grid' && (
         <EquipmentCardGridView
           equipment={equipment}
+          canCreateWorkOrder={canCreateWorkOrder}
           display={display}
           pmReadout={pmReadout}
           pmStatus={pmStatus}

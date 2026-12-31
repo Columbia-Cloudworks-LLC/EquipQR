@@ -298,7 +298,7 @@ const TemplateDetails: React.FC = () => {
                   <AccordionTrigger>
                     <div className="flex items-center justify-between w-full">
                       <div className="font-medium">{section.name}</div>
-                      <div className="text-sm text-muted-foreground">{section.items.length} items</div>
+                      <div className="text-sm text-muted-foreground">{section.items.length} {section.items.length === 1 ? 'item' : 'items'}</div>
                     </div>
                   </AccordionTrigger>
                   <AccordionContent>

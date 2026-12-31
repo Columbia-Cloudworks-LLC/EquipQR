@@ -406,8 +406,8 @@ const PMTemplates = () => {
               <span className="sm:hidden">Choose a preventive maintenance checklist for your equipment.</span>
             </p>
           </div>
-          {isAdmin && (
-            <Button 
+          {isAdmin && (!!templates?.length || !canCreateCustomTemplates) && (
+            <Button
               onClick={handleCreateTemplate}
               disabled={!canCreateCustomTemplates}
               title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}

@@ -16,8 +16,6 @@ import { canAccessScopedReportsExport } from '@/features/work-orders/utils/workO
 import { ShopSearch } from '@/features/shop-search/ShopSearch';
 import { usePaperworkAccess } from '@/features/finished-paperwork/usePaperworkAccess';
 import { resolveSidebarColor, sidebarInk } from '@/lib/sidebarColor';
-import { useCookieConsent } from '@/contexts/CookieConsentContext';
-import { GoogleReviewPrompt } from '@/features/reviews/components/GoogleReviewPrompt';
 import { defaultOrder, destinations, sections, type Layout } from './navigation';
 import { navigationKey, useNavigationOrder } from './useNavigationOrder';
 import { DashboardFooter, MobileTabs, NavigationLinks } from './NavigationLinks';
@@ -58,7 +56,6 @@ export default function NavigationShell({ children, notices }: PropsWithChildren
   const { isMobile, open, openMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const { teamMemberships, isLoading: loadingMemberships } = useTeamMembership();
   const { canView, isLoading, retryAccess } = useInventoryAccess();
-  const { needsConsent } = useCookieConsent();
   const admin = org?.userRole === 'owner' || org?.userRole === 'admin';
   const defaults = defaultOrder({
     parts: canView, admin, shopAdmin: isShopAdmin(org),
@@ -112,7 +109,6 @@ export default function NavigationShell({ children, notices }: PropsWithChildren
   const settings = isSettingsPath(pathname);
   return (
     <div className="device-shell">
-      {!needsConsent && <GoogleReviewPrompt />}
       {!isMobile && (
         <aside className="shrink-0 border-r print:hidden" style={{ width: open ? '15rem' : '4.25rem' }}>
           <NavigationLinks {...common} key={pathname} collapsed={!open} toggle={toggleSidebar}
@@ -139,7 +135,7 @@ export default function NavigationShell({ children, notices }: PropsWithChildren
           )}
           {notices}
           <main ref={main} id="main-content" tabIndex={-1} inert={showMenu}
-            className="device-content min-w-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            className="device-content min-w-0 flex-1 overflow-auto outline-none">
             <Suspense fallback={<PageSkeleton />}>
               {settings ? <SettingsFrame embedded>{children}</SettingsFrame> : (
                 <>

@@ -139,36 +139,38 @@ const Teams = () => {
       </div>
 
       {/* Search, sort, then Create Team. Stacked below the md breakpoint so phone widths and 200% zoom keep a usable search field. */}
-      <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center" data-testid="teams-toolbar">
-        <div className="relative w-full min-w-0 md:flex-1">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search teams or customers…"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-            aria-label="Search teams by name, description or customer"
-          />
+      {teams.length > 0 && (
+        <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center" data-testid="teams-toolbar">
+          <div className="relative w-full min-w-0 md:flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search teams or customers…"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+              aria-label="Search teams by name, description or customer"
+            />
+          </div>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+            <SelectTrigger className="w-full md:w-44 md:shrink-0" aria-label="Sort teams">
+              <ArrowUpDown className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="name-asc">Name A–Z</SelectItem>
+              <SelectItem value="name-desc">Name Z–A</SelectItem>
+              <SelectItem value="members">Most Members</SelectItem>
+              <SelectItem value="newest">Newest First</SelectItem>
+            </SelectContent>
+          </Select>
+          {canCreateTeams && (
+            <Button onClick={() => setShowCreateDialog(true)} className="w-full gap-2 md:w-auto md:shrink-0">
+              <Plus className="h-4 w-4" />
+              Create Team
+            </Button>
+          )}
         </div>
-        <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
-          <SelectTrigger className="w-full md:w-44 md:shrink-0" aria-label="Sort teams">
-            <ArrowUpDown className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="name-asc">Name A–Z</SelectItem>
-            <SelectItem value="name-desc">Name Z–A</SelectItem>
-            <SelectItem value="members">Most Members</SelectItem>
-            <SelectItem value="newest">Newest First</SelectItem>
-          </SelectContent>
-        </Select>
-        {canCreateTeams && (
-          <Button onClick={() => setShowCreateDialog(true)} className="w-full gap-2 md:w-auto md:shrink-0">
-            <Plus className="h-4 w-4" />
-            Create Team
-          </Button>
-        )}
-      </div>
+      )}
 
       {/* Teams Grid */}
       {isError && teams.length === 0 ? (
@@ -184,8 +186,9 @@ const Teams = () => {
               <>
                 <h3 className="text-lg font-semibold mb-2">No teams found</h3>
                 <p className="text-muted-foreground">
-                  No teams match your search criteria. Try a different search term.
+                  No teams match your search.
                 </p>
+                <Button variant="outline" onClick={() => setSearchTerm('')}>Clear search</Button>
               </>
             ) : (
               <>
@@ -363,7 +366,7 @@ const Teams = () => {
                     })}
                     {team.members.length > 3 && (
                       <p className="text-xs text-muted-foreground text-center">
-                        +{team.members.length - 3} more members
+                        +{team.members.length - 3} more {team.members.length === 4 ? 'member' : 'members'}
                       </p>
                     )}
                     {team.members.length === 0 && (

@@ -31,8 +31,6 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   rangeToggle,
   viewToggle,
 }) => {
-  const hasActiveFilters = activeFilterCount > 0 || filters.searchQuery.length > 0;
-
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
@@ -109,7 +107,7 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
       )}
 
       {/* Active filter badges row */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

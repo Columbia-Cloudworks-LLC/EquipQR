@@ -74,8 +74,8 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
 
         <div className="space-y-3">
           {attributes.map((attribute) => (
-            <div key={attribute.id} className="flex gap-2 items-start">
-              <div className="flex-1">
+            <div key={attribute.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:flex">
+              <div className="min-w-0 flex-1">
                 <Label htmlFor={`attr-key-${attribute.id}`} className="sr-only">
                   Attribute Name
                 </Label>
@@ -86,7 +86,7 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                   onChange={(e) => updateAttribute(attribute.id, 'key', e.target.value)}
                 />
               </div>
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <Label htmlFor={`attr-value-${attribute.id}`} className="sr-only">
                   Attribute Value
                 </Label>
@@ -101,6 +101,7 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                 type="button"
                 variant="outline"
                 size="icon"
+                className="col-start-2 row-start-1 row-span-2 self-center"
                 onClick={() => removeAttribute(attribute.id)}
                 disabled={attributes.length === 1}
                 aria-label={`Delete attribute ${attribute.key || 'unnamed'}`}

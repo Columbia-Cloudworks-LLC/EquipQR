@@ -37,15 +37,15 @@ export function UnifiedMembersMobileList({
   onRemoveMember,
 }: UnifiedMembersListViewProps) {
   return (
-    <div className="sm:hidden space-y-3">
+    <div className="@min-[60rem]:hidden space-y-3">
       {unifiedMembers.map((member) => (
         <div key={member.id} className="border-b pb-3 last:border-b-0 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <UnifiedMemberAvatar member={member} />
               <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{member.name}</p>
-                <p className="text-xs text-muted-foreground truncate">{member.email}</p>
+                <p className="text-sm font-medium wrap-anywhere">{member.name}</p>
+                <p className="text-xs text-muted-foreground wrap-anywhere">{member.email}</p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">

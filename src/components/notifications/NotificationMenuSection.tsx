@@ -8,7 +8,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Link, useNavigate } from 'react-router-dom';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useNotificationMarkReadOnClick } from '@/hooks/useNotificationMarkReadOnClick';
@@ -100,7 +99,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
           <p className="text-sm">No notifications yet</p>
         </div>
       ) : (
-        <ScrollArea className="max-h-64">
+        <div className="max-h-64 overflow-y-auto overscroll-contain">
           <div className="space-y-0.5 px-1">
             {recentNotifications.map((notification) => {
               const dest = resolveNotificationDestination(notification);
@@ -114,21 +113,21 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
                   className={`p-2.5 cursor-pointer ${isTransferRequest && !notification.read ? 'bg-primary/5 border-l-2 border-primary' : ''}`}
                   onClick={() => handleNotificationClick(notification)}
                 >
-                  <div className="flex gap-2.5 w-full">
+                  <div className="flex min-w-0 gap-2.5 w-full">
                     <div className="text-base shrink-0">
                       {getNotificationEmoji(notification.type)}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <p className={`text-sm truncate ${notification.read ? 'font-normal' : 'font-semibold'}`}>{notification.title}</p>
+                        <p className={`line-clamp-2 wrap-anywhere text-sm ${notification.read ? 'font-normal' : 'font-semibold'}`}>{notification.title}</p>
                         {!notification.read && (
                           <div className="h-2 w-2 bg-primary rounded-full shrink-0 mt-1.5" />
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 wrap-anywhere">
                         {notification.message}
                       </p>
-                      <div className="flex items-center justify-between mt-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 mt-0.5">
                         <p className="text-xs text-muted-foreground">
                           {formatRelative(notification.created_at)}
                         </p>
@@ -144,7 +143,7 @@ const NotificationMenuSection: React.FC<NotificationMenuSectionProps> = ({
               );
             })}
           </div>
-        </ScrollArea>
+        </div>
       )}
 
       <DropdownMenuSeparator />

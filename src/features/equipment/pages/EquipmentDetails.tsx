@@ -172,6 +172,10 @@ const EquipmentDetails = () => {
     setSearchParams,
   ]);
 
+  const permissions = useUnifiedPermissions();
+  const canCreateOrder = !!equipment && !archived && permissions.workOrders.canCreateForTeam(equipment.team_id);
+  const startOrder = canCreateOrder ? () => setIsWorkOrderFormOpen(true) : undefined;
+
   useEffect(() => {
     if (!equipment || tagLoading || archived) return;
 
@@ -185,12 +189,12 @@ const EquipmentDetails = () => {
     const createParam = searchParams.get('createWorkOrder');
     if (!createParam) return;
 
-    setIsWorkOrderFormOpen(true);
+    if (canCreateOrder) setIsWorkOrderFormOpen(true);
 
     const nextSearchParams = new URLSearchParams(searchParams);
     nextSearchParams.delete('createWorkOrder');
     setSearchParams(nextSearchParams, { replace: true });
-  }, [equipment, searchParams, setSearchParams, tagLoading, archived]);
+  }, [equipment, searchParams, setSearchParams, tagLoading, archived, canCreateOrder]);
 
   useEquipmentScanLogger({
     equipmentId,
@@ -201,7 +205,6 @@ const EquipmentDetails = () => {
   });
 
   const assignedTeam = (equipment?.team ?? null) as EquipmentTeamSummary | null;
-  const permissions = useUnifiedPermissions();
   const canEditLocation = equipment && !archived
     ? permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit
     : false;
@@ -355,7 +358,7 @@ const EquipmentDetails = () => {
             {!archived && (
               <MobileEquipmentActionBar
                 equipmentId={equipment.id}
-                onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                onCreateWorkOrder={startOrder}
                 onAddNote={openNote}
                 moreActions={
                   <EquipmentQuickAccessDrawer
@@ -363,7 +366,7 @@ const EquipmentDetails = () => {
                     equipmentName={equipment.name}
                     organizationId={currentOrganization.id}
                     onShowQrCode={(variant) => handleOpenQrCode(variant)}
-                    onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                    onCreateWorkOrder={startOrder}
                     onAddNote={openNote}
                     onAddAnotherLikeThis={handleOpenCloneForm}
                   />
@@ -419,10 +422,10 @@ const EquipmentDetails = () => {
                     equipmentId={equipment.id}
                     organizationId={currentOrganization.id}
                   />
-                  <Button disabled={archived} variant="default" onClick={() => setIsWorkOrderFormOpen(true)}>
+                  {startOrder && <Button variant="default" onClick={startOrder}>
                     <Plus className="h-4 w-4 mr-2" />
                     Work Order
-                  </Button>
+                  </Button>}
                   {handleOpenCloneForm && (
                     <Button variant="outline" onClick={handleOpenCloneForm}>
                       <CopyPlus className="h-4 w-4 mr-2" />
@@ -536,7 +539,7 @@ const EquipmentDetails = () => {
                   archived={archived}
                   equipmentId={equipment.id}
                   organizationId={currentOrganization.id}
-                  onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                  onCreateWorkOrder={startOrder}
                   equipmentManufacturer={equipment.manufacturer}
                   equipmentModel={equipment.model}
                   equipmentSerialNumber={equipment.serial_number}

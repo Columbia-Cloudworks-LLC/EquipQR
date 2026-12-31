@@ -46,6 +46,7 @@ const COLUMN_SIZING_STORAGE_KEY = 'equipqr:equipment-table-column-sizing:v2';
 
 export interface EquipmentTableProps {
   equipment: EquipmentTableRow[];
+  canCreateWorkOrder?: (teamId?: string | null) => boolean;
   onShowQRCode: (id: string) => void;
   pmStatuses?: Map<string, EquipmentPMStatus>;
   sortConfig?: SortConfig;
@@ -63,6 +64,7 @@ export interface EquipmentTableProps {
  */
 const EquipmentTable: React.FC<EquipmentTableProps> = ({
   equipment,
+  canCreateWorkOrder,
   onShowQRCode,
   sortConfig,
   onSortChange,
@@ -220,7 +222,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
       header: () => null,
       cell: ({ row }) => (
         <div className="flex justify-end gap-0.5">
-          {!row.original.service_released_at && <Button
+          {!row.original.service_released_at && canCreateWorkOrder?.(row.original.team_id) && <Button
             type="button"
             variant="ghost"
             size="icon"
@@ -253,6 +255,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
     activeEquipmentId,
     beginTransition,
     columnSizing,
+    canCreateWorkOrder,
     handleSortClick,
     onShowQRCode,
     settings,

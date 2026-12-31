@@ -62,9 +62,9 @@ const ContactSection: React.FC<ContactSectionProps> = ({
               Email support at{' '}
               <a
                 href="mailto:nicholas.king@columbiacloudworks.com"
-                className="[overflow-wrap:anywhere] text-primary hover:underline"
+                className="block wrap-anywhere text-sm text-primary underline"
               >
-                nicholas.king@columbiacloudworks.com
+                nicholas.king@<wbr />columbiacloudworks.com
               </a>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { GoogleReviewPrompt } from '@/features/reviews/components/GoogleReviewPrompt';
 import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
@@ -352,7 +353,6 @@ const Dashboard = () => {
           </div>
 
           {user?.id && <InvitationInbox userId={user.id} />}
-          <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
           {!selectedTeamId && !statsQuery.isError && dashboardStats?.completedWorkOrders === 0 &&
             !ordersQuery.isError && ordersQuery.data && (!dashboardStats.openWorkOrders || priorityOrders.length > 0) &&
             (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (
@@ -361,7 +361,8 @@ const Dashboard = () => {
             )}
           <ProvisionedYardQuickBooksPrompt />
 
-          {isMobile && <MobileDashboardHero />}
+          <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
+          {isMobile && dashboardStats?.totalEquipment !== 0 && <MobileDashboardHero />}
           {syncError && <LoadError label="your dashboard layout" retry={retrySync} />}
           {retrySave && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm">
@@ -405,7 +406,7 @@ const Dashboard = () => {
                         className="flex min-h-12 items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-4"
                       >
                         <span className="min-w-0 flex-1 md:grid md:grid-cols-2 md:gap-3">
-                          <span className="block truncate font-medium">{order.title}</span>
+                          <span className="block wrap-anywhere font-medium md:truncate">{order.title}</span>
                           <span className="block truncate text-xs text-muted-foreground md:text-sm">
                             {order.equipmentName || order.equipment?.name || 'Work order'}
                           </span>
@@ -426,6 +427,7 @@ const Dashboard = () => {
             </section>
           )}
 
+          <GoogleReviewPrompt key={currentOrganization.id} />
           <DashboardGrid activeWidgets={costSafeWidgets} />
         </div>
       </div>

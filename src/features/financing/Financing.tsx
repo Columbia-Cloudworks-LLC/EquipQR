@@ -105,7 +105,7 @@ function Register({ rows, ...scope }: Scope & { rows: FinanceRow[] }) {
       </button>)}
     </section>
     <Input autoComplete="off" type="search" value={term} aria-label="Search financing" onChange={e => setTerm(e.target.value)}
-      placeholder="Machine, serial, lender, reference or filing" />
+      placeholder="Machine, serial or lender" />
     <div className="flex flex-wrap gap-2">
       {Object.entries(tabs).map(([key,label]) => <Button key={key} size="sm" variant={group === key ? 'default' : 'outline'}
         aria-pressed={group === key} onClick={() => setGroup(key)}>{label} {show(key).length}</Button>)}

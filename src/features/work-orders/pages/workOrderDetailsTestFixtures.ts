@@ -60,6 +60,7 @@ export const defaultWorkOrderDetailsDataMock = {
   workOrderLoading: false,
   retryWorkOrder: undefined,
   pmLoading: false,
+  retryPM: () => {},
   pmError: false,
   permissionLevels: defaultPermissionLevels,
   formMode: 'requestor' as const,

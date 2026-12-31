@@ -262,21 +262,13 @@ describe('EquipmentCard', () => {
       expect(equipmentImage).toBeUndefined();
     });
 
-    it('handles image load error by setting fallback image', () => {
+    it('uses the no-photo state on both card layouts if the image fails', () => {
       render(<EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} />);
-
-      const images = screen.getAllByRole('img');
-      const equipmentImage = images.find(img => img.getAttribute('src') === 'https://example.com/forklift.jpg');
-      
-      expect(equipmentImage).toBeInTheDocument();
-      
-      // Simulate image error
-      if (equipmentImage) {
-        fireEvent.error(equipmentImage);
-        
-        // After error, src should be updated to fallback
-        expect(equipmentImage.getAttribute('src')).toContain('placeholder.svg');
-      }
+      const images = screen.getAllByRole('img', { name: /Forklift A1/ });
+      expect(images).toHaveLength(2);
+      images.forEach(image => fireEvent.error(image));
+      expect(screen.queryByRole('img', { name: /Forklift A1/ })).toBeNull();
+      expect(screen.getByText('S/N SN12345')).toBeInTheDocument();
     });
 
     it('renders alt text with equipment name', () => {

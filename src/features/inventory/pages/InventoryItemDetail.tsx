@@ -379,16 +379,13 @@ const InventoryItemContent = () => {
           {isMobile ? (
             <HorizontalChipRow ariaLabel="Item detail sections" className="w-full" gap="gap-1">
               <TabsList className="flex h-auto w-max min-w-0 shrink-0 justify-start gap-1 rounded-md bg-muted p-1">
-                <TabsTrigger value="overview" className="shrink-0">
-                  <Package className="h-4 w-4 mr-2" />
+                <TabsTrigger value="overview" className="min-h-11 shrink-0 px-2">
                   Overview
                 </TabsTrigger>
-                <TabsTrigger value="transactions" className="shrink-0">
-                  <History className="h-4 w-4 mr-2" />
-                  Transaction History
+                <TabsTrigger value="transactions" className="min-h-11 shrink-0 px-2" aria-label="Transaction history">
+                  History
                 </TabsTrigger>
-                <TabsTrigger value="compatibility" className="shrink-0">
-                  <Link2 className="h-4 w-4 mr-2" />
+                <TabsTrigger value="compatibility" className="min-h-11 shrink-0 px-2">
                   Compatibility
                 </TabsTrigger>
               </TabsList>

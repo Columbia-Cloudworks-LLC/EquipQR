@@ -186,9 +186,12 @@ export function InventoryItemDetailDialogs({
         onClose={() => setShowQRCode(false)}
         itemId={itemId}
         itemName={item.name}
+        sku={item.sku}
       />
 
       <InventoryItemAdjustQuantityDialog
+        itemName={item.name}
+        sku={item.sku}
         org={item.organization_id}
         itemId={itemId}
         isMobile={isMobile}

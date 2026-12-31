@@ -13,7 +13,7 @@ interface EquipmentQuickAccessDrawerProps {
   equipmentName: string;
   organizationId: string;
   onShowQrCode: (variant?: EquipmentQRVariant) => void;
-  onCreateWorkOrder: () => void;
+  onCreateWorkOrder?: () => void;
   onAddNote: () => void;
   /** Omitted when the user cannot create equipment (issue #1643). */
   onAddAnotherLikeThis?: () => void;
@@ -62,7 +62,7 @@ export function EquipmentQuickAccessDrawer({
           })),
         ],
       },
-      {
+      ...(onCreateWorkOrder ? [{
         id: 'work-orders',
         title: 'Work orders',
         actions: [
@@ -73,7 +73,7 @@ export function EquipmentQuickAccessDrawer({
             onSelect: onCreateWorkOrder,
           },
         ],
-      },
+      }] : []),
       {
         id: 'notes',
         title: 'Notes',

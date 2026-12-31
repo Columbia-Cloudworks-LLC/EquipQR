@@ -22,7 +22,7 @@ export function UnifiedMemberRole({ member, canManageMembers, onRoleChange, comp
     <Select value={member.organizationRole} onValueChange={role => {
       if (role === 'admin' || role === 'member') onRoleChange(member.id, role);
     }}>
-      <SelectTrigger aria-label={`Role for ${member.name || member.email}`} className={compact ? 'w-24 h-7 text-xs' : 'w-24 h-8'}>
+      <SelectTrigger aria-label={`Role for ${member.name || member.email}`} className={compact ? 'w-28 text-xs' : 'w-28'}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

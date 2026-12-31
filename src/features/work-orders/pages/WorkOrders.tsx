@@ -402,6 +402,14 @@ const WorkOrders = () => {
     ? persistDue(applyDueWrite({ kind: 'none' }, createPrefill))
     : null;
 
+  const resetListFilters = () => {
+    clearAllFilters();
+    const next = new URLSearchParams(searchParams);
+    next.delete('status');
+    if (next.get('date') === 'overdue') next.delete('date');
+    setSearchParams(next, { replace: true });
+  };
+
   return (
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-4">
@@ -485,13 +493,7 @@ const WorkOrders = () => {
               onFilterChange={handleFilterChange}
               onSearchSubmit={submitSearch}
               isSearchUpdating={isSearchUpdating}
-              onClearFilters={() => {
-                clearAllFilters();
-                const next = new URLSearchParams(searchParams);
-                next.delete('status');
-                if (next.get('date') === 'overdue') next.delete('date');
-                setSearchParams(next, { replace: true });
-              }}
+              onClearFilters={resetListFilters}
               onQuickFilter={handleQuickFilter}
               sortField={sortField}
               sortDirection={sortDirection}
@@ -545,7 +547,8 @@ const WorkOrders = () => {
                 workOrders={workOrders}
                 hasActiveFilters={hasActiveFilters}
                 activePresets={activePresets}
-                onCreateClick={canCreateWorkOrders ? () => openCreate(null) : undefined}
+                onClearFilters={resetListFilters}
+                canCreate={canCreateWorkOrders}
                 onShowQR={handleShowQR}
                 canDelete={canDeleteWorkOrders}
                 onDeleteClick={handleDeleteClick}

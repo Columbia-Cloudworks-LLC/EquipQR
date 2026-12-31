@@ -8,6 +8,7 @@ export interface AssetQRCodeDisplayProps {
   onClose: () => void;
   entityId: string;
   entityName?: string;
+  identifier?: string;
   title: string;
   /** Screen-reader description prefix, e.g. "equipment" or "inventory item" */
   resourceLabel: string;
@@ -31,6 +32,7 @@ const AssetQRCodeDisplay: React.FC<AssetQRCodeDisplayProps> = ({
   onClose,
   entityId,
   entityName,
+  identifier,
   title,
   resourceLabel,
   qrCodeUrl,
@@ -62,8 +64,9 @@ const AssetQRCodeDisplay: React.FC<AssetQRCodeDisplayProps> = ({
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Generate, view, and download QR code for {resourceLabel} {entityName || entityId}
+          <DialogDescription className="wrap-anywhere font-medium">
+            {entityName || `${resourceLabel} ${entityId}`}
+            {identifier && <span className="block text-xs">{identifier}</span>}
           </DialogDescription>
         </DialogHeader>
 

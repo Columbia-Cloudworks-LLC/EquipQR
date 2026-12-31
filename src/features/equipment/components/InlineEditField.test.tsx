@@ -21,6 +21,14 @@ describe('InlineEditField', () => {
   });
 
   describe('Display Mode', () => {
+    it('keeps the same calendar day when a date is opened for editing', () => {
+      render(<InlineEditField value="2023-03-15" type="date" onSave={mockOnSave} canEdit />);
+      const date = screen.getByText('03/15/2023');
+      expect(date).toBeVisible();
+      fireEvent.click(date);
+      expect(screen.getByDisplayValue('2023-03-15')).toHaveAttribute('type', 'date');
+    });
+
     it('renders value in display mode', () => {
       render(<InlineEditField value="Test Value" onSave={mockOnSave} canEdit={true} />);
       

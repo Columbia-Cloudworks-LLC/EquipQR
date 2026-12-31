@@ -221,7 +221,7 @@ describe('InventoryList — mobile', () => {
     renderUntilCatalogVisible();
 
     const search = screen.getByRole('textbox', { name: /search inventory by name, sku, or id/i });
-    expect(search).toHaveAttribute('placeholder', 'Search by name, SKU, or ID…');
+    expect(search).toHaveAttribute('placeholder', 'Name, SKU or ID');
     expect(screen.getByRole('button', { name: /open personalization/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /open filters/i })).toBeInTheDocument();
   });

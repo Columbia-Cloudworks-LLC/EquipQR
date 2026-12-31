@@ -70,7 +70,7 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
   if (!isEditing) {
     return (
       <div>
-        <div className="group flex items-center justify-between mb-4">
+        <div className="group flex flex-wrap items-center justify-between gap-2 mb-4">
           <h4 className="text-sm font-medium">Custom Attributes</h4>
           <Button
             variant="ghost"
@@ -93,7 +93,7 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <h4 className="text-sm font-medium">Edit Custom Attributes</h4>
         <div className="flex gap-2">
           <Button

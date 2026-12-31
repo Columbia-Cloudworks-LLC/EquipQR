@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   QrCode,
-  Forklift,
   History,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -15,7 +14,7 @@ import { PendingSyncBadge } from '@/features/offline-queue/components/PendingSyn
 import { EquipmentCardWorkOrderMenu } from '@/features/equipment/components/EquipmentCardWorkOrderMenu';
 import type { EquipmentCardDisplayModel } from '@/features/equipment/utils/getEquipmentCardDisplayModel';
 import type { EquipmentCardPmReadout } from '@/features/equipment/utils/getEquipmentCardPmReadout';
-import { displayableImageSrc } from '@/services/imageUploadService';
+import { EquipmentCardImage } from './EquipmentCardImage';
 import { getPMComplianceLevel } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import type { EquipmentPMStatus } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { getEquipmentViewTransitionStyle } from '@/features/equipment/transitions/equipmentViewTransitionNames';
@@ -29,6 +28,7 @@ interface EquipmentCardGridViewProps {
     team_name?: string;
   };
   display: EquipmentCardDisplayModel;
+  canCreateWorkOrder?: boolean;
   pmReadout: EquipmentCardPmReadout;
   pmStatus?: EquipmentPMStatus;
   isPendingSync?: boolean;
@@ -69,6 +69,7 @@ function TelemetryCell({
 
 export function EquipmentCardGridView({
   equipment,
+  canCreateWorkOrder = true,
   display,
   pmReadout,
   pmStatus,
@@ -80,7 +81,6 @@ export function EquipmentCardGridView({
 }: EquipmentCardGridViewProps) {
   const pmLevel = getPMComplianceLevel(pmStatus);
   const isPmOverdue = pmLevel === 'overdue';
-  const resolvedImageSrc = displayableImageSrc(equipment.image_url);
 
   return (
     <div className="hidden md:flex md:flex-col md:h-full">
@@ -134,22 +134,7 @@ export function EquipmentCardGridView({
           className="relative aspect-[16/10] w-full overflow-hidden rounded-md border border-border/80 bg-muted"
           style={getEquipmentViewTransitionStyle('image', isTransitionActive)}
         >
-          {resolvedImageSrc ? (
-            <img
-              src={resolvedImageSrc}
-              alt={display.imageAlt}
-              className="h-full w-full object-cover"
-              loading={imageLoading}
-              decoding="async"
-              onError={(e) => {
-                e.currentTarget.src = display.imageFallbackSrc;
-              }}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">
-              <Forklift className="h-12 w-12 text-muted-foreground/50" />
-            </div>
-          )}
+          <EquipmentCardImage url={equipment.image_url} alt={display.imageAlt} loading={imageLoading} />
         </div>
 
         <div
@@ -211,7 +196,7 @@ export function EquipmentCardGridView({
       >
         {equipment.service_released_at ? (
           <span className="text-xs font-medium text-muted-foreground">Released</span>
-        ) : (
+        ) : canCreateWorkOrder && (
           <EquipmentCardWorkOrderMenu
             equipmentId={equipment.id}
             pmStatus={pmStatus}

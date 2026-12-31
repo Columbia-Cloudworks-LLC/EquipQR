@@ -12,10 +12,12 @@ const stages = [
 
 export function ReceiptGuide({
   w,
+  currentStep,
   manager,
   goto,
 }: {
   w?: Work;
+  currentStep?: string;
   manager: boolean;
   goto: (s: string, id?: string) => void;
 }) {
@@ -45,8 +47,8 @@ export function ReceiptGuide({
   return (
     <section className={panel} aria-label="Receipt progress">
       {!w && (
-        <>
-          <h2 className="font-semibold">From unloading to sign-off</h2>
+        <details className="space-y-3">
+          <summary className="cursor-pointer py-2 font-semibold">Receiving guide · 5 steps</summary>
           <ol className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
             {stages.map(([title, text], index) => (
               <li key={title}>
@@ -61,7 +63,7 @@ export function ReceiptGuide({
             Pause and resume the same receipt. Stock stays on hold until approval and label verification. Only
             an owner or administrator can approve sales.
           </p>
-        </>
+        </details>
       )}
       {w && (
         <div className={row + ' justify-between'}>
@@ -97,13 +99,15 @@ export function ReceiptGuide({
             })}
           </div>
           <div className={row}>
-            <Button
-              disabled={w.busy}
-              onClick={() => goto(next, next === 'Count' ? lots.find((l) => l.qty == null)?.id : undefined)}
-            >
-              Next · {handoff ? 'Counter handoff' : next === 'Setup' && lots.length ? 'Sign off' : next}
-            </Button>
-            {manager && !complete && (
+            {(next !== currentStep || (next === 'Count' && lots.some((l) => l.qty == null))) && (
+              <Button
+                disabled={w.busy}
+                onClick={() => goto(next, next === 'Count' ? lots.find((l) => l.qty == null)?.id : undefined)}
+              >
+                Next · {handoff ? 'Counter handoff' : next === 'Setup' && lots.length ? 'Sign off' : next}
+              </Button>
+            )}
+            {manager && !complete && currentStep !== 'Manifest' && next !== 'Manifest' && (
               <Button disabled={w.busy} variant="outline" onClick={() => goto('Manifest')}>
                 Scan, grid or CSV
               </Button>

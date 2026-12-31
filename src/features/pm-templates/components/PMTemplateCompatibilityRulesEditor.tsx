@@ -130,12 +130,13 @@ export const PMTemplateCompatibilityRulesEditor: React.FC<PMTemplateCompatibilit
                 return (
                   <div 
                     key={index} 
-                    className={`flex items-center gap-2 p-3 border rounded-md ${
+                    className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 rounded-md border p-3 sm:flex ${
                       isDuplicate ? 'border-destructive bg-destructive/5' : ''
                     }`}
                   >
                     {/* Manufacturer Select */}
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="text-xs font-medium">Manufacturer</span>
                       <CompatibilityManufacturerSelect
                         value={rule.manufacturer}
                         onValueChange={(value) => handleManufacturerChange(index, value)}
@@ -145,13 +146,14 @@ export const PMTemplateCompatibilityRulesEditor: React.FC<PMTemplateCompatibilit
                     </div>
 
                     {/* Model Select */}
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="text-xs font-medium">Model</span>
                       <Select
                         value={rule.model || ANY_MODEL_VALUE}
                         onValueChange={(value) => handleModelChange(index, value)}
                         disabled={disabled || !rule.manufacturer}
                       >
-                        <SelectTrigger className="w-full">
+                        <SelectTrigger aria-label="Model" className="w-full">
                           <SelectValue placeholder="Select model..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -174,7 +176,8 @@ export const PMTemplateCompatibilityRulesEditor: React.FC<PMTemplateCompatibilit
                       size="icon"
                       onClick={() => handleRemoveRule(index)}
                       disabled={disabled}
-                      className="shrink-0"
+                      aria-label={`Remove rule ${index + 1}`}
+                      className="col-start-2 row-start-1 row-span-2 shrink-0"
                     >
                       <X className="h-4 w-4" />
                     </Button>

@@ -141,8 +141,12 @@ export function MultiSelectActionMenu({
       setOpen(next);
     }} modal={false}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className="w-80 max-w-[calc(100vw-1rem)] p-0">
-        <div className="space-y-3 p-4">
+      <PopoverContent
+        align={align}
+        collisionPadding={8}
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto overscroll-contain p-0"
+      >
+        <div className="shrink-0 space-y-2 p-3 sm:space-y-3 sm:p-4">
           <div className="space-y-1">
             <p className="text-sm font-medium">{title}</p>
             {description && <p className="text-xs text-muted-foreground">{description}</p>}
@@ -189,7 +193,7 @@ export function MultiSelectActionMenu({
           )}
         </div>
 
-        <div className="max-h-64 overflow-y-auto border-y px-4 py-2">
+        <div className="min-h-24 max-h-64 overflow-y-auto overscroll-contain border-y px-4 py-2">
           {isLoading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{loadingText}</p>
           ) : options.length === 0 ? (
@@ -232,7 +236,7 @@ export function MultiSelectActionMenu({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 p-4">
+        <div className="flex shrink-0 items-center justify-between gap-2 p-3 sm:p-4">
           <p className="text-xs text-muted-foreground">{selectedIds.length} selected</p>
           <Button
             type="button"

@@ -172,7 +172,7 @@ const PartLookup: React.FC = () => {
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                     <Input
-                      placeholder="Enter part number (e.g., CAT-1R-0750, WIX 51773)..." autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                      placeholder="Enter part number" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                       value={partNumber}
                       onChange={(e) => setPartNumber(e.target.value)}
                       className="pl-9"

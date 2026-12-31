@@ -76,7 +76,13 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
   const equipment = freshEquipment ?? workOrder?.equipment ?? undefined;
 
   // Fetch PM data for specific equipment if work order has PM enabled
-  const { data: serverPmData, isLoading: pmLoading, isError: pmError } = usePMByWorkOrderAndEquipment(
+  const {
+    data: serverPmData,
+    isLoading: pmLoading,
+    isFetching: pmFetching,
+    isError: pmError,
+    refetch: refetchPM,
+  } = usePMByWorkOrderAndEquipment(
     viewingOfflinePlaceholder ? '' : workOrderId || '',
     selectedEquipmentId || workOrder?.equipment_id || ''
   );
@@ -120,7 +126,8 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     pmData,
     retryWorkOrder: isError ? () => { void refetch(); } : undefined,
     workOrderLoading: workOrderLoading || (!isOrgAdmin && teamsLoading),
-    pmLoading,
+    pmLoading: pmLoading || (!pmData && pmFetching),
+    retryPM: () => { void refetchPM(); },
     pmError, // Expose PM query error state
     permissionLevels,
     formMode,

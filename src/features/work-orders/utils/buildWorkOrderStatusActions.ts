@@ -107,7 +107,7 @@ export function buildWorkOrderStatusActions({
           variant: 'default',
           description: canComplete
             ? 'Mark this work order as completed'
-            : 'Complete PM checklist first',
+            : 'Open Review PM, then choose Complete PM',
           disabled: !canComplete,
         },
         {

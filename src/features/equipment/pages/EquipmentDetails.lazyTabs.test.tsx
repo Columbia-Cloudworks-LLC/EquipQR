@@ -119,6 +119,7 @@ vi.mock('@/features/equipment/transitions/useScrollMainContentToTopOnMount', () 
 vi.mock('@/hooks/useUnifiedPermissions', () => ({
   useUnifiedPermissions: () => ({
     equipment: { getPermissions: () => ({ canEdit: false }) },
+    workOrders: { canCreateForTeam: () => false },
   }),
 }));
 vi.mock('@/features/equipment/hooks/useSaveEquipmentAssignedLocation', () => ({

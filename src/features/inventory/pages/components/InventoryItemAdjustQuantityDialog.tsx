@@ -16,6 +16,8 @@ type InventoryItemAdjustQuantityDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentQuantity: number;
+  itemName: string;
+  sku?: string | null;
   org?: string;
   itemId?: string;
   initial?: 'found' | 'pick';
@@ -40,6 +42,8 @@ export function InventoryItemAdjustQuantityDialog({
   open,
   onOpenChange,
   currentQuantity,
+  itemName,
+  sku,
   org,
   itemId,
   initial,
@@ -68,6 +72,8 @@ export function InventoryItemAdjustQuantityDialog({
   const addDisabled = blocked || checking || isPending;
   const amount = Number(adjustmentAmount);
   const invalidAmount = !Number.isSafeInteger(amount) || amount <= 0;
+  const taken = showSubtractInput ? amount : 1;
+  const balance = currentQuantity - taken;
   const content = (
     <div
       className={cn(
@@ -113,10 +119,11 @@ export function InventoryItemAdjustQuantityDialog({
           )}
           {!showSubtractInput && (
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Add to inventory</Label>
+              <Label htmlFor="add-amount" className="text-sm font-medium">Add to inventory</Label>
               {showAddInput ? (
                 <div className="space-y-3">
                   <Input
+                    id="add-amount"
                     ref={addInputRef}
                     type="number"
                     inputMode="numeric"
@@ -157,10 +164,17 @@ export function InventoryItemAdjustQuantityDialog({
 
           {!showAddInput && (
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Take from inventory</Label>
+              <Label htmlFor="take-amount" className="text-sm font-medium">Take from inventory</Label>
+              {(!showSubtractInput || !invalidAmount) && balance < 0 && (
+                <p id="negative-balance" role="status" className="rounded-md border border-warning/60 bg-warning/10 p-2 text-sm">
+                  Taking {taken.toLocaleString()} will leave a negative stock balance of <strong>{balance.toLocaleString()}</strong>.
+                </p>
+              )}
               {showSubtractInput ? (
                 <div className="space-y-3">
                   <Input
+                    id="take-amount"
+                    aria-describedby={!invalidAmount && balance < 0 ? 'negative-balance' : undefined}
                     ref={subtractInputRef}
                     type="number"
                     inputMode="numeric"
@@ -174,14 +188,15 @@ export function InventoryItemAdjustQuantityDialog({
                     <Button variant="outline" onClick={onCancelInput} className="flex-1">
                       Cancel
                     </Button>
-                    <Button onClick={onSubmitMore} disabled={invalidAmount || isPending} className="flex-1">
+                    <Button onClick={onSubmitMore} disabled={invalidAmount || isPending}
+                      variant={balance < 0 ? 'destructive' : 'default'} className="flex-1">
                       {isPending ? 'Taking...' : 'Take'}
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <Button onClick={onQuickTake} disabled={isPending} variant="destructive" className="flex-1">
+                  <Button onClick={onQuickTake} aria-describedby={balance < 0 ? 'negative-balance' : undefined} disabled={isPending} variant="destructive" className="flex-1">
                     <Minus className="h-4 w-4 mr-2" />
                     Take 1
                   </Button>
@@ -240,8 +255,8 @@ export function InventoryItemAdjustQuantityDialog({
         <DrawerContent className="max-h-[92dvh] pb-safe-bottom">
           <DrawerHeader className="text-left">
             <DrawerTitle>Adjust Quantity</DrawerTitle>
-            <DrawerDescription className="sr-only">
-              Check stock, pick units or record a new arrival.
+            <DrawerDescription className="break-words">
+              {itemName}{sku && ` · SKU ${sku}`}
             </DrawerDescription>
           </DrawerHeader>
           {content}
@@ -255,8 +270,8 @@ export function InventoryItemAdjustQuantityDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Adjust Quantity</DialogTitle>
-          <DialogDescription className="sr-only">
-            Check stock, pick units or record a new arrival.
+          <DialogDescription className="break-words">
+            {itemName}{sku && ` · SKU ${sku}`}
           </DialogDescription>
         </DialogHeader>
         {content}
