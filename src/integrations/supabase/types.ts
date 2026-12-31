@@ -2945,6 +2945,7 @@ export type Database = {
           name: string
           notes: string | null
           organization_id: string
+          replaces_primary: boolean
           status: Database["public"]["Enums"]["verification_status"]
           updated_at: string
           verified_at: string | null
@@ -2961,6 +2962,7 @@ export type Database = {
           name: string
           notes?: string | null
           organization_id: string
+          replaces_primary?: boolean
           status?: Database["public"]["Enums"]["verification_status"]
           updated_at?: string
           verified_at?: string | null
@@ -2977,6 +2979,7 @@ export type Database = {
           name?: string
           notes?: string | null
           organization_id?: string
+          replaces_primary?: boolean
           status?: Database["public"]["Enums"]["verification_status"]
           updated_at?: string
           verified_at?: string | null

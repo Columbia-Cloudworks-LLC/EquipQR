@@ -844,6 +844,14 @@ async function ensureSharedOrgFixture(admin, fixture, orgIdsByEmail, userIdsByEm
     await ensureOrganizationMembership(admin, orgId, userId, membership);
   }
 
+  if (fixture.key === 'metro') {
+    const { error } = await admin.from('parts_managers').upsert({
+      organization_id: orgId,
+      user_id: getRequiredMapValue(userIdsByEmail, 'tech@metro.test', 'user id'),
+      assigned_by: getRequiredMapValue(userIdsByEmail, fixture.ownerEmail, 'owner id'),
+    }, { onConflict: 'organization_id,user_id', ignoreDuplicates: true });
+    if (error) throw new Error(`Unable to assign the seeded Metro parts manager: ${error.message}`);
+  }
   for (const membership of fixture.teamMemberships) {
     const userId = getRequiredMapValue(userIdsByEmail, membership.email, 'user id');
     await ensureTeamMembership(admin, teamId, userId, membership);

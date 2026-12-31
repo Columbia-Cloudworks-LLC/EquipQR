@@ -1,0 +1,203 @@
+import { useRef, useState } from 'react';
+import Papa from 'papaparse';
+import { Button } from '@/components/ui/button';
+import { matchNumber } from '../utils/inventorySearch';
+import { blankLine, conditions, count, units, type Work, type Fields } from './model';
+import { Field, grid, input, row } from './Controls';
+import { parseSheet } from './manifestCsv';
+
+const columns = [
+  'source',
+  'tag',
+  'bin',
+  'tote',
+  'sku',
+  'barcode',
+  'name',
+  'quantity',
+  'pack',
+  'measure',
+  'condition',
+  'serial',
+];
+const modes = ['One scan per lot', 'Increment one confirmed lot', 'Enter quantity'];
+const encode = (lines: Fields[]) => Papa.unparse(lines, { columns });
+
+export function EntryGrid({ w, text, change }: { w: Work; text: string; change: (s: string) => void }) {
+  const open = w.job.containers.filter((c) => !w.job.closed.includes(c));
+  const [source, setSource] = useState(open[0] || '');
+  const [bin, setBin] = useState(w.data.bins[0] || '');
+  const [tote, setTote] = useState('');
+  const [pack, setPack] = useState('1');
+  const [measure, setMeasure] = useState('each');
+  const [condition, setCondition] = useState('untested');
+  const [mode, setMode] = useState(modes[0]);
+  const [lotTag, setLotTag] = useState('');
+  const [previous, setPrevious] = useState<string>();
+  const [message, setMessage] = useState('');
+  const scanner = useRef<HTMLInputElement>(null);
+  const quantity = useRef<HTMLInputElement>(null);
+  const sheet = parseSheet(text);
+  if (text && sheet.headers.join(',') !== columns.join(',')) return null;
+  const lines: Fields[] = sheet.rows.map((values) =>
+    Object.fromEntries(columns.map((key, i) => [key, values[i] ?? '']))
+  );
+  const save = (list: Fields[]) => {
+    setPrevious(text);
+    change(encode(list));
+  };
+  const append = (barcode = '', amount = '1') => {
+    const matches = barcode ? w.catalog.filter((i) => matchNumber(i, [barcode]).direct) : [];
+    const part = matches.length === 1 ? matches[0] : undefined;
+    const increment = !!barcode && mode === modes[1];
+    const tag = increment ? lotTag.trim().toUpperCase() : blankLine(source, bin).tag;
+    if (!open.includes(source) || !w.data.bins.includes(bin))
+      return setMessage('Choose an open container and registered bin.');
+    if (increment && (!part || !tag || w.data.lots.some((l) => l.tag === tag))) {
+      return setMessage(
+        'Increment needs a new lot tag and one exact catalog match. Use one scan per lot for unknown or serialized parts.'
+      );
+    }
+    try {
+      if (!count(amount, pack, measure)) throw Error('Enter a positive quantity.');
+    } catch {
+      return setMessage('Check quantity, pack and units.');
+    }
+    const next = {
+      source,
+      tag,
+      bin,
+      tote,
+      sku: part?.sku || '',
+      barcode,
+      name: part?.name || '',
+      quantity: amount,
+      pack,
+      measure,
+      condition,
+      serial: '',
+    };
+    const prior = lines.find((l) => l.tag.trim().toUpperCase() === tag);
+    if (prior) {
+      if (
+        !increment ||
+        prior.serial ||
+        columns.some((k) => k !== 'quantity' && prior[k] !== next[k as keyof typeof next])
+      ) {
+        return setMessage('Different part, lot or counting details. Start a separate tag.');
+      }
+      prior.quantity = String(Number(prior.quantity) + 1);
+      save(lines);
+    } else save([...lines, next]);
+    setMessage(
+      tag + ' · ' + (part?.name || barcode || 'Blank row') + ' · ' + (prior?.quantity || amount) + ' packs'
+    );
+    if (scanner.current) {
+      scanner.current.value = '';
+      scanner.current.focus();
+    }
+    if (quantity.current) quantity.current.value = '';
+  };
+  return (
+    <details className="space-y-3 rounded-lg border p-3" open>
+      <summary className="cursor-pointer font-semibold">Scan parts or enter rows</summary>
+      <p className="text-sm">
+        These rows feed the manifest below. Check the preview and import before leaving. Use a separate tag
+        for each physical lot and serial number.
+      </p>
+      <div className={grid}>
+        <Field label="Container default" value={source} options={open} onChange={setSource} />
+        <Field label="Bin default" value={bin} options={w.data.bins} onChange={setBin} />
+        <Field label="Tote default" value={tote} onChange={setTote} />
+        <Field label="Pack size" value={pack} onChange={setPack} type="number" min={1} />
+        <Field label="Measure" value={measure} onChange={setMeasure} options={Object.keys(units)} />
+        <Field label="Condition default" value={condition} onChange={setCondition} options={conditions} />
+        <Field label="Scan mode" value={mode} onChange={setMode} options={modes} />
+        {mode === modes[1] && <Field label="Confirmed lot tag" value={lotTag} onChange={setLotTag} />}
+        <label className="text-sm font-medium">
+          Scan number and press Enter
+          <input
+            className={input}
+            ref={scanner}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.currentTarget.value.trim()) {
+                e.preventDefault();
+                if (mode === modes[2]) quantity.current?.focus();
+                else append(e.currentTarget.value.trim());
+              }
+            }}
+          />
+        </label>
+        {mode === modes[2] && (
+          <label className="text-sm font-medium">
+            Packs and Enter
+            <input
+              type="number"
+              min={1}
+              className={input}
+              ref={quantity}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && scanner.current?.value.trim()) {
+                  e.preventDefault();
+                  append(scanner.current.value.trim(), e.currentTarget.value);
+                }
+              }}
+            />
+          </label>
+        )}
+      </div>
+      <div className={row}>
+        <Button variant="outline" onClick={() => append()}>
+          Add blank row
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={previous === undefined}
+          onClick={() => {
+            change(previous || '');
+            setPrevious(undefined);
+            setMessage('Last entry undone');
+            scanner.current?.focus();
+          }}
+        >
+          Undo last entry
+        </Button>
+        <span className="text-sm" role="status">
+          {message}
+        </span>
+      </div>
+      {!!lines.length && (
+        <div className="max-h-72 overflow-auto">
+          <table className="text-sm">
+            <thead>
+              <tr>
+                {columns.map((k) => (
+                  <th key={k}>{k}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line, index) => (
+                <tr key={index}>
+                  {columns.map((k) => (
+                    <td key={k}>
+                      <input
+                        aria-label={k + ' row ' + (index + 1)}
+                        className={input + ' min-w-32'}
+                        value={line[k]}
+                        onChange={(e) => {
+                          line[k] = e.target.value;
+                          save(lines);
+                        }}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  );
+}

@@ -1,3 +1,6 @@
+import { refreshPartViews } from '../utils/refreshPartViews';
+import { ReceiptGuide } from './ReceiptGuide';
+import { BulkReview } from './BulkReview';
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,12 +52,13 @@ function Workspace({ user, org }: { user: string; org: string }) {
     retry: false,
   });
   const data = query.data;
-  const { data: catalog = [] } = useInventoryItems(data?.manager ? org : undefined);
+  const { data: catalog = [], isSuccess: catalogReady } = useInventoryItems(data?.manager ? org : undefined);
   const job = data?.jobs.find((j) => j.id === jobId);
   const lot = data?.lots.find((l) => l.id === current);
   const goto = (section: string, lotId?: string, id = jobId) =>
     setParams({ job: id, view: section, ...(lotId ? { lot: lotId } : {}) });
   const refresh = useCallback(async () => {
+    refreshPartViews(cache, org, 'inventory');
     await cache.invalidateQueries({ queryKey: ['receipt', org, user] });
     await Promise.all([
       cache.invalidateQueries({ queryKey: inventoryKeys.listPrefix(org) }),
@@ -88,7 +92,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
     });
   };
   const sections = data?.manager
-    ? ['Count', 'Manifest', 'Lots', 'Labels', 'Decisions', 'Report', 'Setup']
+    ? ['Setup', 'Count', 'Manifest', 'Lots', 'Decisions', 'Labels', 'Report']
     : ['Count', 'Lots', 'Labels'];
   const section = sections.find((s) => s === params.get('view')) ?? 'Count';
   const work: Work | undefined =
@@ -113,6 +117,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
             )}
           </div>
         </div>
+        {data && <ReceiptGuide w={work} manager={data.manager} goto={goto} />}
         {query.isPending && <p role="status">Loading receipts…</p>}
         {query.isError && <p role="alert">{query.error.message}</p>}
         {failure && (
@@ -184,6 +189,20 @@ function Workspace({ user, org }: { user: string; org: string }) {
             )}
           </div>
         )}
+        {!job && data?.jobs.some((j) => j.closed.length < j.containers.length) && (
+          <section className={panel}>
+            <h2 className="font-semibold">Resume an open receipt</h2>
+            <div className={row}>
+              {data.jobs
+                .filter((j) => j.closed.length < j.containers.length)
+                .map((j) => (
+                  <Button key={j.id} variant="outline" onClick={() => goto('Count', undefined, j.id)}>
+                    {j.title} · {j.containers.length - j.closed.length} open
+                  </Button>
+                ))}
+            </div>
+          </section>
+        )}
         {work && (
           <>
             <nav aria-label="Receiving steps" className="flex flex-wrap gap-1 border-b pb-2">
@@ -205,10 +224,18 @@ function Workspace({ user, org }: { user: string; org: string }) {
               {section === 'Count' && (
                 <Count key={current ?? 'new'} w={work} lot={lot} done={() => goto('Count')} />
               )}
-              {section === 'Manifest' && <Manifest w={work} />}
+              {['Manifest', 'Decisions'].includes(section) && !catalogReady && (
+                <p role="status">
+                  Waiting for the Parts catalog before matching or posting stock. Refresh if unavailable.
+                </p>
+              )}
+              {section === 'Manifest' && catalogReady && <Manifest w={work} />}
               {section === 'Lots' && <Lots w={work} goto={goto} />}
               {section === 'Labels' && <Labels w={work} focus={lot} />}
-              {section === 'Decisions' && (
+              {section === 'Decisions' && catalogReady && !lot && (
+                <BulkReview w={work} choose={(id) => goto('Decisions', id)} />
+              )}
+              {section === 'Decisions' && catalogReady && (
                 <Review w={work} lot={lot} choose={(id) => goto('Decisions', id)} />
               )}
               {section === 'Report' && <Report w={work} />}

@@ -97,7 +97,7 @@ describe('AlternateGroupForm', () => {
     const { user, onSuccess } = setup();
 
     await user.type(screen.getByLabelText(/^Name/), 'Belts');
-    await user.type(screen.getByLabelText('Description'), 'Drive belts');
+    await user.type(screen.getByLabelText('Fit, applications and restrictions'), 'Drive belts');
     await user.type(screen.getByLabelText('Verification Notes'), 'From catalog');
     await user.type(screen.getByLabelText('Evidence URL'), 'https://example.com/belts');
     await user.click(screen.getByRole('combobox'));
@@ -118,9 +118,12 @@ describe('AlternateGroupForm', () => {
     const { user, onSuccess } = setup({ group });
     expect(screen.getByLabelText(/^Name/)).toHaveValue('Oil filters');
     expect(screen.getByLabelText('Evidence URL')).toHaveValue('https://example.com/xref');
-    expect(screen.getByText(/Verified groups are shown with higher priority/)).toBeInTheDocument();
+    expect(screen.getByText(/Verify only after checking/)).toBeInTheDocument();
 
-    await user.clear(screen.getByLabelText('Description'));
+    await user.clear(screen.getByLabelText('Fit, applications and restrictions'));
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Fit, applications and restrictions'), 'Model AB');
+    await user.click(screen.getByLabelText(/One-way replacement/));
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
@@ -130,7 +133,8 @@ describe('AlternateGroupForm', () => {
         groupId: 'grp-1',
         data: {
           name: 'Oil filters',
-          description: undefined,
+          description: 'Model AB',
+          replaces_primary: true,
           status: 'verified',
           notes: 'Dealer cross-reference',
           evidence_url: 'https://example.com/xref',
@@ -139,15 +143,15 @@ describe('AlternateGroupForm', () => {
     ]);
   });
 
-  it('clears notes and evidence on edit by sending them as undefined', async () => {
+  it('blocks verification when the evidence is removed', async () => {
     const { user, onSuccess } = setup({ group });
 
     await user.clear(screen.getByLabelText('Verification Notes'));
     await user.clear(screen.getByLabelText('Evidence URL'));
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
-    expect(env.updated[0]?.data).toMatchObject({ description: 'Spin-on filters', notes: undefined, evidence_url: undefined });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Record fit');
   });
 
   it('prefills blanks and the unverified status when the record has empty fields', () => {
@@ -168,7 +172,7 @@ describe('AlternateGroupForm', () => {
   it('shows validation messages and does not save', async () => {
     const { user, onSuccess } = setup();
 
-    await user.click(screen.getByLabelText('Description'));
+    await user.click(screen.getByLabelText('Fit, applications and restrictions'));
     await user.paste('x'.repeat(1001));
     await user.click(screen.getByLabelText('Verification Notes'));
     await user.paste('y'.repeat(2001));

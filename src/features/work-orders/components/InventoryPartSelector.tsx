@@ -1,3 +1,4 @@
+import { available, inventoryLocation, inventorySearch, matchNumber } from '@/features/inventory/utils/inventorySearch';
 import React, { useState, useMemo } from 'react';
 import { Search, Package, AlertTriangle, RefreshCw, ArrowUpDown, Plus } from 'lucide-react';
 import {
@@ -33,7 +34,7 @@ interface InventoryPartSelectorProps {
   onClose: () => void;
   onAddCustom?: () => void;
   equipmentIds: string[];
-  onSelect: (itemId: string, quantity: number, unitCost: number) => void;
+  onSelect: (itemId: string, quantity: number, unitCost: number, substitution?: string) => void;
 }
 
 export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
@@ -63,12 +64,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
     
     // Filter by search term
     if (searchTerm.trim()) {
-      const term = searchTerm.trim().toLowerCase();
-      items = items.filter(item =>
-        item.name.toLowerCase().includes(term) ||
-        item.sku?.toLowerCase().includes(term) ||
-        item.external_id?.toLowerCase().includes(term)
-      );
+      items = items.filter(inventorySearch(searchTerm));
     }
     
     // Apply user sort (if not default, override RPC order)
@@ -106,10 +102,15 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   const { cents, bps } = sellingPrice(Math.round(Number(selectedItem?.default_unit_cost ?? 0) * 100), pricing.data ?? []);
   const offline = isOfflineFallback || pricing.isPaused;
   const waitingForPrice = !hidePrices && !offline && (pricing.isFetching || !pricing.data || pricing.isError);
-  const canAdd = !!selectedItem && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= selectedItem.quantity_on_hand;
+  const replacement = selectedItem && matchNumber(selectedItem, [searchTerm]).alternate;
+  const canAdd = !!selectedItem && (!replacement || replacement.verified) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= available(selectedItem);
   const handleSelect = () => {
     if (!canAdd || waitingForPrice) return;
-    onSelect(selectedItem.id, quantity, hidePrices ? 0 : cents / 100);
+    const price = hidePrices ? 0 : cents / 100;
+    if (replacement) {
+      onSelect(selectedItem.id, quantity, price,
+        `Requested ${searchTerm.trim()} · issued ${selectedItem.sku || selectedItem.id} · ${replacement.group}`);
+    } else onSelect(selectedItem.id, quantity, price);
     // Reset state
     setSelectedItemId(null);
     setQuantity('1');
@@ -215,7 +216,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                   key={item.id}
                   className={`flex items-center gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring ${
                     selectedItemId === item.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
-                  } ${item.quantity_on_hand > 0 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                  } ${available(item) > 0 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
                 >
                   <input
                     type="radio"
@@ -223,7 +224,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                     className="h-4 w-4 shrink-0 accent-primary"
                     value={item.id}
                     checked={selectedItemId === item.id}
-                    disabled={item.quantity_on_hand < 1}
+                    disabled={available(item) < 1 || matchNumber(item, [searchTerm]).alternate?.verified === false}
                     onChange={() => {
                       setSelectedItemId(item.id);
                       setQuantity('1');
@@ -232,8 +233,11 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                   <span className="min-w-0 flex-1 break-words">
                     <span className="block font-medium">{item.name}</span>
                     <span className="block text-sm text-muted-foreground">
-                      {[item.sku, item.external_id, item.location].filter(Boolean).join(', ')}
+                      {[item.sku, item.external_id, inventoryLocation(item)].filter(Boolean).join(', ')}
                     </span>
+                    {matchNumber(item, [searchTerm]).alternate && (
+                      <span className="block text-sm">{matchNumber(item, [searchTerm]).label}</span>
+                    )}
                     {item.hasAlternates && (
                       <Badge variant="outline" className="mr-1 mt-1 text-xs text-info">
                         <RefreshCw className="mr-1 h-3 w-3" aria-hidden />Alternates
@@ -246,7 +250,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                     )}
                   </span>
                   <span className="shrink-0 text-right text-sm tabular-nums">
-                    <span className="block font-medium">{item.quantity_on_hand > 0 ? `${item.quantity_on_hand} in stock` : 'Out of stock'}</span>
+                    <span className="block font-medium">{item.quantity_on_hand > 0 ? `${available(item)} available · ${item.quantity_on_hand} on hand` : 'Out of stock'}</span>
                     {!hidePrices && item.default_unit_cost != null && (
                       <span className="text-muted-foreground">${Number(item.default_unit_cost).toFixed(2)}/unit</span>
                     )}
@@ -274,7 +278,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                 type="number"
                 inputMode="numeric"
                 min={1}
-                max={selectedItem.quantity_on_hand}
+                max={available(selectedItem)}
                 aria-invalid={!canAdd}
                 value={quantityDraft}
                 onChange={event => setQuantity(event.target.value)}
@@ -292,7 +296,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
           )}
           {selectedItem && !canAdd && (
             <p role="alert" className="text-sm text-destructive">
-              Enter a whole quantity from 1 to {selectedItem.quantity_on_hand}.
+              Enter a whole quantity from 1 to {available(selectedItem)}.
             </p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">

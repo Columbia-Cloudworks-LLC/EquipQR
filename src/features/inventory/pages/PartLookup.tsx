@@ -379,7 +379,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
   onViewItem
 }) => {
   const inventoryParts = parts.filter(p => p.inventory_item_id);
-  const inStockParts = parts.filter(p => p.is_in_stock);
+  const inStockParts = new Set(inventoryParts.filter(p => p.is_in_stock).map(p => p.inventory_item_id));
   
   return (
     <Card>
@@ -401,8 +401,8 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           </div>
           <div className="text-right text-sm text-muted-foreground">
             <div>{inventoryParts.length} in inventory</div>
-            <div className={inStockParts.length > 0 ? 'text-success font-medium' : ''}>
-              {inStockParts.length} in stock
+            <div className={inStockParts.size > 0 ? 'text-success font-medium' : ''}>
+              {inStockParts.size} stocked SKUs with available units
             </div>
           </div>
         </div>
@@ -446,6 +446,9 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                     </Badge>
                   )}
                   
+                  {!part.is_matching_input && part.inventory_item_id && (
+                    <Badge variant="outline">{groupVerified ? 'Verified alternate' : 'Possible alternate · pending review'}</Badge>
+                  )}
                   {part.is_primary && (
                     <Badge variant="secondary" className="text-xs">
                       Primary
@@ -483,7 +486,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                             ? 'text-success' 
                             : 'text-muted-foreground'
                       }`}>
-                        {part.quantity_on_hand} in stock
+                        {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
                       </div>
                       {part.is_low_stock && (
                         <div className="text-xs text-destructive flex items-center gap-1">
@@ -556,7 +559,7 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
                 ? 'text-success' 
                 : 'text-muted-foreground'
           }`}>
-            {part.quantity_on_hand} in stock
+            {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
           </div>
           {part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold && (
             <div className="text-xs text-destructive flex items-center gap-1">

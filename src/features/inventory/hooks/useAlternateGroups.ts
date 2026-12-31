@@ -1,3 +1,4 @@
+import { refreshPartViews } from '../utils/refreshPartViews';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -94,6 +95,7 @@ export interface CreateAlternateGroupInput {
   status?: VerificationStatus;
   notes?: string;
   evidence_url?: string;
+  replaces_primary?: boolean;
 }
 
 /**
@@ -114,6 +116,7 @@ export const useCreateAlternateGroup = () => {
       return await createAlternateGroup(organizationId, data);
     },
     onSuccess: (data, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });
@@ -152,6 +155,7 @@ export const useUpdateAlternateGroup = () => {
       return await updateAlternateGroup(organizationId, groupId, data);
     },
     onSuccess: (data, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });
@@ -191,6 +195,7 @@ export const useDeleteAlternateGroup = () => {
       return await deleteAlternateGroup(organizationId, groupId);
     },
     onSuccess: (_, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });
@@ -233,6 +238,7 @@ export const useAddInventoryItemToGroup = () => {
       return await addInventoryItemToGroup(groupId, inventoryItemId, isPrimary);
     },
     onSuccess: (_, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });
@@ -304,6 +310,7 @@ export const useAddPartIdentifierToGroup = () => {
       return identifier;
     },
     onSuccess: (_, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });
@@ -346,6 +353,7 @@ export const useRemoveGroupMember = () => {
       return await removeGroupMember(memberId);
     },
     onSuccess: (_, variables) => {
+      refreshPartViews(queryClient, variables.organizationId, 'alternates');
       queryClient.invalidateQueries({
         queryKey: ['alternate-groups', variables.organizationId],
       });

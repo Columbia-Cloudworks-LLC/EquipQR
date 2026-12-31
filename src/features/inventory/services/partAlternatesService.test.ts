@@ -1,4 +1,4 @@
-import { rpcResult } from './partAlternatesServiceTestMocks';
+import { balances, rpcResult } from './partAlternatesServiceTestMocks';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { supabase } from '@/integrations/supabase/client';
@@ -45,11 +45,13 @@ describe('partAlternatesService', () => {
     });
 
     it('returns alternate parts from RPC', async () => {
-      vi.mocked(supabase.rpc).mockResolvedValue(rpcResult([...sampleAlternateParts]));
+      vi.mocked(supabase.rpc).mockResolvedValueOnce(rpcResult([...sampleAlternateParts])).mockResolvedValueOnce(balances());
 
       const result = await getAlternatesForPartNumber('org-1', 'CAT-1R-0750');
 
-      expect(result).toEqual(sampleAlternateParts);
+      expect(result[0]).toMatchObject({ ...sampleAlternateParts[0], availableUnits: 3, quantity_on_hand: 4,
+        location: 'A × 2 · B × 2 (1 available) · 1 reserved · 3 available' });
+      expect(result[1]).toMatchObject({ availableUnits: 0, is_in_stock: false });
       expect(result.length).toBe(2);
       expect(result[1].is_matching_input).toBe(true);
     });
@@ -79,7 +81,7 @@ describe('partAlternatesService', () => {
         { group_id: 'g1', group_name: 'Group 1', inventory_item_id: 'inv-2' },
       ];
 
-      vi.mocked(supabase.rpc).mockResolvedValue(rpcResult(mockData));
+      vi.mocked(supabase.rpc).mockResolvedValueOnce(rpcResult(mockData)).mockResolvedValueOnce(balances());
 
       const result = await getAlternatesForInventoryItem('org-1', 'inv-123');
       expect(result.length).toBe(2);
@@ -119,7 +121,7 @@ describe('partAlternatesService', () => {
     });
 
     it('returns compatible parts with verification status', async () => {
-      vi.mocked(supabase.rpc).mockResolvedValue(rpcResult([...sampleCompatibleParts]));
+      vi.mocked(supabase.rpc).mockResolvedValueOnce(rpcResult([...sampleCompatibleParts])).mockResolvedValueOnce(balances());
 
       const result = await getCompatiblePartsForMakeModel('org-1', 'CAT', 'D6T');
 

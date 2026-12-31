@@ -351,7 +351,7 @@ describe('InventoryList — desktop table', () => {
     renderUntilCatalogVisible();
 
     const addButton = screen.getByRole('button', { name: /add item/i });
-    await openMenuItem(addButton, /add single item/i);
+    await openMenuItem(addButton, /add one part/i);
     expect(screen.getByTestId('inventory-item-form')).toBeInTheDocument();
 
     await openMenuItem(addButton, /bulk edit existing items/i);

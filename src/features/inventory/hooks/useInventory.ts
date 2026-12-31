@@ -1,3 +1,4 @@
+import { refreshPartViews } from '../utils/refreshPartViews';
 import { inventorySearch, inventoryBins } from '../utils/inventorySearch';
 import { beginSubmission } from '@/utils/replayKey';
 import { useMemo } from 'react';
@@ -484,6 +485,7 @@ export const useCreateInventoryItem = () => {
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate inventory items list
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -538,6 +540,7 @@ export const useUpdateInventoryItem = () => {
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate related queries
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -600,6 +603,7 @@ export const useDeleteInventoryItem = () => {
     },
     onSuccess: (_, variables) => {
       // Invalidate inventory items list
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -674,6 +678,7 @@ export const useAdjustInventoryQuantity = (options: { requireServer?: boolean } 
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate related queries
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });

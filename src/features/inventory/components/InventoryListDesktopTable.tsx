@@ -1,4 +1,4 @@
-import { inventoryLocation } from '../utils/inventorySearch';
+import { inventoryLocation, matchNumber } from '../utils/inventorySearch';
 import { useMemo } from 'react';
 import {
   getCoreRowModel,
@@ -116,6 +116,7 @@ export function InventoryListDesktopTable({
         cell: ({ row }) => {
           const vm = row.original;
           const item = vm.item;
+          const match = matchNumber(item, [filters.search]);
           const stockHealth = getStockHealthPresentation(item);
           const stockStatusLabel =
             stockHealth.label === 'Healthy' ? 'In Stock' : stockHealth.label;
@@ -131,6 +132,7 @@ export function InventoryListDesktopTable({
                   >
                     {item.name}
                   </button>
+                  {(match.direct || match.alternate) && <p className="text-xs font-medium">{match.label}</p>}
                   {vm.alternateGroupCount > 0 && (
                     <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                       <Layers className="h-3 w-3" aria-hidden />
@@ -270,6 +272,7 @@ export function InventoryListDesktopTable({
     columnOrder,
     columnSizing,
     columnVisibility,
+    filters.search,
     filters.sortBy,
     filters.sortOrder,
     formatDate,
