@@ -65,12 +65,14 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
       else {
         const attach=Object.keys(changes).filter(id=>!changes[id]);
         const detach=Object.keys(changes).filter(id=>changes[id]);
-        // Like "Attach here", send only the new links. The assignment operation
-        // serializes concurrent adds without replacing the rest of the manual.
+        // Submit only the new links. The server checks the opening edition and
+        // exclusions under the shop lock, even if the next refresh has not run.
         const additionsOnly=attach.length>0 && !detach.length && name===initial.name && category===initial.category &&
-          models===initial.models && automatic===initial.automatic && doc.versions[0]?.version===initial.versions[0]?.version &&
-          attach.every(id=>doc.assignments[id]!==true || initial.assignments[id]===true);
-        if (additionsOnly) await libraryAction(org,'assign',{id:doc.id,attach});
+          models===initial.models && automatic===initial.automatic;
+        if (additionsOnly) await libraryAction(org,'add_links',{
+          id:doc.id,attach,expectedVersion:initial.versions[0]?.version ?? 0,
+          expectedExclusions:attach.filter(id=>initial.assignments[id]===true),
+        });
         else await libraryAction(org,'edit',{...target,name,category,models,automatic,attach,detach});
       }
       toast.success(action==='delete' ? 'Manual deleted' : action==='publish' ? 'Revision published' : 'Manual updated');

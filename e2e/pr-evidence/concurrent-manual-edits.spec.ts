@@ -15,8 +15,8 @@ test('an open manual combines peer assignments with the local selection @pr-evid
     const revision = Object.keys(assignments).length;
     const catalogStamp = String(revision);
     if (action === 'inbox') return route.fulfill({ json:{ catalogStamp } });
-    if (action === 'assign') {
-      expect(params).toEqual({ id:'guide', attach:['b'] });
+    if (action === 'add_links') {
+      expect(params).toEqual({ id:'guide', attach:['b'], expectedVersion:1, expectedExclusions:[] });
       submissions++;
       assignments.b = false;
       return route.fulfill({ json:'guide' });

@@ -510,7 +510,7 @@ it('saves only new links when two admins add equipment to the same manual',async
   fireEvent.click(screen.getByText('Save for 2 machines'));
   await screen.findByText('Manage');
   expect(rpc.mock.calls.filter(([,p])=>!['catalog','inbox'].includes(p.p_action))).toEqual([
-    ['equipment_manuals',{p_org:'org',p_action:'assign',p_params:{id:manual.id,attach:['b']}}],
+    ['equipment_manuals',{p_org:'org',p_action:'add_links',p_params:{id:manual.id,attach:['b'],expectedVersion:1,expectedExclusions:[]}}],
   ]);
 });
 
@@ -544,7 +544,7 @@ it('refreshes saved links in the open editor while keeping local additions and s
     fireEvent.click(screen.getByText('Save for 3 machines'));
     await tick(60);
     expect(rpc).toHaveBeenCalledWith('equipment_manuals',{
-      p_org:'org',p_action:'assign',p_params:{id:manual.id,attach:['b']},
+      p_org:'org',p_action:'add_links',p_params:{id:manual.id,attach:['b'],expectedVersion:1,expectedExclusions:[]},
     });
     view.unmount();
   } finally {vi.useRealTimers();}
@@ -561,7 +561,7 @@ it.each([
     rpc.mockImplementation(async (_,p)=>{
       const catalogStamp=linked?'both':'first';
       const copy=linked ? {...manual,revision:2,...peer} : manual;
-      if (p.p_action==='edit') return {error:{code:'P0001',message:changedError}};
+      if (p.p_action==='edit'||p.p_action==='add_links') return {error:{code:'P0001',message:changedError}};
       return {data:p.p_action==='catalog'?{catalogStamp,machines,documents:[copy]}:{catalogStamp}};
     });
     const view=open();
@@ -577,9 +577,23 @@ it.each([
     fireEvent.click(screen.getByText('Save for 2 machines'));
     await tick(60);
     expect(screen.getByRole('alert')).toHaveTextContent(changedError);
-    expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'edit',
-      p_params:expect.objectContaining({revision:1,name:title})});
-    expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
+    const request=title===manual.name ?
+      {p_action:'add_links',p_params:{id:manual.id,attach:['b'],expectedVersion:1,expectedExclusions:[]}} :
+      {p_action:'edit',p_params:expect.objectContaining({revision:1,name:title})};
+    expect(rpc.mock.calls.filter(([,p])=>!['catalog','inbox'].includes(p.p_action))).toEqual([
+      ['equipment_manuals',{p_org:'org',...request}],
+    ]);
     view.unmount();
   } finally {vi.useRealTimers();}
+});
+
+it('allows intentional reattachment of a previously excluded machine on a Drive link',async()=>{
+  rpc.mockResolvedValueOnce({data:{machines,documents:[{...manual,versions:[],assignments:{a:false,b:true}}]}});
+  open();
+  fireEvent.click(await screen.findByText('Manage'));
+  fireEvent.click(screen.getByLabelText(/EX-015/));
+  fireEvent.click(screen.getByText('Save for 2 machines'));
+  await screen.findByText('Manage');
+  expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'add_links',
+    p_params:{id:manual.id,attach:['b'],expectedVersion:0,expectedExclusions:['b']}});
 });
