@@ -99,7 +99,7 @@ The following functions run background work:
 
 | Function | Gateway JWT | Purpose |
 | --- | --- | --- |
-| `queue-worker` | Required | Drains the message queues and invokes the matching function for each message, for example `send-push-notification` for the `notifications` queue. |
+| `queue-worker` | Required | Drains exports, notifications and pending file removals with a service credential. With a gateway credential and a single-use cleanup challenge, it processes only queued file removals. |
 | `send-push-notification` | Required | Only the service role can send Web Push notifications to a person's registered devices. |
 | `send-invitation-email` | Required | Sends an organization invitation email. |
 | `healthcheck` | Off | Reports backend and database health to the uptime monitor. |

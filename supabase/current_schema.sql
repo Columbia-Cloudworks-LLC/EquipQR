@@ -7573,6 +7573,22 @@ $$;
 ALTER FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."consume_file_removal_challenge"("p_challenge" "uuid") RETURNS boolean
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with consumed as (
+    delete from maintenance.file_removal_challenges
+    where id = p_challenge and expires > clock_timestamp()
+    returning id
+  )
+  select exists(select from consumed);
+$$;
+
+
+ALTER FUNCTION "public"."consume_file_removal_challenge"("p_challenge" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "p_nonce" "text") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "user_id" "uuid", "nonce" "text", "redirect_url" "text", "origin_url" "text", "is_valid" boolean)
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -14512,57 +14528,48 @@ CREATE OR REPLACE FUNCTION "public"."invoke_queue_worker"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
-DECLARE
-  service_role_key text;
-  supabase_url text;
-  request_id bigint;
-BEGIN
-  -- session_user keeps the caller identity under SECURITY DEFINER; pg_cron
-  -- runs these jobs as postgres. EXECUTE is revoked from all API roles.
-  IF session_user::text <> 'postgres' THEN
-    RAISE EXCEPTION 'Access denied: invoke_queue_worker can only be called by the pg_cron scheduler as postgres';
-  END IF;
+declare
+  host text;
+  bearer text;
+  challenge uuid;
+  payload jsonb := '{}';
+begin
+  if session_user <> 'postgres' then
+    raise exception 'Access denied: invoke_queue_worker can only be called by the pg_cron scheduler as postgres';
+  end if;
 
-  SELECT decrypted_secret INTO service_role_key
-  FROM vault.decrypted_secrets
-  WHERE name = 'service_role_key'
-  LIMIT 1;
+  delete from maintenance.file_removal_challenges where expires <= clock_timestamp();
+  select nullif(btrim(decrypted_secret), '') into bearer
+    from vault.decrypted_secrets where name = 'service_role_key';
+  if bearer is null then
+    if not exists (select from public.pending_file_removals) then return; end if;
+    select nullif(btrim(decrypted_secret), '') into bearer
+      from vault.decrypted_secrets where name = 'paperwork_anon_key';
+    if bearer is null then
+      raise exception 'File cleanup needs a scheduler credential in Vault';
+    end if;
+    insert into maintenance.file_removal_challenges default values returning id into challenge;
+    payload := jsonb_build_object('challenge', challenge);
+  end if;
 
-  SELECT decrypted_secret INTO supabase_url
-  FROM vault.decrypted_secrets
-  WHERE name = 'supabase_url'
-  LIMIT 1;
+  select rtrim(btrim(decrypted_secret), '/') into host
+    from vault.decrypted_secrets where name = 'supabase_url';
+  if host is null or host !~ '^https://[a-z0-9-]+[.]supabase[.]co$' then
+    raise exception 'Queue worker needs the project URL in Vault';
+  end if;
 
-  IF service_role_key IS NULL OR supabase_url IS NULL THEN
-    RAISE WARNING 'Queue worker invocation skipped: vault secrets not configured';
-    RETURN;
-  END IF;
-
-  IF supabase_url !~ '^https://[A-Za-z0-9.-]+\.supabase\.co/?$' THEN
-    RAISE WARNING 'Queue worker invocation skipped: invalid supabase_url format in vault secrets';
-    RETURN;
-  END IF;
-
-  SELECT net.http_post(
-    url := supabase_url || '/functions/v1/queue-worker',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || service_role_key
-    ),
-    body := '{}'::jsonb
-  ) INTO request_id;
-
-  IF request_id IS NULL THEN
-    RAISE WARNING 'Failed to schedule queue worker invocation';
-  END IF;
-END;
-$_$;
+  perform net.http_post(
+    url := host || '/functions/v1/queue-worker',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || bearer),
+    body := payload, timeout_milliseconds := 55000
+  );
+end $_$;
 
 
 ALTER FUNCTION "public"."invoke_queue_worker"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."invoke_queue_worker"() IS 'Invokes the queue-worker Edge Function to drain the notifications pgmq queue. Called by the drain-notifications-queue pg_cron job. Secured to postgres superuser running under pg_cron only; uses vault-stored service_role_key and supabase_url with URL-validation regex defense.';
+COMMENT ON FUNCTION "public"."invoke_queue_worker"() IS 'Dispatch the service queue drain or, with only a gateway credential, one scheduled file cleanup.';
 
 
 
@@ -26760,6 +26767,15 @@ CREATE TABLE IF NOT EXISTS "maintenance"."completed_operations" (
 ALTER TABLE "maintenance"."completed_operations" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "maintenance"."file_removal_challenges" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "expires" timestamp with time zone DEFAULT ("clock_timestamp"() + '00:01:00'::interval) NOT NULL
+);
+
+
+ALTER TABLE "maintenance"."file_removal_challenges" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "manual_library"."assignments" (
     "organization_id" "uuid" NOT NULL,
     "manual_id" "uuid" NOT NULL,
@@ -29508,6 +29524,11 @@ ALTER TABLE ONLY "equipment_transport"."trips"
 
 ALTER TABLE ONLY "maintenance"."completed_operations"
     ADD CONSTRAINT "completed_operations_pkey" PRIMARY KEY ("actor", "org", "kind", "request_id");
+
+
+
+ALTER TABLE ONLY "maintenance"."file_removal_challenges"
+    ADD CONSTRAINT "file_removal_challenges_pkey" PRIMARY KEY ("id");
 
 
 
@@ -33475,6 +33496,9 @@ ALTER TABLE "equipment_transport"."trips" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "maintenance"."completed_operations" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "maintenance"."file_removal_challenges" ENABLE ROW LEVEL SECURITY;
+
+
 CREATE POLICY "operation_owner" ON "maintenance"."completed_operations" TO "authenticated" USING (("actor" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("actor" = ( SELECT "auth"."uid"() AS "uid")));
 
 
@@ -36538,6 +36562,11 @@ GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id"
 
 REVOKE ALL ON FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."confirm_quickbooks_company"("p_org" "uuid", "p_id" "uuid", "p_actor" "uuid", "p_clear_links" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."consume_file_removal_challenge"("p_challenge" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."consume_file_removal_challenge"("p_challenge" "uuid") TO "service_role";
 
 
 

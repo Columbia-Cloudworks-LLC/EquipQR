@@ -246,9 +246,8 @@ verify_jwt = true
 # Cron-triggered drainer for the notifications + exports pgmq queues (#722, #1193).
 # Invoked every minute by cron.schedule('drain-notifications-queue', ...) via
 # net.http_post from the SECURITY DEFINER function public.invoke_queue_worker.
-# Authenticates via Bearer = vault service_role_key. The platform JWT check
-# (verify_jwt = true) verifies the signature; the function then requires an
-# exact key match OR a service_role JWT (_shared/service-role-auth.ts).
+# The full drain requires a service-role bearer. For file removal only, the
+# scheduler can send a gateway JWT with a one-use database challenge.
 # verify_jwt MUST stay true (enforced by service-role-auth.deno.test.ts).
 
 [functions.process-export-job]

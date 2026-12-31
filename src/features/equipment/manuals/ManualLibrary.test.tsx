@@ -71,10 +71,27 @@ it('preserves link mode and explains cancellation after the Google popup closes'
   fireEvent.click(screen.getByText('Google Drive'));
   fireEvent.click(await screen.findByText('Choose from Google Drive'));
   await waitFor(()=>expect(picker).toHaveBeenCalledWith(true,true,expect.any(Function)));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Manual library'})).not.toBeInTheDocument());
   cancel();
   expect(await screen.findByRole('alert')).toHaveTextContent('Google Drive authorization cancelled');
   expect(screen.getByLabelText('Google Drive file link')).toHaveValue(link);
   expect(screen.getByText('Choose from Google Drive')).toBeEnabled();
+});
+it('yields the dialog to Google Picker and resumes review with the selected file',async()=>{
+  let selectFile:()=>void = ()=>{};
+  vi.mocked(chooseFiles).mockImplementationOnce(()=>new Promise(resolve=>{
+    selectFile=()=>resolve([{name:'Drive service manual.pdf',driveId:'drive-manual-123'}]);
+  }));
+  open('a');
+  fireEvent.click(await screen.findByText('Keep in Google Drive'));
+  fireEvent.click(screen.getByText('Google Drive'));
+  fireEvent.click(await screen.findByText('Choose from Google Drive'));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Manual library'})).not.toBeInTheDocument());
+  selectFile();
+  expect(await screen.findByRole('dialog',{name:'Manual library'})).toBeVisible();
+  expect(await screen.findByLabelText('Manual title')).toHaveValue('Drive service manual.pdf');
+  expect(screen.getByText('Attach to 1 machine')).toBeEnabled();
+  expect(rpc.mock.calls.every(([,args])=>args.p_action==='catalog')).toBe(true);
 });
 it('attaches a library copy directly to another machine without uploading',async()=>{
   open('b');
