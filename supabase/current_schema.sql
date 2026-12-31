@@ -27931,7 +27931,7 @@ CREATE OR REPLACE FUNCTION "warehouse"."restricted"("l" "warehouse"."lots") RETU
     AS $$
  select l.qty is null or (l.qty>0 and (l.approved_at is null
    or exists(select from warehouse.reservations r where r.lot=l.id and (r.spares>0 or r.planned>0))
-   or l.sale_status in ('reserved','listed','picked','cancelled','returned')
+   or l.sale_status in ('reserved','listed','sold','picked','cancelled','returned')
    or l.qty>coalesce((l.decision->>'keep')::int,0)+coalesce((l.decision->>'planned')::int,0)
       +coalesce((l.decision->>'spares')::int,0)+coalesce((l.decision->>'sell')::int,0)
       +coalesce((l.decision->>'scrap')::int,0)

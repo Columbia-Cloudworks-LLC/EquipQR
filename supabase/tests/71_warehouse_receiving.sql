@@ -136,8 +136,15 @@ select pg_temp.verify_all(:'dev');
 select pg_temp.receive('sale',jsonb_build_object('version',10,'id',:'dev','state','listed','sharedPhotos','70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000001/two.png','listing','TEST-2'));
 select pg_temp.receive('sale',jsonb_build_object('version',11,'id',:'dev','state','sold','proceeds','10.05'));
 select is(pg_temp.receive('read')->'lots'->1->>'proceeds','10.05','actual proceeds recorded in dollars');
+select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','true','sold units still await picking');
+savepoint sold_adjustment;
+select throws_ok(format('select public.adjust_inventory_quantity_once(%L,gen_random_uuid(),%L,5,''count'')',
+  :'org',(select id from public.inventory_items where sku='HOSE')),'P0001',null,'sold units cannot be added back before shipment');
+rollback to sold_adjustment;
 select pg_temp.receive('sale',jsonb_build_object('version',12,'id',:'dev','state','picked'));
+select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','true','picked units still await shipment');
 select pg_temp.receive('sale',jsonb_build_object('version',13,'id',:'dev','state','shipped'));
+select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','false','shipped units have left the warehouse');
 select pg_temp.receive('sale',jsonb_build_object('version',14,'id',:'dev','state','returned'));
 select is(pg_temp.receive('read')->'lots'->1->>'proceeds',null,'return clears proceeds');
 select pg_temp.verify_all(:'dev');
