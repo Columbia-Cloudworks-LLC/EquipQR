@@ -254,7 +254,8 @@ begin
      values(target,org,p->>'title',array(select distinct upper(trim(v)) from jsonb_array_elements_text(p->'containers') v where trim(v)<>'' order by 1),actor)
      on conflict(id) do nothing;
  end if;
- select * into j from warehouse.jobs where id=target and organization_id=org and (manager or actor=any(counters)) for update;
+ -- Serialize receipt edits while allowing stock issues to reference this job in the event log.
+ select * into j from warehouse.jobs where id=target and organization_id=org and (manager or actor=any(counters)) for no key update;
  if not found then raise exception 'Job unavailable' using errcode='42501'; end if;
  select * into old_event from warehouse.events where id=request;
  if found then

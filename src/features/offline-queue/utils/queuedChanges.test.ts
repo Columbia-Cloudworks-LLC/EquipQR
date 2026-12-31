@@ -200,6 +200,21 @@ describe('inventory waiting in the offline queue', () => {
     expect(item.isLowStock).toBe(true);
   });
 
+  it('keeps non-replenished items off the low stock list during offline creation and edits', () => {
+    const disabled = { quantity_on_hand: 0, low_stock_threshold: 0 };
+    const items = mergeQueuedInventory(
+      [saved],
+      [
+        queued('inventory_create', { itemId: 'salvage', formData: { ...form, ...disabled } }),
+        queued('inventory_update', { itemId: saved.id, formData: { low_stock_threshold: 0 } }),
+        queued('inventory_adjust', { itemId: saved.id, delta: -3, reason: 'Used' }),
+      ],
+      ORG,
+    );
+    expect(items).toHaveLength(2);
+    for (const item of items) expect(item).toMatchObject({ ...disabled, isLowStock: false });
+  });
+
   it('lists an item created offline, with the edits and stock changes made to it since', () => {
     const items = mergeQueuedInventory(
       [saved],
