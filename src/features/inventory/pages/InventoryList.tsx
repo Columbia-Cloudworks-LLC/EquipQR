@@ -216,14 +216,7 @@ const InventoryList = () => {
     return counts;
   }, [items, resultPage, groupMembershipCounts, recentlyAdjustedIds]);
 
-  const activeFilterCount = useMemo(() => {
-    let n = quickFilters.length;
-    if (filters.search?.trim()) n += 1;
-    if (filters.lowStockOnly) n += 1;
-    if (filters.location) n += 1;
-    return n;
-  }, [filters.search, filters.lowStockOnly, filters.location, quickFilters.length]);
-
+  const activeFilterCount = quickFilters.length + Number(!!filters.lowStockOnly) + Number(!!filters.location);
 
   const handleAddItem = () => {
     setEditingItem(null);
@@ -357,12 +350,13 @@ const InventoryList = () => {
     onClear: () => setQuickFilters([]),
   };
 
-  const clearFilters = () => {
-    setFilters(prev => ({ ...prev, search: '', lowStockOnly: false, location: undefined }));
+  const clearFilters = (keepSearch = false) => {
+    setFilters(prev => ({ ...prev, search: keepSearch ? prev.search : '', lowStockOnly: false, location: undefined }));
     setQuickFilters([]);
   };
-  const hasFilters = !!filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
-  const hasActiveFilters = !!filters.search?.trim() || hasFilters;
+  const hasFilters = activeFilterCount > 0;
+  const hasSearch = !!filters.search?.trim();
+  const hasActiveFilters = hasSearch || hasFilters;
 
   const emptyCatalog = total === 0 && !hasActiveFilters && !hasReceiptMatches && !isPlaceholderData && !metadataFailed && !metadata.totalCount;
 
@@ -508,7 +502,7 @@ const InventoryList = () => {
             /> : undefined}
             quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
             onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-            onClearFilters={clearFilters}
+            onClearFilters={() => clearFilters(isMobile)}
           />
         )}
 
@@ -532,7 +526,11 @@ const InventoryList = () => {
                       ? 'Get started by adding your first inventory item.'
                       : 'A parts manager or administrator can add items to this inventory.'}
               </p>
-              {hasActiveFilters && <Button variant="outline" onClick={clearFilters}>{hasFilters ? 'Clear filters' : 'Clear search'}</Button>}
+              {hasActiveFilters && (
+                <Button variant="outline" onClick={() => clearFilters()}>
+                  {hasFilters && hasSearch ? 'Clear search and filters' : hasFilters ? 'Clear filters' : 'Clear search'}
+                </Button>
+              )}
               {canCreate && !hasReceiptMatches && !hasActiveFilters && (
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button onClick={handleAddItem}><Plus aria-hidden />Add Item</Button>

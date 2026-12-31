@@ -142,7 +142,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
               return (
                 <button
                   type="button"
-                  className="block w-full truncate text-left font-medium hover:text-primary"
+                  className="block w-full whitespace-normal wrap-anywhere text-left font-medium hover:text-primary"
                   data-equipment-id={item.id}
                   {...(isTransitionActive ? { 'data-equipment-transition-active': '' } : {})}
                   style={getEquipmentViewTransitionStyle('name', isTransitionActive)}
@@ -169,7 +169,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
               return <span className="block truncate">{item.model || '—'}</span>;
             case 'serial_number':
               return (
-                <span className="block whitespace-normal break-all font-mono text-sm">
+                <span className="block whitespace-normal wrap-anywhere font-mono text-sm">
                   {item.serial_number || '—'}
                 </span>
               );

@@ -51,6 +51,9 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
 }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [teamList, setTeamList] = useState<HTMLUListElement | null>(null);
+  const [hasTeamsBelow, setHasTeamsBelow] = useState(false);
+
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } =
     useOrganization();
   const { teamMemberships: memberships } = useTeam();
@@ -58,6 +61,17 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { canCreateTeam } = usePermissions();
   const canCreateTeams = canCreateTeam();
+
+  React.useEffect(() => {
+    const lastTeam = teamList?.lastElementChild;
+    if (!lastTeam || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setHasTeamsBelow(entry.intersectionRatio < 1);
+    }, { threshold: 1 });
+    observer.observe(lastTeam);
+    return () => observer.disconnect();
+  }, [teamList, teamMemberships, currentOrganization?.id]);
 
   if (!currentOrganization || isLoading) {
     return (
@@ -232,8 +246,8 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   </Button>
                 )}
               </div>
-              {teamMemberships.length > 4 && <p className="mb-1 text-xs text-muted-foreground">Scroll to see all teams ↓</p>}
-              <ul className="space-y-1">
+              {hasTeamsBelow && <p className="mb-1 text-xs text-muted-foreground">Scroll to see all teams ↓</p>}
+              <ul ref={setTeamList} className="space-y-1">
                 <TeamFilterOption
                   label="All teams"
                   selected={selectedTeamId === null}

@@ -75,7 +75,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
     });
   };
 
-  const canClearFilters = sheetFilterCount > 0 || !!filters.search?.trim();
+  const canClearFilters = sheetFilterCount > 0;
 
   return (
     <div className="space-y-3">

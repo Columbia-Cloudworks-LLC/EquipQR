@@ -226,6 +226,21 @@ describe('InventoryList — mobile', () => {
     expect(screen.getByRole('button', { name: /open filters/i })).toBeInTheDocument();
   });
 
+  it('counts only drawer filters and keeps the mobile search when those filters are cleared', () => {
+    renderUntilCatalogVisible();
+    const search = screen.getByRole('textbox', { name: /search inventory by name, sku, or id/i });
+    fireEvent.change(search, { target: { value: 'Part' } });
+    const trigger = screen.getByRole('button', { name: 'Open filters' });
+    fireEvent.click(trigger);
+    const clear = screen.getByRole('button', { name: /clear all filters/i });
+    expect(clear).toBeDisabled();
+    fireEvent.click(screen.getByRole('switch', { name: /low stock including zero/i }));
+    expect(trigger).toHaveAttribute('aria-label', 'Open filters, 1 active');
+    fireEvent.click(clear);
+    expect(trigger).toHaveAttribute('aria-label', 'Open filters');
+    expect(search).toHaveValue('Part');
+  });
+
   it('toggles low stock filter from the filter sheet', async () => {
     renderUntilCatalogVisible();
 
