@@ -44,13 +44,13 @@ describe('partAlternatesService', () => {
       );
     });
 
-    it('returns alternate parts from RPC', async () => {
+    it('keeps available units separate from bin balances and reservations', async () => {
       vi.mocked(supabase.rpc).mockResolvedValueOnce(rpcResult([...sampleAlternateParts])).mockResolvedValueOnce(balances());
 
       const result = await getAlternatesForPartNumber('org-1', 'CAT-1R-0750');
 
       expect(result[0]).toMatchObject({ ...sampleAlternateParts[0], availableUnits: 3, quantity_on_hand: 4,
-        location: 'A × 2 · B × 2 (1 available) · 1 reserved · 3 available' });
+        location: 'A × 2 · B × 2 (1 available) · 1 reserved' });
       expect(result[1]).toMatchObject({ availableUnits: 0, is_in_stock: false });
       expect(result.length).toBe(2);
       expect(result[1].is_matching_input).toBe(true);

@@ -148,12 +148,13 @@ export function InventoryItemFormBasicFields({
           name="quantity_on_hand"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Quantity on Hand *</FormLabel>
+              <FormLabel>Quantity on Hand{!editingItem && ' *'}</FormLabel>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
                   value={field.value ?? ''}
+                  readOnly={!!editingItem}
                   min={-10000}
                   required
                   onChange={(e) => field.onChange(e.target.value === '' ? null : e.target.valueAsNumber)}

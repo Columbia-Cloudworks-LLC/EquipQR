@@ -25,7 +25,7 @@ async function withBalances<T extends { inventory_item_id: string | null }>(org:
     if (!row.inventory_item_id) return row;
     const item = facts.get(row.inventory_item_id);
     const free = item ? available(item) : 0;
-    return { ...row, location: item ? inventoryLocation(item) || null : null,
+    return { ...row, location: item ? inventoryLocation(item, false) || null : null,
       quantity_on_hand: item?.quantity_on_hand ?? 0, availableUnits: free, is_in_stock: free > 0 };
   });
 }

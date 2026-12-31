@@ -7,7 +7,7 @@ export function inventoryBins(item: PartialInventoryItem) {
   return { bins, original, base: !bins.length || original > 0 ? item.location : null };
 }
 
-export function inventoryLocation(item: PartialInventoryItem) {
+export function inventoryLocation(item: PartialInventoryItem, includeTotal = true) {
   const { bins, original, base } = inventoryBins(item);
   if (!bins.length) return base || '';
   const positions = bins.map(
@@ -22,7 +22,7 @@ export function inventoryLocation(item: PartialInventoryItem) {
   if (original > 0) positions.push((base || 'Unassigned') + ' × ' + original);
   if (item.reservedUnits) positions.push(item.reservedUnits + ' reserved');
   if (item.pendingLabelUnits) positions.push(item.pendingLabelUnits + ' awaiting labels');
-  if (item.availableUnits != null) positions.push(item.availableUnits + ' available');
+  if (includeTotal && item.availableUnits != null) positions.push(item.availableUnits + ' available');
   return positions.join(' · ');
 }
 

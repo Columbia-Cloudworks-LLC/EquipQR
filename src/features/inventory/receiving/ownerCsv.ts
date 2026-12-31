@@ -277,6 +277,11 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
     })
   );
 }
+function receiptUrl(job: string, lot: string) {
+  const query = new URLSearchParams({ job, view: 'Decisions', lot });
+  return (globalThis.location?.origin ?? '') + '/dashboard/inventory/receiving?' + query;
+}
+
 export function ownerCsv(title: string, lots: Lot[], date: string, status?: Status) {
   return withSource(
     status,
@@ -372,7 +377,11 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
       ...balanceColumns,
       'Original proceeds',
       'Return receipts',
+      'Return links',
       'Return of',
+      'Original receipt',
+      'Original lot link',
+      'Work order return',
     ],
     lots.map((l) => {
       const a = allocation(l);
@@ -475,7 +484,7 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         l.returns
           ?.map(
             (r) =>
-              r.receipt +
+              [r.title, r.tag ?? r.receipt].filter(Boolean).join(' / ') +
               ' · ' +
               r.at +
               ' · ' +
@@ -490,7 +499,14 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
               r.cost.toFixed(2)
           )
           .join(' / '),
+        l.returns?.map((r) => receiptUrl(r.receipt, r.receipt)).join(' | '),
         l.returnOf?.tag,
+        l.returnOf?.title,
+        l.returnOf && receiptUrl(l.returnOf.job, l.returnOf.lot),
+        l.data.workOrder &&
+          (globalThis.location?.origin ?? '') +
+            '/dashboard/work-orders/' +
+            encodeURIComponent(l.data.workOrder),
       ].map((v) => String(v ?? ''));
     })
   );

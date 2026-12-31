@@ -464,7 +464,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                                       : 'text-muted-foreground'
                                 }`}
                               >
-                                {part.quantity_on_hand}
+                                {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
                               </div>
                               {part.is_low_stock && (
                                 <div className="text-xs text-destructive flex items-center justify-end gap-1">

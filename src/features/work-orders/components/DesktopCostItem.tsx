@@ -78,6 +78,7 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
             type="button"
             variant="ghost"
             size="sm"
+            aria-label={'Remove '+cost.description}
             onClick={() => onRemoveCost(cost.id)}
             className="text-destructive hover:text-destructive"
             disabled={!canRemove}
@@ -93,4 +94,3 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
 DesktopCostItem.displayName = 'DesktopCostItem';
 
 export default DesktopCostItem;
-

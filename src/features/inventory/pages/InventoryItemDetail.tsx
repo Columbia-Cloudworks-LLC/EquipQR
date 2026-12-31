@@ -144,6 +144,7 @@ const InventoryItemContent = () => {
     organizationId: currentOrganization?.id,
     itemId,
     adjustMutation,
+    initial: searchParams.get('adjust'),
   });
 
   const { data: allEquipment = [], isPending: equipmentPending, isError: equipmentError, refetch: retryEquipment } = useEquipmentSummaries(currentOrganization?.id, {
@@ -576,5 +577,3 @@ const InventoryItemContent = () => {
 };
 
 export default InventoryItemDetail;
-
-

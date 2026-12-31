@@ -231,7 +231,17 @@ describe('allocation, review and the owner report', () => {
       returned: 1,
     });
     expect(totals.actual).toBe(73.87);
-    expect(ownerCsv('Sale', [shipped], 'today')).toContain('R1');
+    const saleCsv = ownerCsv('Sale', [shipped], 'today');
+    expect(saleCsv).toContain('/dashboard/inventory/receiving?job=R1&view=Decisions&lot=R1');
+    const named = {
+      ...shipped,
+      returns: [{ ...shipped.returns[0], title: 'Return intake', tag: 'RETURN-1' }],
+    };
+    expect(ownerCsv('Sale', [named], 'today')).toContain('Return intake / RETURN-1');
+    const child = { ...lot, returnOf: { job: 'J1', lot: 'L1', title: 'Shipment 21', tag: 'V208' } };
+    const childCsv = ownerCsv('Return intake', [child], 'today');
+    expect(childCsv).toContain('Shipment 21');
+    expect(childCsv).toContain('/dashboard/inventory/receiving?job=J1&view=Decisions&lot=L1');
     expect(usablePhoto(1, 1)).toBe(false);
     expect(usablePhoto(640, 480)).toBe(true);
     expect(usablePhoto(240, 500)).toBe(true);

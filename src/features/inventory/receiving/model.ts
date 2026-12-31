@@ -40,11 +40,15 @@ const lot = z.object({
   plannedReady: z.boolean().optional(),
   available: z.number().optional(),
   awaitingLabels: z.number().optional(),
-  returnOf: z.object({ job: z.string(), lot: z.string(), tag: z.string() }).nullish(),
+  returnOf: z
+    .object({ job: z.string(), lot: z.string(), tag: z.string(), title: z.string().optional() })
+    .nullish(),
   returns: z
     .array(
       z.object({
         receipt: z.string(),
+        title: z.string().optional(),
+        tag: z.string().optional(),
         at: z.string(),
         qty: z.number(),
         refund: z.number(),
@@ -161,7 +165,7 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type Lot = z.infer<typeof lot>;
 export type Job = z.infer<typeof job>;
 export type Fields = Record<string, string>;
-export type PickSource = { lot: string | null; bin: string; qty: number };
+export type PickSource = { copy?: number; lot: string | null; bin: string; qty: number };
 export type Payload = Record<
   string,
   | string
@@ -174,7 +178,7 @@ export type Payload = Record<
   | SourceRow[]
   | null
 >;
-export type Change = (action: string, fields: Payload) => Promise<void>;
+type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
   run: (fn: () => Promise<void>) => Promise<void>;
   job: Job;

@@ -11,6 +11,7 @@ type AdjustMutation = {
 type UseInventoryItemAdjustQuantityParams = {
   organizationId?: string;
   itemId?: string;
+  initial?: string | null;
   adjustMutation: AdjustMutation;
 };
 
@@ -18,8 +19,12 @@ export function useInventoryItemAdjustQuantity({
   organizationId,
   itemId,
   adjustMutation,
+  initial,
 }: UseInventoryItemAdjustQuantityParams) {
-  const [showAdjustDialog, setShowAdjustDialog] = useState(false);
+  const [showAdjustDialog, setShowAdjustDialog] = useState(initial === 'stock' || initial === 'pick' || initial === 'found');
+  const [mode, setMode] = useState<'found' | 'pick' | undefined>(
+    initial === 'pick' || initial === 'found' ? initial : undefined
+  );
   const [showAddInput, setShowAddInput] = useState(false);
   const [showSubtractInput, setShowSubtractInput] = useState(false);
   const [adjustmentAmount, setAdjustmentAmount] = useState('1');
@@ -35,6 +40,7 @@ export function useInventoryItemAdjustQuantity({
   const handleAdjustOpenChange = (open: boolean) => {
     setShowAdjustDialog(open);
     if (!open) {
+      setMode(undefined);
       resetAdjustDialog();
     }
   };
@@ -86,6 +92,7 @@ export function useInventoryItemAdjustQuantity({
   };
 
   return {
+    initial: mode,
     showAdjustDialog,
     setShowAdjustDialog,
     showAddInput,

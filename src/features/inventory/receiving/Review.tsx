@@ -390,14 +390,19 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             Identify or update condition in Count
           </Link>
         )}
+        {l.data.workOrder && (
+          <Link className="block underline" to={'/dashboard/work-orders/' + l.data.workOrder}>
+            Original work order
+          </Link>
+        )}
         {l.returnOf && (
           <Link
-            className="underline"
+            className="block underline"
             to={
               '/dashboard/inventory/receiving?job=' + l.returnOf.job + '&view=Decisions&lot=' + l.returnOf.lot
             }
           >
-            Original shipment · {l.returnOf.tag}
+            Original shipment · {l.returnOf.tag} · {l.returnOf.title}
           </Link>
         )}
         <Markings w={w} l={l} />

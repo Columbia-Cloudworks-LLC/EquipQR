@@ -86,7 +86,10 @@ export function AlternateGroupMembersSection({
                       </button>
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         {member.inventory_sku && <span>SKU: {member.inventory_sku}</span>}
-                        <span>{member.availableUnits ?? member.quantity_on_hand} available · {member.quantity_on_hand} on hand · {member.location}</span>
+                        <span>
+                          {member.availableUnits ?? member.quantity_on_hand} available · {member.quantity_on_hand} on hand
+                          {member.location && <span className="block">{member.location}</span>}
+                        </span>
                       </div>
                     </div>
                   </div>

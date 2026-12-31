@@ -44,7 +44,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
     return calculateWorkOrderCostsSubtotal(costs);
   }, [costs]);
 
-  const canRemove = costs.length > 1;
+  const canRemove = !isSaving && (costs.length > 1 || !!costs[0]?.inventory_item_id);
 
   return (
     <div className="space-y-4 overflow-x-hidden">

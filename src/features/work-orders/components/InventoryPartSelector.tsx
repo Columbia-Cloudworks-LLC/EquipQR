@@ -1,3 +1,5 @@
+import type { PickSource } from '@/features/inventory/receiving/model';
+import { usePickSources, useSourcePick, SourcePicker } from '@/features/inventory/receiving/SourcePicker';
 import { available, inventoryLocation, inventorySearch, searchMatch } from '@/features/inventory/utils/inventorySearch';
 import React, { useState, useMemo } from 'react';
 import { Search, Package, AlertTriangle, RefreshCw, ArrowUpDown, Plus } from 'lucide-react';
@@ -34,7 +36,7 @@ interface InventoryPartSelectorProps {
   onClose: () => void;
   onAddCustom?: () => void;
   equipmentIds: string[];
-  onSelect: (itemId: string, quantity: number, unitCost: number, substitution?: string) => void;
+  onSelect: (itemId: string, quantity: number, unitCost: number, substitution?: string, sources?: PickSource[]) => void;
 }
 
 export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
@@ -51,7 +53,6 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [quantityDraft, setQuantity] = useState('1');
-  const quantity = Number(quantityDraft);
   const [sortBy, setSortBy] = useState<SortOption>('default');
 
   const { items: compatibleItems, isLoading, isOfflineFallback, isError } = useWorkOrderPartPickerItems(
@@ -102,16 +103,22 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   const { cents, bps } = sellingPrice(Math.round(Number(selectedItem?.default_unit_cost ?? 0) * 100), pricing.data ?? []);
   const offline = isOfflineFallback || pricing.isPaused;
   const waitingForPrice = !hidePrices && !offline && (pricing.isFetching || !pricing.data || pricing.isError);
+  const checkBins = selectedItem?.shopBins !== undefined;
+  const stock = usePickSources(currentOrganization?.id, checkBins ? selectedItem?.id : undefined, true);
+  const pick = useSourcePick(stock.data);
+  const tracked = !!stock.data?.unit;
+  const quantity = tracked ? pick.total : Number(quantityDraft);
+  const needsBins = checkBins && !stock.data && (!offline || Object.keys(selectedItem?.shopBins ?? {}).length > 0);
   const match = selectedItem ? searchMatch(selectedItem, searchTerm) : null;
   const replacement = match?.alternate;
-  const canAdd = !!selectedItem && !match?.partial && (!replacement || replacement.verified) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= available(selectedItem);
+  const canAdd = !!selectedItem && !needsBins && !(tracked && pick.invalid) &&
+    !match?.partial && (!replacement || replacement.verified) &&
+    Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= available(selectedItem);
   const handleSelect = () => {
     if (!canAdd || waitingForPrice) return;
     const price = hidePrices ? 0 : cents / 100;
-    if (replacement) {
-      onSelect(selectedItem.id, quantity, price,
-        `Requested ${searchTerm.trim()} · issued ${selectedItem.sku || selectedItem.id} · ${replacement.group}`);
-    } else onSelect(selectedItem.id, quantity, price);
+    const substitution = replacement ? `Requested ${searchTerm.trim()} · issued ${selectedItem.sku || selectedItem.id} · ${replacement.group}` : undefined;
+    onSelect(selectedItem.id, quantity, price, substitution, tracked ? pick.lines : undefined);
     // Reset state
     setSelectedItemId(null);
     setQuantity('1');
@@ -230,6 +237,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                       checked={selectedItemId === item.id}
                       disabled={blocked}
                       onChange={() => {
+                        pick.clear();
                         setSelectedItemId(item.id);
                         setQuantity('1');
                       }}
@@ -237,7 +245,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                     <span className="min-w-0 flex-1 break-words">
                       <span className="block font-medium">{item.name}</span>
                       <span className="block text-sm text-muted-foreground">
-                        {[item.sku, item.external_id, inventoryLocation(item)].filter(Boolean).join(', ')}
+                        {[item.sku, item.external_id, inventoryLocation(item, false)].filter(Boolean).join(', ')}
                       </span>
                       {hint.alternate && (
                         <span className="block text-sm">{hint.label}</span>
@@ -266,7 +274,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
           )}
         </div>
 
-        <div className="space-y-3 border-t bg-background p-4 sm:px-6">
+        <div className="max-h-[60dvh] shrink-0 space-y-3 overflow-y-auto border-t bg-background p-4 sm:px-6">
           {selectedItem && (
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -277,20 +285,32 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
                   </p>
                 )}
               </div>
-              <Label htmlFor="part-quantity" className="ml-auto">Quantity</Label>
-              <Input
-                id="part-quantity"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={available(selectedItem)}
-                aria-invalid={!canAdd}
-                value={quantityDraft}
-                onChange={event => setQuantity(event.target.value)}
-                className="w-20 shrink-0"
-              />
+              {!tracked && !needsBins && (
+                <>
+                  <Label htmlFor="part-quantity" className="ml-auto">Quantity</Label>
+                  <Input
+                    id="part-quantity"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={available(selectedItem)}
+                    aria-invalid={!canAdd}
+                    value={quantityDraft}
+                    onChange={event => setQuantity(event.target.value)}
+                    className="w-20 shrink-0"
+                  />
+                </>
+              )}
             </div>
           )}
+          {selectedItem && needsBins && (
+            <p role="status">
+              {offline ? 'Connect to check this part’s bin and lot.' : stock.isError ? (
+                <Button type="button" onClick={() => void stock.refetch()}>Retry loading bins</Button>
+              ) : 'Checking bins…'}
+            </p>
+          )}
+          {selectedItem && tracked && <SourcePicker pick={pick} quick />}
           {!hidePrices && selectedItem && offline && (
             <p role="status" className="text-sm text-muted-foreground">
               {pricing.data ? 'Using saved pricing. Check the charge when online.' : 'Offline without saved pricing. This will charge the part at cost. Check the price after sync.'}
@@ -299,7 +319,7 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
           {!hidePrices && selectedItem && !offline && pricing.isError && (
             <Button type="button" variant="outline" onClick={() => void pricing.refetch()}>Retry part pricing</Button>
           )}
-          {selectedItem && !canAdd && (
+          {selectedItem && !tracked && !needsBins && !canAdd && (
             <p role="alert" className="text-sm text-destructive">
               Enter a whole quantity from 1 to {available(selectedItem)}.
             </p>

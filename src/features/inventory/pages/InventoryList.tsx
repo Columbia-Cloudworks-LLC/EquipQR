@@ -1,3 +1,4 @@
+import { loadPickSources } from '../receiving/SourcePicker';
 import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
 import { loadInventoryScope } from '../utils/inventoryScope';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
@@ -229,7 +230,7 @@ const InventoryList = () => {
     setShowForm(true);
   };
 
-  const handleViewItem = (itemId: string) => {
+  const handleViewItem = (itemId: string, adjust?: 'found' | 'pick') => {
     const query = new URLSearchParams();
     if (filters.search?.trim()) query.set('q', filters.search);
     if (filters.location) query.set('bin', filters.location);
@@ -237,12 +238,13 @@ const InventoryList = () => {
     quickFilters.forEach(key => query.append('filter', key));
     const page = isMobile ? mobilePage : desktopPage;
     if (page > 1) query.set('page', String(page));
+    const detail = new URLSearchParams();
     if (query.size) {
       setSearchParams(query, { replace: true });
-      navigate('/dashboard/inventory/' + itemId + '?results=' + encodeURIComponent(query.toString()));
-      return;
+      detail.set('results', query.toString());
     }
-    navigate(`/dashboard/inventory/${itemId}`);
+    if (adjust) detail.set('adjust', adjust);
+    navigate('/dashboard/inventory/' + itemId + (detail.size ? '?' + detail.toString() : ''));
   };
 
   const handleCloseForm = () => {
@@ -270,7 +272,20 @@ const InventoryList = () => {
 
   const handleQuickAdjust = async (itemId: string, delta: 1 | -1) => {
     if (!currentOrganization) return;
-    await adjustMutation.mutateAsync({
+    // An empty shelf may still be receipt-tracked. Check the unit even
+    // when the last lot has been exhausted.
+    try {
+      const item = items.find(i => i.id === itemId);
+      const hasBins = Object.keys(item?.shopBins ?? {}).length > 0;
+      if (hasBins || (navigator.onLine && (await loadPickSources(currentOrganization.id, itemId)).unit)) {
+        handleViewItem(itemId, delta > 0 ? 'found' : 'pick');
+        return;
+      }
+    } catch {
+      toast({ title: 'Could not check stock sources', description: 'Refresh the part and try again.', variant: 'error' });
+      return;
+    }
+    adjustMutation.mutate({
       organizationId: currentOrganization.id,
       adjustment: {
         itemId,
