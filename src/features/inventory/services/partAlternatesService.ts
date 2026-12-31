@@ -1,3 +1,5 @@
+import { partFacts } from './inventoryService';
+import { available, inventoryLocation } from '../utils/inventorySearch';
 import { partActivity } from './partActivity';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,6 +18,17 @@ import type {
 // ============================================
 // Lookup Alternates by Part Number
 // ============================================
+
+async function withBalances<T extends { inventory_item_id: string | null }>(org: string, rows: T[]) {
+  const facts = await partFacts(org, rows.map(row => row.inventory_item_id));
+  return rows.map(row => {
+    if (!row.inventory_item_id) return row;
+    const item = facts.get(row.inventory_item_id);
+    const free = item ? available(item) : 0;
+    return { ...row, location: item ? inventoryLocation(item) || null : null,
+      quantity_on_hand: item?.quantity_on_hand ?? 0, availableUnits: free, is_in_stock: free > 0 };
+  });
+}
 
 /** Never turn a database statement timeout into a successful empty result. */
 function isCancellation(error: unknown, signal?: AbortSignal): boolean {
@@ -77,7 +90,7 @@ export const getAlternatesForPartNumber = async (
       throw error;
     }
 
-    return (data || []) as AlternatePartResult[];
+    return await withBalances(organizationId, (data || []) as AlternatePartResult[]);
   } catch (error) {
     // Silently handle abort/cancellation errors - these are expected when user types fast.
     // Only treat as cancellation if signal was provided (to avoid silently swallowing real errors)
@@ -118,10 +131,10 @@ export const getAlternatesForInventoryItem = async (
       throw error;
     }
 
-    return (data || []).map((row): AlternatePartResult => ({
+    return await withBalances(organizationId, (data || []).map((row): AlternatePartResult => ({
       ...row,
       is_matching_input: row.is_source_item,
-    }));
+    })));
   } catch (error) {
     logger.error('Error looking up alternates for inventory item:', error);
     throw error;
@@ -164,7 +177,7 @@ export const getCompatiblePartsForMakeModel = async (
       throw error;
     }
 
-    return (data || []) as MakeModelCompatiblePart[];
+    return await withBalances(organizationId, (data || []) as MakeModelCompatiblePart[]);
   } catch (error) {
     logger.error('Error looking up compatible parts for make/model:', error);
     throw error;
@@ -312,6 +325,8 @@ export interface AlternateGroupMember {
   // Joined from inventory_items
   inventory_name?: string | null;
   inventory_sku?: string | null;
+  availableUnits?: number;
+  location?: string | null;
   quantity_on_hand?: number;
 }
 
@@ -393,7 +408,8 @@ export const getAlternateGroupById = async (
 
     return {
       ...(group as PartAlternateGroup),
-      members: transformedMembers,
+      member_count: transformedMembers.length,
+      members: await withBalances(organizationId, transformedMembers),
     };
   } catch (error) {
     logger.error('Error fetching alternate group:', error);
@@ -411,6 +427,7 @@ export const updateAlternateGroup = async (
     name: string;
     description: string;
     status: VerificationStatus;
+    replaces_primary: boolean;
     notes: string;
     evidence_url: string;
   }>
@@ -418,6 +435,7 @@ export const updateAlternateGroup = async (
   try {
     const userId = data.status === 'verified' ? await requireAuthUserIdFromClaims() : null;
     const updateData: TablesUpdate<'part_alternate_groups'> = {};
+    if (data.replaces_primary !== undefined) updateData.replaces_primary = data.replaces_primary;
     if (data.name !== undefined) updateData.name = data.name;
     if (data.description !== undefined) updateData.description = data.description || null;
     if (data.status !== undefined) {
@@ -525,7 +543,11 @@ export const getAlternateGroups = async (
       part_alternate_group_members?: PartGroupMemberListRow[];
     };
 
-    return ((groups || []) as GroupWithMembers[]).map((group) => {
+    const list = (groups || []) as GroupWithMembers[];
+    const balances = await withBalances(organizationId, list.flatMap(group =>
+      (group.part_alternate_group_members ?? []).map(mapMemberRowToDetail)));
+    const details = new Map(balances.map(row => [row.id, row]));
+    return list.map((group) => {
       const rawMembers = group.part_alternate_group_members ?? [];
       const sortedMembers = [...rawMembers].sort((a, b) => {
         if (a.is_primary !== b.is_primary) {
@@ -534,7 +556,7 @@ export const getAlternateGroups = async (
         return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       });
       const memberSummaries = sortedMembers.map(mapMemberRowToSummary);
-      const memberDetails = sortedMembers.map(mapMemberRowToDetail);
+      const memberDetails = sortedMembers.map(row => details.get(row.id) ?? mapMemberRowToDetail(row));
       const { part_alternate_group_members: _members, ...groupFields } = group;
 
       return {

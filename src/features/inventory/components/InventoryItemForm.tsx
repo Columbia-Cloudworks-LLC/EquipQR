@@ -1,3 +1,4 @@
+import { matchNumber, inventoryLocation } from '../utils/inventorySearch';
 import React, { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { inventoryWindow } from '../services/inventoryService';
@@ -216,7 +217,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     }
   };
 
-  const mark = (form.watch('sku') || form.watch('external_id') || '').trim();
+  const mark = [...new Set([form.watch('sku')?.trim(), form.watch('external_id')?.trim()].filter(Boolean))].join('\n');
   const [lookup, setLookup] = React.useState('');
   useEffect(() => {
     const timer = window.setTimeout(() => setLookup(mark), 300);
@@ -226,7 +227,12 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   const candidates = useQuery({
     queryKey: ['inventory-possible-duplicates', org, lookup],
     enabled: Boolean(org && open && !editingItem && lookup && lookup === mark),
-    queryFn: () => inventoryWindow(org ?? '', { search: lookup }, { index: 1, size: 6, quick: [] }),
+    queryFn: async () => {
+      const results = await Promise.all(lookup.split('\n').map(search =>
+        inventoryWindow(org ?? '', { search }, { index: 1, size: 20, quick: [] })));
+      const unique = new Map(results.flatMap(result => result.rows).map(part => [part.id, part]));
+      return { rows: [...unique.values()] };
+    },
     retry: false,
   });
   const dirty = form.formState.isDirty;
@@ -280,7 +286,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
                   <a key={part.id} className="flex items-center gap-2 underline"
                     href={'/dashboard/inventory/' + part.id} target="_blank" rel="noreferrer">
                     {part.image_url && <img className="size-10 rounded object-cover" src={part.image_url} alt="" />}
-                    {part.name} · {part.sku} · {part.location} · {part.quantity_on_hand} on hand
+                    {matchNumber(part, lookup.split('\n')).label} · {part.name} · {part.sku} · {inventoryLocation(part)} · {part.quantity_on_hand} on hand
                   </a>
                 ))}
               </aside>

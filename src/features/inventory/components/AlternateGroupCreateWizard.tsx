@@ -276,7 +276,6 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="unverified">Unverified</SelectItem>
-                <SelectItem value="verified">Verified</SelectItem>
                 <SelectItem value="deprecated">Deprecated</SelectItem>
               </SelectContent>
             </Select>

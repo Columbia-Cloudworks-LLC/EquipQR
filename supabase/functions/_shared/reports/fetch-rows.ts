@@ -330,10 +330,12 @@ async function fetchInventoryRows(
       for (const row of data.rows) {
         const bins = Object.entries<number>(row.shopBins ?? {});
         const other = row.quantity_on_hand - bins.reduce((n, [, q]) => n + q, 0);
-        const parts = bins.map(([bin, q]) => bin + " × " + q);
+        const parts = bins.map(([bin, q]) => bin + " × " + q +
+          (row.pickableBins?.[bin] != null && row.pickableBins[bin] < q ? " (" + row.pickableBins[bin] + " available)" : ""));
         if (other > 0) parts.push((row.location || "Unassigned") + " × " + other);
         if (row.reservedUnits) parts.push(row.reservedUnits + " reserved");
         if (row.pendingLabelUnits) parts.push(row.pendingLabelUnits + " awaiting labels");
+        if (row.availableUnits != null) parts.push(row.availableUnits + " available");
         result.push({
           ...Object.fromEntries(columns.map((k) => [k, row[k]])),
           location: bins.length ? parts.join(" · ") : row.location,

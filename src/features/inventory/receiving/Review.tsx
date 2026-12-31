@@ -353,6 +353,10 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
       </section>
       <fieldset className={panel} disabled={!!l.approved_at || w.busy}>
         <h2 className="font-semibold">Allocate inspected stock</h2>
+        {l.label === 'pending' && !l.approved_at &&
+          check('finalLabels', 'Print final labels after approval. Stock stays blocked until placement is verified.')}
+        {a.keep > 0 && !l.approved_at && <Field label="Shop destination" value={d.destination || l.bin}
+          options={w.data.bins} onChange={destination => patch({ destination })} />}
         {l.proposal && (
           <p className="text-sm">
             Saved proposal · no stock has been released. Check the quantities, variance and evidence before

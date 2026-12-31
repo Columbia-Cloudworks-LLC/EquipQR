@@ -1,3 +1,4 @@
+import { matchNumber } from '../utils/inventorySearch';
 import { z } from 'zod';
 import type { InventoryItem } from '../types/inventory';
 
@@ -120,13 +121,45 @@ export function count(value: string, pack: string, measure: string) {
 }
 export const normalized = (s?: string | null) => s?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '';
 export const marks = ['sku', 'barcode', 'mpn', 'oem', 'aftermarket', 'casting', 'alias'];
+export const receiptMatch = (item: InventoryItem, fields: Fields) =>
+  matchNumber(
+    item,
+    marks.map((k) => fields[k])
+  );
+// Build once for a page of manifest or review rows. Keep carton markings
+// searchable without promoting unconfirmed markings to catalog identities.
+export function receiptIndex(catalog: InventoryItem[], lots: Lot[], aliases: Fields[] = []) {
+  const index = new Map<string, Set<InventoryItem>>();
+  const items = new Map(catalog.map((item) => [item.id, item]));
+  const add = (item: InventoryItem, mark?: string | null) => {
+    const key = normalized(mark);
+    if (!key) return;
+    const values = index.get(key) ?? new Set<InventoryItem>();
+    values.add(item);
+    index.set(key, values);
+  };
+  for (const item of catalog) {
+    add(item, item.sku);
+    add(item, item.external_id);
+    for (const id of item.part_identifiers ?? []) add(item, id.norm_value);
+    for (const ref of item.crossReferences ?? []) add(item, ref.number);
+  }
+  for (const lot of lots) {
+    const item = lot.item && items.get(lot.item);
+    if (item) for (const key of marks) add(item, lot.data[key]);
+  }
+  for (const alias of aliases) {
+    const item = items.get(alias.item);
+    if (item) for (const key of marks) add(item, alias[key]);
+  }
+  return (fields: Fields) => {
+    const result = new Set<InventoryItem>();
+    for (const mark of marks) for (const item of index.get(normalized(fields[mark])) ?? []) result.add(item);
+    return [...result];
+  };
+}
 export function matches(fields: Fields, catalog: InventoryItem[], lots: Lot[], aliases: Fields[] = []) {
-  const values = marks.map((key) => normalized(fields[key])).filter(Boolean);
-  if (!values.length) return [];
-  const hits = (s?: string | null) => !!s && values.some((v) => normalized(s) === v);
-  const links = new Set(lots.filter((l) => l.item && marks.some((k) => hits(l.data[k]))).map((l) => l.item));
-  for (const a of aliases) if (marks.some((k) => hits(a[k]))) links.add(a.item);
-  return catalog.filter((i) => links.has(i.id) || hits(i.sku) || hits(i.external_id));
+  return receiptIndex(catalog, lots, aliases)(fields);
 }
 export function blankLine(source: string, bin: string): Fields {
   const id = crypto.randomUUID();
@@ -256,7 +289,8 @@ export const transitions: Record<string, string[]> = {
 export const conditionReady = (v: string) => ['sealed', 'opened', 'serviceable'].includes(v);
 export function validation(l: Lot, d: Fields) {
   const a = allocation(l, d);
-  if (l.qty == null || l.label !== 'verified') return 'Count the lot and verify its label first.';
+  if (l.qty == null || (l.label !== 'verified' && !(l.label === 'pending' && d.finalLabels === 'true')))
+    return 'Count the lot and verify its label first.';
   if (
     ['keep', 'planned', 'spares', 'sell', 'scrap'].some(
       (k) => !Number.isSafeInteger(Number(d[k] || 0)) || Number(d[k] || 0) < 0

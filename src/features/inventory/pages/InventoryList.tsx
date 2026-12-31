@@ -521,6 +521,7 @@ const InventoryList = () => {
           <div className="space-y-4">
             <InventoryListMobileList
               items={paginatedMobileItems}
+              search={filters.search}
               groupMembershipCounts={groupMembershipCounts}
               canCreate={canCreate}
               adjustPending={adjustMutation.isPending}

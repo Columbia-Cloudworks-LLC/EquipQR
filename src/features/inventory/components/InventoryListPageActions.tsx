@@ -25,7 +25,7 @@ export function InventoryListPageActions({
 }: InventoryListPageActionsProps) {
   return (
     <div className="flex items-center gap-2">
-      <Button asChild variant="outline"><Link to="/dashboard/inventory/receiving">Receiving</Link></Button>
+      <Button asChild variant="outline"><Link to="/dashboard/inventory/receiving">Receive parts</Link></Button>
       {canCreate && (
         <Button className="md:hidden" onClick={onAddItem} aria-label="Add inventory item">
           <Plus aria-hidden /> Add item
@@ -54,7 +54,13 @@ export function InventoryListPageActions({
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={onAddItem}>
                 <Plus className="mr-2 h-4 w-4" />
-                Add Single Item
+                Add one part
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/dashboard/inventory/receiving">
+                  <Table2 className="mr-2 h-4 w-4" />
+                  Receive parts · scan, grid or CSV
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onNavigateBulk}>
                 <Table2 className="mr-2 h-4 w-4" />

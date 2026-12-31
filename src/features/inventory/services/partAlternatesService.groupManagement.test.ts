@@ -15,6 +15,7 @@ import {
 } from './partAlternatesService';
 import {
   mockSelect,
+  balances,
   mockInsert,
   resetPartAlternatesMockChain,
 } from './partAlternatesServiceTestMocks';
@@ -328,6 +329,7 @@ describe('Alternate Group Management', () => {
         }),
       } as never);
 
+      vi.mocked(supabase.rpc).mockResolvedValueOnce(balances());
       const result = await getAlternateGroups('org-1');
 
       expect(result).toHaveLength(2);
@@ -343,7 +345,8 @@ describe('Alternate Group Management', () => {
           member_type: 'inventory',
           item_name: 'Filter A',
           item_sku: 'FLT-A',
-          quantity_on_hand: 0,
+          quantity_on_hand: 4, availableUnits: 3,
+          location: expect.stringContaining('B × 2 (1 available)'),
         }),
         expect.objectContaining({
           id: 'member-2',

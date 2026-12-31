@@ -88,8 +88,9 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
     let stopped = false;
     let stream: MediaStream | undefined;
     let timer: number | undefined;
+    let closeReader: (() => void) | undefined;
     const start = async () => {
-      const { createBarcodeReader } = await import('./barcode');
+      const { createBarcodeReader, createLabelReader } = await import('./barcode');
       if (stopped) return;
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
       const camera = video.current;
@@ -99,24 +100,29 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
       }
       camera.srcObject = stream;
       await camera.play();
+      if (stopped) return;
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) throw Error('Camera unavailable');
       const readFrame = createBarcodeReader();
-      const tick = () => {
+      const qr = createLabelReader();
+      closeReader = qr.close;
+      const tick = async () => {
         if (stopped) return;
         const w = (canvas.width = Math.min(camera.videoWidth, 1024));
         const h = (canvas.height = Math.round((w * camera.videoHeight) / camera.videoWidth));
         if (w && h) {
-          ctx.drawImage(camera, 0, 0, w, h);
-          const pixels = ctx.getImageData(0, 0, w, h).data;
-          const gray = new Uint8ClampedArray(w * h);
-          for (let i = 0; i < gray.length; i++)
-            gray[i] = (pixels[i * 4] + 2 * pixels[i * 4 + 1] + pixels[i * 4 + 2]) >> 2;
           let result: string;
           try {
-            result = readFrame(gray, w, h);
+            ctx.drawImage(camera, 0, 0, w, h);
+            const pixels = ctx.getImageData(0, 0, w, h).data;
+            const gray = new Uint8ClampedArray(w * h);
+            for (let i = 0; i < gray.length; i++)
+              gray[i] = (pixels[i * 4] + 2 * pixels[i * 4 + 1] + pixels[i * 4 + 2]) >> 2;
+            result = readFrame(gray, w, h) || (await qr.read(canvas));
+            if (stopped) return;
           } catch {
+            if (stopped) return;
             setOpen(false);
             toast.error('Barcode reader unavailable. Type the code or use a USB scanner.');
             return;
@@ -129,7 +135,7 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
         }
         timer = window.setTimeout(tick, 180);
       };
-      tick();
+      void tick();
     };
     void start().catch(() => {
       if (!stopped) {
@@ -140,6 +146,7 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      closeReader?.();
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, [open]);

@@ -1,3 +1,5 @@
+import { receiptMatch } from './model';
+import { inventoryLocation } from '../utils/inventorySearch';
 import { useFields } from './useFields';
 import { useEffect, useRef, useState } from 'react';
 import { del } from 'idb-keyval';
@@ -107,12 +109,16 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
     }
     setLine({
       ...blankLine(line.source, line.bin),
+      measure: line.measure,
+      pack: line.pack,
       tote: line.tote || '',
       supplier: line.supplier || '',
       seal: line.seal || '',
     });
   };
   const add = async () => {
+    if (selected && receiptMatch(selected, line).alternate)
+      throw Error('This is a possible substitute. Keep it separate or choose the matching SKU.');
     const payload = receipt(line);
     if (payload.qty == null) throw Error('Enter a count. For expected lines, use Manifest.');
     if (pending.some((r) => r.line.id === line.id))
@@ -283,13 +289,15 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                       {i.image_url && (
                         <img className="h-12 w-12 rounded object-cover" alt="" src={i.image_url} />
                       )}
-                      {i.name} · {i.sku} · {i.location} · {i.quantity_on_hand} on hand
+                      {receiptMatch(i, line).label} · {i.name} · {i.sku} · {inventoryLocation(i)} ·{' '}
+                      {i.quantity_on_hand} on hand
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => update({ item: i.id, sku: i.sku || line.sku, name: i.name })}
+                        disabled={!!receiptMatch(i, line).alternate}
+                        onClick={() => update({ item: i.id, sku: line.sku || i.sku || '', name: i.name })}
                       >
-                        Link
+                        {receiptMatch(i, line).alternate ? 'Keep separate' : 'Link'}
                       </Button>
                     </div>
                   ))}
@@ -304,7 +312,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                 >
                   <option value="">Provisional lot · identify before release</option>
                   {w.catalog.map((i) => (
-                    <option value={i.id} key={i.id}>
+                    <option value={i.id} key={i.id} disabled={!!receiptMatch(i, line).alternate}>
                       {i.name} / {i.sku} / {i.location}
                     </option>
                   ))}

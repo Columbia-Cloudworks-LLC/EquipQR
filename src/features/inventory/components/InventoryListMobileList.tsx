@@ -4,11 +4,13 @@ import type { InventoryItem } from '@/features/inventory/types/inventory';
 
 type InventoryListMobileListProps = InventoryItemActionHandlers & {
   items: InventoryItem[];
+  search?: string;
   groupMembershipCounts: Record<string, number>;
 };
 
 export function InventoryListMobileList({
   items,
+  search,
   groupMembershipCounts,
   canCreate,
   adjustPending,
@@ -24,6 +26,7 @@ export function InventoryListMobileList({
         <MobileInventoryCard
           key={item.id}
           item={item}
+          search={search}
           canCreate={canCreate}
           adjustPending={adjustPending}
           onViewDetails={onViewDetails}

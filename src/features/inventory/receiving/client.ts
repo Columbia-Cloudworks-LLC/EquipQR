@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { get, set, del, keys } from 'idb-keyval';
 import { z } from 'zod';
 import { openText, sealText } from '@/lib/offlineCipher';
@@ -13,7 +14,51 @@ export function deviceId() {
   localStorage.setItem(key, device);
   return device;
 }
-export async function command(org: string, job: string, action: string, params: Payload = {}) {
+type Operation = {
+  action: 'receive' | 'count' | 'approve' | 'label' | 'transfer';
+  params: Payload;
+  tag: string;
+  item?: string | null;
+};
+type Batch = { rows: { action: string; params: Payload; priorApproval?: string }[]; atomic: string };
+const result = z.union([
+  z.object({ saved: z.literal(true) }),
+  z.object({ replayed: z.literal(true) }),
+  z.object({ error: z.string() }),
+]);
+
+export async function runBatch(org: string, job: string, actions: Operation[], atomic = false) {
+  const failures: string[] = [];
+  // Each page commits independently. Pass a successful receipt event, never
+  // an assumed balance or an automatic acknowledgment of a stock change.
+  const approvals = new Map<string, string>();
+  if (atomic && actions.length > 250) throw Error('Select at most 250 lots per PDF.');
+  for (let i = 0; i < actions.length; i += 250) {
+    const page = actions.slice(i, i + 250);
+    const intents = page.map(({ action, params }) => beginSubmission(['receipt', org, job, action, params]));
+    const rows = page.map(({ action, params, item }, n) => ({
+      action,
+      priorApproval: action === 'approve' && item ? approvals.get(item) : undefined,
+      params: { request: intents[n].requestId, ...params },
+    }));
+    if (actions.length === 1) {
+      await command(org, job, rows[0].action, rows[0].params);
+      intents[0].acknowledge();
+      return failures;
+    }
+    const response = await command(org, job, 'batch', { rows, atomic: String(atomic) });
+    const results = z.array(result).length(rows.length).parse(response);
+    results.forEach((r, n) => {
+      intents[n].acknowledge();
+      const { action, item, tag } = page[n];
+      if ('error' in r) failures.push(tag + ' · ' + r.error);
+      else if (action === 'approve' && item) approvals.set(item, rows[n].params.request);
+    });
+  }
+  if (atomic && failures.length) throw Error(failures.join(', '));
+  return failures;
+}
+export async function command(org: string, job: string, action: string, params: Payload | Batch = {}) {
   const { data, error } = await supabase.rpc('receive_inventory', {
     p_org: org,
     p_action: action,

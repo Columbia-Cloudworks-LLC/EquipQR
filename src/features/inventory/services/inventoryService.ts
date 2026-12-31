@@ -64,7 +64,7 @@ export interface InventoryWindow {
   counts: Record<string, number>;
   total: number;
 }
-export async function inventoryWindow(org: string, filters: InventoryFilters & { itemId?: string },
+export async function inventoryWindow(org: string, filters: InventoryFilters & { itemId?: string; itemIds?: string[] },
   page: { index: number; size: number; quick: string[] }, previous?: InventoryItem) {
   const seek = previous && (filters.sortBy ?? 'name') === 'name' && filters.sortOrder !== 'desc';
   const { data, error } = await supabase.rpc('inventory_window', {
@@ -81,6 +81,18 @@ export async function inventoryWindow(org: string, filters: InventoryFilters & {
     knownCost: typeof data.knownCost === 'number' ? data.knownCost : undefined,
     counts: JSON.parse(JSON.stringify(data.counts)) };
   return result;
+}
+
+// Resolve a page of lookup results in one read, using the same organization,
+// stock holds, bin balances and cross-references as the Parts register.
+export async function partFacts(org: string, ids: (string | null)[]) {
+  const unique = [...new Set(ids.filter((id): id is string => !!id))];
+  const facts = new Map<string, InventoryItem>();
+  for (let i = 0; i < unique.length; i += 500) {
+    const { rows } = await inventoryWindow(org, { itemIds: unique.slice(i, i + 500) }, { index: 1, size: 500, quick: [] });
+    for (const item of rows) facts.set(item.id, item);
+  }
+  return facts;
 }
 
 // Use the same bin-aware data for the register, catalog and offline snapshots.
@@ -499,10 +511,12 @@ export const getCompatibleInventoryItems = async (
     //   2. Within each group, sorted by default_unit_cost ascending (cheapest first)
     //   3. Null costs are sorted last within their group
     // Map to PartialInventoryItem type while preserving this order
+    const facts = await partFacts(organizationId, (data ?? []).map(row => row.inventory_item_id));
     const itemMap = new Map<string, PartialInventoryItem>();
     
     for (const row of (data || [])) {
-      if (!itemMap.has(row.inventory_item_id)) {
+      const stock = facts.get(row.inventory_item_id);
+      if (stock && !itemMap.has(row.inventory_item_id)) {
         itemMap.set(row.inventory_item_id, {
           id: row.inventory_item_id,
           organization_id: organizationId,
@@ -510,10 +524,17 @@ export const getCompatibleInventoryItems = async (
           description: null, // Not returned by RPC for performance
           sku: row.sku,
           external_id: row.external_id,
-          quantity_on_hand: row.quantity_on_hand,
+          quantity_on_hand: stock.quantity_on_hand,
+          shopBins: stock.shopBins,
+          pickableBins: stock.pickableBins,
+          availableUnits: stock.availableUnits,
+          reservedUnits: stock.reservedUnits,
+          pendingLabelUnits: stock.pendingLabelUnits,
+          part_identifiers: stock.part_identifiers,
+          crossReferences: stock.crossReferences,
           low_stock_threshold: row.low_stock_threshold,
           image_url: row.image_url,
-          location: row.location,
+          location: stock.location,
           default_unit_cost: row.default_unit_cost,
           isLowStock: row.low_stock_threshold > 0 && row.quantity_on_hand <= row.low_stock_threshold,
           hasAlternates: row.has_alternates ?? false

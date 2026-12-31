@@ -1,3 +1,5 @@
+import { BulkReview } from './BulkReview';
+import { runBatch } from './client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -101,6 +103,120 @@ const change = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
 
 describe('receiving screens', () => {
+  it('keeps hundreds of rows on the existing receipt with per-tag errors and unique replay keys', async () => {
+    const rows = Array.from({ length: 251 }, (_, i) => ({
+      action: 'receive' as const,
+      tag: 'P' + i,
+      params: { id: String(i) },
+    }));
+    rpc
+      .mockResolvedValueOnce({
+        data: rows.slice(0, 250).map((_, i) => (i === 13 ? { error: 'Check bin' } : { saved: true })),
+      })
+      .mockResolvedValueOnce({ data: [{ replayed: true }] });
+    expect(await runBatch('org', job, rows)).toEqual(['P13 · Check bin']);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(
+      new Set(
+        rpc.mock.calls[0][1].p_params.rows.map((r: { params: { request: string } }) => r.params.request)
+      ).size
+    ).toBe(250);
+    await expect(runBatch('org', job, rows, true)).rejects.toThrow('250 lots');
+  });
+
+  it('carries the last successful approval per SKU across all pages', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => ({
+      action: 'approve' as const,
+      tag: 'P' + i,
+      item: [0, 249, 250, 500].includes(i) ? 'filter' : 'hose',
+      params: { id: String(i) },
+    }));
+    rpc.mockImplementation((_name, { p_params }) => ({
+      data: p_params.rows.map((r: { params: { id: string } }) =>
+        r.params.id === '249' ? { error: 'Check label' } : { saved: true }
+      ),
+    }));
+    expect(await runBatch('org', job, rows)).toEqual(['P249 · Check label']);
+    const [a, b, c] = rpc.mock.calls.map((args) => args[1].p_params.rows);
+    expect(a[0].priorApproval).toBeUndefined();
+    expect(b[0].priorApproval).toBe(a[0].params.request);
+    expect(b[1].priorApproval).toBe(a[248].params.request);
+    expect(c[0].priorApproval).toBe(b[0].params.request);
+    expect(c[0].params).not.toHaveProperty('priorApproval');
+  });
+
+  it('separates alternates from exact identifiers and keeps serials and variances outside bulk approval', async () => {
+    const w = setup();
+    w.catalog = JSON.parse(
+      JSON.stringify([
+        {
+          id: 'inv',
+          sku: 'A',
+          name: 'Filter',
+          part_identifiers: [{ norm_value: 'GN-22' }],
+          crossReferences: [{ number: 'us2200', group: 'Fit', verified: true }],
+        },
+      ])
+    );
+    const base = { ...w.data.lots[0], expected: 24, label: 'pending' };
+    w.data.lots = ['GN22', 'US-2200', 'OTHER', 'SER', 'SHORT'].map((sku, i) => ({
+      ...base,
+      id: 'lot-' + i,
+      tag: 'Lot ' + i,
+      item: i === 0 ? 'inv' : null,
+      expected: i === 4 ? 25 : 24,
+      data: { ...base.data, sku, serial: i === 3 ? '001' : '' },
+    }));
+    render(<BulkReview w={w} choose={vi.fn()} />);
+    fireEvent.click(screen.getByText('Select 2 eligible'));
+    expect(screen.getByText('Possible substitute', { selector: 'strong' })).toBeVisible();
+    expect(screen.getByLabelText('Approve Lot 1')).toBeDisabled();
+    expect(screen.getByLabelText('Approve Lot 3')).toBeDisabled();
+    expect(screen.getByLabelText('Approve Lot 4')).toBeDisabled();
+    change('Inspection result', 'Sealed');
+    change('Equipment fit or general use', 'Fleet service');
+    change('Reason for keeping', 'Restock');
+    change('Shop bin (blank keeps current bins)', 'B-01');
+    fireEvent.click(screen.getByLabelText(/I checked every selected/));
+    rpc.mockResolvedValueOnce({ data: [{ saved: true }, { error: 'Stock changed' }] });
+    fireEvent.click(screen.getByText('Approve 2 lots for shop'));
+    await screen.findByText('Lot 2 · Stock changed');
+    expect(rpc.mock.calls[0][1].p_params.rows[0].params.decision).toMatchObject({
+      create: 'false',
+      destination: 'B-01',
+      finalLabels: 'true',
+      keep: '24',
+    });
+  });
+
+  it('supports rapid scans, one-lot increments, undo and quantity entry without crossing bins', () => {
+    const w = setup();
+    w.catalog = JSON.parse('[{"id":"i","sku":"GN-22","name":"Filter"}]');
+    render(<Manifest w={w} />);
+    const scan = screen.getByLabelText('Scan number and press Enter');
+    const enter = () => {
+      fireEvent.change(scan, { target: { value: 'GN22' } });
+      fireEvent.keyDown(scan, { key: 'Enter' });
+    };
+    change('Scan mode', 'Increment one confirmed lot');
+    change('Confirmed lot tag', 'Box1');
+    enter();
+    enter();
+    expect(screen.getByLabelText('quantity row 1')).toHaveValue('2');
+    expect(scan).toHaveFocus();
+    fireEvent.click(screen.getByText('Undo last entry'));
+    expect(screen.getByLabelText('quantity row 1')).toHaveValue('1');
+    change('Bin default', 'B-01');
+    enter();
+    expect(screen.getByText(/Different part/)).toBeVisible();
+    change('Scan mode', 'Enter quantity');
+    enter();
+    change('Packs and Enter', '5');
+    fireEvent.keyDown(screen.getByLabelText('Packs and Enter'), { key: 'Enter' });
+    expect(screen.getByLabelText('quantity row 2')).toHaveValue('5');
+    expect(screen.getByLabelText('bin row 2')).toHaveValue('B-01');
+  });
+
   it('compares converted stock, keeps unmapped fields and explicitly corrects the same version', async () => {
     const w = setup();
     render(<Manifest w={w} />);
@@ -182,6 +298,20 @@ describe('receiving screens', () => {
       })
     );
   });
+  it('opens only the selected tag when other tags share its prefix', () => {
+    const w = setup();
+    const focus = w.data.lots[0];
+    w.data.lots.push({ ...focus, id: 'sibling', tag: focus.tag + '0' });
+    render(
+      <MemoryRouter>
+        <Labels w={w} focus={focus} />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Select 1 match')).toBeVisible();
+    change('Filter by container, tote, bin or lot', '');
+    expect(screen.getByText('Select 2 matches')).toBeVisible();
+  });
+
   it('requires the current printed revision and matching bin', async () => {
     const w = setup();
     render(

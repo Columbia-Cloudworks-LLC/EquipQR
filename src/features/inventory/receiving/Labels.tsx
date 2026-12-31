@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { qrFullUrl, parseEquipQRTarget } from '@/utils/qr';
-import { Field, Check, Scanner, grid, panel, row } from './Controls';
-import { command } from './client';
+import { Field, Check, Scanner, grid, input, panel, row } from './Controls';
+import { command, runBatch } from './client';
 import { includesLot, type Lot, type Sticker, type Work } from './model';
 
 export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
@@ -18,7 +18,9 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
   const [proof, setProof] = useState('');
   const [location, setLocation] = useState('');
   const [bin, setBin] = useState('');
-  const shown = w.data.lots.filter((l) => includesLot(l, filter));
+  const shown = w.data.lots.filter((l) =>
+    focus && filter === focus.tag ? l.id === focus.id : includesLot(l, filter)
+  );
   const canPrint = (l: Lot) => !w.job.closed.includes(l.container) && (!l.approved_at || w.data.manager);
   const unit = mode === 'Per pack' ? 'pack' : mode === 'Per piece' ? 'piece' : 'lot';
   const repeats = unit === 'lot' ? Number(copies) : 1;
@@ -33,16 +35,24 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
     );
     const pdf = await labelFile(tags, sheet);
     try {
-      for (const { l, plan } of batch)
-        await command(w.org, w.job.id, 'label', {
-          id: l.id,
-          version: l.version,
-          label: 'printed',
-          copies: plan.count,
-          mode: unit,
-          repeats,
-          groups: destinations(l),
-        });
+      await runBatch(
+        w.org,
+        w.job.id,
+        batch.map(({ l, plan }) => ({
+          action: 'label',
+          tag: l.tag,
+          params: {
+            id: l.id,
+            version: l.version,
+            label: 'printed',
+            copies: plan.count,
+            mode: unit,
+            repeats,
+            groups: destinations(l),
+          },
+        })),
+        true
+      );
       pdf.save('receipt-labels.pdf');
       setSelected(plans.filter(({ plan }) => plan.issue).map(({ l }) => l.id));
     } finally {
@@ -61,6 +71,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
       }));
     (await labelFile(tags, sheet)).save('warehouse-bins.pdf');
   };
+  const [feedback, setFeedback] = useState('');
   const scan = (code: string) => {
     const value = parseEquipQRTarget(code);
     if (value.ok && value.kind === 'receiving') {
@@ -78,6 +89,39 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
     l.stickers ??
     (l.copies ? [{ copy: l.copies, bin: l.bin, qty: l.qty, purpose: 'HOLD', state: l.label }] : []);
   const placement = (l: Lot, s: Sticker) => tag === tagPath(w.job.id, l.id, s.copy) && s.bin === location;
+  const place = (code: string) => {
+    const target = parseEquipQRTarget(code.trim());
+    if (
+      !target.ok ||
+      target.kind !== 'receiving' ||
+      new URL(target.path, window.location.origin).searchParams.has('bin')
+    ) {
+      scan(code);
+      setFeedback('Check the destination bin before scanning stickers.');
+      return;
+    }
+    const lot = w.data.lots.find((l) =>
+      current(l).some((s) => target.path === tagPath(w.job.id, l.id, s.copy))
+    );
+    const sticker = lot && current(lot).find((s) => target.path === tagPath(w.job.id, lot.id, s.copy));
+    if (!lot || !sticker || sticker.state === 'verified' || location !== sticker.bin) {
+      setFeedback('Wrong bin, already verified or superseded sticker. Scan again.');
+      return;
+    }
+    setFeedback('Saving ' + lot.tag);
+    void w.run(async () => {
+      await command(w.org, w.job.id, 'label', {
+        id: lot.id,
+        version: lot.version,
+        copy: sticker.copy,
+        label: 'place',
+        scan: lot.id,
+        bin: location,
+      });
+      await w.refresh();
+      setFeedback('Verified ' + lot.tag + ' · ' + sticker.purpose + ' in ' + location);
+    });
+  };
   const parsed = parseEquipQRTarget(proof);
   const tag = parsed.ok && parsed.kind === 'receiving' ? parsed.path : '';
   return (
@@ -86,7 +130,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         <h2 className="font-semibold">Print queue</h2>
         <p className="text-sm text-muted-foreground">
           4 × 2 inch labels · print at actual size. Generating a replacement PDF supersedes earlier copies.
-          Apply and verify each new tag.
+          Only changed destinations need new stickers after a move. Select up to 250 lots per PDF.
         </p>
         <div className={grid}>
           <Field
@@ -107,6 +151,19 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
           <Field label="Filter by container, tote, bin or lot" value={filter} onChange={setFilter} />
         </div>
         <div className={row}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              setSelected(
+                shown
+                  .filter((l) => canPrint(l) && l.label === 'pending')
+                  .slice(0, 250)
+                  .map((l) => l.id)
+              )
+            }
+          >
+            Select next pending labels
+          </Button>
           <Button variant="outline" onClick={() => setSelected(shown.filter(canPrint).map((l) => l.id))}>
             Select {shown.length} {shown.length === 1 ? 'match' : 'matches'}
           </Button>
@@ -114,7 +171,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
             Clear
           </Button>
           <Button
-            disabled={!batch.length || total > 1000 || w.busy || !w.online}
+            disabled={!batch.length || batch.length > 250 || total > 1000 || w.busy || !w.online}
             onClick={() => void w.run(print)}
           >
             Print {batch.length} {batch.length === 1 ? 'lot' : 'lots'} to PDF
@@ -122,9 +179,11 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         </div>
         {!!selected.length && (
           <p className="text-sm">
-            {total > 0 && total <= 1000
-              ? total + ' labels for open containers.'
-              : 'Choose eligible lots, up to 1,000 labels per PDF.'}
+            {batch.length > 250
+              ? 'Select up to 250 lots per PDF.'
+              : total > 0 && total <= 1000
+                ? total + (total === 1 ? ' label for open containers.' : ' labels for open containers.')
+                : 'Choose eligible lots, up to 1,000 labels per PDF.'}
             {plans.map(
               ({ l, plan }) =>
                 (plan.issue || !canPrint(l)) && (
@@ -154,8 +213,26 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
       <section className={panel}>
         <h2 className="font-semibold">Verify placement</h2>
         <p className="text-sm">
-          Mark the sticker applied, scan its QR and the destination bin, then confirm the matching row.
+          Scan a bin once, then scan each sticker after placing it. Enter confirms one physical placement. You
+          can also record application and verification separately below.
         </p>
+        <label className="grid gap-1 text-sm font-medium">
+          Scan bin or placed sticker
+          <input
+            className={input}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              if (w.busy || !w.online) {
+                setFeedback('Wait for a connection and the current save. Rescan this sticker.');
+                return;
+              }
+              place(e.currentTarget.value);
+              e.currentTarget.value = '';
+            }}
+          />
+        </label>
+        <p role="status">{feedback}</p>
         {focus &&
           params.has('copy') &&
           !current(focus).some((s) => s.copy === Number(params.get('copy'))) && (
@@ -164,7 +241,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         <div className={grid}>
           <Field label="Lot QR link" value={proof} onChange={setProof} />
           <Field label="Bin code" value={location} onChange={(s) => scan(s)} />
-          <Scanner onScan={scan} />
+          <Scanner onScan={w.busy || !w.online ? scan : place} />
         </div>
         {proof && location && !shown.some((l) => current(l).some((s) => placement(l, s))) && (
           <p role="alert">Wrong bin, expired label or lot outside this filter.</p>
@@ -200,7 +277,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                   {l.qty ?? '?'} {l.unit}
                 </p>
                 {l.label === 'pending' && l.copies > 0 && (
-                  <p role="status">Replace old labels before picking or closing.</p>
+                  <p role="status">Replace labels for changed destinations before picking or closing.</p>
                 )}
                 {stickers.length > 0 && (
                   <p>

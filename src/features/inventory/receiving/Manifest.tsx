@@ -1,9 +1,11 @@
+import { EntryGrid } from './EntryGrid';
+import { receiptMatch } from './model';
 import { parseSheet } from './manifestCsv';
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { command } from './client';
-import { blankLine, editLine, matches, normalized, receipt, type Fields, type Work } from './model';
+import { runBatch } from './client';
+import { blankLine, editLine, receiptIndex, normalized, receipt, type Fields, type Work } from './model';
 import { grid, input, panel, row } from './Controls';
 
 const columns = [
@@ -56,6 +58,7 @@ export function Manifest({ w }: { w: Work }) {
       : '') ||
     (mapped.length !== new Set(mapped).size ? 'Map each field once.' : '');
   const lines = useMemo(() => {
+    const lookup = receiptIndex(w.catalog, w.data.lots, w.data.aliases);
     const seen = new Set<string>();
     const existing = new Map(w.data.lots.map((l) => [l.tag, l]));
     const skus = new Map<string, string[]>();
@@ -80,7 +83,7 @@ export function Manifest({ w }: { w: Work }) {
       const saved = prior ? editLine(prior) : {};
       // An empty manifest count requests a blind count. A retry must not erase a physical count.
       if (prior && !f.quantity) delete f.quantity;
-      const candidates = matches(f, w.catalog, w.data.lots, w.data.aliases);
+      const candidates = lookup(f);
       const line: Fields = {
         ...blankLine(source, bin),
         ...saved,
@@ -144,35 +147,38 @@ export function Manifest({ w }: { w: Work }) {
       l.status !== 'Already received' &&
       accepted[l.index] !== 'skip' &&
       (l.status !== 'Correction' || (accepted[l.key] === 'correct' && reasons[l.key]?.trim())) &&
-      (l.status !== 'Choose match' || accepted[l.index])
+      (l.status !== 'Choose match' ||
+        accepted[l.index] === 'new' ||
+        l.candidates.some((c) => c.id === accepted[l.index] && !receiptMatch(c, l.line).alternate))
   );
   const submit = async () => {
-    const failed: string[] = [];
-    for (const [i, entry] of pending.entries()) {
-      setProgress('Receiving ' + (i + 1) + ' of ' + pending.length);
-      const choice = accepted[entry.index];
-      try {
-        await command(
-          w.org,
-          w.job.id,
-          'receive',
-          receipt(
-            entry.status === 'Correction'
-              ? { ...entry.line, reason: reasons[entry.key].trim() }
-              : { ...entry.line, item: choice === 'new' ? '' : choice }
-          )
-        );
-      } catch (e) {
-        failed.push(entry.line.tag + ' · ' + (e instanceof Error ? e.message : 'Check this row'));
-        if (!navigator.onLine) break;
-      }
+    setProgress('Receiving ' + pending.length + ' rows…');
+    try {
+      const failed = await runBatch(
+        w.org,
+        w.job.id,
+        pending.map((entry) => {
+          const choice = accepted[entry.index];
+          return {
+            tag: entry.line.tag,
+            action: 'receive',
+            params: receipt(
+              entry.status === 'Correction'
+                ? { ...entry.line, reason: reasons[entry.key].trim() }
+                : { ...entry.line, item: choice === 'new' ? '' : choice }
+            ),
+          };
+        })
+      );
+      setErrors(failed);
+      setProgress(pending.length - failed.length + ' received · ' + failed.length + ' need review');
+    } finally {
+      await w.refresh();
     }
-    setErrors(failed);
-    setProgress('Review the updated preview before retrying any rows.');
-    await w.refresh();
   };
   return (
     <div className={panel}>
+      <EntryGrid w={w} text={text} change={change} />
       <h2 className="font-semibold">Import a manifest</h2>
       <p className="text-sm">
         Paste a spreadsheet with headers or open CSV. Leave quantity blank for a blind count. Expected
@@ -194,6 +200,36 @@ export function Manifest({ w }: { w: Work }) {
           Use header template
         </Button>
       </div>
+      <Button
+        variant="outline"
+        disabled={
+          !lines.some(
+            (l) =>
+              l.status === 'Choose match' &&
+              l.candidates.length === 1 &&
+              receiptMatch(l.candidates[0], l.line).direct
+          )
+        }
+        onClick={() =>
+          setAccepted({
+            ...accepted,
+            ...Object.fromEntries(
+              lines
+                .filter(
+                  (l) =>
+                    !l.issue &&
+                    l.status === 'Choose match' &&
+                    !accepted[l.index] &&
+                    l.candidates.length === 1 &&
+                    receiptMatch(l.candidates[0], l.line).direct
+                )
+                .map((l) => [l.index, l.candidates[0].id])
+            ),
+          })
+        }
+      >
+        Link unique exact matches
+      </Button>
       <textarea
         className={input + ' font-mono'}
         rows={4}
@@ -278,8 +314,11 @@ export function Manifest({ w }: { w: Work }) {
                           {candidates.length ? 'Review possible duplicate…' : 'Provisional lot'}
                         </option>
                         {candidates.map((c) => (
-                          <option value={c.id} key={c.id}>
-                            Receive against {c.name} · {c.sku}
+                          <option value={c.id} key={c.id} disabled={!!receiptMatch(c, line).alternate}>
+                            {receiptMatch(c, line).alternate
+                              ? receiptMatch(c, line).label + ' · keep separate'
+                              : 'Receive against'}{' '}
+                            {c.name} · {c.sku}
                           </option>
                         ))}
                         <option value="new">Keep separate for inspection</option>

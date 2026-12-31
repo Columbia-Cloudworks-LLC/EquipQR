@@ -176,10 +176,10 @@ export function useInlineWorkOrderCostActions({
   }, [costs, resetCosts, setCostValidationPhase, setIsEditing]);
 
   const handleAddFromInventory = useCallback(
-    async (itemId: string, quantity: number, unitCost: number) => {
+    async (itemId: string, quantity: number, unitCost: number, substitution?: string) => {
       if (!currentOrganization || !user) return;
 
-      const submission = beginSubmission(['part', currentOrganization.id, user.id, workOrderId, itemId, quantity, unitCost]);
+      const submission = beginSubmission(['part', currentOrganization.id, user.id, workOrderId, itemId, quantity, unitCost, substitution]);
       const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
       try {
         const queued = service.shouldQueue(workOrderId);
@@ -196,7 +196,7 @@ export function useInlineWorkOrderCostActions({
         }
         const costId = submission.requestId;
         const unitPriceCents = Math.round(unitCost * 100);
-        const description = part.name;
+        const description = substitution ? part.name + ' · ' + substitution : part.name;
         const result = await service.saveCharge({ costId, workOrderId, itemId, description, quantity, unitPriceCents });
         submission.acknowledge();
         if (result.queuedOffline) {
@@ -204,7 +204,7 @@ export function useInlineWorkOrderCostActions({
         } else {
           void queryClient.invalidateQueries({ queryKey: ['work-order-costs', workOrderId] });
           void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
-          for (const key of ['inventory', 'inventory-item', 'inventory-transactions']) {
+          for (const key of ['inventory', 'inventory-item', 'inventory-transactions', 'receipt', 'receipt-fit', 'alternate-group', 'alternate-groups', 'part-alternates', 'inventory-item-alternates', 'compatible-inventory-items', 'make-model-parts']) {
             void queryClient.invalidateQueries({ queryKey: [key, currentOrganization.id] });
           }
           // The saved inventory query is disabled and will not refetch on invalidation.

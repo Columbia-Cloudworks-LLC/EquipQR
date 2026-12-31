@@ -252,3 +252,19 @@ describe('label printing', () => {
     await expect(labelFile([{ url: 'x', lines: [], copies: 1001 }], false)).rejects.toThrow(/labels/);
   });
 });
+
+it('keeps verified stickers at unchanged destinations after a move', () => {
+  const moved = {
+    ...lot,
+    label: 'pending',
+    copies: 4,
+    destinations: [
+      { purpose: 'SHOP', bin: 'A', qty: 1 },
+      { purpose: 'HOLD', bin: 'B', qty: 2 },
+    ],
+    stickers: [{ purpose: 'HOLD', bin: 'B', qty: 2, copy: 2, state: 'verified' }],
+  };
+  const labels = prepareLabels(moved, 'lot', 1);
+  expect(labels.count).toBe(1);
+  expect(printTags('job', moved, 'lot', labels)[0].url).toContain('copy=5');
+});

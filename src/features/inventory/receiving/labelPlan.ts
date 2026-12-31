@@ -2,7 +2,11 @@ import type { Lot, Destination } from './model';
 import { tagPath } from './printing';
 
 export const destinations = (l: Lot): Destination[] =>
-  l.destinations ?? [{ bin: l.bin, purpose: 'HOLD', qty: l.qty }];
+  (l.destinations ?? [{ bin: l.bin, purpose: 'HOLD', qty: l.qty }]).filter(
+    (g) =>
+      l.label !== 'pending' ||
+      !l.stickers?.some((s) => s.bin === g.bin && s.purpose === g.purpose && s.state === 'verified')
+  );
 export function prepareLabels(l: Lot, mode: string, repeats: number) {
   const groups = destinations(l);
   const packs = Number(l.data.quantity);
