@@ -26726,7 +26726,7 @@ end $_$;
 ALTER FUNCTION "shop_floor"."service_file"("p_org" "uuid", "p_equipment" "uuid", "p_ticket" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb", "prior_approval" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $_$
@@ -26741,6 +26741,7 @@ declare
  l warehouse.lots;
  prior jsonb;
  old_event warehouse.events;
+ previous_version timestamptz;
  held integer;
  dest text:=upper(btrim(p->>'bin'));
  source text:=p->>'source';
@@ -26862,6 +26863,19 @@ begin
         and (checked->>l.item::text)::timestamptz=l.stock_version then
        select updated_at into strict l.stock_version from public.inventory_items
         where id=l.item and organization_id=org;
+     elsif prior_approval is not null and l.item is not null and l.stock_version is not null then
+       -- Across transactions the earlier item lock is gone. Recover the
+       -- posting time only from this manager's matching receipt event.
+       -- Both approved_at and the inventory update trigger use now().
+       -- release_stock locks the item and rejects any intervening movement.
+       select earlier.approved_at into previous_version
+         from warehouse.events e join warehouse.lots earlier on earlier.id=e.lot
+         where e.id=prior_approval and e.job=target and e.actor=auth.uid() and e.action='approve'
+           and earlier.organization_id=org and earlier.job=target and earlier.approved_by=auth.uid()
+           and earlier.item=l.item and earlier.stock_version=l.stock_version
+           and not coalesce((earlier.decision->>'rechecked')::boolean,false)
+           and exists(select from warehouse.positions pos where pos.lot=earlier.id);
+       if previous_version is not null then l.stock_version:=previous_version; end if;
      end if;
      l:=warehouse.release_stock(l,p->'decision',actor,request);
      if coalesce((l.decision->>'planned')::int,0)+coalesce((l.decision->>'spares')::int,0)>0 then
@@ -26962,7 +26976,7 @@ begin
 end $_$;
 
 
-ALTER FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb", "prior_approval" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."bin_balances"("org" "uuid") RETURNS TABLE("part" "uuid", "bin" "text", "units" bigint, "held" bigint, "pending" bigint, "free" bigint)
@@ -27306,7 +27320,8 @@ begin
      begin
        if coalesce(entry->>'action','') not in ('receive','count','approve','transfer','label') or
           jsonb_typeof(entry->'params') is distinct from 'object' then raise exception 'Invalid batch operation'; end if;
-       outcome:=warehouse.apply_receipt(org,entry->>'action',(entry->'params')||jsonb_build_object('job',target),checked);
+       outcome:=warehouse.apply_receipt(org,entry->>'action',(entry->'params')||jsonb_build_object('job',target),
+           checked,(entry->>'priorApproval')::uuid);
        if entry->>'action'='approve' and outcome ? 'saved'
           and not coalesce((entry#>>'{params,decision,rechecked}')::boolean,false) then
          select checked||coalesce(jsonb_object_agg(l.item::text,l.stock_version),'{}') into checked
@@ -27323,7 +27338,7 @@ begin
    end loop;
    return results;
  end if;
- return warehouse.apply_receipt(org,op,p,'{}');
+ return warehouse.apply_receipt(org,op,p,'{}',null);
 end $$;
 
 
@@ -39668,7 +39683,7 @@ GRANT ALL ON FUNCTION "shop_floor"."service_file"("p_org" "uuid", "p_equipment" 
 
 
 
-REVOKE ALL ON FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "warehouse"."apply_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb", "prior_approval" "uuid") FROM PUBLIC;
 
 
 

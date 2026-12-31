@@ -125,6 +125,11 @@ select pg_temp.receive('receive',jsonb_build_object('id',:'other','version',0,'s
  'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
 select pg_temp.receive('receive',jsonb_build_object('id',:'machine','version',0,'source','C1','tag','P04','bin','B-01',
  'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
+-- Two more lots from the same opening count will arrive on later pages.
+select pg_temp.receive('receive',jsonb_build_object('id',:'team','version',0,'source','C1','tag','P05','bin','B-01',
+ 'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
+select pg_temp.receive('receive',jsonb_build_object('id',:'grp','version',0,'source','C2','tag','P06','bin','A-02',
+ 'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
 -- A third lot was counted before an unrelated movement. It must stay on hold.
 reset role;
 update warehouse.lots set stock_version=now()-interval '2 hours' where id=:'machine' and job=:'job';
@@ -140,5 +145,25 @@ select ok(:'posted'::jsonb#>>'{2,error}' like 'Stock changed%', 'earlier externa
 select is(pg_temp.receive('batch',:'two'),'[{"replayed":true},{"replayed":true}]'::jsonb,'same batch retry does not double post');
 select is((select count(*) from public.inventory_transactions where inventory_item_id=:'part' and change_amount=1),
   2::bigint,'only one posting for each of the two tags');
+-- A new RPC has no in-memory checked map. Only a matching prior approval
+-- can establish continuity. The next real stock change must still block it.
+select jsonb_build_object('rows',jsonb_build_array(jsonb_build_object(
+  'action','approve','priorApproval',:'two'::jsonb#>>'{rows,1,params,request}',
+  'params',(:'two'::jsonb#>'{rows,0,params}')||jsonb_build_object('id',:'team','request',gen_random_uuid())
+))) as page2 \gset
+select ok(pg_temp.receive('batch',jsonb_set(:'page2','{rows,0,priorApproval}',to_jsonb(gen_random_uuid())))#>>'{0,error}'
+ like 'Stock changed%','an unknown approval cannot release the next page');
+select is(pg_temp.receive('batch',:'page2'),'[{"saved":true}]'::jsonb,'the next approval page accepts the same opening stock');
+select is(pg_temp.receive('batch',:'page2'),'[{"replayed":true}]'::jsonb,'replaying the next page is idempotent');
+select is((select count(*) from public.inventory_transactions where inventory_item_id=:'part' and change_amount=1),
+  3::bigint,'the next page adds only one posting');
+reset role;
+alter table public.inventory_items disable trigger update_inventory_items_updated_at;
+update public.inventory_items set updated_at=now()+interval '1 minute' where id=:'part' and organization_id=:'org';
+alter table public.inventory_items enable trigger update_inventory_items_updated_at;
+set local role authenticated;
+select ok(pg_temp.receive('batch',jsonb_set(jsonb_set(:'page2','{rows,0,params,id}',to_jsonb(:'grp'::text)),
+ '{rows,0,params,request}',to_jsonb(gen_random_uuid())))#>>'{0,error}' like 'Stock changed%',
+ 'unrelated stock change between approval pages still requires a fresh check');
 select * from finish();
 rollback;

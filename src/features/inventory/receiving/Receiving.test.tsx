@@ -124,6 +124,27 @@ describe('receiving screens', () => {
     await expect(runBatch('org', job, rows, true)).rejects.toThrow('250 lots');
   });
 
+  it('carries the last successful approval per SKU across all pages', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => ({
+      action: 'approve' as const,
+      tag: 'P' + i,
+      item: [0, 249, 250, 500].includes(i) ? 'filter' : 'hose',
+      params: { id: String(i) },
+    }));
+    rpc.mockImplementation((_name, { p_params }) => ({
+      data: p_params.rows.map((r: { params: { id: string } }) =>
+        r.params.id === '249' ? { error: 'Check label' } : { saved: true }
+      ),
+    }));
+    expect(await runBatch('org', job, rows)).toEqual(['P249 · Check label']);
+    const [a, b, c] = rpc.mock.calls.map((args) => args[1].p_params.rows);
+    expect(a[0].priorApproval).toBeUndefined();
+    expect(b[0].priorApproval).toBe(a[0].params.request);
+    expect(b[1].priorApproval).toBe(a[248].params.request);
+    expect(c[0].priorApproval).toBe(b[0].params.request);
+    expect(c[0].params).not.toHaveProperty('priorApproval');
+  });
+
   it('separates alternates from exact identifiers and keeps serials and variances outside bulk approval', async () => {
     const w = setup();
     w.catalog = JSON.parse(

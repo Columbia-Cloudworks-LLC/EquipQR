@@ -73,6 +73,7 @@ export function BulkReview({ w, choose }: { w: Work; choose: (id: string) => voi
         w.job.id,
         picked.map(({ l }) => ({
           tag: l.tag,
+          item: l.item,
           action: 'approve',
           params: {
             id: l.id,
