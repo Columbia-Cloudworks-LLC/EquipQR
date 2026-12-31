@@ -190,6 +190,27 @@ describe('receiving screens', () => {
     });
   });
 
+  it('requires a decision on unknown repeat scans and preserves zeros', () => {
+    render(<Manifest w={setup()} />);
+    const scan = screen.getByLabelText('Scan number and press Enter');
+    const append = () => {
+      fireEvent.change(scan, { target: { value: '000445008899' } });
+      fireEvent.keyDown(scan, { key: 'Enter' });
+    };
+    append();
+    append();
+    expect(screen.queryByText('Import 2 ready rows')).toBeNull();
+    fireEvent.click(screen.getByText('Confirm separate lots'));
+    expect(screen.getByText('Import 2 ready rows')).toBeEnabled();
+    append();
+    expect(screen.queryByText('Import 3 ready rows')).toBeNull();
+    fireEvent.click(screen.getByText('Count together as one nonserialized lot'));
+    expect(screen.getByText('Import 1 ready row')).toBeEnabled();
+    const sheet = parseSheet(screen.getByLabelText<HTMLTextAreaElement>('Manifest').value);
+    expect(sheet.rows[0][sheet.headers.indexOf('quantity')]).toBe('3');
+    expect(sheet.rows[0][sheet.headers.indexOf('barcode')]).toBe('000445008899');
+  });
+
   it('supports rapid scans, one-lot increments, undo and quantity entry without crossing bins', () => {
     const w = setup();
     w.catalog = JSON.parse('[{"id":"i","sku":"GN-22","name":"Filter"}]');
@@ -624,7 +645,18 @@ describe('receiving screens', () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
+    const image = screen.getByAltText('Inspection evidence 1');
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1, configurable: true },
+      naturalHeight: { value: 1, configurable: true },
+    });
+    fireEvent.load(image);
+    expect(screen.queryByLabelText('Share photo 1')).toBeNull();
+    Object.defineProperties(image, { naturalWidth: { value: 640 }, naturalHeight: { value: 480 } });
+    fireEvent.load(image);
     fireEvent.click(screen.getByLabelText('Share photo 1'));
+    expect(screen.getByText('Download listing draft')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I can see the markings/));
     const draft = screen.getByText('Download listing draft');
     expect(draft).toBeEnabled();
     fireEvent.click(draft);

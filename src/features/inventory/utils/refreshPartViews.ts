@@ -10,6 +10,7 @@ export function refreshPartViews(client: QueryClient, org: string, source: 'inve
     'receipt-fit',
     'receipt-alternates',
     'receipt-matches',
+    'pick-sources',
     'compatible-inventory-items',
     'inventory-item-alternates',
     'part-alternates',

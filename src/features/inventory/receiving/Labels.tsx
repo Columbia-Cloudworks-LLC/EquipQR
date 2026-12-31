@@ -13,11 +13,24 @@ import { command, runBatch } from './client';
 import { includesLot, type Lot, type Sticker, type Work } from './model';
 
 function ReplaceStickers({ w, lot, sheet }: { w: Work; lot: Lot; sheet: boolean }) {
+  const closed = w.job.closed.includes(lot.container);
+  const [reason, setReason] = useState('');
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const count = Number(last || first) - Number(first) + 1;
   const replace = async () => {
-    const tags = replacementTags(w.job.id, lot, Number(first), Number(last || first));
+    // A partially picked lot needs its current quantity on the new sticker.
+    // Never infer which specific piece or pack left the warehouse.
+    const selected = lot.stickers?.[Number(first) - 1];
+    const remaining =
+      count === 1 && selected?.purpose === 'SHOP' && selected.mode === 'lot' && selected.needed === 1
+        ? lot.positions[selected.bin]
+        : undefined;
+    const printable =
+      remaining && selected
+        ? { ...lot, stickers: lot.stickers?.map((s) => (s === selected ? { ...s, qty: remaining } : s)) }
+        : lot;
+    const tags = replacementTags(w.job.id, printable, Number(first), Number(last || first));
     if (
       !window.confirm(
         'Replace ' + count + ' sticker(s) on ' + lot.tag + '? Only the selected codes will stop working.'
@@ -33,6 +46,8 @@ function ReplaceStickers({ w, lot, sheet }: { w: Work; lot: Lot; sheet: boolean 
       id: lot.id,
       version: lot.version,
       label: 'replace_range',
+      ...(remaining ? { remaining } : {}),
+      ...(closed ? { reason: reason.trim() } : {}),
       first: Number(first),
       copies: count,
       nextCopy: lot.copies + 1,
@@ -47,12 +62,19 @@ function ReplaceStickers({ w, lot, sheet }: { w: Work; lot: Lot; sheet: boolean 
       <summary className="cursor-pointer font-medium">Replace individual stickers · {lot.tag}</summary>
       <p>Use the positions in the list below. Leave the end blank for one sticker. Up to 1,000 per PDF.</p>
       <div className={row}>
+        {closed && (
+          <>
+            <p>Keep the container closed. Recheck placement after replacing the selected stickers.</p>
+            <Field label="Replacement reason" value={reason} onChange={setReason} maxLength={500} />
+          </>
+        )}
         <Field label="First position" type="number" min={1} value={first} onChange={setFirst} />
         <Field label="Last position" type="number" min={1} value={last} onChange={setLast} />
         <Button
           variant="outline"
           disabled={
             !first ||
+            (closed && !reason.trim()) ||
             !w.online ||
             w.busy ||
             count < 1 ||
@@ -88,6 +110,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
   const plans = shown
     .filter((l) => selected.includes(l.id))
     .map((l) => ({ l, plan: prepareLabels(l, unit, repeats, scope) }));
+  const canMaintain = (l: Lot) => canPrint(l) || (w.data.manager && w.job.closed.includes(l.container));
   const batch = plans.filter(({ l, plan }) => canPrint(l) && !plan.issue);
   const ranges = batch.flatMap(printRanges);
   const total = ranges.reduce((n, { plan }) => n + plan.count, 0);
@@ -266,7 +289,10 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
               ({ l, plan }) =>
                 (plan.issue || !canPrint(l)) && (
                   <span className="block text-destructive" key={l.id}>
-                    {l.tag} excluded · {plan.issue || 'Reopen the container or ask a manager'}
+                    {l.tag} excluded ·{' '}
+                    {w.job.closed.includes(l.container) && w.data.manager
+                      ? 'Closed · use Replace individual stickers below'
+                      : plan.issue || 'Ask a manager'}
                   </span>
                 )
             )}
@@ -366,7 +392,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                 {l.label === 'pending' && l.copies > 0 && (
                   <p role="status">Replace labels for changed destinations before picking or closing.</p>
                 )}
-                {canPrint(l) && !!l.stickers?.length && (
+                {canMaintain(l) && !!l.stickers?.length && (
                   <ReplaceStickers key={l.version} w={w} lot={l} sheet={sheet} />
                 )}
                 {stickers.length > 0 && (
@@ -394,14 +420,14 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                       'Verified'
                     ) : s.state === 'printed' ? (
                       <Button
-                        disabled={!canPrint(l) || w.busy || !w.online}
+                        disabled={!canMaintain(l) || w.busy || !w.online}
                         onClick={() => mark('applied', s)}
                       >
                         Applied{stickers.length > 1 ? ' ' + (i + 1) : ''}
                       </Button>
                     ) : (
                       <Button
-                        disabled={!canPrint(l) || w.busy || !placement(l, s) || !w.online}
+                        disabled={!canMaintain(l) || w.busy || !placement(l, s) || !w.online}
                         onClick={() => mark('verified', s)}
                       >
                         Verify {l.tag}

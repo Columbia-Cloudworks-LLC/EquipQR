@@ -86,11 +86,27 @@ export function sellerArchive(l: Lot, photos: Uint8Array[]) {
   return zipSync(files, { level: 0 });
 }
 
+// A quality floor for this workflow. Dimensions alone cannot verify
+// the markings or condition, so the reviewer must inspect the preview.
+export const photoSizeMessage =
+  'Choose a clear product photo at least 500 × 240 pixels in either orientation.';
+export const usablePhoto = (width: number, height: number) =>
+  Math.max(width, height) >= 500 && Math.min(width, height) >= 240;
+export async function checkPhoto(blob: Blob) {
+  const image = await createImageBitmap(blob);
+  try {
+    if (!usablePhoto(image.width, image.height)) throw Error(photoSizeMessage);
+  } finally {
+    image.close();
+  }
+}
+
 // Only explicitly selected, re-encoded image pixels leave the private bucket.
 // Strip embedded metadata including device location and original filenames.
 export async function productPhoto(blob: Blob) {
   const image = await createImageBitmap(blob);
   try {
+    if (!usablePhoto(image.width, image.height)) throw Error(photoSizeMessage);
     const scale = Math.min(1, 2048 / Math.max(image.width, image.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.width * scale));

@@ -9,7 +9,8 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 import { useManifestSync, type Draft, type Intake, type SavedSheet } from './useManifestSync';
 import { EntryGrid } from './EntryGrid';
-import { parseSheet } from './manifestCsv';
+import Papa from 'papaparse';
+import { parseSheet, reconcileIds } from './manifestCsv';
 
 import { Button } from '@/components/ui/button';
 import { runBatch } from './client';
@@ -51,6 +52,14 @@ const columns = [
   'delivery',
 ];
 const header = columns.join(',');
+function draftIds(d?: Draft | null) {
+  if (!d) return [];
+  if (d.rowIds) return d.rowIds;
+  const { headers, rows } = parseSheet(d.text);
+  const tag = headers.findIndex((h, i) => (d.mapping[i] ?? h.trim().toLowerCase()) === 'tag');
+  return rows.map((r, i) => i + 2 + ':' + (r[tag]?.trim().toUpperCase() ?? ''));
+}
+
 export function Manifest({
   w,
   visible = true,
@@ -63,6 +72,7 @@ export function Manifest({
   onSaved?: (s: SavedSheet) => void;
 }) {
   const original = w.data.draft;
+  const [rowIds, setRowIds] = useState(() => draftIds(original));
   const [sheetId, setSheetId] = useState(original?.sheetId);
   const [text, setText] = useState(original?.text ?? '');
   const [mapping, setMapping] = useState<Fields>(original?.mapping ?? {});
@@ -75,6 +85,7 @@ export function Manifest({
   const restore = useCallback((d: Draft) => {
     setProgress('');
     setSheetId(d.sheetId);
+    setRowIds(draftIds(d));
     setText(d.text);
     setMapping(d.mapping);
     setAccepted(d.accepted);
@@ -83,8 +94,8 @@ export function Manifest({
     setPosted(d.posted);
   }, []);
   const draft = useMemo(
-    () => ({ sheetId, text, mapping, accepted, reasons, errors, posted }),
-    [sheetId, text, mapping, accepted, reasons, errors, posted]
+    () => ({ sheetId, rowIds, text, mapping, accepted, reasons, errors, posted }),
+    [sheetId, rowIds, text, mapping, accepted, reasons, errors, posted]
   );
   const sheet = useMemo(() => parseSheet(text), [text]);
   const change = (value: string, replace = false, gridRow?: number) => {
@@ -115,6 +126,16 @@ export function Manifest({
           );
         })
       );
+    setRowIds(
+      gridRow !== undefined
+        ? next.rows.map((_, i) => rowIds[i] || crypto.randomUUID())
+        : reconcileIds(
+            replace ? [] : sheet.rows,
+            next.rows,
+            rowIds,
+            sheet.headers.findIndex((s, i) => dest(s, i) === 'tag')
+          )
+    );
     setText(value);
     if (!sameHeaders) setMapping({});
     setPosted(unchanged);
@@ -252,7 +273,40 @@ export function Manifest({
         sku,
       };
     });
-    return rows.map((r) => ({ ...r, similar: skus.get(r.sku) ?? [] }));
+    // Keep intentional scans separate until the counter reconciles them.
+    const groups = new Map<string, number[]>();
+    for (const r of rows) {
+      const v = r.line;
+      if (
+        !normalized(v.barcode) ||
+        v.serial ||
+        r.candidates.length ||
+        r.issue ||
+        r.status === 'Correction' ||
+        accepted[r.index] === 'skip' ||
+        accepted[r.key] === 'skip'
+      )
+        continue;
+      const k = JSON.stringify([v.source, v.bin, v.tote?.toUpperCase(), normalized(v.barcode)]);
+      const group = groups.get(k) ?? [];
+      group.push(r.index);
+      groups.set(k, group);
+    }
+    const repeats = new Map<number, number[]>();
+    for (const indices of groups.values()) {
+      if (indices.length < 2) continue;
+      const confirm = JSON.stringify(
+        indices.map((i) => [rows[i].line.tag, rows[i].line.barcode, rows[i].line.quantity])
+      );
+      if (accepted[indices[0] + ':repeat'] === confirm) continue;
+      for (const i of indices) if (rows[i].status !== 'Already received') repeats.set(i, indices);
+    }
+    return rows.map((r) => ({
+      ...r,
+      similar: skus.get(r.sku) ?? [],
+      repeat: repeats.get(r.index),
+      issue: repeats.has(r.index) ? 'Repeated unidentified barcode' : r.issue,
+    }));
   }, [sheet, w.catalog, w.data, w.job, mapping, posted, accepted]);
   const pending = lines.filter(
     (l) =>
@@ -282,7 +336,7 @@ export function Manifest({
       return [{ row: 1, source: '', tag: '', state: 'failed', reason: invalid }];
     const failures = new Map(errors.map((e) => [e.split(' · ')[0], e]));
     return lines.map(({ line, index, status, issue, key }) => {
-      const row = { row: index + 2, source: line.source ?? '', tag: line.tag ?? '' };
+      const row = { rowId: rowIds[index], row: index + 2, source: line.source ?? '', tag: line.tag ?? '' };
       if (invalid) return { ...row, state: 'failed', reason: invalid };
       if (!issue && status === 'Already received') return { ...row, state: 'posted', reason: '' };
       if (accepted[index] === 'skip' || accepted[key] === 'skip')
@@ -301,10 +355,28 @@ export function Manifest({
         reason: failure || issue || (status === 'Provisional' ? 'Awaiting receipt' : status),
       };
     });
-  }, [invalid, text, lines, accepted, errors, reasons]);
+  }, [invalid, text, lines, accepted, errors, reasons, rowIds]);
   const sync = useManifestSync(w, draft, unresolved, outcomes, restore, notify, onSaved);
   if (!visible) return null;
   if (!sync.ready) return <p role="status">{sync.error || 'Restoring manifest…'}</p>;
+  const confirmSeparate = (indices: number[]) => {
+    const signature = JSON.stringify(
+      indices.map((i) => [lines[i].line.tag, lines[i].line.barcode, lines[i].line.quantity])
+    );
+    setAccepted({ ...accepted, [indices[0] + ':repeat']: signature });
+  };
+  const countTogether = (indices: number[]) => {
+    const [first, ...others] = indices;
+    const col = sheet.headers.findIndex((s, i) => dest(s, i) === 'quantity');
+    const rows = sheet.rows.map((r) => [...r]);
+    rows[first][col] = String(indices.reduce((n, i) => n + Number(lines[i].line.quantity), 0));
+    change(Papa.unparse([sheet.headers, ...rows]), false, first);
+    setAccepted((prior) => ({ ...prior, ...Object.fromEntries(others.map((i) => [i, 'skip'])) }));
+    setReasons((prior) => ({
+      ...prior,
+      ...Object.fromEntries(others.map((i) => [i + ':skip', 'Counted with ' + lines[first].line.tag])),
+    }));
+  };
   const submit = async () => {
     setProgress('Receiving ' + pending.length + ' rows…');
     try {
@@ -370,6 +442,44 @@ export function Manifest({
           fields={sheet.headers.map(dest)}
           invalid={invalid}
         />
+        {lines
+          .filter((l) => l.repeat && l.index === l.repeat.find((i) => lines[i].status !== 'Already received'))
+          .map((l) => {
+            const group = l.repeat ?? [];
+            const quantity = sheet.headers.findIndex((s, i) => dest(s, i) === 'quantity');
+            const canCombine =
+              quantity >= 0 &&
+              group.every(
+                (i) =>
+                  lines[i].status === 'Provisional' &&
+                  Number.isSafeInteger(+lines[i].line.quantity) &&
+                  +lines[i].line.quantity > 0 &&
+                  sheet.rows[i].every((v, n) => {
+                    const field = dest(sheet.headers[n], n);
+                    if (field === 'tag' || field === 'quantity') return true;
+                    if (field === 'serial' || field === 'expected') return !v && !sheet.rows[l.index][n];
+                    return v === sheet.rows[l.index][n];
+                  })
+              );
+            return (
+              <div role="alert" key={l.index} className="space-y-2 rounded border p-3">
+                <p>
+                  {l.line.barcode} scanned {group.length} times in {l.line.bin}. Undo an extra scan or confirm
+                  the physical count. Keep serialized parts separate.
+                </p>
+                <div className={row}>
+                  <Button variant="outline" onClick={() => confirmSeparate(group)}>
+                    Confirm separate lots
+                  </Button>
+                  {canCombine && (
+                    <Button variant="outline" onClick={() => countTogether(group)}>
+                      Count together as one nonserialized lot
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         <h2 className="font-semibold">Import a manifest</h2>
         <p className="text-sm">
           Paste a spreadsheet with headers or open CSV. Leave quantity blank for a blind count. Expected

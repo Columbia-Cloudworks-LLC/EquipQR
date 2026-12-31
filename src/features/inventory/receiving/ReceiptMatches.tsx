@@ -13,6 +13,9 @@ const matches = z.array(
     tag: z.string(),
     bin: z.string(),
     sku: z.string().nullish(),
+    barcode: z.string().nullish(),
+    direct: z.boolean().optional(),
+    related: z.boolean().optional(),
     name: z.string().nullish(),
     qty: z.number().nullable(),
     unit: z.string(),
@@ -25,6 +28,7 @@ const matches = z.array(
     serial: z.string().nullish(),
     holdReason: z.string().optional(),
     awaiting: z.boolean().optional(),
+    returned: z.number().optional(),
     sale: z.number(),
     sale_status: z.string(),
     shop: z.number(),
@@ -62,14 +66,46 @@ export function ReceiptMatches({
 }) {
   if (result.isError)
     return <p role="alert">Receipt search unavailable. Check Receiving before changing stock.</p>;
-  const hits = heldOnly
-    ? result.data?.filter((l) => l.qty == null || l.qty > l.shop + l.sale + l.scrap)
-    : result.data;
-  if (!hits?.length) return null;
+  const direct = result.data?.filter((l) => l.direct !== false) ?? [];
+  const holds = (result.data ?? []).filter(
+    (l) => (heldOnly || l.related) && (l.qty == null || l.qty > l.shop + l.sale + l.scrap)
+  );
+  if (heldOnly) return <HitList hits={holds} heldOnly />;
+  return (
+    <>
+      {holds.length > 0 && (
+        <details className="rounded-md border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">
+            Part Alternates · {holds.length} related holds
+          </summary>
+          <p className="my-2">
+            Check fit and condition before substituting. Direct receipt matches may also appear here.
+          </p>
+          <HitList hits={holds} heldOnly />
+        </details>
+      )}
+      <HitList hits={direct} opening={opening} />
+    </>
+  );
+}
+
+function HitList({
+  hits,
+  heldOnly,
+  opening,
+}: {
+  hits: z.infer<typeof matches>;
+  heldOnly?: boolean;
+  opening?: boolean;
+}) {
+  if (!hits.length) return null;
   const first = hits[0];
   const unresolved = hits.filter((l) => l.holdReason === 'Unresolved marking').length;
   return (
-    <aside className="space-y-2 rounded-md border p-3 text-sm" aria-label="Matching receipt lots">
+    <aside
+      className="space-y-2 rounded-md border p-3 text-sm"
+      aria-label={heldOnly ? 'Held lots in Part Alternates' : 'Matching receipt lots'}
+    >
       <strong>
         {heldOnly ? (
           <>
@@ -111,12 +147,18 @@ export function ReceiptMatches({
               </strong>
             )}
             {heldOnly && <strong>{l.holdReason ?? 'Other hold'} · </strong>}
-            {l.title} · {l.container} / {l.tag} · {l.sku || l.name} · Intake {l.bin} ·{' '}
+            {l.title} · {l.container} / {l.tag} ·{' '}
+            {l.sku || l.name || (l.barcode ? l.barcode + ' · Unidentified' : 'Unidentified')} · Intake {l.bin}{' '}
+            ·{' '}
             {l.qty == null
               ? 'Uncounted'
               : [
                   l.shop && l.shop + ' shop',
-                  l.sale && l.sale + ' sale (' + l.sale_status + ')',
+                  l.sale &&
+                    (l.sale_status === 'shipped'
+                      ? l.sale - (l.returned ?? 0) + ' shipped'
+                      : l.sale + ' sale (' + l.sale_status + ')'),
+                  l.returned && l.returned + ' returned',
                   l.scrap && l.scrap + ' scrap',
                   l.qty - l.shop - l.sale - l.scrap && l.qty - l.shop - l.sale - l.scrap + ' hold',
                   l.qty === 0 && '0 counted',
@@ -125,6 +167,13 @@ export function ReceiptMatches({
                   .join(' · ') +
                 ' ' +
                 l.unit}
+            {l.shop > 0 && l.destinations && (
+              <span className="block">
+                Remaining in shop bins ·{' '}
+                {l.destinations.filter((d) => d.purpose === 'SHOP').reduce((sum, d) => sum + (d.qty ?? 0), 0)}{' '}
+                {l.unit}
+              </span>
+            )}
             {!!l.planned && <span className="block">{l.planned} reserved for work orders</span>}
             {!!l.spares && <span className="block">{l.spares} reserved as spares</span>}
             {!!l.shop && (l.awaiting ?? (l.label && l.label !== 'verified')) && (

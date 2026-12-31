@@ -26752,7 +26752,7 @@ begin
  end if;
  -- Lock before taking any job/stock row locks. A batch may include
  -- multiple parts that a second receipt is also about to reconcile.
- if op in ('receive','count','approve','identify','split_hold') then
+ if op in ('receive','count','approve','identify','split_hold','pick','found','return') then
    perform pg_advisory_xact_lock(hashtextextended(org::text,1902));
  end if;
  if op='read' then
@@ -26764,7 +26764,9 @@ begin
        'sheets',warehouse.sheet_overview(target),
        'priorLots',(select coalesce(jsonb_agg(jsonb_build_object(
            'id',a.id,'job',a.job,'tag',a.tag,'title',b.title,'delivery',a.data->>'delivery',
-           'bin',a.bin,'serial',case when a.qty is distinct from 0 then a.data->>'serial' end,
+           'bin',a.bin,'serial',case when a.qty is distinct from 0 and not exists(
+             select from warehouse.events e where e.job=a.job and e.lot=a.id and e.action='return')
+             then a.data->>'serial' end,
            'claimed',a.claimed_at,'item',a.item,'restricted',warehouse.restricted(a),'keys',warehouse.lot_numbers(a.data))),'[]')
            from warehouse.lots a join warehouse.jobs b on b.id=a.job
            where a.organization_id=org and a.job<>target),
@@ -26772,6 +26774,24 @@ begin
          where m.job=target and m.actor<>auth.uid()));
    end if;
    return result;
+ end if;
+ if op in ('pick_sources','pick','found') then
+   if not manager or request is null then raise exception 'Manager required' using errcode='42501'; end if;
+   if op='pick_sources' then return warehouse.pick_sources(org,(p->>'item')::uuid); end if;
+   if op='pick' then return warehouse.pick_stock(org,p); end if;
+   select * into old_event from warehouse.events where id=request;
+   if found then
+     if (old_event.actor,old_event.job,old_event.action,old_event.payload) is distinct from (actor,request,op,p)
+       or not exists(select from warehouse.jobs where id=request and organization_id=org)
+       then raise exception 'Request already used for different data'; end if;
+     return jsonb_build_object('replayed',true);
+   end if;
+   select * into strict stock from public.inventory_items where organization_id=org and id=(p->>'item')::uuid;
+   select u.unit into strict code from warehouse.units u where u.item=stock.id;
+   perform warehouse.open_intake(org,request,'FOUND',stock.id,code,(p->>'qty')::int,p->>'bin',p->>'reason',
+     jsonb_strip_nulls(jsonb_build_object('sku',stock.sku,'name',stock.name,'serial',nullif(trim(p->>'serial'),''))));
+   insert into warehouse.events(id,job,lot,actor,action,payload) values(request,request,request,actor,op,p);
+   return jsonb_build_object('saved',true);
  end if;
  if op='find' then
    if not manager then raise exception 'Receiving permission required' using errcode='42501'; end if;
@@ -26837,14 +26857,25 @@ begin
      sheet.handoff:=null;
    end if;
    select name into counter_name from public.profiles where id=actor and deleted_at is null;
+   if exists(select from jsonb_array_elements(outcomes) e where e ? 'rowId'
+        group by e->>'rowId' having count(*)>1 or nullif(e->>'rowId','') is null)
+     then raise exception 'Duplicate or empty manifest row identity'; end if;
+   -- Stable draft IDs survive a tag correction and reordering. For sheets
+   -- from older clients, match the original tag and line on first save.
    with prior as (
-     select distinct on (row->>'tag',row->>'row') row->>'tag' tag,row->>'row' num,row->>'origin' origin
-     from jsonb_array_elements(sheet.outcomes) row
+     select a,coalesce(a->>'rowId',a->>'row'||':'||(a->>'tag')) k
+       from jsonb_array_elements(sheet.outcomes) a
    )
-   select coalesce(jsonb_agg(e || jsonb_build_object('origin',coalesce(prior.origin,counter_name,'Former counter'))
+   select coalesce(jsonb_agg((e-array['origin','editor','originalTag']) ||
+     jsonb_build_object('origin',coalesce(a->>'origin',counter_name,'Former counter'),
+       'originalTag',coalesce(a->>'originalTag',a->>'tag',e->>'tag'),
+       'editor',case when (a-array['origin','editor','originalTag','row']) is not distinct from
+         (e-array['origin','editor','originalTag','row']) then coalesce(a->>'editor',a->>'origin',counter_name)
+         else coalesce(counter_name,'Former counter') end)
      order by ord),'[]') into outcomes
    from jsonb_array_elements(outcomes) with ordinality as incoming(e,ord)
-   left join prior on prior.tag=e->>'tag' and prior.num=e->>'row';
+   left join prior on prior.k=coalesce(e->>'rowId',e->>'row'||':'||(e->>'tag'))
+     or (not (a ? 'rowId') and e ? 'rowId' and a->>'tag'=e->>'tag' and a->>'row'=e->>'row');
    insert into warehouse.manifests(job,actor,revision,draft,remaining,outcomes,history,saved_at,handoff)
      values(target,actor,request,p->'draft',(p->>'remaining')::integer,outcomes,previous,clock_timestamp(),sheet.handoff)
      on conflict on constraint manifests_pkey do update set revision=excluded.revision,draft=excluded.draft,
@@ -26942,10 +26973,14 @@ begin
      or split_part(media,'/',3)<>actor::text or position('|' in media)>0 or not exists(
        select from storage.objects where bucket_id='receipt-evidence' and name=media))
      then raise exception 'Check product photo'; end if;
+   if nullif(p->>'checkedPhoto','') is not null and (p->>'checkedPhoto' is distinct from media
+     and not coalesce((p->>'checkedPhoto')=any(string_to_array(l.data->>'photos','|')),false))
+     then raise exception 'Choose a product photo from this receipt'; end if;
    -- Buyer copy is separate from physical markings. Editing a listing must
    -- never change what the receipt matches or which part it stocked.
    update warehouse.lots set version=version+1,
      decision=decision||jsonb_build_object(
+       'checkedPhoto',coalesce(nullif(p->>'checkedPhoto',''),decision->>'checkedPhoto',''),
        'listingBrand',coalesce(p->>'listingBrand',decision->>'listingBrand',data->>'manufacturer',''),
        'listingMpn',coalesce(p->>'listingMpn',decision->>'listingMpn',data->>'mpn',''),
        'unbranded',coalesce(p->>'unbranded',decision->>'unbranded','false'),
@@ -26997,6 +27032,10 @@ begin
    select l.tag,l.bin,j.title into duplicate from warehouse.lots l
    join warehouse.jobs j on j.id=l.job and j.organization_id=new.organization_id
    where l.organization_id=new.organization_id and l.id<>new.id
+     -- The returned unit's active claim moves to its linked receipt.
+     -- Preserve the original serial in shipment history.
+     and not (l.sale_status='shipped' and exists(select from warehouse.events e
+       where e.job=l.job and e.lot=l.id and e.action='return'))
      and public.inventory_number(l.data->>'serial')=serial_key and l.qty is distinct from 0
      and case when l.item is not null and new.item is not null then l.item=new.item
               else warehouse.lot_numbers(l.data) && warehouse.lot_numbers(new.data)
@@ -27135,9 +27174,22 @@ CREATE OR REPLACE FUNCTION "warehouse"."clear_stickers"() RETURNS "trigger"
     SET "search_path" TO ''
     AS $$
 begin
- -- A split or recount changes what the tag represents, even when a
- -- preceding transfer already put the source in the print queue.
+ -- Splitting off the unallocated balance cannot invalidate unchanged
+ -- destinations. Recounts still retire every copy, including pending tags.
  if new.qty is distinct from old.qty then
+   if old.approved_at is not null and new.approved_at=old.approved_at
+      and new.qty<old.qty and new.decision is not distinct from old.decision
+      and new.bin=old.bin and new.sale_status=old.sale_status then
+     select coalesce(jsonb_agg(s order by ord),'[]') into new.stickers
+       from jsonb_array_elements(old.stickers) with ordinality x(s,ord)
+       where s->>'purpose'<>'HOLD';
+     new.label:=case
+       when warehouse.labels_missing(warehouse.label_groups(new),new.stickers) then 'pending'
+       when new.stickers @> '[{"state":"printed"}]' then 'printed'
+       when new.stickers @> '[{"state":"applied"}]' then 'applied'
+       else 'verified' end;
+     return new;
+   end if;
    new.stickers:='[]';
    if new.approved_at is not null and warehouse.label_groups(new)<>'[]'::jsonb then
      new.label:='pending';
@@ -27484,6 +27536,29 @@ $$;
 ALTER FUNCTION "warehouse"."needs_identity_review"("l" "warehouse"."lots") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "warehouse"."open_intake"("org" "uuid", "ref" "uuid", "kind" "text", "part_id" "uuid", "u" "text", "amount" integer, "dest" "text", "reason" "text", "details" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+ code text:=kind||'-'||upper(left(ref::text,8));
+begin
+ if amount is null or amount<1 or nullif(btrim(reason),'') is null or length(reason)>500
+    or not exists(select from warehouse.bins b where b.organization_id=org and b.code=dest)
+    then raise exception 'Enter a positive count, registered bin and reason'; end if;
+ perform warehouse.post_receipt(org,'create',jsonb_build_object('job',ref,'request',gen_random_uuid(),
+   'containers',jsonb_build_array(kind),'title',left(code||' · '||coalesce(nullif(details->>'sku',''),details->>'name',dest),140)),'{}',null);
+ perform warehouse.post_receipt(org,'receive',jsonb_build_object('job',ref,'request',gen_random_uuid(),
+    'id',ref,'source',kind,'version',0,'tag',code,'bin',dest,'item',part_id,'unit',u,'qty',amount,
+    'data',details||jsonb_build_object('quantity',amount::text,'pack','1','condition','untested',
+       'notes',reason,'delivery',code,'measure',case u when 'ea' then 'each' when 'in' then 'inches'
+         when 'mm' then 'millimetres' when 'g' then 'grams' else 'millilitres' end)),'{}',null);
+end $$;
+
+
+ALTER FUNCTION "warehouse"."open_intake"("org" "uuid", "ref" "uuid", "kind" "text", "part_id" "uuid", "u" "text", "amount" integer, "dest" "text", "reason" "text", "details" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "warehouse"."photo_access"("path" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -27508,6 +27583,97 @@ $$;
 
 
 ALTER FUNCTION "warehouse"."pick_locations"("org" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "warehouse"."pick_sources"("org" "uuid", "part_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+ with source as (
+   select b.lot,b.bin,b.free,b.qty,l.job,l.tag,j.title,l.approved_at
+   from warehouse.shop_positions(org,part_id) b join warehouse.lots l on l.id=b.lot join warehouse.jobs j on j.id=l.job
+ ), choices as (
+   select lot,bin,free,job,tag,title,approved_at from source where free>0
+   union all
+   select null,coalesce(nullif(i.location,''),'Unassigned'),
+     i.quantity_on_hand-coalesce((select sum(qty) from source),0),null,'Opening balance',null,null
+   from public.inventory_items i where i.id=part_id and i.organization_id=org
+ )
+ select jsonb_build_object('unit',u.unit,'sku',i.sku,'bins',coalesce((
+   select jsonb_agg(code order by code) from warehouse.bins where organization_id=org),'[]'),
+   'sources',coalesce((select jsonb_agg(to_jsonb(c)-'approved_at' order by approved_at,lot,bin)
+     from choices c where free>0),'[]'))
+ from public.inventory_items i left join warehouse.units u on u.item=i.id
+ where i.id=part_id and i.organization_id=org
+$$;
+
+
+ALTER FUNCTION "warehouse"."pick_sources"("org" "uuid", "part_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "warehouse"."pick_stock"("org" "uuid", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+ part_id uuid:=(p->>'item')::uuid;
+ request uuid:=(p->>'request')::uuid;
+ actor uuid:=auth.uid();
+ selected jsonb:=p->'sources';
+ options jsonb;
+ line record;
+ total int;
+ note text;
+ prior public.inventory_transactions;
+begin
+ if public.can_manage_inventory(org,actor) is not true or request is null then
+   raise exception 'Inventory change not permitted' using errcode='42501';
+ end if;
+ if jsonb_typeof(selected) is distinct from 'array' or jsonb_array_length(selected) not between 1 and 250
+    or exists(select from jsonb_array_elements(selected) e
+       where nullif(e->>'bin','') is null or coalesce(e->>'qty','') !~ '^[1-9][0-9]*$')
+    or exists(select from jsonb_to_recordset(selected) s(lot uuid,bin text)
+       group by lot,bin having count(*)>1) then raise exception 'Check the pick quantities and bins'; end if;
+ perform 1 from public.inventory_items where organization_id=org and id=part_id for update;
+ if not found then raise exception 'Part unavailable'; end if;
+ select sum(s.qty),concat_ws(' · ',nullif(trim(p->>'reason'),''),'Picked '||
+   string_agg(concat(s.bin,' / ',coalesce(l.tag,'Opening balance'),' × ',s.qty,' [',s.lot,']'),', ' order by s.lot,s.bin))
+ into total,note from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int)
+ left join warehouse.lots l on l.id=s.lot and l.item=part_id and l.organization_id=org;
+ select * into prior from public.inventory_transactions where id=request;
+ if found then
+   if (prior.organization_id,prior.user_id,prior.inventory_item_id,prior.change_amount,prior.notes,prior.work_order_id)
+      is distinct from (org,actor,part_id,-total,note,null::uuid) then raise exception 'Inventory request id reused'; end if;
+   return jsonb_build_object('replayed',true);
+ end if;
+ -- Recheck after locking. A reservation, transfer or replacement label
+ -- may have changed since the picker opened the dialog.
+ perform 1 from warehouse.lots l join warehouse.positions b on b.lot=l.id
+   where l.organization_id=org and l.item=part_id order by l.id,b.bin for update of l,b;
+ options:=warehouse.pick_sources(org,part_id);
+ if options->>'unit' is null then raise exception 'Choose a tracked part'; end if;
+ for line in select s.*,c.free,c.job from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int)
+   left join jsonb_to_recordset(options->'sources') c(lot uuid,bin text,free int,job uuid)
+     on c.lot is not distinct from s.lot and c.bin=s.bin
+ loop
+   if line.free is null or line.qty>line.free then raise exception 'Check available units at % and refresh the pick',line.bin; end if;
+   if line.lot is null then continue; end if;
+   delete from warehouse.positions where lot=line.lot and bin=line.bin and qty=line.qty;
+   if not found then
+     update warehouse.positions set qty=qty-line.qty where lot=line.lot and bin=line.bin;
+   end if;
+   insert into warehouse.events(id,job,lot,actor,action,payload)
+     values(gen_random_uuid(),line.job,line.lot,actor,'issue',
+       jsonb_build_object('request',request,'bin',line.bin,'qty',line.qty,'reason',p->>'reason'));
+ end loop;
+ -- Positions now reconcile to the new total. The stock trigger has no
+ -- residual issue to allocate. All rows roll back together on failure.
+ perform warehouse.post_adjustment(org,request,part_id,-total,note,null,true);
+ return jsonb_build_object('saved',true);
+end $_$;
+
+
+ALTER FUNCTION "warehouse"."pick_stock"("org" "uuid", "p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."placed_units"("l" "warehouse"."lots", "dest" "text", "units" integer) RETURNS integer
@@ -27583,6 +27749,16 @@ BEGIN
     RAISE EXCEPTION 'Check active receipt stock. Release the existing lot in Receiving or document a separate delivery.';
   END IF;
 
+  -- A receipt-tracked part must enter through Receiving. A stale client
+  -- cannot silently issue another shelf when a pick has multiple sources.
+  IF NOT from_receipt AND p_work_order_id IS NULL
+     AND EXISTS (SELECT FROM warehouse.units u WHERE u.item=p_item_id) THEN
+    IF p_delta>0 THEN RAISE EXCEPTION 'Receive found units into a bin and verify placement first'; END IF;
+    IF (SELECT count(*) + CASE WHEN coalesce(sum(qty),0)<before_count THEN 1 ELSE 0 END
+          FROM warehouse.shop_positions(p_organization_id,p_item_id))>1 THEN
+      RAISE EXCEPTION 'Choose the source bin and lot before taking stock';
+    END IF;
+  END IF;
   after_count := before_count + p_delta;
   IF after_count < 0 THEN
     RAISE EXCEPTION 'Insufficient stock: requested % units, but only % available', abs(p_delta), before_count;
@@ -27724,8 +27900,22 @@ begin
           label='pending',proposal=null,proposed_by=null,version=version+1 where id=lid;
      end if;
    elsif op='label' then
-     if (l.approved_at is not null and not manager) or l.container=any(j.closed)
+     if (l.approved_at is not null and not manager) or (l.container=any(j.closed)
+       and (not manager or coalesce(p->>'label','') not in ('replace_range','applied','verified','place')
+         or (p->>'label'='replace_range' and nullif(btrim(p->>'reason'),'') is null)))
        then raise exception 'Reopen the container or ask a manager'; end if;
+     -- A single SHOP lot sticker can shrink after a pick without changing
+     -- its destination. mark_label also checks the live position below.
+     if p->>'label'='replace_range' and p ? 'remaining' then
+       held:=(p->>'first')::int-1;
+       info:=l.stickers->held;
+       if (p->>'copies')::int is distinct from 1 or held is null or held<0 or
+          info->>'purpose' is distinct from 'SHOP' or info->>'mode' is distinct from 'lot'
+          or (info->>'needed')::int is distinct from 1 or coalesce((p->>'remaining')::int,0)<1 then
+         raise exception 'Refresh and select one lot label';
+       end if;
+       l.stickers:=jsonb_set(l.stickers,array[held::text,'qty'],to_jsonb((p->>'remaining')::int));
+     end if;
      perform warehouse.mark_label(l,p);
    elsif op='propose' then
      if l.approved_at is not null or l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object'
@@ -27814,7 +28004,7 @@ begin
        if (select coalesce(sum(qty),0) from warehouse.positions where lot=lid)<>amount then raise exception 'Some stock was already issued'; end if;
        delete from warehouse.reservations where lot=lid;
        delete from warehouse.positions where lot=lid;
-       perform public.adjust_inventory_quantity_once(org,request,l.item,-amount,'Reverse receipt '||l.tag||' · '||(p->>'reason'));
+       perform warehouse.post_adjustment(org,request,l.item,-amount,'Reverse receipt '||l.tag||' · '||(p->>'reason'),null,true);
      end if;
      update warehouse.lots set version=version+1,decision=null,approved_at=null,approved_by=null,sale_status='none',listing=null,proceeds=null,label='pending' where id=lid;
    elsif op='transfer' then
@@ -27832,12 +28022,33 @@ begin
          from jsonb_array_elements(l.stickers) s where l.label in ('verified','pending')
          and s->>'state'='verified' and (s->>'purpose'<>'SHOP' or s->>'bin' not in (source,dest))),'[]')
        where id=lid;
+   elsif op='return' then
+     if not public.is_org_admin(actor,org) then raise exception 'Owner or administrator approval required' using errcode='42501'; end if;
+     if l.sale_status<>'shipped' or amount is null or amount<=0
+        or amount+(select coalesce(sum((e.payload->>'qty')::int),0) from warehouse.events e
+          where e.job=target and e.lot=lid and e.action='return')>coalesce((l.decision->>'sell')::int,0)
+        or coalesce(p->>'refund','') !~ '^[0-9]{1,10}(\.[0-9]{1,2})?$'
+        or coalesce(p->>'cost','') !~ '^[0-9]{1,10}(\.[0-9]{1,2})?$'
+        or nullif(trim(p->>'inspection'),'') is null or p->>'confirmed' is distinct from 'yes'
+       then raise exception 'Confirm the received units, inspection, refund and return costs'; end if;
+     -- The event is the link to a separate receipt. Its ID and the child
+     -- receipt are committed together, leaving the original closeout intact.
+     insert into warehouse.events(id,job,lot,actor,action,payload,prior)
+       values(request,target,lid,actor,op,p,prior);
+     perform warehouse.open_intake(org,request,'RETURN',l.item,l.unit,amount,dest,p->>'inspection',
+       jsonb_strip_nulls(jsonb_build_object('sku',l.data->>'sku','name',l.data->>'name',
+         'barcode',l.data->>'barcode','mpn',l.data->>'mpn','manufacturer',l.data->>'manufacturer',
+         'serial',l.data->>'serial')));
+     update warehouse.lots set version=version+1 where id=lid;
+     return jsonb_build_object('saved',true);
    elsif op='sale' then
      if not public.is_org_admin(actor,org) then raise exception 'Owner or administrator approval required' using errcode='42501'; end if;
-     if l.label<>'verified' and next_state not in ('returned','cancelled') then raise exception 'Verify the current tag first'; end if;
-     if next_state is null or (l.sale_status||'>'||next_state) not in ('reserved>listed','reserved>cancelled','listed>sold','listed>cancelled','sold>picked','sold>cancelled','picked>shipped','picked>cancelled','shipped>returned')
+     if l.label<>'verified' and next_state<>'cancelled' then raise exception 'Verify the current tag first'; end if;
+     if next_state is null or (l.sale_status||'>'||next_state) not in ('reserved>listed','reserved>cancelled','listed>sold','listed>cancelled','sold>picked','sold>cancelled','picked>shipped','picked>cancelled')
        then raise exception 'Invalid listing transition'; end if;
      if next_state='listed' and nullif(trim(p->>'listing'),'') is null then raise exception 'Enter a listing ID'; end if;
+     if next_state='listed' and p->>'photoReviewed' is distinct from 'true'
+       then raise exception 'Confirm the markings and condition in the selected photos'; end if;
      if next_state='listed' and (nullif(trim(l.data->>'dimensions'),'') is null or nullif(trim(l.data->>'weight'),'') is null
        or nullif(trim(l.decision->>'test'),'') is null or not exists(
          select from storage.objects o where o.bucket_id='receipt-evidence' and o.name=any(string_to_array(l.data->>'photos','|'))
@@ -27845,9 +28056,9 @@ begin
        then raise exception 'Select a verified product photo and provide dimensions, weight and inspection evidence'; end if;
      if next_state='sold' and coalesce(p->>'proceeds','') !~ '^-?[0-9]+(\.[0-9]{1,2})?$' then raise exception 'Enter actual net proceeds'; end if;
      update warehouse.lots set version=version+1,sale_status=next_state,
-        label=case when next_state in ('cancelled','returned') then 'pending' else label end,
+        label=case when next_state='cancelled' then 'pending' else label end,
         listing=case when next_state='listed' then p->>'listing' else listing end,
-        proceeds=case when next_state='sold' then (p->>'proceeds')::numeric when next_state in ('returned','cancelled') then null else proceeds end
+        proceeds=case when next_state='sold' then (p->>'proceeds')::numeric when next_state='cancelled' then null else proceeds end
        where id=lid;
    else raise exception 'Unknown receiving operation'; end if;
  end if;
@@ -27863,8 +28074,28 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
+ -- Only trace searches show the context of a matching alternate group.
+ -- Group membership is never a direct identity or an opening-stock claim.
+ with members as (
+   select m.group_id,array_remove(array[public.inventory_number(i.sku),
+      public.inventory_number(n.raw_value)],null) as marks
+   from public.part_alternate_group_members m
+   join public.part_alternate_groups g on g.id=m.group_id and g.organization_id=org
+   left join public.part_identifiers n on n.id=m.part_identifier_id and n.organization_id=org
+   left join public.inventory_items i on i.id=coalesce(m.inventory_item_id,n.inventory_item_id) and i.organization_id=org
+   where nullif(trace,'') is not null and g.status<>'deprecated'
+ ), related as (
+   select array(select distinct unnest(m.marks) from members m
+     where m.group_id in (select group_id from members where trace=any(marks))) as numbers
+ )
  select coalesce(jsonb_agg(to_jsonb(hit) order by hit.tag),'[]') from (
    select l.id, l.job, j.title, l.tag, l.container, l.bin, l.data->>'sku' sku, l.data->>'name' name,
+     l.data->>'barcode' barcode,
+     coalesce(warehouse.lot_numbers(l.data) && related.numbers,false) as related,
+     coalesce(l.item=part or warehouse.lot_numbers(l.data) && terms
+       or public.inventory_number(l.tag)=trace or public.inventory_number(l.data->>'serial')=trace,false) as direct,
+     (select coalesce(sum((e.payload->>'qty')::int),0) from warehouse.events e
+       where e.job=l.job and e.lot=l.id and e.action='return') as returned,
      l.qty,l.unit,l.sale_status,warehouse.restricted(l) as restricted,
      warehouse.label_groups(l) as destinations, l.label,
      case when public.inventory_number(l.tag)=trace then 'Lot tag'
@@ -27887,7 +28118,9 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
        +coalesce((l.decision->>'spares')::int,0) shop,coalesce((l.decision->>'scrap')::int,0) scrap
    from warehouse.lots l join warehouse.jobs j on j.id=l.job and j.organization_id=org
    left join warehouse.reservations r on r.lot=l.id
+   cross join related
    where l.organization_id=org and (l.item=part or warehouse.lot_numbers(l.data) && terms
+       or (warehouse.lot_numbers(l.data) && related.numbers and warehouse.restricted(l))
        or public.inventory_number(l.tag)=trace or public.inventory_number(l.data->>'serial')=trace)
  ) hit
 $$;
@@ -28196,6 +28429,11 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $_$
+ with live as (
+   select s.lot,sum(s.free) as available,sum(s.qty-s.placed) as pending
+   from warehouse.shop_positions(org,null) s join warehouse.lots l on l.id=s.lot
+   where manager and l.job=target group by s.lot
+ )
  select jsonb_build_object(
   'asOf',statement_timestamp(),
   'people',case when manager then coalesce((select jsonb_object_agg(p.id::text,p.name)
@@ -28215,6 +28453,14 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
     from warehouse.lots l where l.organization_id=org and l.item is not null and l.approved_at is not null and l.job<>target
   ),'[]') else '[]'::jsonb end,
   'lots',coalesce((select jsonb_agg(case when manager then to_jsonb(l)||jsonb_build_object(
+       'available',coalesce(b.available,0),'awaitingLabels',coalesce(b.pending,0),
+       'returnOf',(select jsonb_build_object('job',e.job,'lot',e.lot,'tag',parent.tag)
+         from warehouse.events e join warehouse.lots parent on e.lot=parent.id
+         where e.action='return' and e.id=l.id and parent.organization_id=org),
+       'returns',coalesce((select jsonb_agg(jsonb_build_object('receipt',e.id,'at',e.occurred,
+          'qty',(e.payload->>'qty')::int,'refund',(e.payload->>'refund')::numeric,
+          'cost',(e.payload->>'cost')::numeric,'bin',e.payload->>'bin','inspection',e.payload->>'inspection') order by e.occurred)
+         from warehouse.events e where e.job=target and e.lot=l.id and e.action='return'),'[]'),
        'plannedReady',not exists(
          select from (
            select p.qty,warehouse.placed_units(l,p.bin,p.qty) placed,
@@ -28229,7 +28475,7 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
        'balance_version',(select i.updated_at from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'positions',coalesce((select jsonb_object_agg(p.bin,p.qty) from warehouse.positions p where p.lot=l.id),'{}'))
      else to_jsonb(l)-array['decision','proposal','proposed_by','proceeds','listing','expected','original_expected','stock_version'] end order by l.tag)
-     from warehouse.lots l where l.organization_id=org and l.job=target),'[]'),
+     from warehouse.lots l left join live b on b.lot=l.id where l.organization_id=org and l.job=target),'[]'),
   'events',case when manager then coalesce((select jsonb_agg(e order by occurred desc) from
     (select lot,actor,action,occurred,payload->>'source' as source,payload->>'reason' as reason, payload->>'qty' as qty,
       payload->>'bin' as bin from warehouse.events where job=target order by occurred desc limit 250) e),'[]') else '[]'::jsonb end
@@ -33421,6 +33667,10 @@ CREATE INDEX "events_job_occurred_idx" ON "warehouse"."events" USING "btree" ("j
 
 
 CREATE INDEX "lots_organization_id_item_idx" ON "warehouse"."lots" USING "btree" ("organization_id", "item");
+
+
+
+CREATE INDEX "receipt_returns" ON "warehouse"."events" USING "btree" ("job", "lot") WHERE ("action" = 'return'::"text");
 
 
 
@@ -40500,6 +40750,10 @@ REVOKE ALL ON FUNCTION "warehouse"."needs_identity_review"("l" "warehouse"."lots
 
 
 
+REVOKE ALL ON FUNCTION "warehouse"."open_intake"("org" "uuid", "ref" "uuid", "kind" "text", "part_id" "uuid", "u" "text", "amount" integer, "dest" "text", "reason" "text", "details" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "warehouse"."photo_access"("path" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "warehouse"."photo_access"("path" "text") TO "authenticated";
 
@@ -40508,6 +40762,14 @@ GRANT ALL ON FUNCTION "warehouse"."photo_access"("path" "text") TO "authenticate
 REVOKE ALL ON FUNCTION "warehouse"."pick_locations"("org" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "warehouse"."pick_locations"("org" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "warehouse"."pick_locations"("org" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "warehouse"."pick_sources"("org" "uuid", "part_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "warehouse"."pick_stock"("org" "uuid", "p" "jsonb") FROM PUBLIC;
 
 
 

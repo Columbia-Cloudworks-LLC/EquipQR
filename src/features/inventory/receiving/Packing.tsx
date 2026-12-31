@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { Check, Field, grid, panel } from './Controls';
 import { bucket, command } from './client';
+import { checkPhoto } from './seller';
 import type { Lot, Work } from './model';
 
-export function Packing({ w, l }: { w: Work; l: Lot }) {
+export function Packing({ w, l, selected }: { w: Work; l: Lot; selected?: string }) {
   const listed = l.sale_status === 'listed';
   const [dimensions, setDimensions] = useState(l.data.dimensions ?? '');
   const [weight, setWeight] = useState(l.data.weight ?? '');
@@ -19,6 +20,7 @@ export function Packing({ w, l }: { w: Work; l: Lot }) {
     if (!listed && file) {
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)
         throw Error('Choose a JPEG, PNG or WebP image up to 5 MB.');
+      await checkPhoto(file);
       photo = [w.org, w.job.id, w.user, crypto.randomUUID()].join('/');
       const { error } = await supabase.storage.from(bucket).upload(photo, file, { upsert: false });
       if (error) throw error;
@@ -26,7 +28,7 @@ export function Packing({ w, l }: { w: Work; l: Lot }) {
     await command(w.org, w.job.id, 'packet', {
       id: l.id,
       version: l.version,
-      ...(listed ? {} : { dimensions, weight, photo }),
+      ...(listed ? {} : { dimensions, weight, photo, checkedPhoto: photo || selected || '' }),
       listingBrand: brand.trim(),
       unbranded: String(unbranded),
       listingMpn: mpn.trim(),

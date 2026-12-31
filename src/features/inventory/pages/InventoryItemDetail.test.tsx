@@ -8,6 +8,12 @@ import * as useInventoryModule from '@/features/inventory/hooks/useInventory';
 import * as inventoryEquipmentLinkMutations from '@/features/inventory/hooks/inventoryEquipmentLinkMutations';
 import { useIsMobile } from '@/hooks/use-mobile';
 
+// Fixture represents legacy catalog stock without a tracked receipt.
+vi.mock('@/features/inventory/receiving/client', () => ({
+  command: async (_org: string, _job: string, action: string) =>
+    action === 'pick_sources' ? { unit: null, bins: [], sources: [] } : [],
+}));
+
 const mockNavigate = vi.fn();
 let mockSearchParams = new URLSearchParams();
 vi.mock('react-router-dom', async () => {

@@ -8,6 +8,7 @@ import {
   completeCosts,
   saleOptions,
   summarize,
+  stockNow,
   type Lot,
   type Job,
   type Snapshot,
@@ -20,6 +21,9 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
       ? sheet.rows
       : Array.from({ length: sheet.remaining }, () => ({
           origin: undefined,
+          originalTag: undefined,
+          editor: undefined,
+          rowId: undefined,
           row: 0,
           source: '',
           tag: '',
@@ -80,6 +84,9 @@ export function sourceCsv(title: string, status: Status) {
       'Sheet status',
       'Original counter',
       'Current assignee',
+      'Row ID',
+      'Original tag',
+      'Last editor',
       'Handoff time',
       'Handoff reason',
       'Sheet revision',
@@ -96,6 +103,9 @@ export function sourceCsv(title: string, status: Status) {
       r.archived || r.state === 'superseded' ? 'Replaced' : 'Active',
       r.counter,
       r.assignee,
+      r.rowId ?? '',
+      r.originalTag ?? r.tag,
+      r.editor ?? r.counter,
       r.handoff,
       r.handoffReason,
       r.revision,
@@ -108,6 +118,31 @@ export function sourceCsv(title: string, status: Status) {
     ])
   );
 }
+
+const balanceColumns = [
+  'Available now',
+  'Issued',
+  'Awaiting labels',
+  'Reserved for shop',
+  'Reserved for sale',
+  'Sold awaiting shipment',
+  'Shipped less returns',
+  'Returned',
+  'Refunds',
+  'Return costs',
+];
+const balanceCells = (s: ReturnType<typeof stockNow>) => [
+  s.available,
+  s.issued,
+  s.awaiting,
+  s.reserved,
+  s.forSale,
+  s.toShip,
+  s.shipped,
+  s.returned,
+  s.refund.toFixed(2),
+  s.costs.toFixed(2),
+];
 
 // Receipt-wide totals appear only once, even for multiple units of measure.
 // A source-only export has an empty physical row, never a synthetic lot.
@@ -179,6 +214,7 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
       'Sale',
       'Hold',
       'Scrap',
+      ...balanceColumns,
       'Avoided purchases',
       'Missing replacement costs',
       'Projected net',
@@ -208,6 +244,7 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
         b.sell,
         b.hold,
         b.scrap,
+        ...balanceCells(b),
         !t.priced && t.unknownCost ? 'Unknown' : t.avoided.toFixed(2),
         t.unknownCost,
         t.net.toFixed(2),
@@ -332,6 +369,10 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
       'Delivery reference',
       'Observed manufacturer',
       'Physical identity evidence',
+      ...balanceColumns,
+      'Original proceeds',
+      'Return receipts',
+      'Return of',
     ],
     lots.map((l) => {
       const a = allocation(l);
@@ -379,7 +420,7 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         l.reservation?.planned ?? 0,
         l.reservation?.spares ?? 0,
         a.sell && l.proceeds == null && completeCosts(d) ? a.net.toFixed(2) : '',
-        l.proceeds,
+        l.proceeds == null ? '' : stockNow(l).actual.toFixed(2),
         l.sale_status,
         l.listing,
         person(status, l.counted_by),
@@ -429,6 +470,27 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         l.data.delivery,
         d.identityManufacturer,
         d.identityEvidence,
+        ...balanceCells(stockNow(l)),
+        l.proceeds,
+        l.returns
+          ?.map(
+            (r) =>
+              r.receipt +
+              ' · ' +
+              r.at +
+              ' · ' +
+              r.qty +
+              ' to ' +
+              r.bin +
+              ' · ' +
+              r.inspection +
+              ' · refund ' +
+              r.refund.toFixed(2) +
+              ' · cost ' +
+              r.cost.toFixed(2)
+          )
+          .join(' / '),
+        l.returnOf?.tag,
       ].map((v) => String(v ?? ''));
     })
   );

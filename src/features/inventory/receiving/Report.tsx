@@ -128,7 +128,7 @@ export function Report({ w }: { w: Work }) {
         </div>
         <div className={panel}>
           Actual net · sold<h3 className="text-xl font-bold">{dollars(s.actual)}</h3>
-          <p>Reported proceeds after selling costs</p>
+          <p>Reported proceeds less refunds and additional return costs</p>
         </div>
       </div>
       {s.priced + s.unknownCost > 0 && <Quotes w={w} lots={lots} />}
@@ -179,9 +179,27 @@ export function Report({ w }: { w: Work }) {
       )}
       <div className={panel}>
         {[...s.balances].map(([unit, b]) => (
-          <p className="font-medium" key={unit}>
-            {b.counted} {unit} counted · {b.keep} shop + {b.sell} sale + {b.hold} hold + {b.scrap} scrap
-          </p>
+          <div key={unit} className="space-y-1 rounded-md border p-3 text-sm">
+            <p className="font-medium">Current stock · {unit}</p>
+            <p>
+              {b.available} available · {b.issued} issued · {b.reserved} reserved for shop · {b.awaiting}{' '}
+              awaiting labels
+            </p>
+            <p>
+              {b.forSale} reserved for sale · {b.toShip} sold awaiting shipment · {b.shipped} shipped less
+              returns · {b.returned} returned
+            </p>
+            {!!b.returned && (
+              <p>
+                Refunds {dollars(b.refund)} · Additional costs {dollars(b.costs)} · Review returned units on
+                their linked receipts.
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              Receipt allocation · {b.counted} {unit} counted · {b.keep} shop + {b.sell} sale + {b.hold} hold
+              + {b.scrap} scrap
+            </p>
+          </div>
         ))}
         <div className="space-y-3 md:hidden">
           {lots.map((l) => {

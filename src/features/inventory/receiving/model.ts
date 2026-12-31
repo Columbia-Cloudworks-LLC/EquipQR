@@ -38,6 +38,22 @@ const lot = z.object({
   counted_at: z.string().nullable(),
   label: z.string(),
   plannedReady: z.boolean().optional(),
+  available: z.number().optional(),
+  awaitingLabels: z.number().optional(),
+  returnOf: z.object({ job: z.string(), lot: z.string(), tag: z.string() }).nullish(),
+  returns: z
+    .array(
+      z.object({
+        receipt: z.string(),
+        at: z.string(),
+        qty: z.number(),
+        refund: z.number(),
+        cost: z.number(),
+        bin: z.string(),
+        inspection: z.string(),
+      })
+    )
+    .optional(),
   copies: z.number(),
   reservation: z
     .object({ planned: z.number(), spares: z.number(), workOrder: z.string().nullable() })
@@ -63,11 +79,15 @@ export const sourceRow = z.object({
   tag: z.string(),
   state: z.enum(['posted', 'skipped', 'failed', 'pending', 'superseded']),
   origin: z.string().optional(),
+  rowId: z.string().optional(),
+  originalTag: z.string().optional(),
+  editor: z.string().optional(),
   reason: z.string(),
 });
 export type SourceRow = z.infer<typeof sourceRow>;
 export const manifestDraft = z.object({
   sheetId: z.string().optional(),
+  rowIds: z.array(z.string()).optional(),
   text: z.string(),
   mapping: textFields,
   accepted: textFields,
@@ -141,9 +161,18 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type Lot = z.infer<typeof lot>;
 export type Job = z.infer<typeof job>;
 export type Fields = Record<string, string>;
+export type PickSource = { lot: string | null; bin: string; qty: number };
 export type Payload = Record<
   string,
-  string | number | Fields | z.infer<typeof manifestDraft> | string[] | Destination[] | SourceRow[] | null
+  | string
+  | number
+  | Fields
+  | z.infer<typeof manifestDraft>
+  | string[]
+  | Destination[]
+  | PickSource[]
+  | SourceRow[]
+  | null
 >;
 export type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
@@ -331,10 +360,31 @@ export function allocation(l: Lot, decision: Fields = l.decision ?? {}) {
     free: Math.max(0, (l.qty ?? 0) - keep - scrap - sell),
   };
 }
+export function stockNow(l: Lot) {
+  const a = allocation(l);
+  const positions = Object.values(l.positions).reduce((sum, n) => sum + n, 0);
+  const returns = l.returns ?? [];
+  const returned = returns.reduce((sum, r) => sum + r.qty, 0);
+  const refund = returns.reduce((sum, r) => sum + Math.round(r.refund * 100), 0) / 100;
+  const costs = returns.reduce((sum, r) => sum + Math.round(r.cost * 100), 0) / 100;
+  return {
+    available: l.available ?? 0,
+    issued: Math.max(0, a.keep - positions),
+    awaiting: l.awaitingLabels ?? 0,
+    reserved: (l.reservation?.planned ?? 0) + (l.reservation?.spares ?? 0),
+    forSale: ['reserved', 'listed'].includes(l.sale_status) ? a.sell : 0,
+    toShip: ['sold', 'picked'].includes(l.sale_status) ? a.sell : 0,
+    shipped: l.sale_status === 'shipped' ? a.sell - returned : 0,
+    returned,
+    refund,
+    costs,
+    actual: Math.round(((l.proceeds ?? 0) - refund - costs) * 100) / 100,
+  };
+}
 export function summarize(lots: Lot[]) {
   const balances = new Map<
     string,
-    { counted: number; keep: number; sell: number; hold: number; scrap: number }
+    { counted: number; keep: number; sell: number; hold: number; scrap: number } & ReturnType<typeof stockNow>
   >();
   let avoided = 0,
     net = 0,
@@ -345,14 +395,33 @@ export function summarize(lots: Lot[]) {
     open = 0;
   for (const l of lots) {
     const a = allocation(l);
-    const b = balances.get(l.unit) ?? { counted: 0, keep: 0, sell: 0, hold: 0, scrap: 0 };
+    const live = stockNow(l);
+    const b = balances.get(l.unit) ?? {
+      counted: 0,
+      keep: 0,
+      sell: 0,
+      hold: 0,
+      scrap: 0,
+      available: 0,
+      issued: 0,
+      awaiting: 0,
+      reserved: 0,
+      forSale: 0,
+      toShip: 0,
+      shipped: 0,
+      returned: 0,
+      refund: 0,
+      costs: 0,
+      actual: 0,
+    };
+    for (const k of Object.keys(live) as (keyof typeof live)[]) b[k] += live[k];
     b.counted += l.qty ?? 0;
     for (const k of ['keep', 'sell', 'hold', 'scrap'] as const) b[k] += a[k];
     balances.set(l.unit, b);
     avoided += a.avoided;
     if (a.sell && l.proceeds == null && !completeCosts(l.decision ?? {})) unknownNet++;
     else if (l.proceeds == null) net += a.net;
-    else actual += l.proceeds;
+    else actual += live.actual;
     if (a.keep && !l.decision?.replacement) unknownCost++;
     else if (a.keep) priced++;
     if (!l.approved_at) open++;
@@ -365,7 +434,7 @@ export const transitions: Record<string, string[]> = {
   listed: ['sold', 'cancelled'],
   sold: ['picked', 'cancelled'],
   picked: ['shipped', 'cancelled'],
-  shipped: ['returned'],
+  shipped: [],
 };
 export const conditionReady = (v: string) => ['sealed', 'opened', 'serviceable'].includes(v);
 export function validation(l: Lot, d: Fields) {

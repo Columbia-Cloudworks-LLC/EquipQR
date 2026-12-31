@@ -26,7 +26,12 @@ export function proposal(l: Lot) {
   };
 }
 export const missingPacket = (l: Lot) =>
-  l.sale_status === 'reserved' ? saleReadiness(l, l.data.photos?.split('|').filter(Boolean).length ?? 0) : [];
+  l.sale_status === 'reserved'
+    ? saleReadiness(
+        l,
+        l.decision?.checkedPhoto && l.data.photos?.split('|').includes(l.decision.checkedPhoto) ? 1 : 0
+      )
+    : [];
 export function quotePlan(lots: Lot[], rows: string[][], column: string) {
   const lookupKey = (value: string) => (column === 'tag' ? value.trim().toUpperCase() : normalized(value));
   const prices: Record<string, string> = {};

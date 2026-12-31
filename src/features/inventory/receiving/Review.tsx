@@ -1,4 +1,5 @@
 import { SerialWarning, duplicateSerial, ClaimWarning, conflictingLot, verifiedIdentity } from './claims';
+import { ReceiveReturn } from './ReceiveReturn';
 import { Packing } from './Packing';
 import { identityIssues, Markings } from './Identity';
 import { useFields } from './useFields';
@@ -32,7 +33,14 @@ import {
   type Work,
   type Fields,
 } from './model';
-import { activeListing, listingCsv, productPhoto, sellerArchive } from './seller';
+import {
+  photoSizeMessage,
+  usablePhoto,
+  activeListing,
+  listingCsv,
+  productPhoto,
+  sellerArchive,
+} from './seller';
 import { downloadCsv, downloadBlob } from '@/utils/exportUtils';
 
 function Evidence({
@@ -61,6 +69,7 @@ function Evidence({
       return { direct, rules, alts, history, machines };
     },
   });
+  const [quality, setQuality] = useState<Record<string, boolean>>({});
   const images = useQuery({
     queryKey: ['receipt-photos', org, l.id, l.data.photos],
     enabled: !!l.data.photos,
@@ -97,9 +106,19 @@ function Evidence({
                     className="h-20 w-20 rounded-md object-cover"
                     alt={'Inspection evidence ' + (i + 1)}
                     src={file.signedUrl}
+                    onLoad={(e) => {
+                      const ok = usablePhoto(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+                      setQuality((old) => ({ ...old, [i]: ok }));
+                    }}
+                    onError={() => setQuality((old) => ({ ...old, [i]: false }))}
                   />
                 </a>
-                {activeListing(l) && (
+                {activeListing(l) && quality[i] === false && (
+                  <p role="alert" className="max-w-60">
+                    {photoSizeMessage}
+                  </p>
+                )}
+                {activeListing(l) && quality[i] && (
                   <Check
                     label={'Share photo ' + (i + 1)}
                     checked={chosen.includes(files(l.data.photos)[i])}
@@ -315,7 +334,9 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
       void w.send('approve', { ...base, decision: { ...decision, balanceVersion: l.balance_version ?? '' } });
   };
   const [chosen, setChosen] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
   const missing = saleReadiness(l, chosen.length);
+  if (chosen.length && !confirmed) missing.push('review selected photos');
   const [releaseReason, setReleaseReason] = useState('');
   // A different session may have shipped the lot while this tab was open.
   const currentSale = async () => {
@@ -361,17 +382,43 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             Print and verify replacement labels for each destination before picking, listing or closing.
           </p>
         )}
+        {!l.approved_at && (
+          <Link
+            className="underline"
+            to={'/dashboard/inventory/receiving?job=' + w.job.id + '&view=Count&lot=' + l.id}
+          >
+            Identify or update condition in Count
+          </Link>
+        )}
+        {l.returnOf && (
+          <Link
+            className="underline"
+            to={
+              '/dashboard/inventory/receiving?job=' + l.returnOf.job + '&view=Decisions&lot=' + l.returnOf.lot
+            }
+          >
+            Original shipment · {l.returnOf.tag}
+          </Link>
+        )}
         <Markings w={w} l={l} />
         <Evidence
           org={w.org}
           l={l}
           chosen={chosen}
-          toggle={(path) =>
+          toggle={(path) => {
+            setConfirmed(false);
             setChosen((current) =>
               current.includes(path) ? current.filter((p) => p !== path) : [...current, path]
-            )
-          }
+            );
+          }}
         />
+        {activeListing(l) && !!chosen.length && (
+          <Check
+            label="I can see the markings and condition in the selected photos"
+            checked={confirmed}
+            onChange={setConfirmed}
+          />
+        )}
         {item && (
           <p className="text-sm">
             Shop balance · {l.balance_qty ?? item.quantity_on_hand} on hand. Confirm this SKU uses {l.unit}.
@@ -612,7 +659,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             <>
               {activeListing(l) ? (
                 <>
-                  <Packing w={w} l={l} />
+                  <Packing w={w} l={l} selected={chosen[0]} />
                   <Button
                     variant="outline"
                     disabled={w.busy || !w.online || !!missing.length}
@@ -636,6 +683,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
               ) : (
                 <p>Sale history · {l.sale_status} · Listing exports are closed.</p>
               )}
+              {l.sale_status === 'shipped' && <ReceiveReturn key={l.version} w={w} l={l} />}
               <div className={grid}>
                 <Field
                   label="Listing ID / reference"
@@ -662,10 +710,18 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
                       w.busy ||
                       !w.online ||
                       (state === 'listed' && (!listing.trim() || !!missing.length)) ||
-                      (!['returned', 'cancelled'].includes(state) && l.label !== 'verified') ||
+                      (state !== 'cancelled' && l.label !== 'verified') ||
                       (state === 'sold' && !proceeds)
                     }
-                    onClick={() => send('sale', { state, listing, proceeds, sharedPhotos: chosen.join('|') })}
+                    onClick={() =>
+                      send('sale', {
+                        state,
+                        listing,
+                        proceeds,
+                        sharedPhotos: chosen.join('|'),
+                        photoReviewed: String(confirmed),
+                      })
+                    }
                   >
                     Mark {state}
                   </Button>
