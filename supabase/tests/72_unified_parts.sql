@@ -104,6 +104,19 @@ select ok(pg_temp.rejected('label',jsonb_build_object('version',4,'label','place
 select pg_temp.receive('label',jsonb_build_object('version',4,'label','place','bin','B-01','copy',2,'scan',:'lot'));
 select pg_temp.receive('transfer','{"version":5,"source":"B-01","bin":"A-02","qty":3}');
 select is(pg_temp.receive('read')#>>'{lots,0,stickers,0,copy}','1','keep verified hold sticker');
+-- Split held stock while a transfer is still pending, then reprint the source.
+-- Keep the original transfer case below independent of this split.
+savepoint pending_split;
+select pg_temp.receive('split_hold','{"version":6,"qty":1,"tag":"HOLD-01","reason":"reinspect"}');
+select p->'stickers' as after_split from jsonb_array_elements(pg_temp.receive('read')->'lots') p
+ where p->>'id'=:'lot' \gset
+select pg_temp.receive('label','{"version":7,"label":"printed","copies":2}');
+select p->'stickers' as after_reprint from jsonb_array_elements(pg_temp.receive('read')->'lots') p
+ where p->>'id'=:'lot' \gset
+rollback to pending_split;
+select is(:'after_split'::jsonb,'[]'::jsonb,'separating held stock retires the retained hold sticker');
+select is(jsonb_array_length(:'after_reprint'::jsonb),2,'replacement print contains only the two current shop destinations');
+select ok(not (:'after_reprint'::jsonb @> '[{"copy":1}]'::jsonb),'old hold copy cannot be scanned for the source lot');
 select pg_temp.receive('label','{"version":6,"label":"printed","copies":2}');
 select ok(pg_temp.rejected('label',jsonb_build_object('version',7,'label','place','bin','B-01','copy',2,'scan',:'lot')),'superseded copy rejected');
 select pg_temp.receive('label',jsonb_build_object('version',7,'label','place','bin','A-02','copy',3,'scan',:'lot'));

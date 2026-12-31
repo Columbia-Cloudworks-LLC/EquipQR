@@ -27072,8 +27072,17 @@ CREATE OR REPLACE FUNCTION "warehouse"."clear_stickers"() RETURNS "trigger"
     SET "search_path" TO ''
     AS $$
 begin
- if new.label='pending' and new.stickers=old.stickers and not (old.label='pending' and old.approved_at is not null
-     and old.decision is not distinct from new.decision and old.sale_status=new.sale_status) then new.stickers:='[]'; end if;
+ -- A split or recount changes what the tag represents, even when a
+ -- preceding transfer already put the source in the print queue.
+ if new.qty is distinct from old.qty then
+   new.stickers:='[]';
+   if new.approved_at is not null and warehouse.label_groups(new)<>'[]'::jsonb then
+     new.label:='pending';
+   end if;
+ elsif new.label='pending' and new.stickers=old.stickers and not (old.label='pending' and old.approved_at is not null
+     and old.decision is not distinct from new.decision and old.sale_status=new.sale_status) then
+   new.stickers:='[]';
+ end if;
  return new;
 end $$;
 

@@ -80,8 +80,17 @@ revoke all on function warehouse.mark_label(warehouse.lots,jsonb) from public,an
 -- A transfer explicitly supplies the subset still valid. All other resets void all copies.
 create or replace function warehouse.clear_stickers() returns trigger language plpgsql set search_path='' as $$
 begin
- if new.label='pending' and new.stickers=old.stickers and not (old.label='pending' and old.approved_at is not null
-     and old.decision is not distinct from new.decision and old.sale_status=new.sale_status) then new.stickers:='[]'; end if;
+ -- A split or recount changes what the tag represents, even when a
+ -- preceding transfer already put the source in the print queue.
+ if new.qty is distinct from old.qty then
+   new.stickers:='[]';
+   if new.approved_at is not null and warehouse.label_groups(new)<>'[]'::jsonb then
+     new.label:='pending';
+   end if;
+ elsif new.label='pending' and new.stickers=old.stickers and not (old.label='pending' and old.approved_at is not null
+     and old.decision is not distinct from new.decision and old.sale_status=new.sale_status) then
+   new.stickers:='[]';
+ end if;
  return new;
 end $$;
 revoke all on function warehouse.clear_stickers() from public,anon,authenticated;
