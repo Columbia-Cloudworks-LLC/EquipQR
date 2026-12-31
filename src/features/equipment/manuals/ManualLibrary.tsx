@@ -34,7 +34,7 @@ function MissingSource({docs}:{docs?:Document[]}) {
 export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const [tab,setTab] = useState<Tab>(equipment?'add':'library');
   const [query,setQuery] = useState('');
-  const [edit,setEdit] = useState<Document>();
+  const [editId,setEditId] = useState<string>();
   const [busy,setBusy] = useState(false);
   const [picker,setPicker] = useState(false);
   // Radix remounts the content when the external picker takes focus.
@@ -94,6 +94,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
     const changed = previous===undefined ? fleet.data.count!==machineCount : previous!==fleet.data.stamp;
     if (changed) void refetch();
   },[watch,fleet.data,machineCount,refetch]);
+  const edit = catalog.data?.documents.find(d=>d.id===editId);
   const unit = catalog.data?.machines.find(m=>m.id===equipment);
   const refresh = async () => {
     const [result] = await Promise.all([
@@ -134,8 +135,8 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
             <Button variant="link" disabled={catalog.isFetching} onClick={()=>void refresh()}>Retry</Button>
           </div>}
           {edit && missing.has(edit.id) && <MissingSource />}
-          {edit ? <ManualEditor {...{org,equipment,setBusy}} doc={edit} machines={catalog.data.machines} close={saved=>{
-            setEdit(undefined);if (saved) void refresh();
+          {edit ? <ManualEditor key={edit.id} {...{org,equipment,setBusy}} doc={edit} machines={catalog.data.machines} close={saved=>{
+            setEditId(undefined);if (saved) void refresh();
           }} /> : <>
             {!inputs.length && <div className="flex flex-wrap gap-2">
               {(Object.keys(tabs) as Tab[]).map(key=>{
@@ -168,7 +169,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
                     {!!pending && <p className="text-primary">{pending} suggested {pending===1?'match':'matches'}</p>}
                   </div>
                   {unit && <Button size="sm" disabled={linked} onClick={()=>void attach(doc.id)}>{linked?'Attached':'Attach here'}</Button>}
-                  <Button size="sm" variant="outline" onClick={()=>setEdit(doc)}>Manage</Button>
+                  <Button size="sm" variant="outline" onClick={()=>setEditId(doc.id)}>Manage</Button>
                 </div>;
               })}</div>
               {!documents.some(d=>!review || catalog.data?.machines.some(m=>suggested(d,m))) &&

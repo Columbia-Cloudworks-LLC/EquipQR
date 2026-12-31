@@ -499,3 +499,87 @@ it('skips background source checks for uploads and Drive links without a shop co
   expect(screen.queryByText('Source missing')).not.toBeInTheDocument();
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it('saves only new links when two admins add equipment to the same manual',async()=>{
+  open();
+  fireEvent.click(await screen.findByText('Manage'));
+  // Undo a click on an existing link. It must not be replayed in the addition.
+  fireEvent.click(screen.getByLabelText(/EX-014/));
+  fireEvent.click(screen.getByLabelText(/EX-014/));
+  fireEvent.click(screen.getByLabelText(/EX-015/));
+  fireEvent.click(screen.getByText('Save for 2 machines'));
+  await screen.findByText('Manage');
+  expect(rpc.mock.calls.filter(([,p])=>!['catalog','inbox'].includes(p.p_action))).toEqual([
+    ['equipment_manuals',{p_org:'org',p_action:'assign',p_params:{id:manual.id,attach:['b']}}],
+  ]);
+});
+
+it('refreshes saved links in the open editor while keeping local additions and search',async()=>{
+  vi.useFakeTimers();
+  try {
+    const fleetRows=[...machines,{...machine,id:'c',serial:'EX-016'}];
+    fleet.limit.mockResolvedValue({count:3,data:[{id:'c',updated_at:'today'}]});
+    let linked=false;
+    rpc.mockImplementation(async (_,p)=>{
+      const catalogStamp=linked?'both':'first';
+      const copy=linked ? {...manual,revision:2,assignments:{a:false,c:false}} : manual;
+      return {data:p.p_action==='catalog'?{catalogStamp,machines:fleetRows,documents:[copy]}:
+        p.p_action==='inbox'?{catalogStamp}:'doc'};
+    });
+    const view=open();
+    await tick(60);
+    fireEvent.click(screen.getByText('Manage'));
+    const search=screen.getByLabelText('Search equipment');
+    fireEvent.change(search,{target:{value:'EX-'}});
+    fireEvent.click(screen.getByLabelText(/EX-015/));
+    expect(screen.getByText(/1 currently attached/)).toBeVisible();
+    expect(screen.getByText('2 selected')).toBeVisible();
+    linked=true;
+    await tick(5100);
+    expect(screen.getByText(/2 currently attached/)).toBeVisible();
+    expect(screen.getByText('3 selected')).toBeVisible();
+    expect(screen.getByLabelText(/EX-015/)).toBeChecked();
+    expect(screen.getByLabelText(/EX-016/)).toBeChecked();
+    expect(search).toHaveValue('EX-');
+    fireEvent.click(screen.getByText('Save for 3 machines'));
+    await tick(60);
+    expect(rpc).toHaveBeenCalledWith('equipment_manuals',{
+      p_org:'org',p_action:'assign',p_params:{id:manual.id,attach:['b']},
+    });
+    view.unmount();
+  } finally {vi.useRealTimers();}
+});
+
+it.each([
+  {change:'competing title',peer:{name:'Peer title',assignments:{a:false,b:false}},title:'Local title',count:2},
+  {change:'new PDF',peer:approvedManual,title:manual.name,count:1},
+  {change:'new exclusion',peer:{assignments:{a:false,b:true}},title:manual.name,count:1},
+])('keeps the opening revision check after a $change arrives',async({peer,title,count})=>{
+  vi.useFakeTimers();
+  try {
+    let linked=false;
+    rpc.mockImplementation(async (_,p)=>{
+      const catalogStamp=linked?'both':'first';
+      const copy=linked ? {...manual,revision:2,...peer} : manual;
+      if (p.p_action==='edit') return {error:{code:'P0001',message:changedError}};
+      return {data:p.p_action==='catalog'?{catalogStamp,machines,documents:[copy]}:{catalogStamp}};
+    });
+    const view=open();
+    await tick(60);
+    fireEvent.click(screen.getByText('Manage'));
+    if (title!==manual.name) fireEvent.change(screen.getByLabelText('Manual title'),{target:{value:title}});
+    fireEvent.click(screen.getByLabelText(/EX-015/));
+    linked=true;
+    await tick(5100);
+    expect(screen.getByText(new RegExp(count+' currently attached'))).toBeVisible();
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect(screen.getByLabelText('Manual title')).toHaveValue(title);
+    fireEvent.click(screen.getByText('Save for 2 machines'));
+    await tick(60);
+    expect(screen.getByRole('alert')).toHaveTextContent(changedError);
+    expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'edit',
+      p_params:expect.objectContaining({revision:1,name:title})});
+    expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
+    view.unmount();
+  } finally {vi.useRealTimers();}
+});
