@@ -500,6 +500,49 @@ describe('receiving screens', () => {
     fireEvent.click(screen.getByText('Save proposal'));
     expect(w.send).toHaveBeenCalledWith('propose', expect.objectContaining({ decision: l.proposal }));
   });
+  it('recovers the identity of a legacy listing without changing its package or cancelling it', async () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.approved_at = '2026-12-30';
+    l.sale_status = 'listed';
+    l.listing = 'Existing';
+    l.label = 'verified';
+    l.decision = {
+      sell: '24',
+      test: 'Pass',
+      price: '100',
+      fees: '0',
+      shipping: '0',
+      packing: '0',
+      labour: '0',
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Review w={w} lot={l} choose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByText('Review listing identity'));
+    expect(screen.queryByLabelText('Packed weight with units')).toBeNull();
+    const save = screen.getByText('Save listing identity');
+    expect(save).toBeDisabled();
+    change('Listing brand', 'Supplier');
+    change('Manufacturer part number for listing', 'OEM-098');
+    fireEvent.click(save);
+    await waitFor(() => expect(w.refresh).toHaveBeenCalledOnce());
+    const payload = rpc.mock.calls.find(([, value]) => value.p_action === 'packet')?.[1].p_params;
+    expect(payload).toMatchObject({
+      listingBrand: 'Supplier',
+      listingMpn: 'OEM-098',
+      id: l.id,
+      version: l.version,
+    });
+    expect(payload).not.toHaveProperty('weight');
+    expect(payload).not.toHaveProperty('dimensions');
+    expect(payload).not.toHaveProperty('photo');
+  });
+
   it('refreshes a sale shipped in another session before creating a listing draft', async () => {
     const w = setup();
     const l = w.data.lots[0];

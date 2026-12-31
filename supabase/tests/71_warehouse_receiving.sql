@@ -116,11 +116,19 @@ select pg_temp.receive('packet','{"version":17,"dimensions":"1 x 2 x 3","weight"
 select pg_temp.rejected('sale',:'listing'::jsonb||'{"version":18}') as missing_mpn \gset
 select pg_temp.receive('packet','{"version":18,"dimensions":"1 x 2 x 3","weight":"4lb","noMpnReason":"Shop made"}');
 select pg_temp.receive('sale',:'listing'::jsonb||'{"version":19}');
-select pg_temp.receive('read')#>>'{lots,0,data,mpn}' as original_marking \gset
+select pg_temp.rejected('packet','{"version":20,"weight":"9 lb"}') as listed_weight_locked \gset
+select pg_temp.rejected('packet','{"version":20,"unbranded":"false","listingBrand":""}') as listed_identity_required \gset
+select pg_temp.receive('packet','{"version":20,"listingBrand":"Supplier","listingMpn":"OEM-098","unbranded":"false","noMpnReason":""}');
+select pg_temp.receive('read')#>'{lots,0}' as reviewed \gset
 rollback to review_listing;
 select ok(:'missing_brand'::boolean,'a blank brand requires explicit review');
 select ok(:'missing_mpn'::boolean,'an unbranded part still needs its MPN or a reason');
-select is(:'original_marking'::text,'QA-123','a buyer-facing exception preserves the physical MPN');
+select ok(:'listed_weight_locked'::boolean,'a listed package cannot be changed');
+select ok(:'listed_identity_required'::boolean,'a listed identity must remain complete');
+select is(:'reviewed'::jsonb#>>'{decision,listingMpn}','OEM-098','listed identity can be completed without cancelling');
+select is(:'reviewed'::jsonb->>'sale_status','listed','identity edits leave the lot listed');
+select is(:'reviewed'::jsonb->>'listing','T-1','listing reference is retained');
+select is(:'reviewed'::jsonb#>>'{data,mpn}','QA-123','a buyer-facing exception preserves the physical MPN');
 select pg_temp.receive('sale','{"version":16,"sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}');
 select pg_temp.receive('sale','{"version":17,"state":"cancelled"}');
 select ok(pg_temp.rejected('sale','{"version":9,"state":"cancelled"}'),'already released');

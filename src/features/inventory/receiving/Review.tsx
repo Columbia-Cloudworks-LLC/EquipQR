@@ -612,7 +612,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             <>
               {activeListing(l) ? (
                 <>
-                  {l.sale_status === 'reserved' && <Packing w={w} l={l} />}
+                  <Packing w={w} l={l} />
                   <Button
                     variant="outline"
                     disabled={w.busy || !w.online || !!missing.length}

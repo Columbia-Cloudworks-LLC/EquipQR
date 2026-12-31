@@ -384,7 +384,10 @@ end $_$;
 create function warehouse.check_listing_identity() returns trigger
 language plpgsql set search_path='' as $$
 begin
- if new.sale_status='listed' and old.sale_status is distinct from 'listed' then
+ if new.sale_status='listed' and (old.sale_status is distinct from 'listed' or
+    (new.decision->'listingBrand',new.decision->'listingMpn',new.decision->'unbranded',new.decision->'noMpnReason')
+    is distinct from
+    (old.decision->'listingBrand',old.decision->'listingMpn',old.decision->'unbranded',old.decision->'noMpnReason')) then
    if coalesce(new.decision->>'unbranded','false')<>'true' and
      nullif(btrim(coalesce(new.decision->>'listingBrand',new.data->>'manufacturer')),'') is null then
      raise exception 'Enter a brand or confirm that the part is unbranded';
@@ -397,7 +400,7 @@ begin
  return new;
 end $$;
 revoke all on function warehouse.check_listing_identity() from public,anon,authenticated;
-create trigger receipt_listing_identity before update of sale_status on warehouse.lots
+create trigger receipt_listing_identity before update of sale_status,decision on warehouse.lots
  for each row execute function warehouse.check_listing_identity();
 
 CREATE OR REPLACE FUNCTION "warehouse"."sheet_summary"("m" "warehouse"."manifests") RETURNS "jsonb"
@@ -615,8 +618,16 @@ begin
    end loop;
  elsif op='packet' then
    select * into strict l from warehouse.lots where job=target and id=(p->>'id')::uuid for update;
-   if l.version is distinct from (p->>'version')::int or l.sale_status<>'reserved'
-     or nullif(btrim(p->>'dimensions'),'') is null or nullif(btrim(p->>'weight'),'') is null then
+   if l.version is distinct from (p->>'version')::int or l.sale_status not in ('reserved','listed') then
+     raise exception 'Refresh and select an active sale';
+   end if;
+   -- An existing listing may predate the identity review. Only its buyer
+   -- identifiers can change without reopening the sale.
+   if l.sale_status='listed' and p ?| array['dimensions','weight','photo'] then
+     raise exception 'Only brand and MPN can change once listed';
+   end if;
+   if l.sale_status='reserved' and
+      (nullif(btrim(p->>'dimensions'),'') is null or nullif(btrim(p->>'weight'),'') is null) then
      raise exception 'Check the reserved lot, dimensions and weight';
    end if;
    media:=nullif(p->>'photo','');
@@ -632,8 +643,8 @@ begin
        'listingMpn',coalesce(p->>'listingMpn',decision->>'listingMpn',data->>'mpn',''),
        'unbranded',coalesce(p->>'unbranded',decision->>'unbranded','false'),
        'noMpnReason',coalesce(p->>'noMpnReason',decision->>'noMpnReason','')),
-     data=data||jsonb_build_object(
-     'dimensions',p->>'dimensions','weight',p->>'weight','photos',concat_ws('|',nullif(data->>'photos',''),media))
+     data=case when l.sale_status='listed' then data else data||jsonb_build_object(
+       'dimensions',p->>'dimensions','weight',p->>'weight','photos',concat_ws('|',nullif(data->>'photos',''),media)) end
      where id=l.id;
  end if;
  insert into warehouse.events(id,job,lot,actor,action,payload,prior) values(request,target,l.id,actor,op,p,to_jsonb(l));
