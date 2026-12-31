@@ -20,10 +20,19 @@ export type Manual = z.infer<typeof manualSchema>;
 const bucket = () => supabase.storage.from('equipment-manuals');
 type Params = Record<string, Json | undefined>;
 
+// These publication conflicts need a fresh catalog check before the reviewer can
+// treat them as an approval. Other failures keep their normal retry behavior.
+export class ManualApprovalConflict extends Error {}
+
 export async function libraryAction(org: string, action: string, params: Params = {}) {
   const { data, error } = await supabase.rpc('equipment_manuals', {
     p_org: org, p_action: action, p_params: params,
   });
+  if (error?.code === 'P0001' && (action==='create' || action==='publish') &&
+      (error.message==='PDF already saved. Refresh and use the library copy.' ||
+       error.message==='Manual changed. Refresh the library and review again.')) {
+    throw new ManualApprovalConflict(error.message);
+  }
   if (error) throw new Error(error.code === 'P0001' ? error.message :
     'Could not update or open the library. Check access and refresh.');
   return data;

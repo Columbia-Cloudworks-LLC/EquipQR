@@ -5,18 +5,19 @@ import { fromDrive } from '@/features/private-evidence/sources';
 import { driveUrl, type Selection } from '@/features/private-evidence/intake';
 import { Preview } from '@/features/private-evidence/Preview';
 import { assigned, attachmentCount, sourceMatch, suggestMachines, unique, type ManualCatalog, type Document } from './libraryModel';
-import { libraryAction, saveManual, validatePdf, type Category } from './manualFiles';
+import { libraryAction, ManualApprovalConflict, saveManual, validatePdf, type Category } from './manualFiles';
 import { CategorySelect } from './ManualEditor';
 import { MachinePicker } from './MachinePicker';
 
 type Props = {
   org:string; catalog:ManualCatalog; equipment?:string; inputs:Selection[];
-  setInputs:(items:Selection[])=>void; setBusy:(busy:boolean)=>void; refresh:()=>Promise<void>;
+  setInputs:(items:Selection[])=>void; setBusy:(busy:boolean)=>void; refresh:()=>Promise<ManualCatalog | undefined>;
 };
 
 type Row = {
   input:Selection; name:string; category:Category; ids:string[]; checked:boolean;
-  publish?:Document; duplicate?:Document; repeated:boolean; saved?:boolean; error?:string;
+  publish?:Document; duplicate?:Document; repeated:boolean; error?:string;
+  outcome?:'saved' | 'approved' | 'attach';
 };
 
 function prepareRows(inputs:Selection[],catalog:ManualCatalog,equipment?:string):Row[] {
@@ -33,8 +34,21 @@ function prepareRows(inputs:Selection[],catalog:ManualCatalog,equipment?:string)
   });
 }
 
+// A changed revision alone doesn't establish who saved which PDF. Only an
+// exact match on the current Drive copy can finish a competing review.
+function reconcileApproval(row:Row,doc:Document | undefined,machines:ManualCatalog['machines']):Partial<Row> | undefined {
+  if (!doc || !row.input.hash || doc.versions[0]?.hash!==row.input.hash ||
+      (row.publish && doc.id!==row.publish.id)) return;
+  // An admin can approve the same PDF for a different set of machines.
+  // Keep outstanding attachments explicit and reuse the approved copy.
+  const linked = new Set(row.ids.length ? machines.filter(m=>assigned(doc,m)).map(m=>m.id) : []);
+  const ids = row.ids.filter(id=>!linked.has(id));
+  return {outcome:ids.length?'attach':'approved',duplicate:doc,publish:undefined,ids,checked:false,error:undefined};
+}
+
 function valid(row:Row) {
-  return !row.repeated && !row.saved && (!!row.publish || (row.duplicate ? !!row.ids.length : !!row.name.trim()));
+  if (row.repeated || row.outcome==='saved' || row.outcome==='approved') return false;
+  return !!row.publish || (row.duplicate ? !!row.ids.length : !!row.name.trim());
 }
 
 export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,refresh}:Props) {
@@ -49,7 +63,11 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
   const total = unique(selection.flatMap(({publish,ids})=>publish ?
     [...catalog.machines.filter(m=>assigned(publish,m)),...publish.released ?? []].map(m=>m.id) : ids)).length;
   const machinesLabel = (count:number) => count + (count===1?' machine':' machines');
-  const saved = rows.filter(r=>r.saved).length;
+  const saved = rows.filter(r=>r.outcome==='saved').length;
+  const approved = rows.filter(r=>r.outcome==='approved').length;
+  const finished = saved+approved;
+  const summary = [saved && saved+' saved',approved && approved+' already approved'].filter(Boolean).join(' · ');
+  const heading = saved ? 'Manual saved' : approved ? 'Review complete' : 'Review manual';
   const manualFile = (input:Selection) => input.file ?? (input.item ? fromDrive(org,input.item,validatePdf) : undefined);
 
   async function inspect(index:number,read:boolean) {
@@ -72,10 +90,11 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
   async function submit() {
     setBusy(true);
     let count=0;
+    const failures = new Map<number,unknown>();
     try {
       for (const [index,row] of rows.entries()) {
         if (!valid(row) || (!single && !row.checked)) continue;
-        setStatus('Saving '+(count+1)+' of '+selection.length+'…');
+        setStatus('Saving '+(count+failures.size+1)+' of '+selection.length+'…');
         try {
           if (row.duplicate) {
             await libraryAction(org,'assign',{id:row.duplicate.id,attach:row.ids});
@@ -86,21 +105,34 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
               name:row.name,category:row.category,hash:row.input.hash,attach:row.ids,
             },file);
           }
-          count++;update(index,{saved:true,checked:false,error:undefined});
+          count++;update(index,{outcome:'saved',checked:false,error:undefined});
         } catch (reason) {
+          failures.set(index,reason);
+        }
+      }
+      const fresh=await refresh();
+      const sources=new Map(failures.size ? fresh?.documents.map(doc=>[doc.driveId,doc]) : []);
+      let retry=false;
+      for (const [index,reason] of failures) {
+        const row=rows[index];
+        const confirmed=reason instanceof ManualApprovalConflict && fresh && row.input.driveId
+          ? reconcileApproval(row,sources.get(row.input.driveId),fresh.machines) : undefined;
+        if (confirmed) {
+          update(index,confirmed);
+        } else {
+          retry=true;
           update(index,{error:reason instanceof Error ? reason.message:'Unable to save this file.'});
         }
       }
-      await refresh();
-      setStatus(count+' saved. '+(count<selection.length?'Check the remaining files and retry.':''));
+      setStatus([count && count+' saved.',retry && 'Check the remaining files and retry.'].filter(Boolean).join(' '));
     } finally {setBusy(false);}
   }
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <strong>{single ? (saved?'Manual saved':'Review manual') : 'Review '+rows.length+' files · '+saved+' saved'}</strong>
-      <Button variant="outline" size="sm" onClick={()=>setInputs([])}>{saved?'Done':'Cancel'}</Button>
+      <strong>{single ? heading : 'Review '+rows.length+' files · '+(summary || '0 saved')}</strong>
+      <Button variant="outline" size="sm" onClick={()=>setInputs([])}>{rows.some(r=>r.outcome)?'Done':'Cancel'}</Button>
     </div>
-    {!single && saved<rows.length && <>
+    {!single && finished<rows.length && <>
     <p className="text-muted-foreground">Check machine names and serial numbers. Files without assignments stay in the library. New revisions update every linked machine.</p>
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2">
       <Button size="sm" variant="outline" onClick={()=>setRows(rows.map(r=>({...r,checked:valid(r) && !r.publish && !!r.ids.length})))}>
@@ -123,7 +155,12 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
             disabled={!valid(row)} onChange={e=>update(i,{checked:e.target.checked})}/>}
           {input.item?.path}{input.name || 'Google Drive link'}
         </label>
-        {row.saved ? <p>Saved</p> : row.repeated ? <p>Duplicate in this batch. Use the first entry.</p> : <>
+        {(row.outcome==='approved' || row.outcome==='attach') &&
+          <p role="status">Already approved by another admin</p>}
+        {row.outcome==='attach' && <p>Review the remaining equipment and attach it to the existing copy.</p>}
+        {row.outcome==='saved' && <p>Saved</p>}
+        {row.repeated && <p>Duplicate in this batch. Use the first entry.</p>}
+        {!row.repeated && row.outcome!=='saved' && row.outcome!=='approved' && <>
           {duplicate ? <p>Use the existing {duplicate.versions.length?'library copy':'Drive link'} · {duplicate.name}</p> : publish ?
             <p>Publish a new revision of <strong>{publish.name}</strong> for {machinesLabel(linked)}. The current title and assignments stay in place.</p> :
             <div className="grid min-w-0 gap-2 sm:grid-cols-[2fr_1fr]">

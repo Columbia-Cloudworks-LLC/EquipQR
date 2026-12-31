@@ -15,7 +15,7 @@ type Props = {
   draft:ImportDraft; updateDraft:(patch:Partial<ImportDraft>)=>void;
   org:string; equipment?:string; catalog:ManualCatalog; source?:Inbox; folder:boolean;
   inputs:Selection[]; setInputs:(inputs:Selection[])=>void;
-  setBusy:(busy:boolean)=>void; setPicker:(on:boolean)=>void; refresh:()=>Promise<void>;
+  setBusy:(busy:boolean)=>void; setPicker:(on:boolean)=>void; refresh:()=>Promise<ManualCatalog | undefined>;
 };
 
 export function ImportManuals(props:Props) {

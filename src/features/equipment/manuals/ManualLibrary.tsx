@@ -94,7 +94,11 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   },[watch,fleet.data,machineCount,refetch]);
   const unit = catalog.data?.machines.find(m=>m.id===equipment);
   const refresh = async () => {
-    await Promise.all([catalog.refetch(),client.invalidateQueries({queryKey:['equipment-manuals',user?.id,org]})]);
+    const [result] = await Promise.all([
+      catalog.refetch(),client.invalidateQueries({queryKey:['equipment-manuals',user?.id,org]}),
+    ]);
+    // A failed refetch still carries the previous data. Never confirm an approval from it.
+    return result.isSuccess ? result.data : undefined;
   };
   async function attach(id:string) {
     if (!equipment) return;
