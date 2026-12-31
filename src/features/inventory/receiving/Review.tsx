@@ -1,3 +1,4 @@
+import { useFields } from './useFields';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -12,7 +13,7 @@ import {
 import { getAlternatesForInventoryItem } from '../services/partAlternatesService';
 import { getInventoryTransactions } from '../services/inventoryService';
 import { bucket, files } from './client';
-import { Check, Field, useFields, grid, input, panel, row } from './Controls';
+import { Check, Field, grid, input, panel, row } from './Controls';
 import {
   allocation,
   dollars,

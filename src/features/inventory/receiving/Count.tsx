@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useFields } from './useFields';
+import { useEffect, useRef, useState } from 'react';
 import { del } from 'idb-keyval';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { stageOfflineImages } from '@/services/offlineBlobStore';
-import { Field, Scanner, useFields, grid, input, panel, row } from './Controls';
+import { Field, Scanner, grid, input, panel, row } from './Controls';
 import {
   blankLine,
   editLine,
@@ -31,6 +32,7 @@ import {
 
 export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }) {
   const { user, org, job, data } = w;
+  const top = useRef<HTMLDivElement>(null);
   const device = deviceId();
   const active = data.mine.includes(device);
   const prefix = scope(user, org, job.id);
@@ -113,12 +115,13 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
     await savePrivate(prefix + 'outbox:' + Date.now() + '-' + line.id, user, value);
     setPending(await queued(user, org, job.id));
     await reset();
+    top.current?.scrollIntoView?.({ block: 'start' });
     if (w.online) await flush();
     else toast.success('Count saved on this device. Sync before sign-off.');
     if (lot && !(await queued(user, org, job.id)).length) done();
   };
   return (
-    <div className="space-y-4">
+    <div ref={top} className="scroll-mt-40 space-y-4">
       <section className={panel}>
         <div className={row + ' justify-between'}>
           <strong>

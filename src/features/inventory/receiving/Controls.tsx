@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Camera } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Fields } from './model';
 
 export const input = 'block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm text-foreground';
 export const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
@@ -60,19 +59,6 @@ export function Field({
     </label>
   );
 }
-export function useFields(data: Fields, update: (patch: Fields) => void) {
-  return (key: string, label: string, type = 'text', options?: string[]) => (
-    <Field
-      key={key}
-      label={label}
-      type={type}
-      value={data[key]}
-      options={options}
-      onChange={(v) => update({ [key]: v })}
-      {...(type === 'number' ? { min: 0, step: 'any' } : {})}
-    />
-  );
-}
 export function Check({
   checked,
   onChange,
@@ -103,9 +89,7 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
     let stream: MediaStream | undefined;
     let timer: number | undefined;
     const start = async () => {
-      const { MultiFormatReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } = await import(
-        '@zxing/library'
-      );
+      const { createBarcodeReader } = await import('./barcode');
       if (stopped) return;
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
       const camera = video.current;
@@ -118,7 +102,7 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) throw Error('Camera unavailable');
-      const reader = new MultiFormatReader();
+      const readFrame = createBarcodeReader();
       const tick = () => {
         if (stopped) return;
         const w = (canvas.width = Math.min(camera.videoWidth, 1024));
@@ -129,13 +113,13 @@ export function Scanner({ onScan, automatic = false }: { automatic?: boolean; on
           const gray = new Uint8ClampedArray(w * h);
           for (let i = 0; i < gray.length; i++)
             gray[i] = (pixels[i * 4] + 2 * pixels[i * 4 + 1] + pixels[i * 4 + 2]) >> 2;
-          let result = '';
+          let result: string;
           try {
-            result = reader
-              .decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(gray, w, h))))
-              .getText();
+            result = readFrame(gray, w, h);
           } catch {
-            /* No complete code in this frame. */
+            setOpen(false);
+            toast.error('Barcode reader unavailable. Type the code or use a USB scanner.');
+            return;
           }
           if (result) {
             setOpen(false);

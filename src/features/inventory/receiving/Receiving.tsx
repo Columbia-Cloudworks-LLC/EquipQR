@@ -170,8 +170,9 @@ function Workspace({ user, org }: { user: string; org: string }) {
             </select>
             {job && (
               <p className="text-sm text-muted-foreground">
-                {data.lots.length} lots · {data.lots.filter((l) => l.label === 'verified').length} verified ·{' '}
-                {data.devices.length} active devices
+                {data.lots.length} {data.lots.length === 1 ? 'lot' : 'lots'} ·{' '}
+                {data.lots.filter((l) => l.label === 'verified').length} verified · {data.devices.length}{' '}
+                active {data.devices.length === 1 ? 'device' : 'devices'}
               </p>
             )}
           </div>
@@ -308,7 +309,8 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
     <div className="space-y-3">
       <Field label="Find a lot, marking, tote or bin" value={query} onChange={setQuery} />
       <p className="text-sm text-muted-foreground">
-        {lots.length} matches · Counts are in stock units. Positions show released shop balances.
+        {lots.length} {lots.length === 1 ? 'match' : 'matches'} · Counts are in stock units. Positions show
+        released shop balances.
       </p>
       {lots.map((l) => (
         <article key={l.id} className={panel}>

@@ -136,12 +136,12 @@ const BulkInventory: React.FC = () => {
           actions={<BulkEditBackButton to="/dashboard/inventory" />}
         />
 
-        <p role="status">{matched ? 'Filtered selection' : 'All locations'} · {inventoryItems.length} items
+        <p role="status">{matched ? 'Filtered selection' : 'All locations'} · {inventoryItems.length} {inventoryItems.length === 1 ? 'item' : 'items'}
           {matched && !inventoryItems.length && ' · Return to Inventory and select the items again.'}
         </p>
         <Dialog open={review} onOpenChange={setReview}>
           <DialogContent>
-            <DialogTitle>Review {dirtyCount} changed items</DialogTitle>
+            <DialogTitle>Review {dirtyCount} changed {dirtyCount === 1 ? 'item' : 'items'}</DialogTitle>
             <DialogDescription>Only changes listed below will be submitted. Quantity sets the shelf total.</DialogDescription>
             <div className="max-h-[50vh] space-y-3 overflow-auto">
               {inventoryItems.filter(item => dirtyRows.has(item.id)).map(item =>

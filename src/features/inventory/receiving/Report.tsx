@@ -18,7 +18,7 @@ export function Report({ w }: { w: Work }) {
         <div>
           <h2 className="text-xl font-semibold">{w.job.title} · Owner report</h2>
           <p className="text-sm">
-            {date} UTC · {lots.length} lots · {s.open} awaiting approval
+            {date} UTC · {lots.length} {lots.length === 1 ? 'lot' : 'lots'} · {s.open} awaiting approval
           </p>
         </div>
         <Field
@@ -45,7 +45,9 @@ export function Report({ w }: { w: Work }) {
       <div className={grid}>
         <div className={panel}>
           Avoided purchases<h3 className="text-xl font-bold">{dollars(s.avoided)}</h3>
-          <p>{s.unknownCost} shop lots missing a replacement price</p>
+          <p>
+            {s.unknownCost} shop {s.unknownCost === 1 ? 'lot' : 'lots'} missing a replacement price
+          </p>
         </div>
         <div className={panel}>
           Projected net · unsold<h3 className="text-xl font-bold">{dollars(s.net)}</h3>
@@ -124,7 +126,8 @@ export function Report({ w }: { w: Work }) {
           }
           return (
             <p key={c}>
-              {c} · {w.job.closed.includes(c) ? 'Closed' : 'Open'} · {group.length} lots ·{' '}
+              {c} · {w.job.closed.includes(c) ? 'Closed' : 'Open'} · {group.length}{' '}
+              {group.length === 1 ? 'lot' : 'lots'} ·{' '}
               {[...counts].map(([k, v]) => v + ' ' + k.toLowerCase()).join(' · ')}
             </p>
           );

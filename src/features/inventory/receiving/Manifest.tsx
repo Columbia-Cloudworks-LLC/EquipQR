@@ -100,12 +100,14 @@ export function Manifest({ w }: { w: Work }) {
           issue = 'Tag conflict · check existing lot';
         else status = 'Already received';
       } else if (candidates.length) status = 'Choose match';
+      let counted = 'Uncounted';
       try {
-        receipt(line);
+        const entry = receipt(line);
+        if (entry.qty != null) counted = String(entry.qty) + ' ' + String(entry.unit);
       } catch (e) {
         issue = e instanceof Error ? e.message : 'Invalid count';
       }
-      return { line, index, status, issue, candidates };
+      return { line, counted, index, status, issue, candidates };
     });
   }, [sheet, w.catalog, w.data.aliases, w.data.lots, w.data.bins, w.job, mapping]);
   const pending = lines.filter(
@@ -193,12 +195,12 @@ export function Manifest({ w }: { w: Work }) {
           ) : (
             <>
               <div className="max-h-96 space-y-2 overflow-auto">
-                {lines.map(({ line, index, status, issue, candidates }) => (
+                {lines.map(({ line, counted, index, status, issue, candidates }) => (
                   <div key={index} className={row + ' border-t py-2 text-sm'}>
                     <b>
                       {index + 2} · {line.tag}
                     </b>{' '}
-                    {line.sku || line.barcode || line.name} / {line.bin} / {line.quantity || 'Uncounted'}
+                    {line.sku || line.barcode || line.name} / {line.bin} / {counted}
                     <span className={issue ? 'text-destructive' : ''}>{issue || status}</span>
                     {!issue && status !== 'Already received' && (
                       <select
@@ -223,7 +225,7 @@ export function Manifest({ w }: { w: Work }) {
                 ))}
               </div>
               <Button disabled={w.busy || !w.online || !pending.length} onClick={() => void w.run(submit)}>
-                Import {pending.length} ready rows
+                Import {pending.length} ready {pending.length === 1 ? 'row' : 'rows'}
               </Button>
             </>
           )}

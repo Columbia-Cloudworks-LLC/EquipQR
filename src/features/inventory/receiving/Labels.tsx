@@ -115,7 +115,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         </div>
         <div className={row}>
           <Button variant="outline" onClick={() => setSelected(shown.filter(canPrint).map((l) => l.id))}>
-            Select {shown.length} matches
+            Select {shown.length} {shown.length === 1 ? 'match' : 'matches'}
           </Button>
           <Button variant="ghost" onClick={() => setSelected([])}>
             Clear
@@ -124,7 +124,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
             disabled={!batch.length || !valid || total > 1000 || w.busy || !w.online}
             onClick={() => void w.run(print)}
           >
-            Print {batch.length} lots to PDF
+            Print {batch.length} {batch.length === 1 ? 'lot' : 'lots'} to PDF
           </Button>
         </div>
         {!!selected.length && (
@@ -195,7 +195,8 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                   onChange={(v) => setSelected(v ? [...selected, l.id] : selected.filter((s) => s !== l.id))}
                 />
                 <p className="text-sm">
-                  {l.label} · {l.copies} copies issued · {l.data.condition} · {l.qty ?? '?'} {l.unit}
+                  {l.label} · {l.copies} {l.copies === 1 ? 'copy' : 'copies'} issued · {l.data.condition} ·{' '}
+                  {l.qty ?? '?'} {l.unit}
                 </p>
                 {!!Object.keys(l.positions).length && (
                   <p className="text-sm font-medium">

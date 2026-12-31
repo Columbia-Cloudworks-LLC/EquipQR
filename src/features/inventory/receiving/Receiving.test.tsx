@@ -107,7 +107,7 @@ describe('receiving screens', () => {
     change('Manifest', 'source,tag,bin,code,quantity,pack\nC2,T01,B-01,007,2,12\nC2,T01,A-02,007,1,12');
     change('code', 'sku');
     expect(screen.getByText(/duplicate tag/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Import 1 ready rows'));
+    fireEvent.click(screen.getByText('Import 1 ready row'));
     await waitFor(() => expect(w.refresh).toHaveBeenCalled());
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith(
