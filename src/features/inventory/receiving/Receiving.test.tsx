@@ -503,3 +503,119 @@ describe('receiving screens', () => {
     expect(screen.getByText(/verify its label/)).toBeInTheDocument();
   });
 });
+
+describe('manifest reconciliation and warehouse scanning', () => {
+  it('retains scans and match decisions across tabs and records unposted rows', async () => {
+    const w = setup();
+    const notify = vi.fn();
+    const screenFor = (visible: boolean) => <Manifest w={w} visible={visible} notify={notify} />;
+    const display = render(screenFor(true));
+    await screen.findByLabelText('Manifest');
+    const input = 'source,tag,bin,barcode,quantity\nC1,ONE,A-02,00012,1\nC1,TWO,A-02,00022,3';
+    change('Manifest', input);
+    change('Match TWO', 'skip');
+    display.rerender(screenFor(false));
+    display.rerender(screenFor(true));
+    expect(screen.getByLabelText('Manifest')).toHaveValue(input);
+    expect(screen.getByLabelText('Match TWO')).toHaveValue('skip');
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith(
+        'receive_inventory',
+        expect.objectContaining({
+          p_action: 'manifest',
+          p_params: expect.objectContaining({
+            remaining: 1,
+            draft: expect.objectContaining({ text: input }),
+          }),
+        })
+      )
+    );
+    expect(screen.getByText(/1 skipped · 1 unposted/)).toBeVisible();
+    change('Manifest', input + '\nC1,THREE,A-02,00033,1');
+    expect(screen.getByLabelText('Match TWO')).toHaveValue('skip');
+    fireEvent.click(screen.getByLabelText(/Show only unposted/));
+    expect(screen.queryByLabelText('Match TWO')).toBeNull();
+    expect(screen.getByLabelText('Match THREE')).toBeVisible();
+  });
+
+  it('recovers a conflicting sheet only after confirmation, then saves against the current revision', async () => {
+    const w = setup();
+    const local = 'source,tag,bin\nC1,LOCAL,A-02';
+    const text = 'source,tag,bin\nC1,REMOTE,A-02';
+    rpc
+      .mockResolvedValueOnce({ error: { message: 'Manifest changed elsewhere.' } })
+      .mockResolvedValueOnce({
+        data: {
+          ...w.data,
+          revision: 'remote',
+          remaining: 1,
+          draft: { text, mapping: {}, accepted: {}, reasons: {} },
+        },
+      });
+    render(<Manifest w={w} notify={vi.fn()} />);
+    await screen.findByLabelText('Manifest');
+    change('Manifest', local);
+    const load = await screen.findByText('Load saved manifest');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    try {
+      fireEvent.click(load);
+      expect(screen.getByLabelText('Manifest')).toHaveValue(local);
+      fireEvent.click(load);
+      await waitFor(() => expect(screen.getByLabelText('Manifest')).toHaveValue(text));
+      change('Match REMOTE', 'skip');
+      await waitFor(() =>
+        expect(rpc).toHaveBeenLastCalledWith(
+          'receive_inventory',
+          expect.objectContaining({
+            p_action: 'manifest',
+            p_params: expect.objectContaining({ base: 'remote', remaining: 0 }),
+          })
+        )
+      );
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('reports rows waiting for a decision after a partial upload', async () => {
+    const w = setup();
+    w.catalog = JSON.parse(
+      '[{"id":"part","name":"Battery","sku":"BAT","crossReferences":[{"number":"us2200","group":"Battery","verified":false}]}]'
+    );
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin,sku,barcode,quantity\nC1,ONE,A-02,NEW,,1\nC1,TWO,A-02,BAT,US-2200,3');
+    expect(screen.getByText('Link unique exact matches')).toBeDisabled();
+    fireEvent.click(screen.getByText('Import 1 ready row'));
+    expect(await screen.findByText('1 received · 1 need review')).toBeVisible();
+    expect(screen.getByLabelText('Match TWO')).toHaveValue('');
+  });
+
+  it('serializes two scans of the same lot and retains a rejected sticker across the save', async () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.stickers = [1, 2].map((copy) => ({ bin: 'A-02', copy, qty: 12, state: 'printed', purpose: 'SHOP' }));
+    render(
+      <MemoryRouter>
+        <Labels w={w} />
+      </MemoryRouter>
+    );
+    const scan = (v: string) => {
+      change('Scan bin or placed sticker', v);
+      fireEvent.keyDown(screen.getByLabelText('Scan bin or placed sticker'), { key: 'Enter' });
+    };
+    const code = (copy: number) => 'https://preview.equipqr.app' + tagPath(job, id, copy);
+    scan('A-02');
+    scan(code(1));
+    scan(code(2));
+    scan(code(99));
+    await waitFor(() => expect(w.refresh).toHaveBeenCalled());
+    expect(rpc.mock.calls.map((c) => [c[1].p_params.copy, c[1].p_params.version])).toEqual([
+      [1, 3],
+      [2, 4],
+    ]);
+    expect(screen.getByRole('alert')).toHaveTextContent(/superseded/);
+    expect(screen.getByText(/Verified TEST-1/)).toBeVisible();
+    scan(code(1));
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+});

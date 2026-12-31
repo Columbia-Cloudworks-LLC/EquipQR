@@ -74,6 +74,8 @@ describe('alternateGroupTableRows', () => {
 
   it('matches groups by part sku in search', () => {
     expect(groupMatchesSearch(sampleGroup, 'oil-100')).toBe(true);
+    expect(groupMatchesSearch(sampleGroup, 'oil100')).toBe(true);
+    expect(groupMatchesSearch(sampleGroup, 'cat123')).toBe(true);
     expect(groupMatchesSearch(sampleGroup, 'missing')).toBe(false);
   });
 
@@ -81,6 +83,7 @@ describe('alternateGroupTableRows', () => {
     const rows = flattenAlternateGroupsToTableRows([sampleGroup]);
     const filtered = filterAlternateGroupTableRows(rows, 'cat-123');
 
+    expect(filterAlternateGroupTableRows(rows,'CAT123')).toEqual(filtered);
     expect(filtered).toHaveLength(1);
     expect(filtered[0].identifier_value).toBe('CAT-123');
   });

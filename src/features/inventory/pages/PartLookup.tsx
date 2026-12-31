@@ -1,3 +1,6 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
+import { useIsPartsManager } from '../hooks/usePartsManagers';
+import { usePermissions } from '@/hooks/usePermissions';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
@@ -39,6 +42,9 @@ const PartLookup: React.FC = () => {
   // Part number lookup state
   const [partNumber, setPartNumber] = useState('');
   const debouncedPartNumber = useDebounced(partNumber.trim(), 300);
+  const { data: manager = false } = useIsPartsManager(currentOrganization?.id);
+  const access = usePermissions().canManageInventory(manager);
+  const receiptHits = useReceiptMatches(access ? currentOrganization?.id : undefined, partNumber);
   const changingPart = partNumber.trim() !== debouncedPartNumber;
   
   // Make/Model lookup state
@@ -216,6 +222,7 @@ const PartLookup: React.FC = () => {
             )}
 
             {/* Part Number Results */}
+            {access && <ReceiptMatches result={receiptHits} />}
             {changingPart || isLoadingAlternates ? (
               <Card>
                 <CardContent className="py-8">
@@ -227,7 +234,7 @@ const PartLookup: React.FC = () => {
               </Card>
             ) : alternatesError ? (
               <LoadError label="part number matches" retry={refetchAlternates} />
-            ) : debouncedPartNumber.length >= 2 && groupedAlternates.length === 0 ? (
+            ) : debouncedPartNumber.length >= 2 && groupedAlternates.length === 0 && !receiptHits.data?.length ? (
               <Card>
                 <CardContent className="py-8 text-center">
                   <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
@@ -243,7 +250,7 @@ const PartLookup: React.FC = () => {
                 {groupedAlternates.map(([groupId, parts]) => (
                   <AlternateGroupCard
                     key={groupId}
-                    groupName={parts[0].group_name}
+                    groupName={groupId === 'partial' ? 'Partial matches' : parts[0].group_name}
                     groupVerified={parts[0].group_verified}
                     groupNotes={parts[0].group_notes}
                     parts={parts}
@@ -378,6 +385,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
   parts,
   onViewItem
 }) => {
+  const exact = parts.some(p => p.is_matching_input);
   const inventoryParts = parts.filter(p => p.inventory_item_id);
   const inStockParts = new Set(inventoryParts.filter(p => p.is_in_stock).map(p => p.inventory_item_id));
   
@@ -388,6 +396,8 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           <div>
             <CardTitle className="text-lg flex items-center gap-2">
               {groupName}
+              {!exact && parts[0].group_id && <Badge variant="outline">Partial match · verify the full number</Badge>}
+              {!groupVerified && parts[0].group_id && <Badge variant="outline">Unverified</Badge>}
               {groupVerified && (
                 <Badge variant="default" className="bg-success">
                   <CheckCircle2 className="h-3 w-3 mr-1" />
@@ -446,10 +456,11 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                     </Badge>
                   )}
                   
-                  {!part.is_matching_input && part.inventory_item_id && (
+                  {!exact && <Badge variant="outline">Partial match</Badge>}
+                  {exact && !part.is_matching_input && part.inventory_item_id && (
                     <Badge variant="outline">{groupVerified ? 'Verified alternate' : 'Possible alternate · pending review'}</Badge>
                   )}
-                  {part.is_primary && (
+                  {part.is_primary && part.group_id && (
                     <Badge variant="secondary" className="text-xs">
                       Primary
                     </Badge>
@@ -574,4 +585,3 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
 };
 
 export default PartLookup;
-

@@ -8,6 +8,8 @@ export function refreshPartViews(client: QueryClient, org: string, source: 'inve
     ...related,
     'inventory-possible-duplicates',
     'receipt-fit',
+    'receipt-alternates',
+    'receipt-matches',
     'compatible-inventory-items',
     'inventory-item-alternates',
     'part-alternates',

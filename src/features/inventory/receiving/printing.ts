@@ -7,7 +7,12 @@ export async function labelFile(tags: Tag[], sheet: boolean) {
   const count = tags.reduce((a, t) => a + t.copies, 0);
   if (!count || count > 1000) throw Error('Choose 1 to 1,000 labels per PDF.');
   const format = sheet ? 'letter' : [288, 144];
-  const doc = new jsPDF({ unit: 'pt', format, orientation: sheet ? 'portrait' : 'landscape' });
+  const doc = new jsPDF({
+    unit: 'pt',
+    compress: true,
+    format,
+    orientation: sheet ? 'portrait' : 'landscape',
+  });
   let index = 0;
   for (const t of tags) {
     const image = await generateQRDataUrl(t.url);

@@ -117,7 +117,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
     });
   };
   const add = async () => {
-    if (selected && receiptMatch(selected, line).alternate)
+    if (selected && receiptMatch(selected, line).alternate && !receiptMatch(selected, line).mixed)
       throw Error('This is a possible substitute. Keep it separate or choose the matching SKU.');
     const payload = receipt(line);
     if (payload.qty == null) throw Error('Enter a count. For expected lines, use Manifest.');
@@ -294,10 +294,14 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={!!receiptMatch(i, line).alternate}
+                        disabled={!!receiptMatch(i, line).alternate && !receiptMatch(i, line).mixed}
                         onClick={() => update({ item: i.id, sku: line.sku || i.sku || '', name: i.name })}
                       >
-                        {receiptMatch(i, line).alternate ? 'Keep separate' : 'Link'}
+                        {receiptMatch(i, line).mixed
+                          ? 'Link for review'
+                          : receiptMatch(i, line).alternate
+                            ? 'Keep separate'
+                            : 'Link'}
                       </Button>
                     </div>
                   ))}
@@ -312,7 +316,11 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                 >
                   <option value="">Provisional lot · identify before release</option>
                   {w.catalog.map((i) => (
-                    <option value={i.id} key={i.id} disabled={!!receiptMatch(i, line).alternate}>
+                    <option
+                      value={i.id}
+                      key={i.id}
+                      disabled={!!receiptMatch(i, line).alternate && !receiptMatch(i, line).mixed}
+                    >
                       {i.name} / {i.sku} / {i.location}
                     </option>
                   ))}

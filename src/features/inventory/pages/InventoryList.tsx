@@ -1,3 +1,4 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
 import { loadInventoryScope } from '../utils/inventoryScope';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { LoadError } from '@/components/common/LoadError';
@@ -111,6 +112,8 @@ const InventoryList = () => {
   const adjustMutation = useAdjustInventoryQuantity();
 
   const canCreate = canManageInventory(isPartsManager);
+  const receiptHits = useReceiptMatches(canCreate ? currentOrganization?.id : undefined, filters.search ?? '');
+  const hasReceiptMatches = canCreate && !!receiptHits.data?.length;
   const initializedFromUrl = useRef(false);
 
   useEffect(() => {
@@ -459,6 +462,7 @@ const InventoryList = () => {
           </nav>
         )}
 
+        {canCreate && <ReceiptMatches result={receiptHits} />}
         {metadataFailed && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
             Inventory totals and locations could not be loaded.
@@ -501,15 +505,19 @@ const InventoryList = () => {
           <Card>
             <CardContent className="py-12 text-center">
               <Package className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
-              <h3 className="mb-2 text-lg font-semibold">No inventory items</h3>
+              <h3 className="mb-2 text-lg font-semibold">
+                {hasReceiptMatches ? 'Matching lots in Receiving' : 'No inventory items'}
+              </h3>
               <p className="mb-4 text-muted-foreground">
-                {hasActiveFilters
-                  ? 'No items match your filters.'
-                  : canCreate
-                    ? 'Get started by adding your first inventory item.'
-                    : 'A parts manager or administrator can add items to this inventory.'}
+                {hasReceiptMatches
+                  ? 'No catalog item matches these filters. Open the receipt above before entering any stock.'
+                  : hasActiveFilters
+                    ? 'No items match your filters.'
+                    : canCreate
+                      ? 'Get started by adding your first inventory item.'
+                      : 'A parts manager or administrator can add items to this inventory.'}
               </p>
-              {canCreate && (
+              {canCreate && !hasReceiptMatches && (
                 <Button onClick={handleAddItem}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Item

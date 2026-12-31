@@ -28,15 +28,17 @@ export function ReceiptGuide({
         ? 'Report'
         : !w.data.bins.length
           ? 'Setup'
-          : !lots.length || lots.some((l) => l.qty == null)
-            ? 'Count'
-            : lots.some((l) => !l.approved_at)
-              ? 'Decisions'
-              : lots.some((l) => l.label !== 'verified')
-                ? 'Labels'
-                : w.data.devices.length
-                  ? 'Count'
-                  : 'Setup';
+          : w.manifestPending
+            ? 'Manifest'
+            : !lots.length || lots.some((l) => l.qty == null)
+              ? 'Count'
+              : lots.some((l) => !l.approved_at)
+                ? 'Decisions'
+                : lots.some((l) => l.label !== 'verified')
+                  ? 'Labels'
+                  : w.data.devices.length
+                    ? 'Count'
+                    : 'Setup';
   return (
     <section className={panel} aria-label="Receipt progress">
       {!w && (
@@ -61,6 +63,12 @@ export function ReceiptGuide({
       {w && (
         <div className={row + ' justify-between'}>
           <div className="grid gap-1 text-sm">
+            {!!w.manifestPending && (
+              <strong>
+                {w.manifestPending} unposted manifest rows · {w.data.otherPending ?? 0} from other counters
+              </strong>
+            )}
+            {w.manifestSaving && <span>Manifest waiting to sync</span>}
             {w.job.containers.map((code) => {
               const group = lots.filter((l) => l.container === code);
               return (
@@ -72,7 +80,7 @@ export function ReceiptGuide({
                         group.length + ' lots',
                         group.filter((l) => l.qty == null).length + ' to count',
                         group.filter((l) => l.qty != null && !l.approved_at).length + ' to review',
-                        group.filter((l) => l.approved_at && l.label !== 'verified').length + ' to label',
+                        group.filter((l) => l.label !== 'verified').length + ' to label',
                       ].join(' · ')}
                 </p>
               );

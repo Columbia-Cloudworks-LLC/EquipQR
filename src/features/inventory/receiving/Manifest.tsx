@@ -1,11 +1,20 @@
+import { useCallback, useMemo, useState } from 'react';
+import { useManifestSync, type Draft, type Intake, type SavedSheet } from './useManifestSync';
 import { EntryGrid } from './EntryGrid';
-import { receiptMatch } from './model';
 import { parseSheet } from './manifestCsv';
 
-import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { runBatch } from './client';
-import { blankLine, editLine, receiptIndex, normalized, receipt, type Fields, type Work } from './model';
+import {
+  blankLine,
+  editLine,
+  receiptMatch,
+  receiptIndex,
+  normalized,
+  receipt,
+  type Fields,
+  type Work,
+} from './model';
 import { grid, input, panel, row } from './Controls';
 
 const columns = [
@@ -32,19 +41,67 @@ const columns = [
   'casting',
 ];
 const header = columns.join(',');
-export function Manifest({ w }: { w: Work }) {
-  const [text, setText] = useState('');
-  const [mapping, setMapping] = useState<Fields>({});
-  const [accepted, setAccepted] = useState<Fields>({});
-  const [reasons, setReasons] = useState<Fields>({});
-  const [errors, setErrors] = useState<string[]>([]);
+export function Manifest({
+  w,
+  visible = true,
+  notify,
+  onSaved,
+}: {
+  w: Work;
+  visible?: boolean;
+  notify?: (state: Intake) => void;
+  onSaved?: (s: SavedSheet) => void;
+}) {
+  const original = w.data.draft;
+  const [text, setText] = useState(original?.text ?? '');
+  const [mapping, setMapping] = useState<Fields>(original?.mapping ?? {});
+  const [accepted, setAccepted] = useState<Fields>(original?.accepted ?? {});
+  const [reasons, setReasons] = useState<Fields>(original?.reasons ?? {});
+  const [posted, setPosted] = useState<Fields>(original?.posted ?? {});
+  const [errors, setErrors] = useState<string[]>(original?.errors ?? []);
   const [progress, setProgress] = useState('');
+  const [onlyOutstanding, setOnlyOutstanding] = useState(false);
+  const restore = useCallback((d: Draft) => {
+    setProgress('');
+    setText(d.text);
+    setMapping(d.mapping);
+    setAccepted(d.accepted);
+    setReasons(d.reasons);
+    setErrors(d.errors);
+    setPosted(d.posted);
+  }, []);
+  const draft = useMemo(
+    () => ({ text, mapping, accepted, reasons, errors, posted }),
+    [text, mapping, accepted, reasons, errors, posted]
+  );
   const sheet = useMemo(() => parseSheet(text), [text]);
-  const change = (value: string) => {
+  const change = (value: string, replace = false) => {
+    if (
+      replace &&
+      text &&
+      value !== text &&
+      !window.confirm('Replace this manifest and discard all unposted rows and match decisions?')
+    )
+      return;
+    const next = parseSheet(value);
+    const sameHeaders = !replace && JSON.stringify(sheet.headers) === JSON.stringify(next.headers);
+    // Preserve row decisions when the scanner appends another lot. Edits invalidate only changed rows.
+    const unchanged = (fields: Fields) =>
+      Object.fromEntries(
+        Object.entries(fields).filter(([k]) => {
+          const index = Number(k.split(':')[0]);
+          return (
+            sameHeaders &&
+            next.rows[index] &&
+            JSON.stringify(next.rows[index]) === JSON.stringify(sheet.rows[index])
+          );
+        })
+      );
     setText(value);
-    setMapping({});
-    setReasons({});
-    setAccepted({});
+    if (!sameHeaders) setMapping({});
+    setPosted(unchanged);
+    setReasons(unchanged);
+    setAccepted(unchanged);
     setErrors([]);
     setProgress('');
   };
@@ -137,10 +194,15 @@ export function Manifest({ w }: { w: Work }) {
       } catch (e) {
         issue = e instanceof Error ? e.message : 'Invalid count';
       }
+      if (posted[index] === tag && prior) {
+        status = 'Already received';
+        issue = '';
+        changes.length = 0;
+      }
       return { line, counted, index, status, issue, candidates, changes, key, sku };
     });
     return rows.map((r) => ({ ...r, similar: skus.get(r.sku) ?? [] }));
-  }, [sheet, w.catalog, w.data.aliases, w.data.lots, w.data.bins, w.job, mapping]);
+  }, [sheet, w.catalog, w.data.aliases, w.data.lots, w.data.bins, w.job, mapping, posted]);
   const pending = lines.filter(
     (l) =>
       !l.issue &&
@@ -149,8 +211,24 @@ export function Manifest({ w }: { w: Work }) {
       (l.status !== 'Correction' || (accepted[l.key] === 'correct' && reasons[l.key]?.trim())) &&
       (l.status !== 'Choose match' ||
         accepted[l.index] === 'new' ||
-        l.candidates.some((c) => c.id === accepted[l.index] && !receiptMatch(c, l.line).alternate))
+        l.candidates.some(
+          (c) =>
+            c.id === accepted[l.index] &&
+            (!receiptMatch(c, l.line).alternate || receiptMatch(c, l.line).mixed)
+        ))
   );
+  const received = lines.filter((l) => !l.issue && l.status === 'Already received').length;
+  const outstanding = lines.filter(
+    (l) =>
+      (l.issue || l.status !== 'Already received') &&
+      accepted[l.index] !== 'skip' &&
+      accepted[l.key] !== 'skip'
+  );
+  const skipped = lines.length - received - outstanding.length;
+  const unresolved = invalid && text.trim() ? Math.max(1, lines.length) : lines.length - received - skipped;
+  const sync = useManifestSync(w, draft, unresolved, restore, notify, onSaved);
+  if (!visible) return null;
+  if (!sync.ready) return <p role="status">{sync.error || 'Restoring manifest…'}</p>;
   const submit = async () => {
     setProgress('Receiving ' + pending.length + ' rows…');
     try {
@@ -171,170 +249,246 @@ export function Manifest({ w }: { w: Work }) {
         })
       );
       setErrors(failed);
-      setProgress(pending.length - failed.length + ' received · ' + failed.length + ' need review');
+      const saved = pending.filter((l) => !failed.some((e) => e.startsWith(l.line.tag + ' · ')));
+      setPosted((prior) => ({ ...prior, ...Object.fromEntries(saved.map((l) => [l.index, l.line.tag])) }));
+      setProgress(saved.length + ' received · ' + (unresolved - saved.length) + ' need review');
+    } catch (e) {
+      setProgress('Import interrupted. Check the remaining rows before retrying.');
+      throw e;
     } finally {
       await w.refresh();
     }
   };
   return (
     <div className={panel}>
-      <EntryGrid w={w} text={text} change={change} />
-      <h2 className="font-semibold">Import a manifest</h2>
-      <p className="text-sm">
-        Paste a spreadsheet with headers or open CSV. Leave quantity blank for a blind count. Expected
-        quantities use stock units. Exact repeats are skipped. Review changes before correcting a saved tag.
-        Stock is posted only at approval.
-      </p>
-      <div className={row}>
-        <input
-          aria-label="Open CSV"
-          type="file"
-          accept=".csv,.tsv,text/csv"
-          className="max-w-full text-sm"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void w.run(async () => change(await file.text()));
-          }}
-        />
-        <Button variant="outline" onClick={() => change(header + '\n')}>
-          Use header template
-        </Button>
+      <div className="flex flex-wrap gap-2 text-sm">
+        <b>
+          {lines.length} rows · {received} received · {skipped} skipped · {unresolved} unposted
+        </b>
+        <span>
+          {pending.length} ready · {Math.max(0, unresolved - pending.length)} need review
+        </span>
+        <span>{sync.error || (sync.saving ? 'Saving draft…' : text && 'Draft saved')}</span>
+        {sync.error && (
+          <Button disabled={w.busy || !w.online} onClick={sync.retry}>
+            Retry save
+          </Button>
+        )}
+        {sync.error.includes('changed elsewhere') && (
+          <Button disabled={w.busy || !w.online} onClick={() => void w.run(sync.loadSaved)}>
+            Load saved manifest
+          </Button>
+        )}
+        {text && (
+          <Button variant="outline" disabled={w.busy} onClick={() => change('', true)}>
+            Discard sheet
+          </Button>
+        )}
       </div>
-      <Button
-        variant="outline"
-        disabled={
-          !lines.some(
-            (l) =>
-              l.status === 'Choose match' &&
-              l.candidates.length === 1 &&
-              receiptMatch(l.candidates[0], l.line).direct
-          )
-        }
-        onClick={() =>
-          setAccepted({
-            ...accepted,
-            ...Object.fromEntries(
-              lines
-                .filter(
-                  (l) =>
-                    !l.issue &&
-                    l.status === 'Choose match' &&
-                    !accepted[l.index] &&
-                    l.candidates.length === 1 &&
-                    receiptMatch(l.candidates[0], l.line).direct
-                )
-                .map((l) => [l.index, l.candidates[0].id])
-            ),
-          })
-        }
-      >
-        Link unique exact matches
-      </Button>
-      <textarea
-        className={input + ' font-mono'}
-        rows={4}
-        placeholder={header}
-        aria-label="Manifest"
-        value={text}
-        onChange={(e) => change(e.target.value)}
-      />
-      {text && (
-        <>
-          <div className={grid}>
-            {sheet.headers.map((s, i) => (
-              <label className="truncate text-sm" key={i}>
-                {s}
-                <select
-                  value={dest(s, i)}
-                  className={input}
-                  onChange={(e) => {
-                    setAccepted({});
-                    setReasons({});
-                    setMapping({ ...mapping, [i]: e.target.value });
-                  }}
-                >
-                  <option value="">Ignore</option>
-                  {columns.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          {invalid ? (
-            <p role="alert">{invalid}</p>
-          ) : (
-            <>
-              <div className="max-h-96 space-y-2 overflow-auto">
-                {lines.map(({ line, counted, index, status, issue, candidates, changes, key, similar }) => (
-                  <div key={index} className={row + ' border-t py-2 text-sm'}>
-                    <b>
-                      {index + 2} · {line.tag}
-                    </b>{' '}
-                    {line.sku || line.barcode || line.name} / {line.bin} / {counted}
-                    <span className={issue ? 'text-destructive' : ''}>{issue || status}</span>
-                    {similar.length > 1 && (
-                      <span>
-                        Possible same SKU · {similar.slice(0, 4).join(', ')}
-                        {similar.length > 4 ? '…' : ''}. Keep each lot separate.
-                      </span>
-                    )}
-                    {!!changes.length && <p className="w-full break-words">{changes.join(' · ')}</p>}
-                    {!issue && status === 'Correction' && (
-                      <>
-                        <select
-                          className={input + ' sm:max-w-xs'}
-                          aria-label={'Resolve ' + line.tag}
-                          value={accepted[key] ?? ''}
-                          onChange={(e) => setAccepted({ ...accepted, [key]: e.target.value })}
-                        >
-                          <option value="">Conflict · choose what to keep</option>
-                          <option value="skip">Keep saved lot</option>
-                          <option value="correct">Apply correction and replace labels</option>
-                        </select>
-                        {accepted[key] === 'correct' && (
-                          <input
-                            className={input}
-                            aria-label={'Correction reason ' + line.tag}
-                            placeholder="Reason for correcting this lot"
-                            value={reasons[key] ?? ''}
-                            onChange={(e) => setReasons({ ...reasons, [key]: e.target.value })}
-                          />
+      <fieldset disabled={w.busy} className="min-w-0 space-y-3">
+        <EntryGrid w={w} text={text} change={change} />
+        <h2 className="font-semibold">Import a manifest</h2>
+        <p className="text-sm">
+          Paste a spreadsheet with headers or open CSV. Leave quantity blank for a blind count. Expected
+          quantities use stock units. Exact repeats are skipped. Review changes before correcting a saved tag.
+          Stock is posted only at approval.
+        </p>
+        <div className={row}>
+          <input
+            aria-label="Open CSV"
+            type="file"
+            accept=".csv,.tsv,text/csv"
+            className="max-w-full text-sm"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void w.run(async () => change(await file.text(), true));
+            }}
+          />
+          <Button variant="outline" onClick={() => change(header + '\n', true)}>
+            Use header template
+          </Button>
+        </div>
+        <Button
+          variant="outline"
+          disabled={
+            !lines.some(
+              (l) =>
+                l.status === 'Choose match' &&
+                l.candidates.length === 1 &&
+                receiptMatch(l.candidates[0], l.line).direct
+            )
+          }
+          onClick={() =>
+            setAccepted({
+              ...accepted,
+              ...Object.fromEntries(
+                lines
+                  .filter(
+                    (l) =>
+                      !l.issue &&
+                      l.status === 'Choose match' &&
+                      !accepted[l.index] &&
+                      l.candidates.length === 1 &&
+                      receiptMatch(l.candidates[0], l.line).direct
+                  )
+                  .map((l) => [l.index, l.candidates[0].id])
+              ),
+            })
+          }
+        >
+          Link unique exact matches
+        </Button>
+        <textarea
+          className={input + ' font-mono'}
+          rows={4}
+          placeholder={header}
+          aria-label="Manifest"
+          value={text}
+          onPaste={(e) => {
+            const area = e.currentTarget;
+            if (text && !area.selectionStart && area.selectionEnd === text.length) {
+              e.preventDefault();
+              change(e.clipboardData.getData('text/plain'), true);
+            }
+          }}
+          onChange={(e) =>
+            change(
+              e.target.value,
+              !!text && (!e.target.value || e.target.value.split('\n').length < sheet.rows.length)
+            )
+          }
+        />
+        {text && (
+          <>
+            <div className={grid}>
+              {sheet.headers.map((s, i) => (
+                <label className="truncate text-sm" key={i}>
+                  {s}
+                  <select
+                    value={dest(s, i)}
+                    className={input}
+                    onChange={(e) => {
+                      setPosted({});
+                      setProgress('');
+                      setAccepted({});
+                      setReasons({});
+                      setMapping({ ...mapping, [i]: e.target.value });
+                    }}
+                  >
+                    <option value="">Ignore</option>
+                    {columns.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            {invalid ? (
+              <p role="alert">{invalid}</p>
+            ) : (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={onlyOutstanding}
+                    onChange={(e) => setOnlyOutstanding(e.target.checked)}
+                  />
+                  Show only unposted rows ({outstanding.length})
+                </label>
+                <div className="max-h-96 space-y-2 overflow-auto">
+                  {(onlyOutstanding ? outstanding : lines).map(
+                    ({ line, counted, index, status, issue, candidates, changes, key, similar }) => (
+                      <div key={index} className={row + ' border-t py-2 text-sm'}>
+                        <b>
+                          {index + 2} · {line.tag}
+                        </b>{' '}
+                        {line.sku || line.barcode || line.name} / {line.bin} / {counted}
+                        <span className={issue ? 'text-destructive' : ''}>{issue || status}</span>
+                        {issue && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={accepted[index] === 'skip'}
+                              onChange={(e) =>
+                                setAccepted({ ...accepted, [index]: e.target.checked ? 'skip' : '' })
+                              }
+                            />{' '}
+                            Skip this row
+                          </label>
                         )}
-                      </>
-                    )}
-                    {!issue && status !== 'Correction' && status !== 'Already received' && (
-                      <select
-                        className={input + ' sm:max-w-xs'}
-                        aria-label={'Match ' + line.tag}
-                        value={accepted[index] ?? ''}
-                        onChange={(e) => setAccepted({ ...accepted, [index]: e.target.value })}
-                      >
-                        <option value="">
-                          {candidates.length ? 'Review possible duplicate…' : 'Provisional lot'}
-                        </option>
-                        {candidates.map((c) => (
-                          <option value={c.id} key={c.id} disabled={!!receiptMatch(c, line).alternate}>
-                            {receiptMatch(c, line).alternate
-                              ? receiptMatch(c, line).label + ' · keep separate'
-                              : 'Receive against'}{' '}
-                            {c.name} · {c.sku}
-                          </option>
-                        ))}
-                        <option value="new">Keep separate for inspection</option>
-                        <option value="skip">Skip</option>
-                      </select>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <Button disabled={w.busy || !w.online || !pending.length} onClick={() => void w.run(submit)}>
-                Import {pending.length} ready {pending.length === 1 ? 'row' : 'rows'}
-              </Button>
-            </>
-          )}
-        </>
-      )}
+                        {similar.length > 1 && (
+                          <span>
+                            Possible same SKU · {similar.slice(0, 4).join(', ')}
+                            {similar.length > 4 ? '…' : ''}. Keep each lot separate.
+                          </span>
+                        )}
+                        {!!changes.length && <p className="w-full break-words">{changes.join(' · ')}</p>}
+                        {!issue && status === 'Correction' && (
+                          <>
+                            <select
+                              className={input + ' sm:max-w-xs'}
+                              aria-label={'Resolve ' + line.tag}
+                              value={accepted[key] ?? ''}
+                              onChange={(e) => setAccepted({ ...accepted, [key]: e.target.value })}
+                            >
+                              <option value="">Conflict · choose what to keep</option>
+                              <option value="skip">Keep saved lot</option>
+                              <option value="correct">Apply correction and replace labels</option>
+                            </select>
+                            {accepted[key] === 'correct' && (
+                              <input
+                                className={input}
+                                aria-label={'Correction reason ' + line.tag}
+                                placeholder="Reason for correcting this lot"
+                                value={reasons[key] ?? ''}
+                                onChange={(e) => setReasons({ ...reasons, [key]: e.target.value })}
+                              />
+                            )}
+                          </>
+                        )}
+                        {!issue && status !== 'Correction' && status !== 'Already received' && (
+                          <select
+                            className={input + ' sm:max-w-xs'}
+                            aria-label={'Match ' + line.tag}
+                            value={accepted[index] ?? ''}
+                            onChange={(e) => setAccepted({ ...accepted, [index]: e.target.value })}
+                          >
+                            <option value="">
+                              {candidates.length ? 'Review possible duplicate…' : 'Provisional lot'}
+                            </option>
+                            {candidates.map((c) => (
+                              <option
+                                value={c.id}
+                                key={c.id}
+                                disabled={!!receiptMatch(c, line).alternate && !receiptMatch(c, line).mixed}
+                              >
+                                {receiptMatch(c, line).mixed
+                                  ? 'Mixed identifiers · link for individual review'
+                                  : receiptMatch(c, line).alternate
+                                    ? receiptMatch(c, line).label + ' · keep separate'
+                                    : 'Receive against'}{' '}
+                                {c.name} · {c.sku}
+                              </option>
+                            ))}
+                            <option value="new">Keep separate for inspection</option>
+                            <option value="skip">Skip</option>
+                          </select>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+                <Button
+                  disabled={w.busy || !w.online || sync.saving || !pending.length}
+                  onClick={() => void w.run(submit)}
+                >
+                  Import {pending.length} ready {pending.length === 1 ? 'row' : 'rows'}
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      </fieldset>
       <p role="status">{progress}</p>
       {errors.map((e) => (
         <p key={e} role="alert">

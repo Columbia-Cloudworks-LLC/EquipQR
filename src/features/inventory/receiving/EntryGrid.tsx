@@ -34,6 +34,7 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
   const [mode, setMode] = useState(modes[0]);
   const [lotTag, setLotTag] = useState('');
   const [previous, setPrevious] = useState<string>();
+  const [activeRow, setActiveRow] = useState(0);
   const [message, setMessage] = useState('');
   const scanner = useRef<HTMLInputElement>(null);
   const quantity = useRef<HTMLInputElement>(null);
@@ -42,6 +43,8 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
   const lines: Fields[] = sheet.rows.map((values) =>
     Object.fromEntries(columns.map((key, i) => [key, values[i] ?? '']))
   );
+  const cursor = Math.min(activeRow, lines.length - 1);
+  const current = lines[cursor];
   const save = (list: Fields[]) => {
     setPrevious(text);
     change(encode(list));
@@ -78,6 +81,7 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
       serial: '',
     };
     const prior = lines.find((l) => l.tag.trim().toUpperCase() === tag);
+    setActiveRow(prior ? lines.indexOf(prior) : lines.length);
     if (prior) {
       if (
         !increment ||
@@ -102,8 +106,8 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
     <details className="space-y-3 rounded-lg border p-3" open>
       <summary className="cursor-pointer font-semibold">Scan parts or enter rows</summary>
       <p className="text-sm">
-        These rows feed the manifest below. Check the preview and import before leaving. Use a separate tag
-        for each physical lot and serial number.
+        Scans save as a draft. Check matches and import below. Use a separate tag for each physical lot and
+        serial number.
       </p>
       <div className={grid}>
         <Field label="Container default" value={source} options={open} onChange={setSource} />
@@ -166,8 +170,46 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
           {message}
         </span>
       </div>
+      {current && (
+        <section className="space-y-2 rounded border p-2 md:hidden">
+          <div className={row}>
+            <Button size="sm" variant="outline" disabled={!cursor} onClick={() => setActiveRow(cursor - 1)}>
+              Previous
+            </Button>
+            Row {cursor + 1} of {lines.length}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={cursor === lines.length - 1}
+              onClick={() => setActiveRow(cursor + 1)}
+            >
+              Next
+            </Button>
+          </div>
+          <p className="break-words">
+            {current.name || current.barcode || 'Unidentified'} · {current.source} · {current.bin}
+          </p>
+          <p className="text-sm">
+            {current.quantity} packs × {current.pack} {current.measure} · {current.condition}
+          </p>
+          {!current.sku && <p className="font-medium">Check identity before release.</p>}
+          <div className="grid grid-cols-2 gap-2">
+            {['quantity', 'bin', 'sku', 'name', 'serial', 'pack'].map((k) => (
+              <Field
+                key={k}
+                label={'Current ' + k}
+                value={current[k]}
+                onChange={(v) => {
+                  current[k] = v;
+                  save(lines);
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       {!!lines.length && (
-        <div className="max-h-72 overflow-auto">
+        <div className="hidden md:block max-h-72 overflow-auto">
           <table className="text-sm">
             <thead>
               <tr>

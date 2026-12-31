@@ -1,3 +1,7 @@
+import { zipSync } from 'fflate';
+import { downloadBlob } from '@/utils/exportUtils';
+import { current, usePlacement } from './usePlacement';
+import { printBatches, holdLabel } from './labelPlan';
 import { tagPath, labelFile } from './printing';
 import { destinations, prepareLabels, printTags } from './labelPlan';
 import { useState } from 'react';
@@ -29,34 +33,67 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
     .map((l) => ({ l, plan: prepareLabels(l, unit, repeats) }));
   const batch = plans.filter(({ l, plan }) => canPrint(l) && !plan.issue);
   const total = batch.reduce((n, { plan }) => n + plan.count, 0);
+  const batches = printBatches(batch);
+  const pending = shown.filter((l) => canPrint(l) && l.label === 'pending');
+  const holds = pending.filter(holdLabel);
+  const final = pending.filter((l) => !holdLabel(l));
+  const reprints = batch.filter(({ l }) => l.label !== 'pending').length;
   const print = async () => {
-    const tags = batch.flatMap(({ l, plan }) =>
-      printTags(w.job.id, l, unit, plan).map((t) => ({ ...t, url: qrFullUrl(t.url) }))
-    );
-    const pdf = await labelFile(tags, sheet);
+    if (
+      reprints &&
+      !window.confirm(
+        'Replace current stickers on ' + reprints + ' lots? Their previous codes will stop working.'
+      )
+    )
+      return;
+    const files: Record<string, Uint8Array> = {};
     try {
-      await runBatch(
-        w.org,
-        w.job.id,
-        batch.map(({ l, plan }) => ({
-          action: 'label',
-          tag: l.tag,
-          params: {
-            id: l.id,
-            version: l.version,
-            label: 'printed',
-            copies: plan.count,
-            mode: unit,
-            repeats,
-            groups: destinations(l),
-          },
-        })),
-        true
-      );
-      pdf.save('receipt-labels.pdf');
-      setSelected(plans.filter(({ plan }) => plan.issue).map(({ l }) => l.id));
+      for (const [i, batch] of batches.entries()) {
+        const tags = batch.flatMap(({ l, plan }) =>
+          printTags(w.job.id, l, unit, plan).map((t) => ({ ...t, url: qrFullUrl(t.url) }))
+        );
+        const pdf = await labelFile(tags, sheet);
+        const bytes = new Uint8Array(pdf.output('arraybuffer'));
+        await runBatch(
+          w.org,
+          w.job.id,
+          batch.map(({ l, plan }) => ({
+            action: 'label',
+            tag: l.tag,
+            params: {
+              id: l.id,
+              version: l.version,
+              label: 'printed',
+              copies: plan.count,
+              mode: unit,
+              repeats,
+              groups: destinations(l),
+            },
+          })),
+          true
+        );
+
+        files['receipt-labels-' + (i + 1) + '.pdf'] = bytes;
+        const printed = new Set(batch.map(({ l }) => l.id));
+        setSelected((previous) => previous.filter((id) => !printed.has(id)));
+      }
     } finally {
-      await w.refresh();
+      // Deliver every committed page even if a later batch is stale.
+      const pages = Object.values(files);
+      try {
+        if (pages.length === 1)
+          downloadBlob(
+            new Blob([new Uint8Array(pages[0])], { type: 'application/pdf' }),
+            'receipt-labels.pdf'
+          );
+        if (pages.length > 1)
+          downloadBlob(
+            new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' }),
+            'receipt-labels.zip'
+          );
+      } finally {
+        await w.refresh();
+      }
     }
   };
   const printBins = async () => {
@@ -71,7 +108,6 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
       }));
     (await labelFile(tags, sheet)).save('warehouse-bins.pdf');
   };
-  const [feedback, setFeedback] = useState('');
   const scan = (code: string) => {
     const value = parseEquipQRTarget(code);
     if (value.ok && value.kind === 'receiving') {
@@ -85,43 +121,8 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
       else setProof(value.path);
     } else setLocation(code.toUpperCase().trim());
   };
-  const current = (l: Lot): Sticker[] =>
-    l.stickers ??
-    (l.copies ? [{ copy: l.copies, bin: l.bin, qty: l.qty, purpose: 'HOLD', state: l.label }] : []);
   const placement = (l: Lot, s: Sticker) => tag === tagPath(w.job.id, l.id, s.copy) && s.bin === location;
-  const place = (code: string) => {
-    const target = parseEquipQRTarget(code.trim());
-    if (
-      !target.ok ||
-      target.kind !== 'receiving' ||
-      new URL(target.path, window.location.origin).searchParams.has('bin')
-    ) {
-      scan(code);
-      setFeedback('Check the destination bin before scanning stickers.');
-      return;
-    }
-    const lot = w.data.lots.find((l) =>
-      current(l).some((s) => target.path === tagPath(w.job.id, l.id, s.copy))
-    );
-    const sticker = lot && current(lot).find((s) => target.path === tagPath(w.job.id, lot.id, s.copy));
-    if (!lot || !sticker || sticker.state === 'verified' || location !== sticker.bin) {
-      setFeedback('Wrong bin, already verified or superseded sticker. Scan again.');
-      return;
-    }
-    setFeedback('Saving ' + lot.tag);
-    void w.run(async () => {
-      await command(w.org, w.job.id, 'label', {
-        id: lot.id,
-        version: lot.version,
-        copy: sticker.copy,
-        label: 'place',
-        scan: lot.id,
-        bin: location,
-      });
-      await w.refresh();
-      setFeedback('Verified ' + lot.tag + ' · ' + sticker.purpose + ' in ' + location);
-    });
-  };
+  const { place, pending: waiting, feedback, rejected, dismiss, verified } = usePlacement(w, location, scan);
   const parsed = parseEquipQRTarget(proof);
   const tag = parsed.ok && parsed.kind === 'receiving' ? parsed.path : '';
   return (
@@ -130,7 +131,8 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         <h2 className="font-semibold">Print queue</h2>
         <p className="text-sm text-muted-foreground">
           4 × 2 inch labels · print at actual size. Generating a replacement PDF supersedes earlier copies.
-          Only changed destinations need new stickers after a move. Select up to 250 lots per PDF.
+          Only changed destinations need new stickers after a move. Large jobs split into PDFs of up to 250
+          lots and 1,000 labels, downloaded together.
         </p>
         <div className={grid}>
           <Field
@@ -153,16 +155,17 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         <div className={row}>
           <Button
             variant="outline"
-            onClick={() =>
-              setSelected(
-                shown
-                  .filter((l) => canPrint(l) && l.label === 'pending')
-                  .slice(0, 250)
-                  .map((l) => l.id)
-              )
-            }
+            disabled={!final.length}
+            onClick={() => setSelected(final.map((l) => l.id))}
           >
-            Select next pending labels
+            Select final labels ({final.length})
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!holds.length}
+            onClick={() => setSelected(holds.map((l) => l.id))}
+          >
+            Select hold labels ({holds.length})
           </Button>
           <Button variant="outline" onClick={() => setSelected(shown.filter(canPrint).map((l) => l.id))}>
             Select {shown.length} {shown.length === 1 ? 'match' : 'matches'}
@@ -170,20 +173,17 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
           <Button variant="ghost" onClick={() => setSelected([])}>
             Clear
           </Button>
-          <Button
-            disabled={!batch.length || batch.length > 250 || total > 1000 || w.busy || !w.online}
-            onClick={() => void w.run(print)}
-          >
+          <Button disabled={!batch.length || w.busy || !w.online} onClick={() => void w.run(print)}>
             Print {batch.length} {batch.length === 1 ? 'lot' : 'lots'} to PDF
+            {batches.length > 1 ? 's (' + batches.length + ' files)' : ''}
           </Button>
         </div>
         {!!selected.length && (
           <p className="text-sm">
-            {batch.length > 250
-              ? 'Select up to 250 lots per PDF.'
-              : total > 0 && total <= 1000
-                ? total + (total === 1 ? ' label for open containers.' : ' labels for open containers.')
-                : 'Choose eligible lots, up to 1,000 labels per PDF.'}
+            {reprints > 0 && <strong>Reprinting {reprints} lots. </strong>}
+            {total > 0
+              ? total + (total === 1 ? ' label for open containers.' : ' labels for open containers.')
+              : 'Choose eligible lots, up to 1,000 labels per PDF.'}
             {plans.map(
               ({ l, plan }) =>
                 (plan.issue || !canPrint(l)) && (
@@ -223,16 +223,25 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return;
               e.preventDefault();
-              if (w.busy || !w.online) {
-                setFeedback('Wait for a connection and the current save. Rescan this sticker.');
-                return;
-              }
               place(e.currentTarget.value);
               e.currentTarget.value = '';
             }}
           />
         </label>
         <p role="status">{feedback}</p>
+        {location && (
+          <p>
+            {verified} stickers verified in {location} · {waiting} queued
+          </p>
+        )}
+        {Object.entries(rejected).map(([path, message]) => (
+          <div role="alert" key={path}>
+            {message}
+            <Button size="sm" variant="ghost" onClick={() => dismiss(path)}>
+              Dismiss
+            </Button>
+          </div>
+        ))}
         {focus &&
           params.has('copy') &&
           !current(focus).some((s) => s.copy === Number(params.get('copy'))) && (
@@ -241,7 +250,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
         <div className={grid}>
           <Field label="Lot QR link" value={proof} onChange={setProof} />
           <Field label="Bin code" value={location} onChange={(s) => scan(s)} />
-          <Scanner onScan={w.busy || !w.online ? scan : place} />
+          <Scanner onScan={place} />
         </div>
         {proof && location && !shown.some((l) => current(l).some((s) => placement(l, s))) && (
           <p role="alert">Wrong bin, expired label or lot outside this filter.</p>

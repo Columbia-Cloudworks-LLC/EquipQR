@@ -1,3 +1,5 @@
+import { proposal, missingPacket } from './economics';
+import { Quotes } from './Quotes';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { getJob } from './client';
 import { ownerCsv, closeout, person, decisionSummary } from './ownerCsv';
@@ -80,9 +82,11 @@ export function Report({ w }: { w: Work }) {
       )}
       <div className={grid}>
         <div className={panel}>
-          Avoided purchases<h3 className="text-xl font-bold">{dollars(s.avoided)}</h3>
+          Avoided purchases
+          <h3 className="text-xl font-bold">{!s.priced && s.unknownCost ? 'Unknown' : dollars(s.avoided)}</h3>
           <p>
-            {s.unknownCost} shop {s.unknownCost === 1 ? 'lot' : 'lots'} missing a replacement price
+            {s.priced}/{s.priced + s.unknownCost} priced · {s.unknownCost} shop{' '}
+            {s.unknownCost === 1 ? 'lot' : 'lots'} missing a replacement price
           </p>
         </div>
         <div className={panel}>
@@ -94,6 +98,42 @@ export function Report({ w }: { w: Work }) {
           <p>Reported proceeds after selling costs</p>
         </div>
       </div>
+      {s.priced + s.unknownCost > 0 && <Quotes w={w} lots={lots} />}
+      {lots.some((l) => proposal(l)) && (
+        <aside className={panel}>
+          <h3 className="font-semibold">Sale proposals · owner approval required</h3>
+          <p>Pending proposals stay on hold and are excluded from projected proceeds.</p>
+          {lots.map((l) => {
+            const q = proposal(l);
+            return (
+              q && (
+                <p key={l.id}>
+                  {l.tag} · {l.proposal?.sell} {l.unit} · {q.channel} net{' '}
+                  {q.net === 'Unknown' ? 'Unknown' : dollars(+q.net)} · Best net {q.best} · {q.costs} ·{' '}
+                  {q.comparison} {q.date}
+                </p>
+              )
+            );
+          })}
+        </aside>
+      )}
+      {lots.some((l) => missingPacket(l).length) && (
+        <aside className={panel}>
+          <h3 className="font-semibold">Seller packets to complete</h3>
+          {lots
+            .filter((l) => missingPacket(l).length)
+            .map((l) => (
+              <p key={l.id}>
+                <a
+                  className="underline"
+                  href={'/dashboard/inventory/receiving?job=' + w.job.id + '&view=Decisions&lot=' + l.id}
+                >
+                  {l.tag} · {missingPacket(l).join(' · ')}
+                </a>
+              </p>
+            ))}
+        </aside>
+      )}
       {!!offers.length && (
         <aside className={panel}>
           <h3 className="font-semibold">Higher net alternatives</h3>

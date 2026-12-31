@@ -164,7 +164,7 @@ describe('AlternateGroupsPage', () => {
 
       expect(screen.getByText('Alternate Part Groups')).toBeInTheDocument();
       expect(
-        screen.getByText(/Manage groups of interchangeable parts/)
+        screen.getByText(/Unverified groups are candidates only/)
       ).toBeInTheDocument();
     });
 

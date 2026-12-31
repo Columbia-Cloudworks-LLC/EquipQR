@@ -1,3 +1,5 @@
+import { Packing } from './Packing';
+import { identityIssues, Markings } from './Identity';
 import { useFields } from './useFields';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useState } from 'react';
@@ -106,7 +108,7 @@ function Evidence({
         )}
       </div>
       {!item ? (
-        <p>No linked item. Confirm fit manually or link a part in Lots.</p>
+        <p>No linked item. Confirm the physical part before releasing stock.</p>
       ) : (
         <>
           <Link className="underline" to={'/dashboard/inventory/' + item}>
@@ -273,7 +275,13 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
     },
   });
   const order = orders.data?.find((o) => o.id === d.workOrder);
-  const blocked = validation(l, d) || (Number(d.planned) > 0 && !order ? 'Select a current work order.' : '');
+  const identity = !!identityIssues(w, l).length;
+  const blocked =
+    validation(l, d) ||
+    (identity && (a.keep || a.sell) && !d.identityEvidence?.trim()
+      ? 'Confirm the manufacturer and physical number first.'
+      : '') ||
+    (Number(d.planned) > 0 && !order ? 'Select a current work order.' : '');
   const offers = saleOptions(l, d);
   const ownerRequired = !!a.sell && !w.data.canReleaseSale;
   const base = { id: l.id, version: l.version };
@@ -335,6 +343,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             Print and verify replacement labels for each destination before picking, listing or closing.
           </p>
         )}
+        <Markings w={w} l={l} />
         <Evidence
           org={w.org}
           l={l}
@@ -353,10 +362,20 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
       </section>
       <fieldset className={panel} disabled={!!l.approved_at || w.busy}>
         <h2 className="font-semibold">Allocate inspected stock</h2>
-        {l.label === 'pending' && !l.approved_at &&
-          check('finalLabels', 'Print final labels after approval. Stock stays blocked until placement is verified.')}
-        {a.keep > 0 && !l.approved_at && <Field label="Shop destination" value={d.destination || l.bin}
-          options={w.data.bins} onChange={destination => patch({ destination })} />}
+        {l.label === 'pending' &&
+          !l.approved_at &&
+          check(
+            'finalLabels',
+            'Print final labels after approval. Stock stays blocked until placement is verified.'
+          )}
+        {a.keep > 0 && !l.approved_at && (
+          <Field
+            label="Shop destination"
+            value={d.destination || l.bin}
+            options={w.data.bins}
+            onChange={(destination) => patch({ destination })}
+          />
+        )}
         {l.proposal && (
           <p className="text-sm">
             Saved proposal · no stock has been released. Check the quantities, variance and evidence before
@@ -388,6 +407,8 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           check('variance', 'I verified the count variance against the manifest')}
         <div className={grid}>
           {field('test', 'Inspection / tester / results')}
+          {(identity || d.identityEvidence) &&
+            field('identityEvidence', 'Confirmed manufacturer and physical number')}
           {field('testedOn', 'Inspection date', 'date')}
           {field('missing', 'Missing components')}
           {field('reason', 'Decision reason and next action')}
@@ -438,10 +459,11 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
                   .map((k) => k + ' ' + l.data[k])
                   .join(' / ')}
               </p>
-              {check(
-                'register',
-                'Confirm these markings as identifiers for this part. Leave ambiguous markings on the lot only.'
-              )}
+              {!identity &&
+                check(
+                  'register',
+                  'Confirm these markings as identifiers for this part. Leave ambiguous markings on the lot only.'
+                )}
             </>
           )}
         {!l.item && a.keep > 0 && (
@@ -487,8 +509,8 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
             )}
             {a.sell > 0 && (!l.data.photos || !l.data.dimensions || !l.data.weight) && (
               <p>
-                Seller packet needs a product photo, dimensions and weight. Add missing details in Count
-                before approval or reverse for reinspection later.
+                Seller packet needs a product photo, dimensions and weight. Complete these in Count or after
+                approval under Complete seller packet.
               </p>
             )}
             {completeCosts(d) && a.net <= 0 && check('loss', 'I reviewed and accept the projected loss')}
@@ -564,6 +586,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           <SeparateHold w={w} l={l} held={a.hold} />
           {!!a.sell && (
             <>
+              {l.sale_status === 'reserved' && <Packing w={w} l={l} />}
               <Button variant="outline" onClick={packet}>
                 Download listing draft
               </Button>
