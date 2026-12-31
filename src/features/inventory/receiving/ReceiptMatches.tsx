@@ -21,6 +21,10 @@ const matches = z.array(
     label: z.string().optional(),
     restricted: z.boolean().optional(),
     destinations: z.array(destination).optional(),
+    trace: z.string().nullish(),
+    serial: z.string().nullish(),
+    holdReason: z.string().optional(),
+    awaiting: z.boolean().optional(),
     sale: z.number(),
     sale_status: z.string(),
     shop: z.number(),
@@ -28,16 +32,20 @@ const matches = z.array(
   })
 );
 
-export function useReceiptMatches(org: string | undefined, value: string, item?: string) {
+export function useReceiptMatches(org: string | undefined, value: string, item?: string, trace = false) {
   const key = value.split('\n').map(normalized).filter(Boolean).join('\n');
   const number = useDebounced(key, 250);
   const query = useQuery({
-    queryKey: ['receipt-matches', org, number, item],
+    queryKey: ['receipt-matches', org, number, item, trace],
     enabled: !!org && (!!number || !!item) && number === key,
     retry: false,
     queryFn: async () =>
       matches.parse(
-        await command(org ?? '', '', 'find', { numbers: number.split('\n'), item: item ?? null })
+        await command(org ?? '', '', 'find', {
+          numbers: number.split('\n'),
+          item: item ?? null,
+          ...(trace ? { trace: number } : {}),
+        })
       ),
   });
   return { ...query, data: number === key ? query.data : undefined };
@@ -59,11 +67,20 @@ export function ReceiptMatches({
     : result.data;
   if (!hits?.length) return null;
   const first = hits[0];
+  const unresolved = hits.filter((l) => l.holdReason === 'Unresolved marking').length;
   return (
     <aside className="space-y-2 rounded-md border p-3 text-sm" aria-label="Matching receipt lots">
       <strong>
-        {hits.length} {heldOnly ? 'unresolved marking' : 'matching receipt'}{' '}
-        {hits.length === 1 ? 'lot' : 'lots'} · counted separately from available stock
+        {heldOnly ? (
+          <>
+            {unresolved} unresolved marking {unresolved === 1 ? 'lot' : 'lots'} · {hits.length} held
+          </>
+        ) : (
+          <>
+            {hits.length} matching receipt {hits.length === 1 ? 'lot' : 'lots'}
+          </>
+        )}{' '}
+        · counted separately from available stock
       </strong>
       {opening && (
         <p>
@@ -88,6 +105,12 @@ export function ReceiptMatches({
             rel="noreferrer"
             href={'/dashboard/inventory/receiving?job=' + l.job + '&view=Decisions&lot=' + l.id}
           >
+            {l.trace && (
+              <strong>
+                Exact {l.trace.toLowerCase()} {l.serial ?? l.tag} ·{' '}
+              </strong>
+            )}
+            {heldOnly && <strong>{l.holdReason ?? 'Other hold'} · </strong>}
             {l.title} · {l.container} / {l.tag} · {l.sku || l.name} · Intake {l.bin} ·{' '}
             {l.qty == null
               ? 'Uncounted'
@@ -104,7 +127,7 @@ export function ReceiptMatches({
                 l.unit}
             {!!l.planned && <span className="block">{l.planned} reserved for work orders</span>}
             {!!l.spares && <span className="block">{l.spares} reserved as spares</span>}
-            {!!l.shop && l.label && l.label !== 'verified' && (
+            {!!l.shop && (l.awaiting ?? (l.label && l.label !== 'verified')) && (
               <span className="block">Awaiting placement</span>
             )}
             {l.destinations?.map((d) => (

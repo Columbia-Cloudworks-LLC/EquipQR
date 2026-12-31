@@ -68,7 +68,7 @@ select set_config('request.jwt.claim.sub',:'c',true);
 select ok(pg_temp.rejected('approve','{}'),'counter cannot approve');
 select ok(not (pg_temp.receive('read')->'lots'->0 ? 'expected'),'blind count');
 select pg_temp.receive('start');
-select jsonb_build_object('request',gen_random_uuid(),'source','C1','version',1,'tag','P01','bin','A-02','qty',10,'unit','ea','data','{"condition":"sealed","photos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","weight":"4lb","dimensions":"1 x 2 x 3","quantity":"2","pack":"5"}'::jsonb) as entry \gset
+select jsonb_build_object('request',gen_random_uuid(),'source','C1','version',1,'tag','P01','bin','A-02','qty',10,'unit','ea','data','{"condition":"sealed","photos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","manufacturer":"Generic","mpn":"QA-123","weight":"4lb","dimensions":"1 x 2 x 3","quantity":"2","pack":"5"}'::jsonb) as entry \gset
 select pg_temp.receive('count',:'entry');
 select is(pg_temp.receive('count',:'entry')->>'replayed','true','replay');
 select ok(pg_temp.rejected('count',:'entry'::jsonb||jsonb_build_object('request',gen_random_uuid())),'stale version');
@@ -106,6 +106,29 @@ select ok(pg_temp.rejected('sale','{"version":18,"state":"listed","listing":"T-1
 select pg_temp.verify_all(:'lot');
 select is(pg_temp.receive('read')#>>'{lots,0,stickers,0,purpose}','SALE','sale label separate from both shop bins');
 select ok(pg_temp.rejected('sale','{"version":16,"state":"listed","listing":"T-1"}'),'verify photo selection first');
+-- Exercise the buyer-facing edits on a real verified sale without changing
+-- the physical markings or the versions used by the rest of this scenario.
+savepoint review_listing;
+select '{"sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}'::jsonb as listing \gset
+select pg_temp.receive('packet','{"version":16,"dimensions":"1 x 2 x 3","weight":"4lb","listingBrand":"","listingMpn":""}');
+select pg_temp.rejected('sale',:'listing'::jsonb||'{"version":17}') as missing_brand \gset
+select pg_temp.receive('packet','{"version":17,"dimensions":"1 x 2 x 3","weight":"4lb","unbranded":"true"}');
+select pg_temp.rejected('sale',:'listing'::jsonb||'{"version":18}') as missing_mpn \gset
+select pg_temp.receive('packet','{"version":18,"dimensions":"1 x 2 x 3","weight":"4lb","noMpnReason":"Shop made"}');
+select pg_temp.receive('sale',:'listing'::jsonb||'{"version":19}');
+select pg_temp.rejected('packet','{"version":20,"weight":"9 lb"}') as listed_weight_locked \gset
+select pg_temp.rejected('packet','{"version":20,"unbranded":"false","listingBrand":""}') as listed_identity_required \gset
+select pg_temp.receive('packet','{"version":20,"listingBrand":"Supplier","listingMpn":"OEM-098","unbranded":"false","noMpnReason":""}');
+select pg_temp.receive('read')#>'{lots,0}' as reviewed \gset
+rollback to review_listing;
+select ok(:'missing_brand'::boolean,'a blank brand requires explicit review');
+select ok(:'missing_mpn'::boolean,'an unbranded part still needs its MPN or a reason');
+select ok(:'listed_weight_locked'::boolean,'a listed package cannot be changed');
+select ok(:'listed_identity_required'::boolean,'a listed identity must remain complete');
+select is(:'reviewed'::jsonb#>>'{decision,listingMpn}','OEM-098','listed identity can be completed without cancelling');
+select is(:'reviewed'::jsonb->>'sale_status','listed','identity edits leave the lot listed');
+select is(:'reviewed'::jsonb->>'listing','T-1','listing reference is retained');
+select is(:'reviewed'::jsonb#>>'{data,mpn}','QA-123','a buyer-facing exception preserves the physical MPN');
 select pg_temp.receive('sale','{"version":16,"sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}');
 select pg_temp.receive('sale','{"version":17,"state":"cancelled"}');
 select ok(pg_temp.rejected('sale','{"version":9,"state":"cancelled"}'),'already released');
@@ -120,7 +143,7 @@ select pg_temp.receive('reverse','{"version":25,"reason":"correct allocation"}')
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'receipt reversed');
 select throws_ok(format('select public.receive_inventory(%L,%L,%L)',:'other','read','{}'),'42501',null,'tenant isolation');
 select pg_temp.receive('receive',jsonb_build_object('version',0,'id',:'dev','source','C2','tag','P02','bin','B-01','qty',25,'unit','mm',
- 'data','{"condition":"serviceable","photos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000001/two.png","weight":"4lb","dimensions":"1 x 2 x 3","sku":"HOSE","name":"Hose","casting":"123-AB"}'::jsonb));
+ 'data','{"condition":"serviceable","photos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000001/two.png","manufacturer":"Generic","mpn":"QA-456","weight":"4lb","dimensions":"1 x 2 x 3","sku":"HOSE","name":"Hose","casting":"123-AB"}'::jsonb));
 select pg_temp.receive('label',jsonb_build_object('version',1,'id',:'dev','label','printed','copies',1));
 select pg_temp.receive('label',jsonb_build_object('version',2,'id',:'dev','label','applied','copy',1));
 select pg_temp.receive('label',jsonb_build_object('version',3,'id',:'dev','label','verified','copy',1,'scan',:'dev','bin','B-01'));

@@ -3,6 +3,7 @@ import { proposal, missingPacket } from './economics';
 import { arrayToCsv } from '@/utils/exportUtils';
 import {
   allocation,
+  listingIdentity,
   variance,
   completeCosts,
   saleOptions,
@@ -18,6 +19,7 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
     const rows = sheet.rows.length
       ? sheet.rows
       : Array.from({ length: sheet.remaining }, () => ({
+          origin: undefined,
           row: 0,
           source: '',
           tag: '',
@@ -26,7 +28,18 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
         }));
     return rows
       .filter((r) => !container || !r.source || r.source === container)
-      .map((r) => ({ ...r, counter: sheet.name, revision: sheet.revision, saved: sheet.saved ?? '' }));
+      .map((r) => ({
+        ...r,
+        // Older snapshots recorded a replaced draft as a special skip.
+        state: r.state === 'skipped' && r.reason.startsWith('Sheet replaced · ') ? 'superseded' : r.state,
+        counter: r.origin ?? (sheet.handoffAt ? sheet.fromName : undefined) ?? sheet.name,
+        archived: sheet.archived ?? false,
+        assignee: sheet.name,
+        handoff: sheet.handoffAt ?? '',
+        handoffReason: sheet.handoffReason ?? '',
+        revision: sheet.revision,
+        saved: sheet.saved ?? '',
+      }));
   });
   const conflicts = data.lots.flatMap((l) => {
     const prior = conflictingLot(data, l.data, l);
@@ -46,6 +59,7 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
     !unchecked &&
     !!data.lots.length;
   return {
+    activeRows: sourceRows.filter((r) => !r.archived && r.state !== 'superseded'),
     sourceRows,
     conflicts,
     status: final ? 'Final' : 'Preliminary',
@@ -63,7 +77,11 @@ export function sourceCsv(title: string, status: Status) {
     [
       'Receipt',
       'Report status',
-      'Counter',
+      'Sheet status',
+      'Original counter',
+      'Current assignee',
+      'Handoff time',
+      'Handoff reason',
       'Sheet revision',
       'Last saved',
       'Original row',
@@ -75,7 +93,11 @@ export function sourceCsv(title: string, status: Status) {
     status.sourceRows.map((r) => [
       title,
       status.status,
+      r.archived || r.state === 'superseded' ? 'Replaced' : 'Active',
       r.counter,
+      r.assignee,
+      r.handoff,
+      r.handoffReason,
       r.revision,
       r.saved,
       String(r.row || ''),
@@ -90,7 +112,8 @@ export function sourceCsv(title: string, status: Status) {
 // Receipt-wide totals appear only once, even for multiple units of measure.
 // A source-only export has an empty physical row, never a synthetic lot.
 function withSource(status: Status | undefined, title: string, columns: string[], rows: string[][]) {
-  const source = status?.sourceRows ?? [];
+  const source = status?.activeRows ?? [];
+  const superseded = (status?.sourceRows.length ?? 0) - source.length;
   const counts = ['posted', 'skipped', 'failed', 'pending'].map((state) =>
     String(source.filter((r) => r.state === state).length)
   );
@@ -100,10 +123,11 @@ function withSource(status: Status | undefined, title: string, columns: string[]
   const extra = [
     String(source.length),
     ...counts,
+    String(superseded),
     exceptions.join(' / '),
     status?.conflicts.join(' / ') ?? '',
   ];
-  if (!rows.length && source.length)
+  if (!rows.length && (source.length || superseded))
     rows.push(
       columns.map((c) =>
         c === 'Report status' ? (status?.status ?? 'Preliminary') : c === 'Receipt' ? title : ''
@@ -117,6 +141,7 @@ function withSource(status: Status | undefined, title: string, columns: string[]
       'Manifest skipped',
       'Manifest failed',
       'Manifest pending',
+      'Manifest superseded',
       'Manifest exceptions',
       'Conflicting receipts',
     ],
@@ -298,6 +323,9 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
       'Best proposed net',
       'Approval required',
       'Missing seller details',
+      'Listing brand',
+      'Listing MPN',
+      'Reason no MPN applies',
       'Replacement price',
       'Quote source',
       'Quote date',
@@ -392,6 +420,9 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         q?.best,
         q ? 'Owner or administrator' : '',
         missingPacket(l).join(' / '),
+        a.sell ? listingIdentity(l).brand : '',
+        a.sell ? listingIdentity(l).mpn : '',
+        a.sell ? listingIdentity(l).reason : '',
         d.replacement,
         d.quoteSource,
         d.quoteDate,

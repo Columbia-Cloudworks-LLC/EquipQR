@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Labels } from './Labels';
 import { Count } from './Count';
+import { parseSheet } from './manifestCsv';
 import { Manifest } from './Manifest';
 import { Report } from './Report';
 import { Review } from './Review';
@@ -215,6 +216,82 @@ describe('receiving screens', () => {
     fireEvent.keyDown(screen.getByLabelText('Packs and Enter'), { key: 'Enter' });
     expect(screen.getByLabelText('quantity row 2')).toHaveValue('5');
     expect(screen.getByLabelText('bin row 2')).toHaveValue('B-01');
+  });
+
+  it('keeps mapped supplier cells and row decisions when scanning loose finds', () => {
+    const w = setup();
+    render(<Manifest w={w} />);
+    fireEvent.click(screen.getByText('Use header template'));
+    expect(screen.getByLabelText('Scan number and press Enter')).toBeVisible();
+    change(
+      'Manifest',
+      'source,tag,bin,supplier number,expected,notes,quantity\nC2,PO1,B-01,0008,10,"large, box",8'
+    );
+    change('supplier number', 'sku');
+    change('Match PO1', 'skip');
+    const scan = screen.getByLabelText('Scan number and press Enter');
+    fireEvent.change(scan, { target: { value: '000331' } });
+    fireEvent.keyDown(scan, { key: 'Enter' });
+    const sheet = parseSheet((screen.getByLabelText('Manifest') as HTMLTextAreaElement).value);
+    expect(sheet.rows[0].slice(0, 7)).toEqual(['C2', 'PO1', 'B-01', '0008', '10', 'large, box', '8']);
+    expect(sheet.rows[1][sheet.headers.indexOf('barcode')]).toBe('000331');
+    expect(screen.getByLabelText('supplier number')).toHaveValue('sku');
+    expect(screen.getByLabelText('Match PO1')).toHaveValue('skip');
+    fireEvent.click(screen.getByText('Undo last entry'));
+    expect(screen.getByLabelText('Match PO1')).toHaveValue('skip');
+  });
+
+  it('retains omitted values and prior decisions on a partial supplier sheet when scanning or editing', () => {
+    const w = setup();
+    const lot = w.data.lots[0];
+    lot.item = 'part';
+    w.data.lots.push({
+      ...lot,
+      id: 'other',
+      tag: 'TAG-2',
+      item: null,
+      qty: 1,
+      expected: 1,
+      data: { sku: '0002', condition: 'opened', serial: '00077', quantity: '1', pack: '1', measure: 'each' },
+    });
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin\nC1,TEST-1,A-02\nC1,TAG-2,B-01');
+    expect(screen.getByText('Already received')).toBeVisible();
+    change('Resolve TAG-2', 'correct');
+    change('Correction reason TAG-2', 'Found in next bin');
+    const scan = screen.getByLabelText('Scan number and press Enter');
+    fireEvent.change(scan, { target: { value: '000331' } });
+    fireEvent.keyDown(scan, { key: 'Enter' });
+    expect(screen.queryByText(/Linked part changed/)).toBeNull();
+    expect(screen.getByText('Already received')).toBeVisible();
+    expect(screen.getByLabelText('Resolve TAG-2')).toHaveValue('correct');
+    expect(screen.getByLabelText('Correction reason TAG-2')).toHaveValue('Found in next bin');
+    expect(screen.getByLabelText('sku row 1')).toHaveValue('0012');
+    expect(screen.getByLabelText('pack row 1')).toHaveValue('12');
+    expect(screen.getByLabelText('quantity row 1')).toHaveValue('2');
+    expect(screen.getByLabelText('condition row 1')).toHaveValue('sealed');
+    expect(screen.getByLabelText('serial row 2')).toHaveValue('00077');
+    fireEvent.click(screen.getByText('Undo last entry'));
+    expect(screen.getByLabelText('Correction reason TAG-2')).toHaveValue('Found in next bin');
+    change('bin row 1', 'B-01');
+    expect(screen.getByLabelText('serial row 2')).toHaveValue('00077');
+    expect(screen.getByLabelText('Resolve TAG-2')).toHaveValue('correct');
+    change('serial row 2', '');
+    expect(screen.getByText(/00077 → blank/)).toBeVisible();
+    expect(screen.getByLabelText('Resolve TAG-2')).not.toHaveValue('correct');
+  });
+
+  it('does not offer an identical serial in both containers for import', () => {
+    render(<Manifest w={setup()} />);
+    change(
+      'Manifest',
+      'source,tag,bin,sku,quantity,serial\nC1,A1,A-02,CABLE1,1,SN-009\nC2,B2,B-01,CABLE1,1,sn009'
+    );
+    expect(screen.getByText('Duplicate serial number')).toBeVisible();
+    expect(screen.getByText(/Check the earlier row A1/)).toBeVisible();
+    expect(screen.getByText('Import 1 ready row')).toBeEnabled();
+    change('serial row 2', 'SN-010');
+    expect(screen.getByText('Import 2 ready rows')).toBeEnabled();
   });
 
   it('compares converted stock, keeps unmapped fields and explicitly corrects the same version', async () => {
@@ -463,6 +540,102 @@ describe('receiving screens', () => {
     fireEvent.click(screen.getByText('Save proposal'));
     expect(w.send).toHaveBeenCalledWith('propose', expect.objectContaining({ decision: l.proposal }));
   });
+  it('recovers the identity of a legacy listing without changing its package or cancelling it', async () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.approved_at = '2026-12-30';
+    l.sale_status = 'listed';
+    l.listing = 'Existing';
+    l.label = 'verified';
+    l.decision = {
+      sell: '24',
+      test: 'Pass',
+      price: '100',
+      fees: '0',
+      shipping: '0',
+      packing: '0',
+      labour: '0',
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Review w={w} lot={l} choose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByText('Review listing identity'));
+    expect(screen.queryByLabelText('Packed weight with units')).toBeNull();
+    const save = screen.getByText('Save listing identity');
+    expect(save).toBeDisabled();
+    change('Listing brand', 'Supplier');
+    change('Manufacturer part number for listing', 'OEM-098');
+    fireEvent.click(save);
+    await waitFor(() => expect(w.refresh).toHaveBeenCalledOnce());
+    const payload = rpc.mock.calls.find(([, value]) => value.p_action === 'packet')?.[1].p_params;
+    expect(payload).toMatchObject({
+      listingBrand: 'Supplier',
+      listingMpn: 'OEM-098',
+      id: l.id,
+      version: l.version,
+    });
+    expect(payload).not.toHaveProperty('weight');
+    expect(payload).not.toHaveProperty('dimensions');
+    expect(payload).not.toHaveProperty('photo');
+  });
+
+  it('refreshes a sale shipped in another session before creating a listing draft', async () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.approved_at = '2026-12-30';
+    l.label = 'verified';
+    l.sale_status = 'reserved';
+    l.decision = {
+      sell: '24',
+      test: 'Pass',
+      price: '100',
+      fees: '0',
+      shipping: '0',
+      packing: '0',
+      labour: '0',
+    };
+    Object.assign(l.data, {
+      manufacturer: 'Example',
+      mpn: '0012',
+      photos: 'photo',
+      weight: '1lb',
+      dimensions: '2x2x2',
+    });
+    const client = new QueryClient();
+    client.setQueryData(
+      ['receipt-photos', w.org, l.id, l.data.photos],
+      [{ path: 'photo', signedUrl: '/fixture.png' }]
+    );
+    const errors = vi.fn();
+    w.run = async (fn) => {
+      await fn().catch(errors);
+    };
+    rpc.mockResolvedValue({
+      data: { ...w.data, lots: [{ ...l, version: l.version + 1, sale_status: 'shipped' }] },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Review w={w} lot={l} choose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByLabelText('Share photo 1'));
+    const draft = screen.getByText('Download listing draft');
+    expect(draft).toBeEnabled();
+    fireEvent.click(draft);
+    await waitFor(() =>
+      expect(errors).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('Sale changed') })
+      )
+    );
+    expect(w.refresh).toHaveBeenCalledOnce();
+  });
+
   it('separates only the held balance after an issue', () => {
     const w = setup();
     const l = w.data.lots[0];

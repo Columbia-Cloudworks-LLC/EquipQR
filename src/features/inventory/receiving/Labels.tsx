@@ -3,7 +3,7 @@ import { downloadBlob } from '@/utils/exportUtils';
 import { current, usePlacement } from './usePlacement';
 import { printBatches, printRanges, allDestinations, groupLabel } from './labelPlan';
 import { tagPath, labelFile } from './printing';
-import { destinations, prepareLabels, printTags } from './labelPlan';
+import { destinations, prepareLabels, printTags, replacementTags } from './labelPlan';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,62 @@ import { qrFullUrl, parseEquipQRTarget } from '@/utils/qr';
 import { Field, Check, Scanner, grid, input, panel, row } from './Controls';
 import { command, runBatch } from './client';
 import { includesLot, type Lot, type Sticker, type Work } from './model';
+
+function ReplaceStickers({ w, lot, sheet }: { w: Work; lot: Lot; sheet: boolean }) {
+  const [first, setFirst] = useState('');
+  const [last, setLast] = useState('');
+  const count = Number(last || first) - Number(first) + 1;
+  const replace = async () => {
+    const tags = replacementTags(w.job.id, lot, Number(first), Number(last || first));
+    if (
+      !window.confirm(
+        'Replace ' + count + ' sticker(s) on ' + lot.tag + '? Only the selected codes will stop working.'
+      )
+    )
+      return;
+    const doc = await labelFile(
+      tags.map((t) => ({ ...t, url: qrFullUrl(t.url) })),
+      sheet
+    );
+    const bytes = doc.output('arraybuffer');
+    await command(w.org, w.job.id, 'label', {
+      id: lot.id,
+      version: lot.version,
+      label: 'replace_range',
+      first: Number(first),
+      copies: count,
+      nextCopy: lot.copies + 1,
+    });
+    downloadBlob(new Blob([bytes], { type: 'application/pdf' }), 'replacement-labels.pdf');
+    setFirst('');
+    setLast('');
+    await w.refresh();
+  };
+  return (
+    <details className="max-w-md text-sm">
+      <summary className="cursor-pointer font-medium">Replace individual stickers · {lot.tag}</summary>
+      <p>Use the positions in the list below. Leave the end blank for one sticker. Up to 1,000 per PDF.</p>
+      <div className={row}>
+        <Field label="First position" type="number" min={1} value={first} onChange={setFirst} />
+        <Field label="Last position" type="number" min={1} value={last} onChange={setLast} />
+        <Button
+          variant="outline"
+          disabled={
+            !first ||
+            !w.online ||
+            w.busy ||
+            count < 1 ||
+            count > 1000 ||
+            Number(last || first) > (lot.stickers?.length ?? 0)
+          }
+          onClick={() => void w.run(replace)}
+        >
+          Replace selected stickers
+        </Button>
+      </div>
+    </details>
+  );
+}
 
 export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
   const [params] = useSearchParams();
@@ -310,6 +366,9 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                 {l.label === 'pending' && l.copies > 0 && (
                   <p role="status">Replace labels for changed destinations before picking or closing.</p>
                 )}
+                {canPrint(l) && !!l.stickers?.length && (
+                  <ReplaceStickers key={l.version} w={w} lot={l} sheet={sheet} />
+                )}
                 {stickers.length > 0 && (
                   <p>
                     {stickers.filter((s) => s.state === 'verified').length} of {stickers.length} current
@@ -325,7 +384,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
                   </p>
                 )}
               </div>
-              <div className={row}>
+              <div className={row + ' max-h-80 overflow-auto'}>
                 {stickers.map((s, i) => (
                   <div key={s.copy} className="flex flex-col gap-1 text-sm">
                     <span>

@@ -1,10 +1,16 @@
 import { strToU8, zipSync } from 'fflate';
 import { arrayToCsv } from '@/utils/exportUtils';
-import { allocation, saleReadiness, type Lot } from './model';
+import { allocation, listingIdentity, saleReadiness, type Lot } from './model';
 
 // Marketplace content is deliberately allowlisted. Never include signed URLs,
 // receiver notes, serials, purchase costs or internal approval details.
+export const activeListing = (l: Lot): l is Lot & { approved_at: string } =>
+  !!l.approved_at && !!allocation(l).sell && ['reserved', 'listed'].includes(l.sale_status);
+
 export function listingCsv(l: Lot) {
+  if (!activeListing(l)) throw Error('An active sale is required for a listing draft.');
+  const { brand, mpn, reason } = listingIdentity(l);
+  if (!brand || (!mpn && !reason)) throw Error('Review brand and MPN before exporting.');
   const d = l.decision ?? {};
   return arrayToCsv(
     [
@@ -24,8 +30,8 @@ export function listingCsv(l: Lot) {
     [
       [
         l.data.name,
-        l.data.manufacturer,
-        l.data.mpn,
+        brand,
+        mpn || 'Does not apply',
         l.data.condition,
         l.data.defects,
         d.publicNotes,
@@ -41,7 +47,7 @@ export function listingCsv(l: Lot) {
 }
 
 export function sellerArchive(l: Lot, photos: Uint8Array[]) {
-  if (!l.approved_at || !allocation(l).sell) throw Error('Approve an active sale allocation first.');
+  if (!activeListing(l)) throw Error('Approve an active sale allocation first.');
   const missing = saleReadiness(l, photos.length);
   if (missing.length) throw Error('Before exporting: ' + missing.join(', '));
   const d = l.decision ?? {};

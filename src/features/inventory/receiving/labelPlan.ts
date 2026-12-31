@@ -96,6 +96,47 @@ export function printRanges({ l, plan }: LabelRun) {
   return runs;
 }
 
+function stickerLines(l: Lot, mode: string, g: Destination, number: number, needed: number) {
+  const kind = mode === 'pack' ? 'Pack' : mode === 'piece' ? 'Piece' : 'Label';
+  return [
+    l.tag,
+    l.data.sku || l.data.mpn || 'Provisional',
+    l.data.name || 'Unknown',
+    kind + ' ' + number + ' of ' + needed + ' / ' + (g.qty ?? '?') + ' ' + l.unit,
+    groupLabel(g),
+    l.data.serial ? 'SN ' + l.data.serial : l.data.condition,
+    'Container ' + l.container,
+  ];
+}
+
+export function replacementTags(job: string, l: Lot, first: number, last: number) {
+  const stickers = l.stickers ?? [];
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(last) ||
+    first < 1 ||
+    last < first ||
+    last > stickers.length ||
+    last - first >= 1000
+  )
+    throw Error('Choose 1 to 1,000 current sticker positions.');
+  const seen = new Map<string, number>();
+  return stickers.slice(0, last).flatMap((s, i) => {
+    const key = groupLabel(s);
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    return i + 1 < first
+      ? []
+      : [
+          {
+            copies: 1,
+            url: tagPath(job, l.id, l.copies + i + 2 - first),
+            lines: stickerLines(l, s.mode ?? 'lot', s, n, s.needed ?? 1),
+          },
+        ];
+  });
+}
+
 export function printTags(job: string, l: Lot, mode: string, plan: ReturnType<typeof prepareLabels>) {
   if (plan.issue) throw Error(plan.issue);
   let index = 0;
@@ -105,22 +146,7 @@ export function printTags(job: string, l: Lot, mode: string, plan: ReturnType<ty
       return {
         copies: 1,
         url: tagPath(job, l.id, l.copies + index),
-        lines: [
-          l.tag,
-          l.data.sku || l.data.mpn || 'Provisional',
-          l.data.name || 'Unknown',
-          (mode === 'pack' ? 'Pack' : mode === 'piece' ? 'Piece' : 'Label') +
-            ' ' +
-            (g.offset + i + 1) +
-            ' of ' +
-            g.needed +
-            ' / ' +
-            (g.qty ?? '?') +
-            ' ' +
-            l.unit,
-          g.purpose + ' / ' + g.bin,
-          (l.data.serial || l.data.condition) + ' / ' + l.container,
-        ],
+        lines: stickerLines(l, mode, g, g.offset + i + 1, g.needed),
       };
     })
   );

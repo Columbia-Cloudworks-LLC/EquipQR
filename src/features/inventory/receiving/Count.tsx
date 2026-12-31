@@ -1,4 +1,4 @@
-import { ClaimWarning, conflictingLot, deliveryRef } from './claims';
+import { SerialWarning, duplicateSerial, ClaimWarning, conflictingLot, deliveryRef } from './claims';
 import { receiptMatch } from './model';
 import { inventoryLocation } from '../utils/inventorySearch';
 import { useFields } from './useFields';
@@ -50,6 +50,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
   const [hold, setHold] = useState('');
   const [failed, setFailed] = useState<{ key: string; conflict: boolean }>();
   const [continuous, setContinuous] = useState(false);
+  const duplicate = duplicateSerial(data, line);
   const conflict = conflictingLot(data, line, lot);
   const hits = matches(line, w.catalog, data.lots, data.aliases);
   const selected = w.catalog.find((i) => i.id === line.item);
@@ -263,6 +264,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
               onChange={(source) => update({ source, tag: source + '-' + line.id.slice(0, 8).toUpperCase() })}
             />
             {data.manager && field('delivery', 'Delivery reference')}
+            {duplicate && <SerialWarning match={duplicate} job={job.id} />}
             {conflict && <ClaimWarning match={conflict} />}
             {field('tote', 'Pallet / tote')}
             <Field
@@ -398,7 +400,11 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
           {(lot || +line.version > 0) && field('reason', 'Recount reason')}
           <Button
             disabled={
-              !active || w.busy || !!conflict || (!!line.delivery?.trim() && !deliveryRef(line.delivery))
+              !active ||
+              w.busy ||
+              !!duplicate ||
+              !!conflict ||
+              (!!line.delivery?.trim() && !deliveryRef(line.delivery))
             }
             onClick={() => void w.run(add)}
           >

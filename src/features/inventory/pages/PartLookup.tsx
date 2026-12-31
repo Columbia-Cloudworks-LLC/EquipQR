@@ -44,7 +44,7 @@ const PartLookup: React.FC = () => {
   const debouncedPartNumber = useDebounced(partNumber.trim(), 300);
   const { data: manager = false } = useIsPartsManager(currentOrganization?.id);
   const access = usePermissions().canManageInventory(manager);
-  const receiptHits = useReceiptMatches(access ? currentOrganization?.id : undefined, partNumber);
+  const receiptHits = useReceiptMatches(access ? currentOrganization?.id : undefined, partNumber, undefined, true);
   const changingPart = partNumber.trim() !== debouncedPartNumber;
   
   // Make/Model lookup state
@@ -163,7 +163,8 @@ const PartLookup: React.FC = () => {
               <CardHeader>
                 <CardTitle className="text-lg">Look Up by Part Number</CardTitle>
                 <CardDescription>
-                  Enter an OEM part number, aftermarket part number, or SKU to find interchangeable alternatives
+                  Enter an OEM part number, aftermarket part number, or SKU to find interchangeable alternatives.
+                  {access && ' Search a lot tag or serial number to open its receipt.'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
