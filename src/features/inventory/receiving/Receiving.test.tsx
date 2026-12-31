@@ -101,6 +101,48 @@ const change = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
 
 describe('receiving screens', () => {
+  it('compares converted stock, keeps unmapped fields and explicitly corrects the same version', async () => {
+    const w = setup();
+    render(<Manifest w={w} />);
+    const header = 'source,tag,bin,quantity,pack,condition\nC1,TEST-1,A-02,2,';
+    change('Manifest', header + '12,sealed');
+    expect(screen.getByText('Already received')).toBeInTheDocument();
+    change('Manifest', header + '6,damaged');
+    expect(screen.getByText(/stock: 24 ea → 12 ea/)).toHaveTextContent('sealed → damaged');
+    change('Resolve TEST-1', 'skip');
+    expect(screen.getByText('Import 0 ready rows')).toBeDisabled();
+    change('Resolve TEST-1', 'correct');
+    expect(screen.getByText('Import 0 ready rows')).toBeDisabled();
+    change('Correction reason TEST-1', 'Received revised packing slip');
+    fireEvent.click(screen.getByText('Import 1 ready row'));
+    await waitFor(() => expect(w.refresh).toHaveBeenCalled());
+    expect(rpc).toHaveBeenCalledWith(
+      'receive_inventory',
+      expect.objectContaining({
+        p_params: expect.objectContaining({
+          id,
+          version: 3,
+          qty: 12,
+          expected: 25,
+          reason: 'Received revised packing slip',
+          data: expect.objectContaining({ sku: '0012', pack: '6' }),
+        }),
+      })
+    );
+  });
+  it('flags revised serials and does not offer to overwrite an approval', () => {
+    const w = setup();
+    Object.assign(w.data.lots[0], {
+      qty: 1,
+      approved_at: '2026-12-30',
+      data: { serial: '00073', pack: '1', measure: 'each', quantity: '1' },
+    });
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin,serial\nC1,TEST-1,A-02,00999');
+    expect(screen.getByText(/00073 → 00999/)).toBeInTheDocument();
+    expect(screen.getByText(/reverse for reinspection first/)).toBeInTheDocument();
+    expect(screen.getByText('Import 0 ready rows')).toBeDisabled();
+  });
   it('skips duplicate tags, maps column names and retains the source number', async () => {
     const w = setup();
     render(<Manifest w={w} />);
@@ -181,6 +223,8 @@ describe('receiving screens', () => {
     await screen.findByText(/Restored local draft/);
     fireEvent.click(screen.getByText('Save & next'));
     await screen.findByText(/1 pending/);
+    expect(screen.getByText(/Waiting to sync/)).toBeInTheDocument();
+    expect(screen.queryByText('Resolve conflict')).toBeNull();
     expect(rpc).not.toHaveBeenCalled();
     expect(await queued('someone', 'org', job)).toHaveLength(0);
     const request = (await queued('user', 'org', job))[0].line.request;
@@ -189,10 +233,72 @@ describe('receiving screens', () => {
     rpc.mockResolvedValueOnce({ error: { message: 'Lot changed' } });
     fireEvent.click(screen.getByText('Sync counts'));
     await screen.findByText(/Lot changed/);
+    expect(screen.getByText('Resolve conflict')).toBeInTheDocument();
     expect(screen.getByText('Finish counting')).toBeDisabled();
     fireEvent.click(screen.getByText('Sync counts'));
     await screen.findByText(/0 pending/);
     expect(rpc.mock.calls.map((c) => c[1].p_params.request)).toEqual([request, request]);
+  });
+  it('offers eligible stickers only in a mixed batch', () => {
+    const w = setup();
+    w.data.lots.push({
+      ...w.data.lots[0],
+      id: 'hose',
+      tag: 'Hose',
+      qty: 30,
+      unit: 'in',
+      data: { quantity: '2.5' },
+    });
+    render(
+      <MemoryRouter>
+        <Labels w={w} />
+      </MemoryRouter>
+    );
+    change('Label quantity', 'Per pack');
+    fireEvent.click(screen.getByText('Select 2 matches'));
+    expect(screen.getByText(/Hose excluded/)).toBeInTheDocument();
+    expect(screen.getByText('Print 1 lot to PDF')).toBeEnabled();
+    expect(screen.getByText(/2 labels for open/)).toBeInTheDocument();
+  });
+  it('checks the bin and verifies only the scanned copy', async () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.stickers = [
+      { bin: 'A-02', copy: 1, purpose: 'SHOP', qty: 12, state: 'applied' },
+      { bin: 'B-01', copy: 2, purpose: 'SHOP', qty: 12, state: 'applied' },
+    ];
+    render(
+      <MemoryRouter>
+        <Labels w={w} />
+      </MemoryRouter>
+    );
+    change('Lot QR link', 'https://preview.equipqr.app' + tagPath(job, id, 1));
+    change('Bin code', 'B-01');
+    expect(screen.getByText('Verify TEST-1 1')).toBeDisabled();
+    change('Bin code', 'A-02');
+    expect(screen.getByText('Verify TEST-1 2')).toBeDisabled();
+    fireEvent.click(screen.getByText('Verify TEST-1 1'));
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith(
+        'receive_inventory',
+        expect.objectContaining({ p_params: expect.objectContaining({ copy: 1, bin: 'A-02' }) })
+      )
+    );
+  });
+  it('keeps approvals preliminary until the devices and both containers sign off', () => {
+    const w = setup();
+    w.data.devices = [];
+    w.data.asOf = '2026-12-31';
+    Object.assign(w.data.lots[0], { approved_at: '2026-12-31', approved_by: 'user', label: 'verified' });
+    w.data.people = { user: 'Alex' };
+    const display = render(<Report w={w} />);
+    expect(screen.getByText(/Preliminary/)).toHaveTextContent('2 open containers');
+    w.job.closed = ['C1', 'C2'];
+    display.rerender(<Report w={w} />);
+    expect(screen.getByText(/Final ·/)).toBeInTheDocument();
+    w.online = false;
+    display.rerender(<Report w={w} />);
+    expect(screen.getByText(/Preliminary/)).toHaveTextContent('Reconnect');
   });
   it('shows unposted stock on hold and limits totals to the chosen container', () => {
     const w = setup();

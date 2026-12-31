@@ -45,6 +45,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState('');
   const [hold, setHold] = useState('');
+  const [failed, setFailed] = useState<{ key: string; conflict: boolean }>();
   const [continuous, setContinuous] = useState(false);
   const hits = matches(line, w.catalog, data.lots, data.aliases);
   const selected = w.catalog.find((i) => i.id === line.item);
@@ -78,12 +79,17 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
 
   const flush = async () => {
     let message = '';
+    setFailed(undefined);
     for (const record of await queued(user, org, job.id)) {
       try {
         await sendCount(user, org, job.id, record.line);
         await clearLine(user, org, record.key, record.line);
       } catch (e) {
         message = record.line.tag + ' · ' + (e instanceof Error ? e.message : 'Sync failed');
+        setFailed({
+          key: record.key,
+          conflict: e instanceof Error && /lot changed|duplicate key|recount|tag.*exists/i.test(e.message),
+        });
         break;
       }
     }
@@ -168,43 +174,50 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
         {pending.map((p) => (
           <div className={row} key={p.key}>
             <span>
-              {p.line.tag} · {p.line.quantity} × {p.line.pack} {p.line.measure}
+              {p.line.tag} · {p.line.quantity} × {p.line.pack} {p.line.measure} ·{' '}
+              {failed?.key === p.key
+                ? failed.conflict
+                  ? 'Count conflict'
+                  : 'Sync failed · retry sync'
+                : 'Waiting to sync'}
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={w.busy || !w.online}
-              onClick={() =>
-                void w.run(async () => {
-                  if (await readPrivate(draft, user))
-                    throw Error('Save or discard the current draft before resolving a conflict.');
-                  const latest = data.lots.find((l) => l.id === p.line.id);
-                  if (latest?.approved_at)
-                    throw Error('This lot was already approved. Ask a manager to review it.');
-                  if (
-                    !window.confirm(
-                      'Move this pending count to the editor? Compare it with the current lot and enter a recount reason.'
+            {failed?.key === p.key && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={w.busy || !w.online}
+                onClick={() =>
+                  void w.run(async () => {
+                    if (await readPrivate(draft, user))
+                      throw Error('Save or discard the current draft before resolving a conflict.');
+                    const latest = data.lots.find((l) => l.id === p.line.id);
+                    if (latest?.approved_at)
+                      throw Error('This lot was already approved. Ask a manager to review it.');
+                    if (
+                      !window.confirm(
+                        'Move this pending count to the editor? Compare it with the current lot and enter a recount reason.'
+                      )
                     )
-                  )
-                    return;
-                  const next: Fields = { ...p.line, version: String(latest?.version ?? 0), reason: '' };
-                  if (latest) {
-                    next.tag = latest.tag;
-                    next.source = latest.container;
-                  }
-                  await savePrivate(draft, user, next);
-                  setLine(next);
-                  await del(p.key);
-                  setPending(await queued(user, org, job.id));
-                  setHold('');
-                  setNotice(
-                    'Check ' + next.tag + ' against the latest count. Save only after a physical recount.'
-                  );
-                })
-              }
-            >
-              Resolve conflict
-            </Button>
+                      return;
+                    const next: Fields = { ...p.line, version: String(latest?.version ?? 0), reason: '' };
+                    if (latest) {
+                      next.tag = latest.tag;
+                      next.source = latest.container;
+                    }
+                    await savePrivate(draft, user, next);
+                    setLine(next);
+                    await del(p.key);
+                    setPending(await queued(user, org, job.id));
+                    setHold('');
+                    setNotice(
+                      'Check ' + next.tag + ' against the latest count. Save only after a physical recount.'
+                    );
+                  })
+                }
+              >
+                {failed.conflict ? 'Resolve conflict' : 'Review failed count'}
+              </Button>
+            )}
           </div>
         ))}
       </section>

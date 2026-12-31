@@ -25,7 +25,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
-- **Inventory** — Download every matching part or just the current page. Bulk edits keep your filters and reports preserve dollar amounts.
+- **Inventory** — Review packing list corrections, verify each carton and find transferred parts in their current bins. Bulk edits and downloads keep your filters and reports preserve dollar amounts.
 - **Dashboard** — Keep totals, deadlines and maintenance alerts in sync with the selected team.
 - **Audit log** — Review and export changes for the selected dates, including note and image details.
 - **Paperwork** — Review travel, labor, purchase orders and warranty wording before importing a slip.

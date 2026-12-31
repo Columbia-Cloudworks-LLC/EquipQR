@@ -1,3 +1,4 @@
+import { inventoryLocation } from '../../utils/inventorySearch';
 import React from 'react';
 import { FileText, Image as ImageIcon, Package2, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -108,6 +109,9 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
+              {Object.keys(item.shopBins ?? {}).length > 0 && (
+                <p className="text-sm font-medium">Current shop bins · {inventoryLocation(item)}</p>
+              )}
               <Label className="text-sm font-medium text-muted-foreground">Location Name</Label>
               <div className="mt-0.5">
                 <InlineEditField

@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { arrayToCsv } from '@/utils/exportUtils';
-import { allocation, type Lot } from './model';
+import { allocation, saleReadiness, type Lot } from './model';
 
 // Marketplace content is deliberately allowlisted. Never include signed URLs,
 // receiver notes, serials, purchase costs or internal approval details.
@@ -42,6 +42,8 @@ export function listingCsv(l: Lot) {
 
 export function sellerArchive(l: Lot, photos: Uint8Array[]) {
   if (!l.approved_at || !allocation(l).sell) throw Error('Approve an active sale allocation first.');
+  const missing = saleReadiness(l, photos.length);
+  if (missing.length) throw Error('Before exporting: ' + missing.join(', '));
   const d = l.decision ?? {};
   const files: Record<string, Uint8Array> = {
     'public/listing-draft.csv': strToU8(listingCsv(l)),

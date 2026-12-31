@@ -1,3 +1,4 @@
+import { inventoryLocation } from '../utils/inventorySearch';
 import { useMemo } from 'react';
 import {
   getCoreRowModel,
@@ -166,7 +167,7 @@ export function InventoryListDesktopTable({
                 </span>
               );
             case 'location':
-              return <span className="text-muted-foreground">{item.location || '—'}</span>;
+              return <span className="text-muted-foreground">{inventoryLocation(item) || '—'}</span>;
             case 'default_unit_cost':
               return (
                 <span className="tabular-nums text-muted-foreground">

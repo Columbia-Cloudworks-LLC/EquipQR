@@ -9,6 +9,10 @@ const job = z.object({
   counters: z.array(z.string()),
   closed: z.array(z.string()),
 });
+const destination = z.object({ purpose: z.string(), bin: z.string(), qty: z.number().nullable() });
+export type Destination = z.infer<typeof destination>;
+const sticker = destination.extend({ copy: z.number(), state: z.string() });
+export type Sticker = z.infer<typeof sticker>;
 const lot = z.object({
   id: z.string(),
   tag: z.string(),
@@ -27,6 +31,11 @@ const lot = z.object({
   counted_at: z.string().nullable(),
   label: z.string(),
   copies: z.number(),
+  reservation: z
+    .object({ planned: z.number(), spares: z.number(), workOrder: z.string().nullable() })
+    .nullish(),
+  destinations: z.array(destination).optional(),
+  stickers: z.array(sticker).optional(),
   positions: z.record(z.string(), z.number()).default({}),
   approved_by: z.string().nullable(),
   approved_at: z.string().nullable(),
@@ -42,6 +51,8 @@ const lot = z.object({
 });
 export const snapshot = z.object({
   manager: z.boolean(),
+  asOf: z.string().optional(),
+  people: textFields.optional(),
   canReleaseSale: z.boolean().default(false),
   jobs: z.array(job),
   bins: z.array(z.string()),
@@ -52,6 +63,7 @@ export const snapshot = z.object({
   events: z.array(
     z.object({
       actor: z.string(),
+      source: z.string().nullish(),
       lot: z.string().nullable(),
       action: z.string(),
       occurred: z.string(),
@@ -65,7 +77,7 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type Lot = z.infer<typeof lot>;
 export type Job = z.infer<typeof job>;
 export type Fields = Record<string, string>;
-export type Payload = Record<string, string | number | Fields | string[] | null>;
+export type Payload = Record<string, string | number | Fields | string[] | Destination[] | null>;
 export type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
   run: (fn: () => Promise<void>) => Promise<void>;
@@ -163,13 +175,39 @@ export function receipt(fields: Fields): Payload {
   };
 }
 export const dollars = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+export const expenses = ['fees', 'shipping', 'packing', 'labour'];
+export const completeCosts = (d: Fields) =>
+  expenses.every((k) => !!d[k]?.trim() && Number.isFinite(+d[k]) && +d[k] >= 0);
+export function saleOptions(l: Lot, d: Fields = l.decision ?? {}) {
+  const offers: { channel: string; net: number }[] = [];
+  if (completeCosts(d) && Number(d.price) > 0)
+    offers.push({ channel: d.channel || 'eBay', net: allocation(l, d).net });
+  for (const [field, channel] of [
+    ['comparisonLocal', 'Local pickup'],
+    ['comparisonBundle', 'Bundle'],
+  ]) {
+    if (d[field]?.trim() && Number.isFinite(+d[field]) && channel !== d.channel)
+      offers.push({ channel, net: Number(d[field]) });
+  }
+  return offers.sort((a, b) => b.net - a.net);
+}
+export function saleReadiness(l: Lot, photos: number) {
+  return [
+    l.label !== 'verified' && 'verify current stickers',
+    !photos && 'select a product photo',
+    !l.data.dimensions?.trim() && 'add dimensions',
+    !l.data.weight?.trim() && 'add weight',
+    !l.decision?.test?.trim() && 'record an inspection',
+    !completeCosts(l.decision ?? {}) && 'confirm selling costs',
+  ].filter((s): s is string => !!s);
+}
 export function allocation(l: Lot, decision: Fields = l.decision ?? {}) {
   const n = (key: string) => Number(decision[key] || 0);
   const keep = n('keep') + n('planned') + n('spares');
   const sell = ['cancelled', 'returned'].includes(l.sale_status) ? 0 : n('sell');
   const scrap = n('scrap');
   const hold = (l.qty ?? 0) - keep - sell - scrap;
-  const costs = ['fees', 'shipping', 'packing', 'labour'].reduce((total, k) => total + n(k), 0);
+  const costs = expenses.reduce((total, k) => total + n(k), 0);
   const net = sell ? Math.round((n('price') - costs) * 100) / 100 : 0;
   return {
     keep,
@@ -190,6 +228,7 @@ export function summarize(lots: Lot[]) {
     net = 0,
     actual = 0,
     unknownCost = 0,
+    unknownNet = 0,
     open = 0;
   for (const l of lots) {
     const a = allocation(l);
@@ -198,12 +237,13 @@ export function summarize(lots: Lot[]) {
     for (const k of ['keep', 'sell', 'hold', 'scrap'] as const) b[k] += a[k];
     balances.set(l.unit, b);
     avoided += a.avoided;
-    if (l.proceeds == null) net += a.net;
+    if (a.sell && l.proceeds == null && !completeCosts(l.decision ?? {})) unknownNet++;
+    else if (l.proceeds == null) net += a.net;
     else actual += l.proceeds;
     if (a.keep && !l.decision?.replacement) unknownCost++;
     if (!l.approved_at) open++;
   }
-  return { balances, avoided, net, actual, unknownCost, open };
+  return { balances, avoided, net, actual, unknownCost, unknownNet, open };
 }
 
 export const transitions: Record<string, string[]> = {
@@ -246,6 +286,10 @@ export function validation(l: Lot, d: Fields) {
     (!d.comparison?.trim() || !d.asof || !(Number(d.price) > 0) || Number(d.price) < Number(d.floor || 0))
   )
     return 'Enter a dated comparable and price at or above the floor.';
+  if (a.keep && d.fitConfirmed !== 'true') return 'Confirm fit or general shop use before approval.';
+  if (Number(d.planned) > 0 && !d.workOrder) return 'Choose the open work order for planned parts.';
+  if (a.sell && !completeCosts(d))
+    return 'Complete fees, shipping, packing and labor. Enter 0 for confirmed no cost.';
   if (a.sell && a.net <= 0 && d.loss !== 'true') return 'Review the projected loss before approval.';
   return '';
 }

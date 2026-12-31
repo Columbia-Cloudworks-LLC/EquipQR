@@ -16,6 +16,9 @@ import { bucket, files } from './client';
 import { Check, Field, grid, input, panel, row } from './Controls';
 import {
   allocation,
+  completeCosts,
+  saleOptions,
+  saleReadiness,
   dollars,
   transitions,
   validation,
@@ -254,12 +257,31 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
     <Check label={label} checked={d[key] === 'true'} onChange={(v) => patch({ [key]: String(v) })} />
   );
   const a = allocation(l, d);
-  const blocked = validation(l, d);
+  const orders = useQuery({
+    queryKey: ['receiving-open-orders', w.org, w.user],
+    enabled: Number(d.planned) > 0 && !l.approved_at && w.online,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('work_orders')
+        .select('id,title,equipment_id')
+        .eq('organization_id', w.org)
+        .eq('is_historical', false)
+        .not('status', 'in', '(completed,cancelled)')
+        .order('created_date', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+  const order = orders.data?.find((o) => o.id === d.workOrder);
+  const blocked = validation(l, d) || (Number(d.planned) > 0 && !order ? 'Select a current work order.' : '');
+  const offers = saleOptions(l, d);
   const ownerRequired = !!a.sell && !w.data.canReleaseSale;
   const base = { id: l.id, version: l.version };
   const send = (action: string, args: Fields) => void w.send(action, { ...base, ...args });
   const item = w.catalog.find((i) => i.id === l.item);
-  const decision = Object.fromEntries(Object.entries(d).filter(([, v]) => v.trim() !== ''));
+  const decision = Object.fromEntries(
+    Object.entries(d).filter(([k, v]) => v.trim() !== '' && (k !== 'workOrder' || Number(d.planned) > 0))
+  );
   const review = () => {
     if (
       window.confirm(
@@ -277,6 +299,8 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
       void w.send('approve', { ...base, decision: { ...decision, balanceVersion: l.balance_version ?? '' } });
   };
   const [chosen, setChosen] = useState<string[]>([]);
+  const missing = saleReadiness(l, chosen.length);
+  const [releaseReason, setReleaseReason] = useState('');
   const packet = () => downloadCsv(listingCsv(l), 'listing-draft.csv');
   const archive = async () => {
     if (chosen.length > 12) throw Error('Select up to 12 photos per packet.');
@@ -296,8 +320,21 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           {l.tag} · {l.data.name || 'Unknown'} · {l.data.condition}
         </h2>
         <p>
-          {l.qty ?? 'Uncounted'} {l.unit} at {l.bin} · {variance(l)} · Label {l.label}
+          Received {l.qty ?? 'Uncounted'} {l.unit} · Intake {l.bin} · {variance(l)} · Label {l.label}
         </p>
+        {!!Object.keys(l.positions).length && (
+          <p>
+            Shop bins ·{' '}
+            {Object.entries(l.positions)
+              .map(([bin, n]) => bin + ' × ' + n)
+              .join(' / ')}
+          </p>
+        )}
+        {l.approved_at && l.label !== 'verified' && (
+          <p className="font-medium text-destructive">
+            Print and verify replacement labels for each destination before picking, listing or closing.
+          </p>
+        )}
         <Evidence
           org={w.org}
           l={l}
@@ -351,11 +388,43 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           {field('missing', 'Missing components')}
           {field('reason', 'Decision reason and next action')}
           {field('fit', 'Equipment, work order or shop need')}
-          {Number(d.planned) > 0 && field('workOrder', 'Work order reference')}
+          {Number(d.planned) > 0 &&
+            (!l.approved_at ? (
+              <label className="text-sm">
+                Open work order
+                <select
+                  className={input}
+                  value={d.workOrder ?? ''}
+                  onChange={(e) => patch({ workOrder: e.target.value, fitConfirmed: 'false' })}
+                >
+                  <option value="">
+                    {orders.isError
+                      ? 'Could not load work orders'
+                      : orders.isPending
+                        ? 'Loading…'
+                        : 'Select a repair…'}
+                  </option>
+                  {orders.data?.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.title} · {o.id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p>Work order · {d.workOrder || 'Unlinked'}</p>
+            ))}
+          {order && (
+            <Link className="underline" to={'/dashboard/equipment/' + order.equipment_id}>
+              Review assigned equipment
+            </Link>
+          )}
           {field('manual', 'Manual / serial range evidence')}
           {field('replacement', 'Replacement cost per stock unit ($)', 'number')}
           {!l.item && field('cost', 'New catalog unit cost ($)', 'number')}
         </div>
+        {a.keep > 0 &&
+          check('fitConfirmed', 'I verified fit for the intended equipment or confirmed general shop use')}
         {a.keep > 0 &&
           ['barcode', 'mpn', 'oem', 'aftermarket', 'casting', 'alias'].some((k) => l.data[k]) && (
             <>
@@ -400,15 +469,25 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
               {field('labour', 'Labor ($)', 'number')}
               {field('publicNotes', 'Public condition and test notes')}
             </div>
-            <p>
-              Estimated net · {dollars(a.net)}.{' '}
-              {['fees', 'shipping', 'packing', 'labour'].some((k) => !d[k])
-                ? 'Incomplete estimate. Blank expenses are treated as zero.'
-                : ''}
-              {d.comparisonLocal && ' Pickup ' + dollars(+d.comparisonLocal) + '.'}
-              {d.comparisonBundle && ' Bundle ' + dollars(+d.comparisonBundle) + '.'}
-            </p>
-            {a.net <= 0 && check('loss', 'I reviewed and accept the projected loss')}
+            {(!completeCosts(d) || !Number(d.price)) && (
+              <p>Net unknown. Enter a price and all four expenses, using 0 for a confirmed zero cost.</p>
+            )}
+            {!!offers.length && (
+              <ol>
+                {offers.map((o, i) => (
+                  <li key={o.channel} className={i === 0 ? 'font-semibold' : ''}>
+                    {i + 1}. {o.channel} · {dollars(o.net)} net
+                  </li>
+                ))}
+              </ol>
+            )}
+            {a.sell > 0 && (!l.data.photos || !l.data.dimensions || !l.data.weight) && (
+              <p>
+                Seller packet needs a product photo, dimensions and weight. Add missing details in Count
+                before approval or reverse for reinspection later.
+              </p>
+            )}
+            {completeCosts(d) && a.net <= 0 && check('loss', 'I reviewed and accept the projected loss')}
           </>
         )}
       </fieldset>
@@ -439,13 +518,57 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
               Original count before separation · {l.original_qty} {l.unit}
             </p>
           )}
+          {l.reservation && (
+            <div className="space-y-2">
+              <p>
+                Reserved · {l.reservation.planned} for planned repairs · {l.reservation.spares} critical
+                spares
+              </p>
+              {l.reservation.planned > 0 && (
+                <Button
+                  variant="outline"
+                  disabled={w.busy || !w.online || l.label !== 'verified'}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Issue ' + l.reservation?.planned + ' ' + l.unit + ' to the assigned work order?'
+                      )
+                    )
+                      send('issue_plan', {});
+                  }}
+                >
+                  Issue to linked work order
+                </Button>
+              )}
+              <Field
+                label="Reason for releasing reservations"
+                value={releaseReason}
+                onChange={setReleaseReason}
+              />
+              <Button
+                variant="outline"
+                disabled={w.busy || !w.online || !releaseReason.trim()}
+                onClick={() => {
+                  if (window.confirm('Release all remaining planned and critical units for general use?'))
+                    send('release_reserve', { reason: releaseReason.trim() });
+                }}
+              >
+                Release reservations
+              </Button>
+            </div>
+          )}
           <SeparateHold w={w} l={l} held={a.hold} />
           {!!a.sell && (
             <>
               <Button variant="outline" onClick={packet}>
                 Download listing draft
               </Button>
-              <Button variant="outline" disabled={!w.online || w.busy} onClick={() => void w.run(archive)}>
+              {!!missing.length && <p>Before exporting or marking listed · {missing.join(' · ')}</p>}
+              <Button
+                variant="outline"
+                disabled={!w.online || w.busy || !!missing.length}
+                onClick={() => void w.run(archive)}
+              >
                 Download seller ZIP · {chosen.length} photos
               </Button>
               <p className="text-sm">
@@ -477,10 +600,11 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
                       !w.data.canReleaseSale ||
                       w.busy ||
                       !w.online ||
-                      (state === 'listed' && !listing.trim()) ||
+                      (state === 'listed' && (!listing.trim() || !!missing.length)) ||
+                      (!['returned', 'cancelled'].includes(state) && l.label !== 'verified') ||
                       (state === 'sold' && !proceeds)
                     }
-                    onClick={() => send('sale', { state, listing, proceeds })}
+                    onClick={() => send('sale', { state, listing, proceeds, sharedPhotos: chosen.join('|') })}
                   >
                     Mark {state}
                   </Button>

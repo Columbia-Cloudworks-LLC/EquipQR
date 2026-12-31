@@ -1,9 +1,10 @@
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
-import { ownerCsv } from './ownerCsv';
+import { getJob } from './client';
+import { ownerCsv, closeout, person, decisionSummary } from './ownerCsv';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { downloadCsv, filenameWithDate } from '@/utils/exportUtils';
-import { allocation, dollars, summarize, variance, type Work } from './model';
+import { allocation, dollars, saleOptions, completeCosts, summarize, variance, type Work } from './model';
 import { Field, grid, panel, row } from './Controls';
 
 export function Report({ w }: { w: Work }) {
@@ -11,14 +12,46 @@ export function Report({ w }: { w: Work }) {
   const [container, setContainer] = useState('');
   const lots = w.data.lots.filter((l) => !container || l.container === container);
   const s = summarize(lots);
-  const date = new Date().toISOString().slice(0, 10);
+  const status = closeout(w.job, w.data, w.online);
+  const ids = new Set(lots.map((l) => l.id));
+  const offers = lots.flatMap((l) => {
+    const best = saleOptions(l)[0];
+    return l.proceeds == null &&
+      allocation(l).sell &&
+      l.decision &&
+      completeCosts(l.decision) &&
+      best &&
+      best.net > allocation(l).net
+      ? [{ tag: l.tag, channel: best.channel, net: best.net, extra: best.net - allocation(l).net }]
+      : [];
+  });
+  const download = (summary: boolean) =>
+    void w.run(async () => {
+      // Check device sign-off and closure again. Never stamp a cached export final.
+      const data = w.online ? await getJob(w.user, w.org, w.job.id) : w.data;
+      const job = data.jobs.find((j) => j.id === w.job.id);
+      if (!data.manager || !job) throw Error('Refresh receiving access first.');
+      const selected = data.lots.filter((l) => !container || l.container === container);
+      const checked = closeout(job, data, w.online);
+      const csv = summary
+        ? decisionSummary(job.title, selected, checked)
+        : ownerCsv(job.title, selected, new Date().toISOString().slice(0, 10), checked);
+      downloadCsv(
+        csv,
+        filenameWithDate(
+          'receipt-' + (summary ? 'summary' : 'decisions') + '-' + checked.status.toLowerCase(),
+          'csv'
+        )
+      );
+    });
   return (
     <div className="space-y-4">
       <header className={row + ' justify-between'}>
         <div>
           <h2 className="text-xl font-semibold">{w.job.title} · Owner report</h2>
           <p className="text-sm">
-            {date} UTC · {lots.length} {lots.length === 1 ? 'lot' : 'lots'} · {s.open} awaiting approval
+            {w.data.asOf ? formatDateTime(w.data.asOf) : 'Cached snapshot'} · {lots.length}{' '}
+            {lots.length === 1 ? 'lot' : 'lots'} · {s.open} awaiting approval
           </p>
         </div>
         <Field
@@ -27,19 +60,22 @@ export function Report({ w }: { w: Work }) {
           options={['', ...w.job.containers]}
           onChange={setContainer}
         />
-        <Button
-          onClick={() =>
-            downloadCsv(ownerCsv(w.job.title, lots, date), filenameWithDate('receipt-decisions', 'csv'))
-          }
-          disabled={!lots.length}
-        >
+        <Button onClick={() => download(true)} disabled={w.busy || !lots.length}>
+          Download summary
+        </Button>
+        <Button onClick={() => download(false)} disabled={w.busy || !lots.length}>
           Download owner CSV
         </Button>
       </header>
-      {(s.open > 0 || w.data.devices.length > 0 || !w.online) && (
+      {status.status === 'Final' ? (
+        <p className="font-semibold">
+          Final · All containers closed, labels verified and devices signed off.
+        </p>
+      ) : (
         <p className="rounded-md border border-amber-500 p-3">
-          Preliminary · unapproved counted stock appears on hold. Finish all device syncs and review
-          exceptions before release.
+          Preliminary · {status.open.length} open containers · {status.devices} active devices ·{' '}
+          {status.unchecked} lots need approval or labels. Unapproved counts are on hold.{' '}
+          {w.online ? 'Complete sign-off before release.' : 'Reconnect to verify the latest totals.'}
         </p>
       )}
       <div className={grid}>
@@ -51,20 +87,60 @@ export function Report({ w }: { w: Work }) {
         </div>
         <div className={panel}>
           Projected net · unsold<h3 className="text-xl font-bold">{dollars(s.net)}</h3>
-          <p>Excludes cancellations and returns</p>
+          <p>Excludes cancellations, returns and {s.unknownNet} incomplete estimates</p>
         </div>
         <div className={panel}>
           Actual net · sold<h3 className="text-xl font-bold">{dollars(s.actual)}</h3>
           <p>Reported proceeds after selling costs</p>
         </div>
       </div>
+      {!!offers.length && (
+        <aside className={panel}>
+          <h3 className="font-semibold">Higher net alternatives</h3>
+          {offers.map((o) => (
+            <p key={o.tag}>
+              {o.tag} · {o.channel} {dollars(o.net)} · {dollars(o.extra)} more than selected
+            </p>
+          ))}
+        </aside>
+      )}
       <div className={panel}>
         {[...s.balances].map(([unit, b]) => (
           <p className="font-medium" key={unit}>
             {b.counted} {unit} counted · {b.keep} shop + {b.sell} sale + {b.hold} hold + {b.scrap} scrap
           </p>
         ))}
-        <div className="overflow-x-auto">
+        <div className="space-y-3 md:hidden">
+          {lots.map((l) => {
+            const a = allocation(l);
+            return (
+              <article key={l.id} className="space-y-1 break-words border-t py-2 text-sm">
+                <strong>
+                  {l.container} · {l.tag} · {l.data.name || l.data.sku || 'Unknown'}
+                </strong>
+                <p>
+                  Intake {l.bin} · {l.qty ?? '—'} {l.unit} · {variance(l)}
+                </p>
+                {Object.entries(l.positions).map(([b, n]) => (
+                  <p key={b}>
+                    Shop bin {b} · {n} {l.unit}
+                  </p>
+                ))}
+                <p>
+                  Keep {a.keep} · Sale {a.sell} ({l.sale_status}) · Hold {a.hold} · Scrap {a.scrap}
+                </p>
+                <p>
+                  {l.decision?.reason || l.proposal?.reason || 'Review'} ·{' '}
+                  {l.decision?.owner || l.proposal?.owner || 'Unassigned'}
+                </p>
+                <p>
+                  {person(status, l.approved_by) || 'Awaiting approval'} · Label {l.label}
+                </p>
+              </article>
+            );
+          })}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead>
               <tr>
@@ -83,7 +159,12 @@ export function Report({ w }: { w: Work }) {
                     <td className="p-2">
                       {l.container} · {l.tag}
                       <br />
-                      {l.bin}
+                      Intake {l.bin}
+                      {Object.entries(l.positions).map(([b, n]) => (
+                        <p key={b}>
+                          Shop {b} × {n}
+                        </p>
+                      ))}
                     </td>
                     <td className="p-2">
                       {l.data.name || l.data.sku || 'Unknown'}
@@ -101,6 +182,9 @@ export function Report({ w }: { w: Work }) {
                     <td className="p-2">
                       {l.decision?.reason || l.proposal?.reason || 'Review'} ·{' '}
                       {l.decision?.owner || l.proposal?.owner || 'Unassigned'}
+                      <p>
+                        {person(status, l.approved_by) || 'Awaiting approval'} · Label {l.label}
+                      </p>
                       {l.proposal && (
                         <p>
                           Proposed only · shop {allocation(l, l.proposal).keep}, sale{' '}
@@ -117,30 +201,34 @@ export function Report({ w }: { w: Work }) {
       </div>
       <section className={panel}>
         <h3 className="font-semibold">Container reconciliation</h3>
-        {w.job.containers.map((c) => {
-          const group = w.data.lots.filter((l) => l.container === c);
-          const counts = new Map<string, number>();
-          for (const l of group) {
-            const v = variance(l).split(' ')[0];
-            counts.set(v, (counts.get(v) ?? 0) + 1);
-          }
-          return (
-            <p key={c}>
-              {c} · {w.job.closed.includes(c) ? 'Closed' : 'Open'} · {group.length}{' '}
-              {group.length === 1 ? 'lot' : 'lots'} ·{' '}
-              {[...counts].map(([k, v]) => v + ' ' + k.toLowerCase()).join(' · ')}
-            </p>
-          );
-        })}
+        {w.job.containers
+          .filter((c) => !container || c === container)
+          .map((c) => {
+            const group = w.data.lots.filter((l) => l.container === c);
+            const counts = new Map<string, number>();
+            for (const l of group) {
+              const v = variance(l).split(' ')[0];
+              counts.set(v, (counts.get(v) ?? 0) + 1);
+            }
+            return (
+              <p key={c}>
+                {c} · {w.job.closed.includes(c) ? 'Closed' : 'Open'} · {group.length}{' '}
+                {group.length === 1 ? 'lot' : 'lots'} ·{' '}
+                {[...counts].map(([k, v]) => v + ' ' + k.toLowerCase()).join(' · ')}
+              </p>
+            );
+          })}
       </section>
       <details className={panel}>
         <summary className="cursor-pointer">Recent receipt history · up to 250 changes</summary>
-        {w.data.events.map((e, i) => (
-          <p className="break-words border-t py-2 text-sm" key={i}>
-            {formatDateTime(e.occurred)} · {w.data.lots.find((l) => l.id === e.lot)?.tag} {e.action} {e.qty}{' '}
-            {e.bin} {e.reason} · {e.actor}
-          </p>
-        ))}
+        {w.data.events
+          .filter((e) => !container || (e.lot ? ids.has(e.lot) : e.source === container))
+          .map((e, i) => (
+            <p className="break-words border-t py-2 text-sm" key={i}>
+              {formatDateTime(e.occurred)} · {w.data.lots.find((l) => l.id === e.lot)?.tag} {e.action} {e.qty}{' '}
+              {e.bin} {e.reason} · {person(status, e.actor)}
+            </p>
+          ))}
       </details>
     </div>
   );

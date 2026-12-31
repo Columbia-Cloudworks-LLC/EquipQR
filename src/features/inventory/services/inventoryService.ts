@@ -57,18 +57,6 @@ import { validateStorageQuota } from '@/utils/storageQuota';
 
 export const INVENTORY_LIST_BATCH_SIZE = 500;
 
-const INVENTORY_DB_SORT_FIELDS = [
-  'name',
-  'sku',
-  'external_id',
-  'quantity_on_hand',
-  'low_stock_threshold',
-  'location',
-  'default_unit_cost',
-  'created_at',
-  'updated_at',
-] as const;
-
 export interface InventoryWindow {
   priced?: number;
   knownCost?: number;
@@ -76,7 +64,7 @@ export interface InventoryWindow {
   counts: Record<string, number>;
   total: number;
 }
-export async function inventoryWindow(org: string, filters: InventoryFilters,
+export async function inventoryWindow(org: string, filters: InventoryFilters & { itemId?: string },
   page: { index: number; size: number; quick: string[] }, previous?: InventoryItem) {
   const seek = previous && (filters.sortBy ?? 'name') === 'name' && filters.sortOrder !== 'desc';
   const { data, error } = await supabase.rpc('inventory_window', {
@@ -95,61 +83,16 @@ export async function inventoryWindow(org: string, filters: InventoryFilters,
   return result;
 }
 
-const selectInventoryItems = () => supabase.from('inventory_items').select('*,part_identifiers(norm_value)');
-
-type InventoryListQuery = ReturnType<typeof selectInventoryItems>;
-
-function applyInventoryListSort(
-  query: InventoryListQuery,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  const sortBy = filters.sortBy ?? 'name';
-  const ascending = (filters.sortOrder ?? 'asc') === 'asc';
-
-  if (INVENTORY_DB_SORT_FIELDS.includes(sortBy as (typeof INVENTORY_DB_SORT_FIELDS)[number])) {
-    return query.order(sortBy, { ascending }).order('id', { ascending });
+// Use the same bin-aware data for the register, catalog and offline snapshots.
+async function fetchInventoryItemRowsInBatches(organizationId: string, filters: InventoryFilters) {
+  const items: InventoryItem[] = [];
+  for (let index = 1; ; index++) {
+    const { rows, total } = await inventoryWindow(organizationId, filters, {
+      index, size: INVENTORY_LIST_BATCH_SIZE, quick: [],
+    });
+    items.push(...rows);
+    if (!rows.length || items.length >= total) return items;
   }
-
-  return query.order('name', { ascending: true }).order('id', { ascending: true });
-}
-
-function createInventoryListQuery(
-  organizationId: string,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  let filteredQuery = selectInventoryItems()
-    .eq('organization_id', organizationId)
-    .eq('part_identifiers.organization_id', organizationId);
-  if (filters.location) filteredQuery = filteredQuery.eq('location', filters.location);
-  return applyInventoryListSort(filteredQuery, filters);
-}
-
-async function fetchInventoryItemRowsInBatches(
-  organizationId: string,
-  filters: InventoryFilters,
-): Promise<InventoryItem[]> {
-  const rows: InventoryItem[] = [];
-  let offset = 0;
-
-  while (true) {
-    const query = createInventoryListQuery(organizationId, filters);
-    const from = offset;
-    const to = offset + INVENTORY_LIST_BATCH_SIZE - 1;
-    const { data, error } = await query.range(from, to);
-
-    if (error) throw error;
-
-    const batch = data ?? [];
-    rows.push(...batch);
-
-    if (batch.length < INVENTORY_LIST_BATCH_SIZE) {
-      break;
-    }
-
-    offset += INVENTORY_LIST_BATCH_SIZE;
-  }
-
-  return rows;
 }
 
 export const getInventoryItems = async (
@@ -231,20 +174,9 @@ export const getInventoryItemById = async (
   itemId: string
 ): Promise<InventoryItem | null> => {
   try {
-    const { data, error } = await supabase
-      .from('inventory_items')
-      .select('*')
-      .eq('id', itemId)
-      .eq('organization_id', organizationId)
-      .maybeSingle();
-
-    if (error) throw error;
-    if (!data) return null;
-
-    return {
-      ...data,
-      isLowStock: data.low_stock_threshold > 0 && data.quantity_on_hand <= data.low_stock_threshold
-    };
+    if (!itemId) return null;
+    const data = await inventoryWindow(organizationId, { itemId }, {index: 1, size: 1, quick: []});
+    return data.rows[0] ?? null;
   } catch (error) {
     logger.error('Error fetching inventory item:', error);
     throw error;

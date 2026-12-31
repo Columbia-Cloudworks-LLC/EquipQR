@@ -1,4 +1,4 @@
-import { inventorySearch } from '../utils/inventorySearch';
+import { inventorySearch, inventoryBins } from '../utils/inventorySearch';
 import { beginSubmission } from '@/utils/replayKey';
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -132,7 +132,7 @@ export function filterInventoryOffline(items: readonly InventoryItem[], filters:
   const location = filters.location;
   const matching = items.filter((item) => {
     if (!matches(item)) return false;
-    if (location && item.location !== location) return false;
+    if (location && inventoryBins(item).base !== location && !Object.hasOwn(item.shopBins ?? {}, location)) return false;
     if (filters.lowStockOnly && !item.isLowStock) return false;
     return true;
   });
