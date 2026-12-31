@@ -112,6 +112,18 @@ export default defineConfig(({ mode, command }) => ({
     },
   },
   plugins: [
+    // Keep every weight and Unicode range used by part numbers and stock
+    // columns. The app and offline cache use WOFF2, so the second copy of
+    // each face in the older WOFF format only adds deployment size.
+    {
+      name: 'equipqr-mono-woff2',
+      apply: 'build',
+      enforce: 'pre',
+      transform(css: string, id: string) {
+        if (!id.includes('/@fontsource/jetbrains-mono/') || !id.endsWith('.css')) return;
+        return css.replace(/(format\('woff2'\)),\s*url\([^)]+\.woff\) format\('woff'\)/g, '$1');
+      },
+    },
     documentOcrAssets(),
     mode === 'development' && httpLogger(),
     react(),
