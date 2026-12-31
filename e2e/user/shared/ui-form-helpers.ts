@@ -436,11 +436,12 @@ export async function openInventoryCreateDialog(page: Page, gotoDashboard: (rout
   await gotoDashboard('/inventory');
   const addItem = page.getByRole('button', { name: /add item/i }).first();
   await clickWithDemoCue(addItem, 'Add inventory item');
-  const singleItem = page.getByRole('menuitem', { name: /add single item/i });
-  if (await singleItem.isVisible({ timeout: 2_000 }).catch(() => false)) {
-    await clickWithDemoCue(singleItem, 'Add single inventory item');
-  }
+  const singleItem = page.getByRole('menuitem', { name: 'Add one part', exact: true });
   const dialog = page.getByRole('dialog');
+  await expect(singleItem.or(dialog).first()).toBeVisible({ timeout: 15_000 });
+  if (await singleItem.isVisible()) {
+    await clickWithDemoCue(singleItem, 'Add one part');
+  }
   await expect(dialog.getByText(/create inventory item/i)).toBeVisible({ timeout: 15_000 });
   return dialog;
 }
