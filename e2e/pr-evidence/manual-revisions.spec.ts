@@ -18,10 +18,16 @@ test('a saved manual updates in place and remains available offline @pr-evidence
   });
   let current = editions[0];
   let interrupted = false;
+  let release: () => void;
+  const transfer = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/rest/v1/rpc/equipment_manuals', route => route.fulfill({ json: [current.file] }));
-  await page.route(/\/storage\/v1\/object\/(?:authenticated\/)?equipment-manuals\//, route =>
-    interrupted ? route.fulfill({ status: 503, json: { message: 'Interrupted' } })
-      : route.fulfill({ contentType: 'application/pdf', body: current.body }));
+  await page.route(/\/storage\/v1\/object\/(?:authenticated\/)?equipment-manuals\//, async route => {
+    if (interrupted) {
+      await transfer;
+      return route.fulfill({ status: 503, json: { message: 'Interrupted' } });
+    }
+    return route.fulfill({ contentType: 'application/pdf', body: current.body });
+  });
 
   await gotoDashboard('/dashboard/equipment/' + seedEquipment.cat320.id);
   await page.getByRole('button', { name: /^Manuals and documents/ }).first().click();
@@ -34,18 +40,23 @@ test('a saved manual updates in place and remains available offline @pr-evidence
 
   current = editions[1];
   interrupted = true;
+  await expect(status).toContainText(/v2 .*Offline v1 · Updating offline copy/, { timeout: 16000 });
+  await expect(dialog.getByRole('button', { name: /^Download / })).toBeEnabled();
+  await evidenceScreenshot(page, '02-downloading-revision', { target: status });
+  await evidencePause(page, 1000);
+  release!();
   await expect(status).toContainText(/v2 .*Offline v1 · Retrying update/, { timeout: 16000 });
-  await evidenceScreenshot(page, '02-interrupted-update', { target: status });
+  await evidenceScreenshot(page, '03-interrupted-update', { target: status });
   await evidencePause(page, 900);
   interrupted = false;
   await expect(status).toContainText(/v2 .*Saved offline/, { timeout: 16000 });
-  await evidenceScreenshot(page, '03-automatic-replacement', { target: status });
+  await evidenceScreenshot(page, '04-automatic-replacement', { target: status });
   await evidencePause(page, 1000);
   try {
     await page.context().setOffline(true);
     await expect(dialog.getByText(/Saved copies may be out of date/)).toBeVisible();
     await expect(status).toContainText(/v2 .*Saved offline/);
-    await evidenceScreenshot(page, '04-offline-revision', { target: status });
+    await evidenceScreenshot(page, '05-offline-revision', { target: status });
     await evidencePause(page, 1200);
   } finally {
     await page.context().setOffline(false);

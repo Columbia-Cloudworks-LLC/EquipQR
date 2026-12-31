@@ -1,11 +1,12 @@
+import { deferred } from '@vitest-harness/utils/deferred';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { EquipmentManuals } from './EquipmentManuals';
 
-const files = vi.hoisted(() => ({ savedPdfs: vi.fn(), listManuals: vi.fn(), downloadPdf: vi.fn(), detach: vi.fn() }));
+const files = vi.hoisted(() => ({ refreshSavedPdfs: vi.fn(), savedPdfs: vi.fn(), listManuals: vi.fn(), downloadPdf: vi.fn(), detach: vi.fn() }));
 vi.mock('./manualFiles', () => ({ ...files, categories: { manual: 'Service manual' } }));
-vi.mock('./offlineManuals',()=>({savedPdfs:files.savedPdfs}));
+vi.mock('./offlineManuals',()=>({savedPdfs:files.savedPdfs,refreshSavedPdfs:files.refreshSavedPdfs}));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'tech' } }) }));
 
 function show(manage = false) {
@@ -18,6 +19,7 @@ const file = { id:'pump',version:1, name: 'Pump.pdf', path: 'org/loader/test', s
 beforeEach(() => {
   vi.clearAllMocks();
   files.savedPdfs.mockResolvedValue([]);
+  files.refreshSavedPdfs.mockResolvedValue([]);
   files.listManuals.mockResolvedValue([file]);
 });
 
@@ -77,7 +79,24 @@ it('distinguishes a retained older copy from the current published download',asy
   files.listManuals.mockResolvedValue([{...file,version:2,path:'org/library/new.pdf'}]);
   show();
   fireEvent.click(await screen.findByRole('button',{name:'Manuals and documents (1)'}));
-  expect(screen.getByText(/v2 .*Offline v1 · Retrying update/)).toBeVisible();
+  expect(await screen.findByText(/v2 .*Offline v1 · Retrying update/)).toBeVisible();
   expect(screen.queryByText(/Saved offline/)).toBeNull();
   expect(screen.getByRole('button',{name:'Remove offline copy'})).toBeEnabled();
+});
+
+it('offers the new download immediately while the offline replacement is still in flight',async()=>{
+  const next={...file,version:2,path:'org/library/new.pdf'};
+  const transfer=deferred<typeof next[]>();
+  files.savedPdfs.mockResolvedValue([file]);
+  files.refreshSavedPdfs.mockReturnValue(transfer.promise);
+  files.listManuals.mockResolvedValue([next]);
+  show();
+  fireEvent.click(await screen.findByRole('button',{name:'Manuals and documents (1)'}));
+  expect(await screen.findByText(/v2 .*Offline v1 · Updating offline copy/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Download Pump.pdf'}));
+  expect(files.downloadPdf).toHaveBeenCalledWith(next);
+  expect(files.refreshSavedPdfs).toHaveBeenCalledTimes(1);
+  files.savedPdfs.mockResolvedValue([next]);
+  transfer.resolve([next]);
+  expect(await screen.findByText(/v2 .*Saved offline/)).toBeVisible();
 });

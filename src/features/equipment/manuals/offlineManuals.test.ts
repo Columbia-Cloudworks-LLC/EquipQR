@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { opaqueHash, sealBytes, sealText } from '@/lib/offlineCipher';
-import { refreshPinnedPdfs, pinPdf, savedPdf, savedPdfs, unpinPdf } from './offlineManuals';
+import { refreshSavedPdfs, refreshPinnedPdfs, pinPdf, savedPdf, savedPdfs, unpinPdf } from './offlineManuals';
 import { listManuals, readPdf, type Manual } from './manualFiles';
 
 const records = vi.hoisted(()=>new Map<string,unknown>());
@@ -38,8 +38,8 @@ it('replaces the encrypted PDF without extending the original expiry or download
   try {
     await pinPdf('a','org','ex14',manual,pdf);
     clock.mockReturnValue(1000+6*86400000);
-    expect(await savedPdfs('a','org','ex14',[revised])).toEqual([revised]);
-    expect(await savedPdfs('a','org','ex14',[revised])).toEqual([revised]);
+    expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([revised]);
+    expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([revised]);
     expect(readPdf).toHaveBeenCalledTimes(1);
     expect(await (await savedPdf('a','org','ex14',revised)).text()).toBe('%PDF-newer');
     await expect(savedPdf('a','org','ex14',manual)).rejects.toThrow('Reconnect');
@@ -51,9 +51,9 @@ it('replaces the encrypted PDF without extending the original expiry or download
 it('keeps the prior offline PDF through a failed download, retries and removes detached copies',async()=>{
   await pinPdf('a','org','ex14',manual,pdf);
   vi.mocked(readPdf).mockRejectedValueOnce(new Error('Network lost'));
-  expect(await savedPdfs('a','org','ex14',[revised])).toEqual([manual]);
+  expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([manual]);
   expect(await (await savedPdf('a','org','ex14',manual)).text()).toBe('%PDF-bytes');
-  expect(await savedPdfs('a','org','ex14',[revised])).toEqual([revised]);
+  expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([revised]);
   expect(await savedPdfs('a','org','ex14',[])).toEqual([]);
   expect(records.size).toBe(0);
 });
@@ -63,7 +63,7 @@ it('does not recreate an offline copy removed during the download',async()=>{
     await unpinPdf('a','org','ex14',manual.id);
     return nextPdf;
   });
-  expect(await savedPdfs('a','org','ex14',[revised])).toEqual([]);
+  expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([]);
   expect(records.size).toBe(0);
 });
 it('expires on the device after seven days and never saves Drive links',async()=>{
@@ -127,6 +127,16 @@ it('does not overwrite a newer pin or commit a cancelled background refresh',asy
     await pinPdf('a','org','ex14',latest,new Blob(['%PDF-final']));
     return nextPdf;
   });
-  expect(await savedPdfs('a','org','ex14',[revised])).toEqual([latest]);
+  expect(await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal)).toEqual([latest]);
   expect(await (await savedPdf('a','org','ex14',latest)).text()).toBe('%PDF-final');
+});
+
+it('returns retained metadata without fetching PDF bytes or dropping other pins during a partial update',async()=>{
+  const second={...manual,id:'second',path:'org/library/another.pdf'};
+  await pinPdf('a','org','ex14',manual,pdf);
+  await pinPdf('a','org','ex14',second,pdf);
+  expect(await savedPdfs('a','org','ex14',[revised,second])).toEqual([manual,second]);
+  expect(readPdf).not.toHaveBeenCalled();
+  await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal);
+  expect(await savedPdfs('a','org','ex14')).toEqual([revised,second]);
 });

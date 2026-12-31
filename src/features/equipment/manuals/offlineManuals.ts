@@ -41,7 +41,7 @@ export function unpinPdf(user:string,org:string,equipment:string,id:string) {
   return del(key(user,org,equipment,id));
 }
 
-async function refreshPin(user:string,address:string,equipment:string,record:Saved,file:Manual,expires:number,signal?:AbortSignal) {
+async function refreshPin(user:string,address:string,equipment:string,record:Saved,file:Manual,expires:number,signal:AbortSignal) {
   if (!file.path) return;
   try {
     const blob=await readPdf(file.path);
@@ -49,7 +49,7 @@ async function refreshPin(user:string,address:string,equipment:string,record:Sav
     const replacement=await encode(user,address,equipment,file,blob,expires);
     // An unpin, sign-out or another refresh may have won during the download.
     await update<Saved>(address,current=>{
-      if (signal?.aborted || current?.info!==record.info || expires<=Date.now()) throw new Error('Pin changed');
+      if (signal.aborted || current?.info!==record.info || expires<=Date.now()) throw new Error('Pin changed');
       return replacement;
     });
     return file;
@@ -63,11 +63,11 @@ async function refreshPin(user:string,address:string,equipment:string,record:Sav
   }
 }
 
-async function readPins(user:string,equipment:string,addresses:string[],live?:Manual[],signal?:AbortSignal) {
+async function readPins(user:string,equipment:string,addresses:string[],live?:Manual[],refresh?:{signal:AbortSignal}) {
   const files:Manual[]=[];
   for (const address of addresses) {
     const record=await get<Saved>(address);
-    if (signal?.aborted) break;
+    if (refresh?.signal.aborted) break;
     if (!record) continue;
     const info=readInfo(user,address,record);
     if (!info) continue;
@@ -75,8 +75,8 @@ async function readPins(user:string,equipment:string,addresses:string[],live?:Ma
     const current=live?.find(f=>f.id===file.id);
     if (!(info.expires>Date.now()) || (live && (!current?.path || current.driveId))) {
       await del(address);
-    } else if (current?.path && current.path!==file.path && current.version>=file.version) {
-      const saved=await refreshPin(user,address,equipment,record,current,info.expires,signal);
+    } else if (refresh && current?.path && current.path!==file.path && current.version>=file.version) {
+      const saved=await refreshPin(user,address,equipment,record,current,info.expires,refresh.signal);
       if (saved) files.push(saved);
     } else files.push(file);
   }
@@ -87,6 +87,13 @@ export async function savedPdfs(user:string,org:string,equipment:string,live?:Ma
   const start=prefix(user,org,equipment);
   const addresses=(await keys()).filter((a):a is string=>typeof a==='string' && a.startsWith(start));
   return readPins(user,equipment,addresses,live);
+}
+
+// Keep the list read independent of PDF transfers. Only look up pins for the
+// changed files, so a partial list cannot evict any other saved manual.
+export function refreshSavedPdfs(user:string,org:string,equipment:string,changed:Manual[],signal:AbortSignal) {
+  const addresses=changed.map(file=>key(user,org,equipment,file.id));
+  return readPins(user,equipment,addresses,changed,{signal});
 }
 
 // Ask the normal per-machine endpoint for current access and published versions.
@@ -117,7 +124,7 @@ export async function refreshPinnedPdfs(user:string,org:string,known:{id:string}
   for (const [equipment,addresses] of pins) {
     if (signal.aborted) return;
     const live=await listManuals(org,equipment).catch(()=>undefined);
-    if (live) await readPins(user,equipment,addresses,live,signal);
+    if (live) await readPins(user,equipment,addresses,live,{signal});
   }
 }
 
