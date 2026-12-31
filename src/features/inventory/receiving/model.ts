@@ -147,7 +147,7 @@ export function receipt(fields: Fields): Payload {
   if (!source || !tag?.trim() || !bin || !units[data.measure])
     throw Error('Choose a source, tag, unit and bin.');
   const qty = count(data.quantity, data.pack, data.measure);
-  if (data.serial && qty !== 1) throw Error('Count a serialized unit individually.');
+  if (data.serial?.trim() && qty != null && qty > 1) throw Error('Count a serialized unit individually.');
   return {
     id,
     tag: tag.trim().toUpperCase(),

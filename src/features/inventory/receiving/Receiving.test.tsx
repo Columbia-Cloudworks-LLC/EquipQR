@@ -122,6 +122,24 @@ describe('receiving screens', () => {
       })
     );
   });
+  it('imports a serialized manifest as uncounted without copying the expected quantity', async () => {
+    const w = setup();
+    render(<Manifest w={w} />);
+    change('Manifest', 'source,tag,bin,serial,expected,quantity\nC2,S01,B-01,00073,1,');
+    fireEvent.click(screen.getByText('Import 1 ready row'));
+    await waitFor(() => expect(w.refresh).toHaveBeenCalled());
+    expect(rpc).toHaveBeenCalledWith(
+      'receive_inventory',
+      expect.objectContaining({
+        p_action: 'receive',
+        p_params: expect.objectContaining({
+          qty: null,
+          expected: 1,
+          data: expect.objectContaining({ serial: '00073' }),
+        }),
+      })
+    );
+  });
   it('requires the current printed revision and matching bin', async () => {
     const w = setup();
     render(

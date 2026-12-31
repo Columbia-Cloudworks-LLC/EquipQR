@@ -82,6 +82,8 @@ describe('receipt and identification', () => {
     expect(normalized(f.sku)).toBe('00122');
     expect(includesLot(lot, '1r0749')).toBe(true);
     expect(includesLot(lot, 'B-02')).toBe(true);
+    expect(receipt({ ...f, serial: '0001', quantity: '0' }).qty).toBe(0);
+    expect(receipt({ ...f, serial: '0001', quantity: '1', pack: '1' }).qty).toBe(1);
     expect(() => receipt({ ...f, serial: 'serial' })).toThrow(/individually/);
   });
   it('records measured stock in whole base units and preserves a blank count', () => {
