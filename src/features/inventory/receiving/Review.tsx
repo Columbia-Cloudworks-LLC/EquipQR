@@ -1,3 +1,4 @@
+import { ClaimWarning, conflictingLot, verifiedIdentity } from './claims';
 import { Packing } from './Packing';
 import { identityIssues, Markings } from './Identity';
 import { useFields } from './useFields';
@@ -26,6 +27,7 @@ import {
   validation,
   variance,
   type Lot,
+  receiptMatch,
   type Work,
   type Fields,
 } from './model';
@@ -276,17 +278,20 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
   });
   const order = orders.data?.find((o) => o.id === d.workOrder);
   const identity = !!identityIssues(w, l).length;
+  const item = w.catalog.find((i) => i.id === l.item);
+  const conflict = conflictingLot(w.data, l.data, l);
+  const verified = verifiedIdentity(l, d, !!item && receiptMatch(item, { sku: d.identityEvidence }).direct);
   const blocked =
+    (conflict ? 'Check delivery in Count before approval.' : '') ||
     validation(l, d) ||
-    (identity && (a.keep || a.sell) && !d.identityEvidence?.trim()
-      ? 'Confirm the manufacturer and physical number first.'
+    (identity && (a.keep || a.sell) && !verified
+      ? 'Record the actual manufacturer and a full number belonging to the linked part. Keep unresolved stock on hold.'
       : '') ||
     (Number(d.planned) > 0 && !order ? 'Select a current work order.' : '');
   const offers = saleOptions(l, d);
   const ownerRequired = !!a.sell && !w.data.canReleaseSale;
   const base = { id: l.id, version: l.version };
   const send = (action: string, args: Fields) => void w.send(action, { ...base, ...args });
-  const item = w.catalog.find((i) => i.id === l.item);
   const decision = Object.fromEntries(
     Object.entries(d).filter(([k, v]) => v.trim() !== '' && (k !== 'workOrder' || Number(d.planned) > 0))
   );
@@ -360,6 +365,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           </p>
         )}
       </section>
+      {conflict && <ClaimWarning match={conflict} />}
       <fieldset className={panel} disabled={!!l.approved_at || w.busy}>
         <h2 className="font-semibold">Allocate inspected stock</h2>
         {l.label === 'pending' &&
@@ -407,8 +413,12 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           check('variance', 'I verified the count variance against the manifest')}
         <div className={grid}>
           {field('test', 'Inspection / tester / results')}
-          {(identity || d.identityEvidence) &&
-            field('identityEvidence', 'Confirmed manufacturer and physical number')}
+          {(identity || d.identityEvidence) && (
+            <>
+              {field('identityManufacturer', 'Observed manufacturer')}
+              {field('identityEvidence', 'Full physical part number')}
+            </>
+          )}
           {field('testedOn', 'Inspection date', 'date')}
           {field('missing', 'Missing components')}
           {field('reason', 'Decision reason and next action')}

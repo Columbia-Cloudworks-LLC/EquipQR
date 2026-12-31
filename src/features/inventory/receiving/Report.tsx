@@ -2,7 +2,7 @@ import { proposal, missingPacket } from './economics';
 import { Quotes } from './Quotes';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { getJob } from './client';
-import { ownerCsv, closeout, person, decisionSummary } from './ownerCsv';
+import { sourceCsv, ownerCsv, closeout, person, decisionSummary } from './ownerCsv';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { downloadCsv, filenameWithDate } from '@/utils/exportUtils';
@@ -14,7 +14,7 @@ export function Report({ w }: { w: Work }) {
   const [container, setContainer] = useState('');
   const lots = w.data.lots.filter((l) => !container || l.container === container);
   const s = summarize(lots);
-  const status = closeout(w.job, w.data, w.online);
+  const status = closeout(w.job, w.data, w.online, container);
   const ids = new Set(lots.map((l) => l.id));
   const offers = lots.flatMap((l) => {
     const best = saleOptions(l)[0];
@@ -27,21 +27,27 @@ export function Report({ w }: { w: Work }) {
       ? [{ tag: l.tag, channel: best.channel, net: best.net, extra: best.net - allocation(l).net }]
       : [];
   });
-  const download = (summary: boolean) =>
+  const download = (summary: boolean | 'source') =>
     void w.run(async () => {
       // Check device sign-off and closure again. Never stamp a cached export final.
       const data = w.online ? await getJob(w.user, w.org, w.job.id) : w.data;
       const job = data.jobs.find((j) => j.id === w.job.id);
       if (!data.manager || !job) throw Error('Refresh receiving access first.');
       const selected = data.lots.filter((l) => !container || l.container === container);
-      const checked = closeout(job, data, w.online);
-      const csv = summary
-        ? decisionSummary(job.title, selected, checked)
-        : ownerCsv(job.title, selected, new Date().toISOString().slice(0, 10), checked);
+      const checked = closeout(job, data, w.online, container);
+      const csv =
+        summary === 'source'
+          ? sourceCsv(job.title, checked)
+          : summary
+            ? decisionSummary(job.title, selected, checked)
+            : ownerCsv(job.title, selected, new Date().toISOString().slice(0, 10), checked);
       downloadCsv(
         csv,
         filenameWithDate(
-          'receipt-' + (summary ? 'summary' : 'decisions') + '-' + checked.status.toLowerCase(),
+          'receipt-' +
+            (summary === 'source' ? 'source' : summary ? 'summary' : 'decisions') +
+            '-' +
+            checked.status.toLowerCase(),
           'csv'
         )
       );
@@ -62,13 +68,37 @@ export function Report({ w }: { w: Work }) {
           options={['', ...w.job.containers]}
           onChange={setContainer}
         />
-        <Button onClick={() => download(true)} disabled={w.busy || !lots.length}>
+        <Button
+          onClick={() => download(true)}
+          disabled={w.busy || w.manifestSaving || (!lots.length && !status.sourceRows.length)}
+        >
           Download summary
         </Button>
-        <Button onClick={() => download(false)} disabled={w.busy || !lots.length}>
+        <Button
+          onClick={() => download(false)}
+          disabled={w.busy || w.manifestSaving || (!lots.length && !status.sourceRows.length)}
+        >
           Download owner CSV
         </Button>
+        {!!status.sourceRows.length && (
+          <Button onClick={() => download('source')} disabled={w.busy || w.manifestSaving}>
+            Download source rows
+          </Button>
+        )}
       </header>
+      {status.conflicts.map((s) => (
+        <p role="alert" key={s}>
+          {s}
+        </p>
+      ))}
+      {!!status.sourceRows.length && (
+        <p>
+          {status.sourceRows.length} manifest rows ·{' '}
+          {['posted', 'skipped', 'failed', 'pending']
+            .map((state) => status.sourceRows.filter((r) => r.state === state).length + ' ' + state)
+            .join(' · ')}
+        </p>
+      )}
       {status.status === 'Final' ? (
         <p className="font-semibold">
           Final · All containers closed, labels verified and devices signed off.

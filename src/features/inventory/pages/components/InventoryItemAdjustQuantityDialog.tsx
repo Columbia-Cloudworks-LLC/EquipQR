@@ -1,3 +1,4 @@
+import { ReceiptMatches, useReceiptMatches } from '../../receiving/ReceiptMatches';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -19,6 +20,8 @@ type InventoryItemAdjustQuantityDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentQuantity: number;
+  org?: string;
+  itemId?: string;
   showAddInput: boolean;
   showSubtractInput: boolean;
   adjustmentAmount: string;
@@ -40,6 +43,8 @@ export function InventoryItemAdjustQuantityDialog({
   open,
   onOpenChange,
   currentQuantity,
+  org,
+  itemId,
   showAddInput,
   showSubtractInput,
   adjustmentAmount,
@@ -58,6 +63,10 @@ export function InventoryItemAdjustQuantityDialog({
   const addInputRef = useMountFocus<HTMLInputElement>(showAddInput);
   const subtractInputRef = useMountFocus<HTMLInputElement>(showSubtractInput);
 
+  const lots = useReceiptMatches(open ? org : undefined, '', itemId);
+  const blocked = lots.data?.some((lot) => lot.restricted);
+  const checking = !!org && !!itemId && (lots.isFetching || !lots.data);
+  const addDisabled = blocked || checking || isPending;
   const amount = Number(adjustmentAmount);
   const invalidAmount = !Number.isSafeInteger(amount) || amount <= 0;
   const content = (
@@ -74,6 +83,13 @@ export function InventoryItemAdjustQuantityDialog({
         <p className="text-4xl font-bold">{currentQuantity}</p>
       </div>
 
+      <ReceiptMatches result={lots} />
+      {blocked && (
+        <p role="alert">
+          Review held, reserved or unplaced stock in Receiving. For separate stock,{' '}
+          <a href="/dashboard/inventory/receiving?new=1" className="underline">document a new delivery</a>.
+        </p>
+      )}
       {!showSubtractInput && (
         <div className="space-y-2">
           <Label className="text-sm font-medium">Add to inventory</Label>
@@ -93,18 +109,18 @@ export function InventoryItemAdjustQuantityDialog({
                 <Button variant="outline" onClick={onCancelInput} className="flex-1">
                   Cancel
                 </Button>
-                <Button onClick={onSubmitMore} disabled={invalidAmount || isPending} className="flex-1">
+                <Button onClick={onSubmitMore} disabled={addDisabled || invalidAmount} className="flex-1">
                   {isPending ? 'Adding...' : 'Add'}
                 </Button>
               </div>
             </div>
           ) : (
             <div className="flex gap-2">
-              <Button onClick={onQuickAdd} disabled={isPending} className="flex-1">
+              <Button onClick={onQuickAdd} disabled={addDisabled} className="flex-1">
                 <Plus className="h-4 w-4 mr-2" />
                 Add 1
               </Button>
-              <Button variant="outline" onClick={onShowAddMore} className={cn('flex-1', outlineSecondaryClass)}>
+              <Button variant="outline" onClick={onShowAddMore} disabled={addDisabled} className={cn('flex-1', outlineSecondaryClass)}>
                 <Plus className="h-4 w-4 mr-2" />
                 Add More
               </Button>

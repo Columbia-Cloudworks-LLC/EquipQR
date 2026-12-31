@@ -1,6 +1,6 @@
 import type { Intake, SavedSheet } from './useManifestSync';
 import { refreshPartViews } from '../utils/refreshPartViews';
-import { ReceiptGuide } from './ReceiptGuide';
+import { ReceiptGuide, sources } from './ReceiptGuide';
 import { BulkReview } from './BulkReview';
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -100,6 +100,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
       if (!online) throw Error('Reconnect to save this change.');
       await command(org, jobId, action, payload);
       await refresh();
+      if (action === 'handoff') goto('Manifest');
       setLastSave({ job: jobId, time: new Date() });
     });
   };
@@ -258,7 +259,13 @@ function Workspace({ user, org }: { user: string; org: string }) {
                 </p>
               )}
               {work.data.manager && catalogReady && (
-                <Manifest w={work} visible={section === 'Manifest'} notify={setIntake} onSaved={onSaved} />
+                <Manifest
+                  key={work.data.handoff ?? 'original'}
+                  w={work}
+                  visible={section === 'Manifest'}
+                  notify={setIntake}
+                  onSaved={onSaved}
+                />
               )}
               {section === 'Lots' && <Lots w={work} goto={goto} />}
               {section === 'Labels' && <Labels w={work} focus={lot} />}
@@ -278,11 +285,49 @@ function Workspace({ user, org }: { user: string; org: string }) {
 }
 
 function Setup({ w }: { w: Work }) {
+  const { formatDateTime } = useFormatTimestamp();
+  const [reasons, setReasons] = useState<Fields>({});
   const [bin, setBin] = useState('');
   const { data: members = [] } = useOrganizationMembers(w.org);
   const link = window.location.origin + '/dashboard/inventory/receiving?job=' + w.job.id;
   return (
     <div className="space-y-4">
+      {w.data.sheets
+        ?.filter((s) => s.remaining && s.actor !== w.user)
+        .map((s) => (
+          <section className={panel} key={s.revision}>
+            <h2 className="font-semibold">Counter handoff · {s.name}</h2>
+            <p>
+              {sources(s.rows)} · {s.remaining} unposted · Last saved{' '}
+              {s.saved ? formatDateTime(s.saved) : 'unknown'}
+            </p>
+            <p>
+              Have the counter finish their sheet or confirm a handoff. Taking over moves their saved rows to
+              your Manifest and records the change.
+            </p>
+            <Field
+              label={'Handoff reason for ' + s.name}
+              value={reasons[s.actor] ?? ''}
+              onChange={(v) => setReasons({ ...reasons, [s.actor]: v })}
+            />
+            {!!w.data.remaining && <p>Finish your own rows first.</p>}
+            <Button
+              disabled={
+                !w.online || w.busy || !!w.manifestSaving || !!w.data.remaining || !reasons[s.actor]?.trim()
+              }
+              onClick={() =>
+                void w.send('handoff', {
+                  from: s.actor,
+                  revision: s.revision,
+                  base: w.data.revision ?? null,
+                  reason: reasons[s.actor],
+                })
+              }
+            >
+              Take over manifest
+            </Button>
+          </section>
+        ))}
       <section className={panel}>
         <h2 className="font-semibold">Warehouse bins</h2>
         <p className="text-sm text-muted-foreground">

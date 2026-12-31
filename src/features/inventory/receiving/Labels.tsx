@@ -1,7 +1,7 @@
 import { zipSync } from 'fflate';
 import { downloadBlob } from '@/utils/exportUtils';
 import { current, usePlacement } from './usePlacement';
-import { printBatches, holdLabel } from './labelPlan';
+import { printBatches, printRanges, allDestinations, groupLabel } from './labelPlan';
 import { tagPath, labelFile } from './printing';
 import { destinations, prepareLabels, printTags } from './labelPlan';
 import { useState } from 'react';
@@ -18,6 +18,7 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
   const [sheet, setSheet] = useState(true);
   const [copies, setCopies] = useState('1');
   const [mode, setMode] = useState('Per lot');
+  const [scope, setScope] = useState('All');
   const [selected, setSelected] = useState<string[]>(focus ? [focus.id] : []);
   const [proof, setProof] = useState('');
   const [location, setLocation] = useState('');
@@ -30,13 +31,19 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
   const repeats = unit === 'lot' ? Number(copies) : 1;
   const plans = shown
     .filter((l) => selected.includes(l.id))
-    .map((l) => ({ l, plan: prepareLabels(l, unit, repeats) }));
+    .map((l) => ({ l, plan: prepareLabels(l, unit, repeats, scope) }));
   const batch = plans.filter(({ l, plan }) => canPrint(l) && !plan.issue);
-  const total = batch.reduce((n, { plan }) => n + plan.count, 0);
-  const batches = printBatches(batch);
+  const ranges = batch.flatMap(printRanges);
+  const total = ranges.reduce((n, { plan }) => n + plan.count, 0);
+  const batches = printBatches(ranges);
+  const later = batch.reduce((n, { plan }) => n + plan.count, 0) - total;
   const pending = shown.filter((l) => canPrint(l) && l.label === 'pending');
-  const holds = pending.filter(holdLabel);
-  const final = pending.filter((l) => !holdLabel(l));
+  const holds = pending.filter((l) => destinations(l, 'Hold').length);
+  const final = pending.filter((l) => destinations(l, 'Final').length);
+  const choose = (value: string, lots: Lot[]) => {
+    setScope(value);
+    setSelected(lots.map((l) => l.id));
+  };
   const reprints = batch.filter(({ l }) => l.label !== 'pending').length;
   const print = async () => {
     if (
@@ -67,14 +74,16 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
               copies: plan.count,
               mode: unit,
               repeats,
-              groups: destinations(l),
+              groups: plan.groups.map((g) => g.destination),
+              nextCopy: l.copies + 1,
+              replace: String(l.label !== 'pending' && !plan.groups.some((g) => g.offset > 0)),
             },
           })),
           true
         );
 
         files['receipt-labels-' + (i + 1) + '.pdf'] = bytes;
-        const printed = new Set(batch.map(({ l }) => l.id));
+        const printed = new Set(batch.filter((r) => r.last).map(({ l }) => l.id));
         setSelected((previous) => previous.filter((id) => !printed.has(id)));
       }
     } finally {
@@ -150,27 +159,30 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
           {mode === 'Per lot' && (
             <Field label="Copies per lot" type="number" min={1} value={copies} onChange={setCopies} />
           )}
+          <Field
+            label="Label destinations"
+            value={scope}
+            onChange={setScope}
+            options={[
+              'All',
+              'Final',
+              'Hold',
+              ...new Set(shown.flatMap((l) => allDestinations(l).map(groupLabel))),
+            ]}
+          />
           <Field label="Filter by container, tote, bin or lot" value={filter} onChange={setFilter} />
         </div>
         <div className={row}>
-          <Button
-            variant="outline"
-            disabled={!final.length}
-            onClick={() => setSelected(final.map((l) => l.id))}
-          >
+          <Button variant="outline" disabled={!final.length} onClick={() => choose('Final', final)}>
             Select final labels ({final.length})
           </Button>
-          <Button
-            variant="outline"
-            disabled={!holds.length}
-            onClick={() => setSelected(holds.map((l) => l.id))}
-          >
+          <Button variant="outline" disabled={!holds.length} onClick={() => choose('Hold', holds)}>
             Select hold labels ({holds.length})
           </Button>
-          <Button variant="outline" onClick={() => setSelected(shown.filter(canPrint).map((l) => l.id))}>
+          <Button variant="outline" onClick={() => choose('All', shown.filter(canPrint))}>
             Select {shown.length} {shown.length === 1 ? 'match' : 'matches'}
           </Button>
-          <Button variant="ghost" onClick={() => setSelected([])}>
+          <Button variant="ghost" onClick={() => choose('All', [])}>
             Clear
           </Button>
           <Button disabled={!batch.length || w.busy || !w.online} onClick={() => void w.run(print)}>
@@ -184,6 +196,16 @@ export function Labels({ w, focus }: { w: Work; focus?: Lot }) {
             {total > 0
               ? total + (total === 1 ? ' label for open containers.' : ' labels for open containers.')
               : 'Choose eligible lots, up to 1,000 labels per PDF.'}
+            {!!later && (
+              <p>{later} more labels. Continue after this download with the same label quantity.</p>
+            )}
+            {ranges
+              .filter((r) => r.plan.groups.some((g) => g.needed > 1000))
+              .map((r) => (
+                <p key={r.l.id + r.l.copies}>
+                  {r.l.tag} · copies {r.l.copies + 1}–{r.l.copies + r.plan.count}
+                </p>
+              ))}
             {plans.map(
               ({ l, plan }) =>
                 (plan.issue || !canPrint(l)) && (

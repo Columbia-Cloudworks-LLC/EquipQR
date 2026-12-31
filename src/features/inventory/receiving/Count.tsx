@@ -1,3 +1,4 @@
+import { ClaimWarning, conflictingLot, deliveryRef } from './claims';
 import { receiptMatch } from './model';
 import { inventoryLocation } from '../utils/inventorySearch';
 import { useFields } from './useFields';
@@ -49,6 +50,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
   const [hold, setHold] = useState('');
   const [failed, setFailed] = useState<{ key: string; conflict: boolean }>();
   const [continuous, setContinuous] = useState(false);
+  const conflict = conflictingLot(data, line, lot);
   const hits = matches(line, w.catalog, data.lots, data.aliases);
   const selected = w.catalog.find((i) => i.id === line.item);
   const update = (patch: Fields) => {
@@ -90,7 +92,9 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
         message = record.line.tag + ' · ' + (e instanceof Error ? e.message : 'Sync failed');
         setFailed({
           key: record.key,
-          conflict: e instanceof Error && /lot changed|duplicate key|recount|tag.*exists/i.test(e.message),
+          conflict:
+            e instanceof Error &&
+            /another receipt|lot changed|duplicate key|recount|tag.*exists/i.test(e.message),
         });
         break;
       }
@@ -258,6 +262,8 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
               disabled={!!lot}
               onChange={(source) => update({ source, tag: source + '-' + line.id.slice(0, 8).toUpperCase() })}
             />
+            {data.manager && field('delivery', 'Delivery reference')}
+            {conflict && <ClaimWarning match={conflict} />}
             {field('tote', 'Pallet / tote')}
             <Field
               label="Lot tag"
@@ -390,7 +396,12 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
             </div>
           </details>
           {(lot || +line.version > 0) && field('reason', 'Recount reason')}
-          <Button disabled={!active || w.busy} onClick={() => void w.run(add)}>
+          <Button
+            disabled={
+              !active || w.busy || !!conflict || (!!line.delivery?.trim() && !deliveryRef(line.delivery))
+            }
+            onClick={() => void w.run(add)}
+          >
             Save &amp; next
           </Button>
         </fieldset>

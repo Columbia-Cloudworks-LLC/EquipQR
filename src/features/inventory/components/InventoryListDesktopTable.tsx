@@ -157,7 +157,7 @@ export function InventoryListDesktopTable({
                     <InventoryQuantityValue item={item} />
                   </div>
                   <InventoryStockBar
-                    quantityOnHand={item.quantity_on_hand}
+                    quantityOnHand={item.availableUnits ?? item.quantity_on_hand}
                     lowStockThreshold={item.low_stock_threshold}
                   />
                 </div>

@@ -198,6 +198,8 @@ export function InventoryItemDetailDialogs({
       />
 
       <InventoryItemAdjustQuantityDialog
+        org={item.organization_id}
+        itemId={itemId}
         isMobile={isMobile}
         open={adjustQuantity.showAdjustDialog}
         onOpenChange={adjustQuantity.handleAdjustOpenChange}

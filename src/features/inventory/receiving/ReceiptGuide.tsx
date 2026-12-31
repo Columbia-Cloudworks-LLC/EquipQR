@@ -21,6 +21,7 @@ export function ReceiptGuide({
 }) {
   const lots = w?.data.lots ?? [];
   const complete = w && w.job.containers.every((c) => w.job.closed.includes(c));
+  const handoff = !!w?.data.otherPending && w.manifestPending === w.data.otherPending;
   const next =
     !w || !manager
       ? 'Count'
@@ -29,7 +30,9 @@ export function ReceiptGuide({
         : !w.data.bins.length
           ? 'Setup'
           : w.manifestPending
-            ? 'Manifest'
+            ? handoff
+              ? 'Setup'
+              : 'Manifest'
             : !lots.length || lots.some((l) => l.qty == null)
               ? 'Count'
               : lots.some((l) => !l.approved_at)
@@ -68,6 +71,13 @@ export function ReceiptGuide({
                 {w.manifestPending} unposted manifest rows · {w.data.otherPending ?? 0} from other counters
               </strong>
             )}
+            {w.data.sheets
+              ?.filter((s) => s.remaining && s.actor !== w.user)
+              .map((s) => (
+                <span key={s.revision}>
+                  {s.name} · {s.remaining} unposted · {sources(s.rows)}
+                </span>
+              ))}
             {w.manifestSaving && <span>Manifest waiting to sync</span>}
             {w.job.containers.map((code) => {
               const group = lots.filter((l) => l.container === code);
@@ -91,7 +101,7 @@ export function ReceiptGuide({
               disabled={w.busy}
               onClick={() => goto(next, next === 'Count' ? lots.find((l) => l.qty == null)?.id : undefined)}
             >
-              Next · {next === 'Setup' && lots.length ? 'Sign off' : next}
+              Next · {handoff ? 'Counter handoff' : next === 'Setup' && lots.length ? 'Sign off' : next}
             </Button>
             {manager && !complete && (
               <Button disabled={w.busy} variant="outline" onClick={() => goto('Manifest')}>
@@ -102,5 +112,17 @@ export function ReceiptGuide({
         </div>
       )}
     </section>
+  );
+}
+export function sources(rows: { state: string; source: string }[]) {
+  return (
+    [
+      ...new Set(
+        rows
+          .filter((r) => r.state === 'failed' || r.state === 'pending')
+          .map((r) => r.source)
+          .filter(Boolean)
+      ),
+    ].join(' / ') || 'Check source'
   );
 }

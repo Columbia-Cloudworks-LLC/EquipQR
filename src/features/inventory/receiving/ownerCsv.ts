@@ -1,3 +1,4 @@
+import { conflictingLot } from './claims';
 import { proposal, missingPacket } from './economics';
 import { arrayToCsv } from '@/utils/exportUtils';
 import {
@@ -10,12 +11,43 @@ import {
   type Job,
   type Snapshot,
 } from './model';
-export function closeout(job: Job, data: Snapshot, online: boolean) {
+export function closeout(job: Job, data: Snapshot, online: boolean, container = '') {
   const open = job.containers.filter((c) => !job.closed.includes(c));
   const unchecked = data.lots.filter((l) => !l.approved_at || l.label !== 'verified' || l.qty == null).length;
+  const sourceRows = (data.sheets ?? []).flatMap((sheet) => {
+    const rows = sheet.rows.length
+      ? sheet.rows
+      : Array.from({ length: sheet.remaining }, () => ({
+          row: 0,
+          source: '',
+          tag: '',
+          state: 'pending' as const,
+          reason: 'Reopen the original manifest to identify this row',
+        }));
+    return rows
+      .filter((r) => !container || !r.source || r.source === container)
+      .map((r) => ({ ...r, counter: sheet.name, revision: sheet.revision, saved: sheet.saved ?? '' }));
+  });
+  const conflicts = data.lots.flatMap((l) => {
+    const prior = conflictingLot(data, l.data, l);
+    return prior && (!container || l.container === container)
+      ? [l.tag + ' · check ' + prior.title + ' / ' + prior.tag]
+      : [];
+  });
   const final =
-    online && !!data.asOf && !open.length && !data.devices.length && !unchecked && !!data.lots.length;
+    !conflicts.length &&
+    !data.otherPending &&
+    !data.remaining &&
+    !sourceRows.some((r) => r.state === 'pending' || r.state === 'failed') &&
+    online &&
+    !!data.asOf &&
+    !open.length &&
+    !data.devices.length &&
+    !unchecked &&
+    !!data.lots.length;
   return {
+    sourceRows,
+    conflicts,
     status: final ? 'Final' : 'Preliminary',
     open,
     devices: data.devices.length,
@@ -26,6 +58,72 @@ export function closeout(job: Job, data: Snapshot, online: boolean) {
   };
 }
 type Status = ReturnType<typeof closeout>;
+export function sourceCsv(title: string, status: Status) {
+  return arrayToCsv(
+    [
+      'Receipt',
+      'Report status',
+      'Counter',
+      'Sheet revision',
+      'Last saved',
+      'Original row',
+      'Source',
+      'Tag',
+      'Outcome',
+      'Reason',
+    ],
+    status.sourceRows.map((r) => [
+      title,
+      status.status,
+      r.counter,
+      r.revision,
+      r.saved,
+      String(r.row || ''),
+      r.source,
+      r.tag,
+      r.state,
+      r.reason,
+    ])
+  );
+}
+
+// Receipt-wide totals appear only once, even for multiple units of measure.
+// A source-only export has an empty physical row, never a synthetic lot.
+function withSource(status: Status | undefined, title: string, columns: string[], rows: string[][]) {
+  const source = status?.sourceRows ?? [];
+  const counts = ['posted', 'skipped', 'failed', 'pending'].map((state) =>
+    String(source.filter((r) => r.state === state).length)
+  );
+  const exceptions = source
+    .filter((r) => r.state !== 'posted')
+    .map((r) => [r.counter, r.source, 'row ' + (r.row || '?'), r.tag, r.state, r.reason].join(' · '));
+  const extra = [
+    String(source.length),
+    ...counts,
+    exceptions.join(' / '),
+    status?.conflicts.join(' / ') ?? '',
+  ];
+  if (!rows.length && source.length)
+    rows.push(
+      columns.map((c) =>
+        c === 'Report status' ? (status?.status ?? 'Preliminary') : c === 'Receipt' ? title : ''
+      )
+    );
+  return arrayToCsv(
+    [
+      ...columns,
+      'Manifest rows',
+      'Manifest posted',
+      'Manifest skipped',
+      'Manifest failed',
+      'Manifest pending',
+      'Manifest exceptions',
+      'Conflicting receipts',
+    ],
+    rows.map((row, i) => row.concat(i === 0 ? extra : extra.map(() => '')))
+  );
+}
+
 export function person(status: Status | undefined, id?: string | null) {
   return id ? status?.people[id] || 'Former or unknown member' : '';
 }
@@ -39,7 +137,9 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
       ? [l.tag + ' · ' + best.channel + ' ' + best.net.toFixed(2)]
       : [];
   });
-  return arrayToCsv(
+  return withSource(
+    status,
+    title,
     [
       'Receipt',
       'Report status',
@@ -116,7 +216,9 @@ export function decisionSummary(title: string, lots: Lot[], status: Status) {
   );
 }
 export function ownerCsv(title: string, lots: Lot[], date: string, status?: Status) {
-  return arrayToCsv(
+  return withSource(
+    status,
+    title,
     [
       'Report status',
       'Snapshot time',
@@ -199,6 +301,8 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
       'Replacement price',
       'Quote source',
       'Quote date',
+      'Delivery reference',
+      'Observed manufacturer',
       'Physical identity evidence',
     ],
     lots.map((l) => {
@@ -291,6 +395,8 @@ export function ownerCsv(title: string, lots: Lot[], date: string, status?: Stat
         d.replacement,
         d.quoteSource,
         d.quoteDate,
+        l.data.delivery,
+        d.identityManufacturer,
         d.identityEvidence,
       ].map((v) => String(v ?? ''));
     })

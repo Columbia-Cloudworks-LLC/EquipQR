@@ -98,7 +98,7 @@ export function usePlacement(w: Work, location: string, scan: (code: string) => 
       saved.current.has(path) ||
       queue.current.some((s) => s.path === path)
     ) {
-      reject(path, tag + ' · already scanned, unknown or superseded sticker');
+      reject('duplicate:' + path, tag + ' · already scanned, unknown or superseded sticker');
       return;
     }
     if (location !== sticker.bin) {

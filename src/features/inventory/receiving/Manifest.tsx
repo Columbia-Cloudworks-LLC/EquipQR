@@ -1,3 +1,4 @@
+import { ClaimWarning, conflictingLot, deliveryRef } from './claims';
 import { useCallback, useMemo, useState } from 'react';
 import { useManifestSync, type Draft, type Intake, type SavedSheet } from './useManifestSync';
 import { EntryGrid } from './EntryGrid';
@@ -13,6 +14,7 @@ import {
   normalized,
   receipt,
   type Fields,
+  type SourceRow,
   type Work,
 } from './model';
 import { grid, input, panel, row } from './Controls';
@@ -39,6 +41,7 @@ const columns = [
   'aftermarket',
   'alias',
   'casting',
+  'delivery',
 ];
 const header = columns.join(',');
 export function Manifest({
@@ -53,6 +56,7 @@ export function Manifest({
   onSaved?: (s: SavedSheet) => void;
 }) {
   const original = w.data.draft;
+  const [sheetId, setSheetId] = useState(original?.sheetId);
   const [text, setText] = useState(original?.text ?? '');
   const [mapping, setMapping] = useState<Fields>(original?.mapping ?? {});
   const [accepted, setAccepted] = useState<Fields>(original?.accepted ?? {});
@@ -63,6 +67,7 @@ export function Manifest({
   const [onlyOutstanding, setOnlyOutstanding] = useState(false);
   const restore = useCallback((d: Draft) => {
     setProgress('');
+    setSheetId(d.sheetId);
     setText(d.text);
     setMapping(d.mapping);
     setAccepted(d.accepted);
@@ -71,8 +76,8 @@ export function Manifest({
     setPosted(d.posted);
   }, []);
   const draft = useMemo(
-    () => ({ text, mapping, accepted, reasons, errors, posted }),
-    [text, mapping, accepted, reasons, errors, posted]
+    () => ({ sheetId, text, mapping, accepted, reasons, errors, posted }),
+    [sheetId, text, mapping, accepted, reasons, errors, posted]
   );
   const sheet = useMemo(() => parseSheet(text), [text]);
   const change = (value: string, replace = false) => {
@@ -83,6 +88,7 @@ export function Manifest({
       !window.confirm('Replace this manifest and discard all unposted rows and match decisions?')
     )
       return;
+    if (replace && value !== text) setSheetId(crypto.randomUUID());
     const next = parseSheet(value);
     const sameHeaders = !replace && JSON.stringify(sheet.headers) === JSON.stringify(next.headers);
     // Preserve row decisions when the scanner appends another lot. Edits invalidate only changed rows.
@@ -140,6 +146,7 @@ export function Manifest({
       const saved = prior ? editLine(prior) : {};
       // An empty manifest count requests a blind count. A retry must not erase a physical count.
       if (prior && !f.quantity) delete f.quantity;
+      if (accepted[index + ':delivery'] !== undefined) f.delivery = accepted[index + ':delivery'];
       const candidates = lookup(f);
       const line: Fields = {
         ...blankLine(source, bin),
@@ -194,15 +201,20 @@ export function Manifest({
       } catch (e) {
         issue = e instanceof Error ? e.message : 'Invalid count';
       }
+      const conflict = conflictingLot(w.data, { ...line, item: accepted[index] || line.item }, prior);
+      if (status !== 'Already received' && !issue) {
+        if (conflict) issue = 'Possible repeat receipt';
+        else if (line.delivery?.trim() && !deliveryRef(line.delivery)) issue = 'Check delivery reference';
+      }
       if (posted[index] === tag && prior) {
         status = 'Already received';
         issue = '';
         changes.length = 0;
       }
-      return { line, counted, index, status, issue, candidates, changes, key, sku };
+      return { line, counted, index, status, issue, conflict, candidates, changes, key, sku };
     });
     return rows.map((r) => ({ ...r, similar: skus.get(r.sku) ?? [] }));
-  }, [sheet, w.catalog, w.data.aliases, w.data.lots, w.data.bins, w.job, mapping, posted]);
+  }, [sheet, w.catalog, w.data, w.job, mapping, posted, accepted]);
   const pending = lines.filter(
     (l) =>
       !l.issue &&
@@ -226,7 +238,32 @@ export function Manifest({
   );
   const skipped = lines.length - received - outstanding.length;
   const unresolved = invalid && text.trim() ? Math.max(1, lines.length) : lines.length - received - skipped;
-  const sync = useManifestSync(w, draft, unresolved, restore, notify, onSaved);
+  const outcomes = useMemo<SourceRow[]>(() => {
+    if (invalid && text.trim() && !lines.length)
+      return [{ row: 1, source: '', tag: '', state: 'failed', reason: invalid }];
+    const failures = new Map(errors.map((e) => [e.split(' · ')[0], e]));
+    return lines.map(({ line, index, status, issue, key }) => {
+      const row = { row: index + 2, source: line.source ?? '', tag: line.tag ?? '' };
+      if (invalid) return { ...row, state: 'failed', reason: invalid };
+      if (!issue && status === 'Already received') return { ...row, state: 'posted', reason: '' };
+      if (accepted[index] === 'skip' || accepted[key] === 'skip')
+        return {
+          ...row,
+          state: 'skipped',
+          reason:
+            reasons[index + ':skip']?.trim() ||
+            issue ||
+            (status === 'Correction' ? 'Kept saved count' : 'Skipped by counter · ' + status),
+        };
+      const failure = failures.get(line.tag);
+      return {
+        ...row,
+        state: failure || issue ? 'failed' : 'pending',
+        reason: failure || issue || (status === 'Provisional' ? 'Awaiting receipt' : status),
+      };
+    });
+  }, [invalid, text, lines, accepted, errors, reasons]);
+  const sync = useManifestSync(w, draft, unresolved, outcomes, restore, notify, onSaved);
   if (!visible) return null;
   if (!sync.ready) return <p role="status">{sync.error || 'Restoring manifest…'}</p>;
   const submit = async () => {
@@ -397,13 +434,47 @@ export function Manifest({
                 </label>
                 <div className="max-h-96 space-y-2 overflow-auto">
                   {(onlyOutstanding ? outstanding : lines).map(
-                    ({ line, counted, index, status, issue, candidates, changes, key, similar }) => (
+                    ({
+                      line,
+                      counted,
+                      index,
+                      status,
+                      issue,
+                      candidates,
+                      changes,
+                      key,
+                      similar,
+                      conflict,
+                    }) => (
                       <div key={index} className={row + ' border-t py-2 text-sm'}>
                         <b>
                           {index + 2} · {line.tag}
                         </b>{' '}
                         {line.sku || line.barcode || line.name} / {line.bin} / {counted}
                         <span className={issue ? 'text-destructive' : ''}>{issue || status}</span>
+                        {status !== 'Already received' && (conflict || line.delivery !== undefined) && (
+                          <div>
+                            {conflict && <ClaimWarning match={conflict} />}
+                            <input
+                              className={input}
+                              aria-label={'Delivery reference ' + line.tag}
+                              placeholder="Delivery reference"
+                              value={line.delivery ?? ''}
+                              onChange={(e) =>
+                                setAccepted({ ...accepted, [index + ':delivery']: e.target.value })
+                              }
+                            />
+                          </div>
+                        )}
+                        {(accepted[index] === 'skip' || accepted[key] === 'skip') && (
+                          <input
+                            className={input}
+                            aria-label={'Skip reason ' + line.tag}
+                            placeholder="Skip reason"
+                            value={reasons[index + ':skip'] ?? ''}
+                            onChange={(e) => setReasons({ ...reasons, [index + ':skip']: e.target.value })}
+                          />
+                        )}
                         {issue && (
                           <label>
                             <input

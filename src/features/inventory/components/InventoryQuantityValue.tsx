@@ -18,6 +18,14 @@ export function InventoryQuantityValue({ item, className }: InventoryQuantityVal
   const isColored = stockHealth.label !== 'Healthy';
   const quantityClassName = getQuantityClassName(item);
 
+  if (item.availableUnits != null && item.availableUnits !== item.quantity_on_hand) {
+    return (
+      <span className={cn('text-right tabular-nums', className)}>
+        <strong className="block">{item.availableUnits} available</strong>
+        <span className="text-xs text-muted-foreground">{item.quantity_on_hand} on hand</span>
+      </span>
+    );
+  }
   if (!isColored) {
     return (
       <span className={cn('tabular-nums', quantityClassName, className)}>
