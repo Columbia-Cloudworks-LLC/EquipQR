@@ -552,7 +552,7 @@ it('refreshes saved links in the open editor while keeping local additions and s
 
 it.each([
   {change:'competing title',peer:{name:'Peer title',assignments:{a:false,b:false}},title:'Local title',count:2},
-  {change:'new PDF',peer:approvedManual,title:manual.name,count:1},
+  {change:'publication before the next poll',peer:{},title:manual.name,count:1},
   {change:'new exclusion',peer:{assignments:{a:false,b:true}},title:manual.name,count:1},
 ])('keeps the opening revision check after a $change arrives',async({peer,title,count})=>{
   vi.useFakeTimers();
