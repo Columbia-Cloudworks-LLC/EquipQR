@@ -14,9 +14,9 @@ export function Field({label,value,onChange,options,type='text',...rest}:{
  placeholder?:string;required?:boolean;min?:number;step?:string;disabled?:boolean;list?:string;maxLength?:number;
 }) {
   return <label className="grid min-w-0 content-start gap-1 text-sm font-medium">{label}
-    {options?<select className={input} value={value??''} onChange={e=>onChange(e.target.value)} {...rest}>
+    {options?<select aria-label={label} className={input} value={value??''} onChange={e=>onChange(e.target.value)} {...rest}>
       {options.map(opt=><option key={opt} value={opt}>{opt||'Choose…'}</option>)}
-    </select>:<input className={input} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...rest}/>}
+    </select>:<input aria-label={label} className={input} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...rest}/>}
   </label>;
 }
 export function useFields(data:Fields, update:(patch:Fields)=>void){

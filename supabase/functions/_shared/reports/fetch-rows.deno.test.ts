@@ -59,6 +59,8 @@ Deno.test("computeIsLowStock flags at-or-below threshold", () => {
   assertEquals(computeIsLowStock(2, 5), "Yes");
   assertEquals(computeIsLowStock(5, 5), "Yes");
   assertEquals(computeIsLowStock(6, 5), "No");
+  assertEquals(computeIsLowStock(0, 0), "No");
+  assertEquals(computeIsLowStock(-1, 0), "No");
 });
 
 Deno.test("formatHasPm renders Yes/No", () => {

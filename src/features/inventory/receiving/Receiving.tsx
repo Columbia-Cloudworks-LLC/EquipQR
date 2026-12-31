@@ -8,6 +8,7 @@ import {Button} from '@/components/ui/button';
 import Page from '@/components/layout/Page';
 import {useBrowserOnline} from '@/components/bulk-edit/bulkEditPageImports';
 import {useOrganizationMembers} from '@/features/organization/hooks/useOrganizationMembers';
+import {inventory as inventoryKeys} from '@/lib/queryKeys';
 import {useInventoryItems} from '../hooks/useInventory';
 import {command,getJob} from './client';
 import {Field,grid,input,panel,row} from './Controls';
@@ -46,7 +47,12 @@ function Workspace({user,org}:{user:string;org:string}){
  const goto=(section:string,lotId?:string,id=jobId)=>setParams({job:id,view:section,...(lotId?{lot:lotId}:{})});
  const refresh=useCallback(async()=>{
    await cache.invalidateQueries({queryKey:['receipt',org,user]});
-   await cache.invalidateQueries({queryKey:['inventory',org]});
+   await Promise.all([
+     cache.invalidateQueries({queryKey:inventoryKeys.listPrefix(org)}),
+     cache.invalidateQueries({queryKey:inventoryKeys.metadata(org)}),
+     cache.invalidateQueries({queryKey:['inventory-item',org]}),
+     cache.invalidateQueries({queryKey:['inventory-transactions',org]}),
+   ]);
  },[cache,org,user]);
 
  const run=async(fn:()=>Promise<void>)=>{

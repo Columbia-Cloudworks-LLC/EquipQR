@@ -8,7 +8,7 @@ export function formatUnitCost(dollars: number | null): string {
 }
 
 export function computeIsLowStock(quantityOnHand: number, lowStockThreshold: number): string {
-  return quantityOnHand <= lowStockThreshold ? "Yes" : "No";
+  return lowStockThreshold > 0 && quantityOnHand <= lowStockThreshold ? "Yes" : "No";
 }
 
 export function formatPrimaryFlag(isPrimary: boolean): string {

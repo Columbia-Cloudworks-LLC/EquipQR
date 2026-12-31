@@ -11164,7 +11164,7 @@ BEGIN
       ii.location,
       ii.image_url,
       (COALESCE(ii.quantity_on_hand, 0) > 0) AS is_in_stock,
-      (COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
+      (coalesce(ii.low_stock_threshold,5)>0 and COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
       pagm.is_primary,
       (
         (pi.norm_value IS NOT NULL AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%'))
@@ -11198,7 +11198,7 @@ BEGIN
       ii.location,
       ii.image_url,
       (COALESCE(ii.quantity_on_hand, 0) > 0) AS is_in_stock,
-      (COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
+      (coalesce(ii.low_stock_threshold,5)>0 and COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
       TRUE AS is_primary,
       TRUE AS is_matching_input
     FROM public.inventory_items ii
@@ -14447,6 +14447,7 @@ begin
   execute format($query$
     with eligible as (
       select id,name,quantity_on_hand as qty,low_stock_threshold as threshold,
+        quantity_on_hand*default_unit_cost as known_cost,
         case when quantity_on_hand<0 then 0 when quantity_on_hand=0 then 1
              when quantity_on_hand<=low_stock_threshold then 2 else 3 end status,
         coalesce(btrim(location),'')='' missing_location,default_unit_cost is null missing_cost,
@@ -14489,6 +14490,8 @@ begin
         limit $3 offset $4
     )
     select jsonb_build_object('total',(select count(*) from matches),
+      'priced',(select count(known_cost) from matches),
+      'knownCost',(select coalesce(sum(known_cost),0) from matches),
       'counts',(select jsonb_build_object('negative-stock',count(*) filter(where status=0),
         'out-of-stock',count(*) filter(where status=1),'low-stock',count(*) filter(where status=2),
         'has-alternates',count(*) filter(where alternate_groups>0),'recently-adjusted',count(last_adjusted_at),
@@ -26810,6 +26813,13 @@ begin
        or source is null or not source=any(j.containers) or source=any(j.closed)
        or jsonb_typeof(info) is distinct from 'object' or octet_length(info::text)>30000
        then raise exception 'Check container, lot and receiving details'; end if;
+     if exists(select from jsonb_each(info) e where jsonb_typeof(e.value)<>'string')
+        or (op='count' and amount is null) or (l.qty is not null and amount is null)
+        then raise exception 'Provide valid receipt fields and a count'; end if;
+     if exists(select from unnest(string_to_array(info->>'photos','|')) f
+       where (split_part(f,'/',1)<>org::text or split_part(f,'/',2)<>target::text or
+         (split_part(f,'/',3)<>actor::text and not coalesce(f=any(string_to_array(l.data->>'photos','|')),false))))
+       then raise exception 'Check receipt photo source'; end if;
      if op='count' and (device is null or not exists(select from warehouse.devices d where d.job=target and d.actor=auth.uid() and d.device=(p->>'device')::uuid))
        then raise exception 'Start this counting device first'; end if;
      if not manager and l.id is not null and l.counted_by is not null and l.counted_by<>actor then raise exception 'Ask a manager to reconcile this count'; end if;
@@ -26834,9 +26844,9 @@ begin
           label='pending',version=version+1 where id=lid;
      end if;
    elsif op='label' then
-     if label_state is null or not (label_state in ('printed','void')
+     if l.container=any(j.closed) or label_state is null or not (label_state in ('printed','void')
        or (label_state='applied' and l.label='printed')
-       or (label_state='verified' and l.label='applied' and dest is not distinct from l.bin and (p->>'scan') is not distinct from lid::text))
+       or (label_state='verified' and l.label='applied' and dest is not distinct from l.bin and (p->>'copy')::int is not distinct from l.copies and (p->>'scan') is not distinct from lid::text))
        then raise exception 'Check the lot tag, label sequence and destination bin'; end if;
      update warehouse.lots set label=label_state,version=version+1,
        copies=copies+case when label_state='printed' then least(999,greatest(1,(p->>'copies')::int)) else 0 end where id=lid;
@@ -26856,7 +26866,7 @@ begin
      end if;
      update warehouse.lots set version=version+1,decision=null,approved_at=null,approved_by=null,sale_status='none',listing=null,proceeds=null,label='pending' where id=lid;
    elsif op='transfer' then
-     if dest=source or amount is null or amount<=0 or not exists(select from warehouse.bins where organization_id=org and code=dest)
+     if dest=source or amount is null or amount<=0 or not exists(select from warehouse.bins b where b.organization_id=org and b.code=dest)
        then raise exception 'Choose a different registered bin and positive quantity'; end if;
      perform 1 from warehouse.positions where lot=lid and bin=source and qty>=amount for update;
      if not found then raise exception 'Insufficient stock in this bin'; end if;
@@ -26921,7 +26931,7 @@ ALTER TABLE "warehouse"."lots" OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "warehouse"."release_stock"("l" "warehouse"."lots", "d" "jsonb", "actor" "uuid", "request" "uuid") RETURNS "warehouse"."lots"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
-    AS $$
+    AS $_$
 declare
   use_now integer:=coalesce((d->>'keep')::int,0);
   planned integer:=coalesce((d->>'planned')::int,0);
@@ -26941,7 +26951,12 @@ begin
     or nullif(btrim(d->>'test'),'') is null or (nullif(l.data->>'expiry','')::date < current_date)
     or (l.item is null and code is null))
     then raise exception 'Identify, inspect and release usable stock first'; end if;
-  if sale>0 and (nullif(btrim(d->>'comparison'),'') is null or coalesce((d->>'price')::numeric,0)<=0
+  if exists(select from jsonb_each_text(d) e where e.key in ('cost','replacement','price','floor','shipping','packing','labour','fees')
+      and e.value !~ '^[0-9]+(\.[0-9]{1,2})?$') then raise exception 'Enter nonnegative dollar amounts with at most two decimals'; end if;
+  if sale>0 and coalesce((d->>'price')::numeric,0)<=coalesce((d->>'fees')::numeric,0)+coalesce((d->>'shipping')::numeric,0)+
+     coalesce((d->>'packing')::numeric,0)+coalesce((d->>'labour')::numeric,0) and not coalesce((d->>'loss')::boolean,false)
+     then raise exception 'Review the projected loss first'; end if;
+  if sale>0 and (nullif(btrim(d->>'comparison'),'') is null or nullif(d->>'asof','')::date is null or coalesce((d->>'price')::numeric,0)<=0
     or coalesce((d->>'price')::numeric,0)<coalesce((d->>'floor')::numeric,0))
     then raise exception 'Check the sales evidence, price and floor'; end if;
   if shop>0 then
@@ -26959,7 +26974,8 @@ begin
       l.item:=stock.id;
     else
       select * into strict stock from public.inventory_items where organization_id=l.organization_id and id=l.item for update;
-      if stock.updated_at is distinct from l.stock_version and not coalesce((d->>'rechecked')::boolean,false)
+      if stock.updated_at is distinct from l.stock_version and (not coalesce((d->>'rechecked')::boolean,false)
+          or nullif(d->>'balanceVersion','')::timestamptz is distinct from stock.updated_at)
         then raise exception 'Stock changed since counting. Check movements and acknowledge before posting'; end if;
     end if;
     insert into warehouse.units values(l.item,l.unit) on conflict do nothing;
@@ -26971,7 +26987,7 @@ begin
   l.approved_at:=now(); l.approved_by:=actor; l.decision:=d;
   l.sale_status:=case when sale>0 then 'reserved' else 'none' end;
   return l;
-end $$;
+end $_$;
 
 
 ALTER FUNCTION "warehouse"."release_stock"("l" "warehouse"."lots", "d" "jsonb", "actor" "uuid", "request" "uuid") OWNER TO "postgres";
@@ -26980,7 +26996,7 @@ ALTER FUNCTION "warehouse"."release_stock"("l" "warehouse"."lots", "d" "jsonb", 
 CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid", "actor" "uuid", "manager" boolean) RETURNS "jsonb"
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
-    AS $$
+    AS $_$
  select jsonb_build_object(
   'manager',manager,
   'jobs',coalesce((select jsonb_agg(to_jsonb(j) order by j.created_at desc) from warehouse.jobs j
@@ -26988,7 +27004,15 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
   'bins',coalesce((select jsonb_agg(code order by code) from warehouse.bins b where organization_id=org
     and (manager or exists(select from warehouse.jobs j where j.organization_id=org and actor=any(j.counters)))),'[]'),
   'devices',coalesce((select jsonb_agg(d.device) from warehouse.devices d where d.job=target),'[]'),
+  'mine',coalesce((select jsonb_agg(d.device) from warehouse.devices d where d.job=target and d.actor=$3),'[]'),
+  'aliases',case when manager then coalesce((
+    select jsonb_agg(distinct jsonb_strip_nulls(jsonb_build_object('item',l.item,'sku',l.data->>'sku',
+      'barcode',l.data->>'barcode','oem',l.data->>'oem','mpn',l.data->>'mpn','alias',l.data->>'alias',
+      'casting',l.data->>'casting','aftermarket',l.data->>'aftermarket')))
+    from warehouse.lots l where l.organization_id=org and l.item is not null and l.approved_at is not null and l.job<>target
+  ),'[]') else '[]'::jsonb end,
   'lots',coalesce((select jsonb_agg(case when manager then to_jsonb(l)||jsonb_build_object(
+       'balance_version',(select i.updated_at from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'positions',coalesce((select jsonb_object_agg(p.bin,p.qty) from warehouse.positions p where p.lot=l.id),'{}'))
      else to_jsonb(l)-array['decision','proceeds','listing','expected','stock_version'] end order by l.tag)
      from warehouse.lots l where l.organization_id=org and l.job=target),'[]'),
@@ -26996,7 +27020,7 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
     (select lot,actor,action,occurred,payload->>'reason' as reason, payload->>'qty' as qty,
       payload->>'bin' as bin from warehouse.events where job=target order by occurred desc limit 250) e),'[]') else '[]'::jsonb end
  )
-$$;
+$_$;
 
 
 ALTER FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid", "actor" "uuid", "manager" boolean) OWNER TO "postgres";

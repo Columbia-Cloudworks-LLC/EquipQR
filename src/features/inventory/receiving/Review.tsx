@@ -5,20 +5,21 @@ import {Link} from 'react-router-dom';
 import {Button} from '@/components/ui/button';
 import {supabase} from '@/integrations/supabase/client';
 import {getCompatibleEquipmentForItem} from '../services/inventoryCompatibilityService';
-import {getCompatibilityRulesForItem} from '../services/inventoryCompatibilityRulesService';
+import {getEquipmentMatchingItemRules,getCompatibilityRulesForItem} from '../services/inventoryCompatibilityRulesService';
 import {getAlternatesForInventoryItem} from '../services/partAlternatesService';
 import {getInventoryTransactions} from '../services/inventoryService';
 import {bucket,files} from './client';
 import {Check,Field,useFields,grid,input,panel,row} from './Controls';
 import {allocation,dollars,transitions,validation,variance,type Lot,type Work,type Fields} from './model';
-import {downloadCsv,arrayToCsv} from '@/utils/exportUtils';
+import {listingCsv,productPhoto,sellerArchive} from './seller';
+import {downloadCsv,downloadBlob} from '@/utils/exportUtils';
 
-function Evidence({org,l}:{org:string;l:Lot}){
+function Evidence({org,l,chosen,toggle}:{org:string;l:Lot;chosen:string[];toggle:(path:string)=>void}){
  const item=l.item??'';
  const fit=useQuery({queryKey:['receipt-fit',org,item],enabled:!!item,queryFn:async()=>{
-   const [direct,rules,alts,history]=await Promise.all([getCompatibleEquipmentForItem(org,item),
-     getCompatibilityRulesForItem(org,item),getAlternatesForInventoryItem(org,item),getInventoryTransactions(org,item,{limit:10})]);
-   return {direct,rules,alts,history};
+   const [direct,rules,alts,history,machines]=await Promise.all([getCompatibleEquipmentForItem(org,item),
+     getCompatibilityRulesForItem(org,item),getAlternatesForInventoryItem(org,item),getInventoryTransactions(org,item,{limit:10}),getEquipmentMatchingItemRules(org,item)]);
+   return {direct,rules,alts,history,machines};
  }});
  const images=useQuery({queryKey:['receipt-photos',org,l.id,l.data.photos],enabled:!!l.data.photos,staleTime:240000,
    queryFn:async()=>{const result=await supabase.storage.from(bucket).createSignedUrls(files(l.data.photos),300);
@@ -26,13 +27,17 @@ function Evidence({org,l}:{org:string;l:Lot}){
  return <div className="space-y-2 text-sm">
    <p>{[l.data.manufacturer,l.data.mpn,l.data.serial,l.data.dimensions,l.data.expiry,l.data.defects,l.data.notes].filter(Boolean).join(' · ')}</p>
    {images.isError&&<p>Evidence unavailable. Retry before approval.</p>}
-   <div className={row}>{images.data?.map((file,i)=>file.signedUrl&&<a href={file.signedUrl} key={file.path} target="_blank" rel="noreferrer"><img className="h-20 w-20 rounded-md object-cover" alt={'Inspection evidence '+(i+1)} src={file.signedUrl}/></a>)}</div>
+   <div className={row}>{images.data?.map((file,i)=>file.signedUrl&&<div key={file.path}><a href={file.signedUrl} target="_blank" rel="noreferrer"><img className="h-20 w-20 rounded-md object-cover" alt={'Inspection evidence '+(i+1)} src={file.signedUrl}/></a>{!!l.approved_at&&!!allocation(l).sell&&<Check label={'Share photo '+(i+1)} checked={chosen.includes(files(l.data.photos)[i])} onChange={()=>toggle(files(l.data.photos)[i])}/>}</div>)}</div>
    {!item?<p>No linked item. Confirm fit manually or link a part in Lots.</p>:<>
      <Link className="underline" to={'/dashboard/inventory/'+item}>Inspect catalog record and compatibility</Link>
      {fit.isError&&<p>Fitment records unavailable. Verify independently.</p>}
      {fit.data&&<>
-       <p>Direct links · {fit.data.direct.map(x=>x.name).join(', ')||'None'}</p>
+       <p>Direct links · {fit.data.direct.length?fit.data.direct.map(x=><Link key={x.id} className="mr-3 underline" to={'/dashboard/equipment/'+x.id}>{x.name} · Manuals and service history</Link>):'None'}</p>
        <p>Rules · {fit.data.rules.map(r=>[r.manufacturer,r.model,r.status,r.notes].filter(Boolean).join(' ')).join(' / ')||'None'}</p>
+       <p>Machines matching rules · {fit.data.machines.length===0?'None':fit.data.machines.map(machine=>
+         <Link className="mr-3 underline" key={machine.equipment_id+machine.matched_rule_id} to={'/dashboard/equipment/'+machine.equipment_id}>
+           {machine.name} / {machine.serial_number||'Serial unknown'} / {machine.matched_rule_status} · Manuals and service history
+         </Link>)}</p>
        <p>Alternates · {fit.data.alts.map(a=>[a.group_name,a.identifier_value||a.inventory_sku,a.group_status].join(' ')).join(' / ')||'None'}</p>
        <p>Recent usage · {fit.data.history.transactions.filter(t=>t.change_amount<0).map(t=>t.change_amount+' on '+t.created_at.slice(0,10)).join(' / ')||'None in last 10 transactions'}</p>
        {(!fit.data.direct.length&&!fit.data.rules.some(r=>r.status==='verified')||fit.data.rules.some(r=>r.status!=='verified'))&&
@@ -50,7 +55,7 @@ export function Review({w,lot,choose}:{w:Work;lot?:Lot;choose:(id:string)=>void}
      {w.data.lots.map(l=><option key={l.id} value={l.id}>{l.tag} · {l.data.name||'Unknown'} · {l.approved_at?'Approved':variance(l)}</option>)}
     </select>
    </label>
-   {lot?<Decision key={lot.id+lot.version} w={w} l={lot}/>:<p>Review exceptions first. Leave unverified pieces on hold. Only approved shop quantities enter inventory.</p>}
+   {lot?<Decision key={lot.id+lot.version+(lot.balance_version||'')} w={w} l={lot}/>:<p>Review exceptions first. Leave unverified pieces on hold. Only approved shop quantities enter inventory.</p>}
  </div>;
 }
 
@@ -71,17 +76,26 @@ function Decision({w,l}:{w:Work;l:Lot}){
  const review=()=>{
    const decision=Object.fromEntries(Object.entries(d).filter(([,v])=>v.trim()!==''));
    if(window.confirm('Approve '+l.tag+'? Add '+a.keep+' '+l.unit+' to shop stock and reserve '+a.sell+' for sale.'))
-     void w.send('approve',{...base,decision});
+     void w.send('approve',{...base,decision:{...decision,balanceVersion:l.balance_version??''}});
  };
- const packet=()=>downloadCsv(arrayToCsv(
-   ['Title','Brand','MPN','Condition','Defects','Description','Dimensions','Weight','Units','Lot price','Channel'],
-   [[l.data.name,l.data.manufacturer,l.data.mpn,l.data.condition,l.data.defects,d.publicNotes,l.data.dimensions,l.data.weight,
-     String(a.sell),d.price,d.channel].map(x=>x||'')]),'listing-draft.csv');
+ const [chosen,setChosen]=useState<string[]>([]);
+ const packet=()=>downloadCsv(listingCsv(l),'listing-draft.csv');
+ const archive=async()=>{
+   if(chosen.length>12)throw Error('Select up to 12 photos per packet.');
+   const images:Uint8Array[]=[];
+   for(const path of chosen){
+     const result=await supabase.storage.from(bucket).download(path);
+     if(result.error)throw Error('Could not read a selected photo. Check access and retry.');
+     images.push(await productPhoto(result.data));
+   }
+   const zip=sellerArchive(l,images);
+   downloadBlob(new Blob([new Uint8Array(zip)],{type:'application/zip'}),'seller-packet.zip');
+ };
  return <div className="space-y-4">
   <section className={panel}>
    <h2 className="font-semibold">{l.tag} · {l.data.name||'Unknown'} · {l.data.condition}</h2>
    <p>{l.qty??'Uncounted'} {l.unit} at {l.bin} · {variance(l)} · Label {l.label}</p>
-   <Evidence org={w.org} l={l}/>
+   <Evidence org={w.org} l={l} chosen={chosen} toggle={path=>setChosen(current=>current.includes(path)?current.filter(p=>p!==path):[...current,path])}/>
    {item&&<p className="text-sm">Shop balance · {item.quantity_on_hand} on hand. Confirm this SKU uses {l.unit}.</p>}
   </section>
   <fieldset className={panel} disabled={!!l.approved_at||w.busy}>
@@ -94,7 +108,7 @@ function Decision({w,l}:{w:Work;l:Lot}){
     <p role="status" className="rounded-md bg-muted p-3 font-medium">Shop {a.keep} · Sell {a.sell} · Hold {a.hold} · Scrap {a.scrap} {l.unit}</p>
     {l.expected!=null&&l.expected!==l.qty&&check('variance','I verified the count variance against the manifest')}
     <div className={grid}>
-     {field('test','Inspection / tester / results')}{field('reason','Decision reason and next action')}
+     {field('test','Inspection / tester / results')}{field('testedOn','Inspection date','date')}{field('missing','Missing components')}{field('reason','Decision reason and next action')}
      {field('fit','Equipment, work order or shop need')}{field('manual','Manual / serial range evidence')}
      {field('replacement','Replacement cost per stock unit ($)','number')}
      {!l.item&&field('cost','New catalog unit cost ($)','number')}
@@ -103,19 +117,21 @@ function Decision({w,l}:{w:Work;l:Lot}){
       {check('create','Create a new catalog item using this SKU · '+(l.data.sku||'missing SKU'))}
       {check('replenish','Replenish this item when low (threshold 5)')}
     </>}
-    {l.item&&a.keep>0&&check('rechecked','I reconciled any stock movements since the count')}
+    {l.item&&a.keep>0&&l.stock_version!==l.balance_version&&check('rechecked','I reconciled any stock movements since the count')}
     {Number(d.sell)>0&&<>
       <h3 className="font-semibold">Listing economics · amounts for the entire sale lot</h3>
       <div className={grid}>
        {field('channel','Channel','text',['eBay','Local pickup','Bundle','Other'])}
-       {field('comparison','Sold comparable / source')}{field('asof','Comparison date','date')}
+       {field('comparison','Sold comparable / source')}{field('comparableGrade','Comparable condition')}{field('asof','Comparison date','date')}
+       {field('comparisonLocal','Local pickup net ($)','number')}{field('comparisonBundle','Bundle net ($)','number')}
        {field('confidence','Confidence','text',['','High','Medium','Low'])}
        {field('price','Expected sale ($)','number')}{field('floor','Price floor ($)','number')}
        {field('fees','Fees ($)','number')}{field('shipping','Seller shipping ($)','number')}
        {field('packing','Packing ($)','number')}{field('labour','Labor ($)','number')}
        {field('publicNotes','Public condition and test notes')}
       </div>
-      <p>Estimated net · {dollars(a.net)}. Blank expenses are treated as zero. Compare pickup or bundling before approving.</p>
+      <p>Estimated net · {dollars(a.net)}. {['fees','shipping','packing','labour'].some(k=>!d[k])?'Incomplete estimate. Blank expenses are treated as zero.':''}
+      {d.comparisonLocal&&' Pickup '+dollars(+d.comparisonLocal)+'.'}{d.comparisonBundle&&' Bundle '+dollars(+d.comparisonBundle)+'.'}</p>
       {a.net<=0&&check('loss','I reviewed and accept the projected loss')}
     </>}
   </fieldset>
@@ -126,7 +142,8 @@ function Decision({w,l}:{w:Work;l:Lot}){
     <p>Approved {formatDateTime(l.approved_at)} · {l.sale_status}</p>
     {!!a.sell&&<>
       <Button variant="outline" onClick={packet}>Download listing draft</Button>
-      <p className="text-sm">Add reviewed product photos separately. Internal evidence, costs, bin and floor are excluded. This draft does not publish a listing.</p>
+      <Button variant="outline" disabled={!w.online||w.busy} onClick={()=>void w.run(archive)}>Download seller ZIP · {chosen.length} photos</Button>
+      <p className="text-sm">Only the public folder is for buyers. Check photos above before sharing. The internal slip includes the pickup bin and price floor. No listing is published.</p>
       <div className={grid}>
        <Field label="Listing ID / reference" value={listing} onChange={setListing} disabled={l.sale_status!=='reserved'}/>
        <Field label="Actual net proceeds ($)" type="number" step="any" value={l.proceeds?.toString()??proceeds} onChange={setProceeds} disabled={l.sale_status!=='listed'}/>

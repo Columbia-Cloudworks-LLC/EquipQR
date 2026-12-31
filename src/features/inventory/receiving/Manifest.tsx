@@ -33,8 +33,8 @@ export function Manifest({w}:{w:Work}){
      const tag=f.tag?.toUpperCase();
      const dup=seen.has(tag);seen.add(tag);
      const prior=existing.get(tag);
-     const candidates=matches(f,w.catalog,w.data.lots);
-     const line={...blankLine(source,bin),...f,tag,source,bin,condition:f.condition||'untested',pack:f.pack||'1',measure:f.measure||'each'};
+     const candidates=matches(f,w.catalog,w.data.lots,w.data.aliases);
+     const line:Fields={...blankLine(source,bin),...f,tag,source,bin,condition:f.condition||'untested',pack:f.pack||'1',measure:f.measure||'each'};
      let status='Provisional';
      let issue='';
      if(!tag||dup||!w.job.containers.includes(source)||!w.data.bins.includes(bin)||w.job.closed.includes(source)||values.length!==sheet.headers.length)
@@ -48,7 +48,7 @@ export function Manifest({w}:{w:Work}){
      try{receipt(line);}catch(e){issue=e instanceof Error?e.message:'Invalid count';}
      return {line,index,status,issue,candidates};
    });
- },[sheet,w.catalog,w.data.lots,w.data.bins,w.job,mapping]);
+ },[sheet,w.catalog,w.data.aliases,w.data.lots,w.data.bins,w.job,mapping]);
  const pending=lines.filter(l=>!l.issue&&l.status!=='Already received'&&accepted[l.index]!=='skip'
    &&(l.status!=='Choose match'||accepted[l.index]));
  const submit=async()=>{
@@ -72,7 +72,7 @@ export function Manifest({w}:{w:Work}){
    <textarea className={input+' font-mono'} rows={4} placeholder={header} aria-label="Manifest" value={text} onChange={e=>change(e.target.value)}/>
    {text&&<><div className={grid}>
      {sheet.headers.map((s,i)=><label className="truncate text-sm" key={i}>{s}
-       <select value={dest(s,i)} className={input} onChange={e=>setMapping({...mapping,[i]:e.target.value})}>
+       <select value={dest(s,i)} className={input} onChange={e=>{setAccepted({});setMapping({...mapping,[i]:e.target.value});}}>
         <option value="">Ignore</option>{columns.map(c=><option key={c}>{c}</option>)}</select></label>)}
     </div>
     {invalid?<p role="alert">{invalid}</p>:<>

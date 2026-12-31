@@ -46,12 +46,13 @@ select is(pg_temp.receive('count',:'entry')->>'replayed','true','replay');
 select ok(pg_temp.rejected('count',:'entry'::jsonb||jsonb_build_object('request',gen_random_uuid())),'stale version');
 select pg_temp.receive('label','{"version":2,"label":"printed","copies":2}');
 select pg_temp.receive('label','{"version":3,"label":"applied"}');
-select ok(pg_temp.rejected('label',jsonb_build_object('version',4,'scan',:'lot','label','verified','bin','B-01')),'wrong bin');
-select pg_temp.receive('label',jsonb_build_object('version',4,'scan',:'lot','label','verified','bin','A-02'));
+select ok(pg_temp.rejected('label',jsonb_build_object('version',4,'scan',:'lot','copy',2,'label','verified','bin','B-01')),'wrong bin');
+select ok(pg_temp.rejected('label',jsonb_build_object('version',4,'scan',:'lot','copy',1,'label','verified','bin','A-02')),'superseded label');
+select pg_temp.receive('label',jsonb_build_object('version',4,'scan',:'lot','copy',2,'label','verified','bin','A-02'));
 select set_config('request.jwt.claim.sub',:'m',true);
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'counts do not post');
 select ok(pg_temp.rejected('close','{"source":"C1"}'),'active counter');
-select jsonb_build_object('request',gen_random_uuid(),'version',5,'decision','{"planned":3,"spares":2,"sell":5,"comparison":"sale","price":100,"test":"ok","reason":"review","fit":"D5","variance":true}'::jsonb) as approved \gset
+select jsonb_build_object('request',gen_random_uuid(),'version',5,'decision','{"planned":3,"spares":2,"sell":5,"comparison":"sale","asof":"2026-10-05","price":100,"test":"ok","reason":"review","fit":"D5","variance":true}'::jsonb) as approved \gset
 select ok(pg_temp.rejected('approve',jsonb_set(:'approved','{decision,sell}','6')),'cannot double promise');
 select ok(pg_temp.rejected('approve',jsonb_set(:'approved','{decision,variance}','false')),'variance review');
 select pg_temp.receive('approve',:'approved');
@@ -72,5 +73,30 @@ select pg_temp.receive('reopen','{"source":"C1"}');
 select pg_temp.receive('reverse','{"version":9,"reason":"correct allocation"}');
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'receipt reversed');
 select throws_ok(format('select public.receive_inventory(%L,%L,%L)',:'other','read','{}'),'42501',null,'tenant isolation');
+select pg_temp.receive('receive',jsonb_build_object('version',0,'id',:'dev','source','C2','tag','P02','bin','B-01','qty',25,'unit','mm',
+ 'data','{"condition":"serviceable","sku":"HOSE","name":"Hose","casting":"123-AB"}'::jsonb));
+select pg_temp.receive('label',jsonb_build_object('version',1,'id',:'dev','label','printed','copies',1));
+select pg_temp.receive('label',jsonb_build_object('version',2,'id',:'dev','label','applied'));
+select pg_temp.receive('label',jsonb_build_object('version',3,'id',:'dev','label','verified','copy',1,'scan',:'dev','bin','B-01'));
+select jsonb_build_object('version',4,'id',:'dev','decision','{"keep":"20","sell":"5","comparison":"sale","price":"12","test":"ok","reason":"review","fit":"D5","create":true,"asof":"2026-10-05"}'::jsonb) as mixed \gset
+select ok(pg_temp.rejected('approve',jsonb_set(:'mixed','{decision,fees}','13')),'loss flagged');
+select ok(pg_temp.rejected('approve',jsonb_set(:'mixed','{decision,fees}','-3')),'negative expense blocked');
+select pg_temp.receive('approve',:'mixed');
+select is((select quantity_on_hand from public.inventory_items where sku='HOSE'),20,'new catalog item posted');
+select is((select low_stock_threshold from public.inventory_items where sku='HOSE'),0,'surplus is not reordered');
+select pg_temp.receive('sale',jsonb_build_object('version',5,'id',:'dev','state','listed','listing','TEST-2'));
+select pg_temp.receive('sale',jsonb_build_object('version',6,'id',:'dev','state','sold','proceeds','10.05'));
+select is(pg_temp.receive('read')->'lots'->1->>'proceeds','10.05','actual proceeds recorded in dollars');
+select pg_temp.receive('sale',jsonb_build_object('version',7,'id',:'dev','state','picked'));
+select pg_temp.receive('sale',jsonb_build_object('version',8,'id',:'dev','state','shipped'));
+select pg_temp.receive('sale',jsonb_build_object('version',9,'id',:'dev','state','returned'));
+select is(pg_temp.receive('read')->'lots'->1->>'proceeds',null,'return clears proceeds');
+select public.adjust_inventory_quantity_once(:'org',gen_random_uuid(),(select id from public.inventory_items where sku='HOSE'),-4,'test consumption') is not null;
+select is(pg_temp.receive('read')->'lots'->1->'positions','{"B-01":16}'::jsonb,'shop issues reduce available position');
+select ok(pg_temp.rejected('reverse',jsonb_build_object('version',10,'id',:'dev','reason','test')),'no reversal after consumption');
+update public.inventory_items set default_unit_cost=18.40 where id=:'part';
+select is((public.inventory_window(:'org','{}',0,1)->>'priced')::int,1,'priced coverage includes rows beyond the page');
+select is((public.inventory_window(:'org','{}',0,1)->>'knownCost')::numeric,55.20,'known cost uses decimal dollars across all pages');
+select is((public.inventory_window(:'org','{"search":"HOSE"}',0,1)->>'priced')::int,0,'filtered missing price stays unknown');
 select * from finish();
 rollback;

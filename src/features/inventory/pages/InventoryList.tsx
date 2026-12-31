@@ -40,6 +40,7 @@ import { InventoryHealthSummary } from '@/features/inventory/components/Inventor
 import { InventoryQuickFilterChips } from '@/features/inventory/components/InventoryQuickFilterChips';
 import type { InventoryTableColumnKey } from '@/features/inventory/components/inventoryTableColumns';
 import {
+  QUICK_FILTER_LABELS,
   applyQuickFilters,
   countQuickFilterMatches,
 } from '@/features/inventory/utils/inventoryQuickFilters';
@@ -78,7 +79,7 @@ const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Inventory';
 
 const InventoryList = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentOrganization } = useOrganization();
   const { data: isPartsManager = false } = useIsPartsManager(currentOrganization?.id);
   const { canManageInventory, canManagePartsManagers } = usePermissions();
@@ -92,14 +93,17 @@ const InventoryList = () => {
   const [selectedQRCodeItem, setSelectedQRCodeItem] = useState<InventoryItem | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [filters, setFilters] = useState<InventoryFilters>({
-    search: '',
-    lowStockOnly: false,
+    search: searchParams.get('q') || '',
+    ...(searchParams.get('bin') ? { location: searchParams.get('bin') ?? undefined } : {}),
+    lowStockOnly: searchParams.get('low') === '1',
     sortBy: 'name',
     sortOrder: 'asc',
   });
-  const [quickFilters, setQuickFilters] = useState<InventoryQuickFilterKey[]>([]);
-  const [desktopPage, setDesktopPage] = useState(1);
-  const [mobilePage, setMobilePage] = useState(1);
+  const [quickFilters, setQuickFilters] = useState<InventoryQuickFilterKey[]>(() =>
+    searchParams.getAll('filter').filter((key): key is InventoryQuickFilterKey => Object.hasOwn(QUICK_FILTER_LABELS, key)));
+  const initialPage = Math.max(1, Math.min(100000, Number.parseInt(searchParams.get('page') || '1', 10) || 1));
+  const [desktopPage, setDesktopPage] = useState(initialPage);
+  const [mobilePage, setMobilePage] = useState(initialPage);
   const [desktopPageSize, setDesktopPageSize] = useState(DEFAULT_INVENTORY_DESKTOP_PAGE_SIZE);
   const [mobilePageSize, setMobilePageSize] = useState(DEFAULT_INVENTORY_MOBILE_PAGE_SIZE);
 
@@ -117,7 +121,10 @@ const InventoryList = () => {
     }
   }, [searchParams, canCreate]);
 
+  const lastFilters = useRef({ filters, quickFilters });
   useEffect(() => {
+    if (filters === lastFilters.current.filters && quickFilters === lastFilters.current.quickFilters) return;
+    lastFilters.current = { filters, quickFilters };
     setDesktopPage(1);
     setMobilePage(1);
   }, [filters, quickFilters]);
@@ -220,6 +227,18 @@ const InventoryList = () => {
   };
 
   const handleViewItem = (itemId: string) => {
+    const query = new URLSearchParams();
+    if (filters.search?.trim()) query.set('q', filters.search);
+    if (filters.location) query.set('bin', filters.location);
+    if (filters.lowStockOnly) query.set('low', '1');
+    quickFilters.forEach(key => query.append('filter', key));
+    const page = isMobile ? mobilePage : desktopPage;
+    if (page > 1) query.set('page', String(page));
+    if (query.size) {
+      setSearchParams(query, { replace: true });
+      navigate('/dashboard/inventory/' + itemId + '?results=' + encodeURIComponent(query.toString()));
+      return;
+    }
     navigate(`/dashboard/inventory/${itemId}`);
   };
 
@@ -457,7 +476,10 @@ const InventoryList = () => {
           toolbarControls={!isMobile ? desktopToolbarControls : undefined}
           density={!isMobile ? tablePrefs.density : undefined}
           onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
-          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total} /> : undefined}
+          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total}
+            priced={resultPage ? resultPage.priced : viewModels.filter(row => !row.missingUnitCost).length}
+            knownCost={resultPage ? resultPage.knownCost : viewModels.reduce((sum, row) => sum + row.inventoryValue, 0)}
+          /> : undefined}
           quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
           onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
           onClearFilters={() => {

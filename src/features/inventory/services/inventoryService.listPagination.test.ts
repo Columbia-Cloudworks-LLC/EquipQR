@@ -144,7 +144,7 @@ describe('getInventoryItems list pagination', () => {
     });
 
     expect(mockQuery.or).toHaveBeenCalledWith(
-      'name.ilike.%hydraulic%,sku.ilike.%hydraulic%,external_id.ilike.%hydraulic%',
+      'name.ilike.%hydraulic%,sku.ilike.%hydraulic%,external_id.ilike.%hydraulic%,location.ilike.%hydraulic%',
     );
     expect(mockQuery.eq).toHaveBeenCalledWith('location', 'Warehouse A');
   });
@@ -158,7 +158,7 @@ describe('getInventoryItems list pagination', () => {
     });
 
     expect(mockQuery.or).toHaveBeenCalledWith(
-      'name.ilike.%bracket heavy%,sku.ilike.%bracket heavy%,external_id.ilike.%bracket heavy%',
+      'name.ilike.%bracket heavy%,sku.ilike.%bracket heavy%,external_id.ilike.%bracket heavy%,location.ilike.%bracket heavy%',
     );
   });
 

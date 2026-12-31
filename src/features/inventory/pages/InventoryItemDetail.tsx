@@ -54,6 +54,8 @@ const InventoryItemContent = () => {
   const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const results = searchParams.get('results');
+  const inventoryLink = results ? '/dashboard/inventory?' + new URLSearchParams(results).toString() : '/dashboard/inventory';
   const { currentOrganization } = useOrganization();
   const { canManageInventory } = usePermissions();
   const isMobile = useIsMobile();
@@ -314,7 +316,7 @@ const InventoryItemContent = () => {
         <PageHeader
           density="compact"
           title={item.name}
-          backLink={isMobile ? { label: 'Inventory', href: '/dashboard/inventory' } : undefined}
+          backLink={isMobile ? { label: results ? 'Return to results' : 'Inventory', href: inventoryLink } : undefined}
           meta={
             <Badge
               variant="outline"
@@ -326,7 +328,7 @@ const InventoryItemContent = () => {
           breadcrumbs={isMobile
             ? undefined
             : [
-                { label: 'Inventory', href: '/dashboard/inventory' },
+                { label: results ? 'Return to results' : 'Inventory', href: inventoryLink },
                 { label: item.name },
               ]}
           actions={

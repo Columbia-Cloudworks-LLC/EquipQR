@@ -10,10 +10,10 @@ const lot = z.object({
   qty:z.number().nullable(), expected:z.number().nullish(), item:z.string().nullable(), version:z.number(),
   counted_by:z.string().nullable(), counted_at:z.string().nullable(), label:z.string(), copies:z.number(),
   positions:z.record(z.string(),z.number()).default({}), approved_by:z.string().nullable(), approved_at:z.string().nullable(),
-  decision:textFields.nullish(), sale_status:z.string(), listing:z.string().nullish(), proceeds:z.number().nullish(),
+  stock_version:z.string().nullish(),balance_version:z.string().nullish(),decision:z.record(z.string(),z.coerce.string()).nullish(), sale_status:z.string(), listing:z.string().nullish(), proceeds:z.number().nullish(),
 });
 export const snapshot = z.object({
-  manager:z.boolean(), jobs:z.array(job), bins:z.array(z.string()), devices:z.array(z.string()),lots:z.array(lot),
+  manager:z.boolean(), jobs:z.array(job), bins:z.array(z.string()), devices:z.array(z.string()),mine:z.array(z.string()).default([]),aliases:z.array(textFields).default([]),lots:z.array(lot),
   events:z.array(z.object({actor:z.string(),lot:z.string().nullable(),action:z.string(),occurred:z.string(),
     reason:z.string().nullish(),bin:z.string().nullish(),qty:z.string().nullish()})),
 });
@@ -42,11 +42,12 @@ export function count(value:string, pack:string, measure:string) {
 }
 export const normalized=(s?:string|null)=>s?.toLowerCase().replace(/[^a-z0-9]/g,'')??'';
 export const marks=['sku','barcode','mpn','oem','aftermarket','casting','alias'];
-export function matches(fields:Fields, catalog:InventoryItem[],lots:Lot[]) {
+export function matches(fields:Fields, catalog:InventoryItem[],lots:Lot[],aliases:Fields[]=[]) {
   const values=marks.map(key=>normalized(fields[key])).filter(Boolean);
   if(!values.length)return [];
   const hits=(s?:string|null)=>!!s && values.some(v=>normalized(s)===v);
   const links=new Set(lots.filter(l=>l.item&&marks.some(k=>hits(l.data[k]))).map(l=>l.item));
+  for(const a of aliases)if(marks.some(k=>hits(a[k])))links.add(a.item);
   return catalog.filter(i=>links.has(i.id)||hits(i.sku)||hits(i.external_id));
 }
 export function blankLine(source:string,bin:string):Fields {
@@ -104,10 +105,12 @@ export function validation(l:Lot,d:Fields) {
   if(l.qty==null||l.label!=='verified')return 'Count the lot and verify its label first.';
   if(['keep','planned','spares','sell','scrap'].some(k=>!Number.isSafeInteger(Number(d[k]||0))||Number(d[k]||0)<0)||a.hold<0)
     return 'Use whole stock units and allocate no more than counted.';
+  if(['cost','replacement','price','floor','fees','shipping','packing','labour'].some(k=>d[k]&&(!Number.isFinite(Number(d[k]))||Number(d[k])<0)))return 'Enter nonnegative prices and expenses.';
   if(!d.reason?.trim())return 'Record the decision and next action.';
   if(l.expected!=null&&l.expected!==l.qty&&d.variance!=='true')return 'Review the variance.';
   if((a.keep||a.sell)&&(!conditionReady(l.data.condition)||!d.test?.trim()||(!l.item&&!l.data.sku?.trim())))return 'Identify and inspect usable stock. Hold anything unverified.';
   if(a.keep&&(!d.fit?.trim()||(!l.item&&(d.create!=='true'||!l.data.name?.trim()))))return 'Confirm shop demand and the catalog destination.';
+  if(a.keep&&l.item&&l.stock_version!==l.balance_version&&d.rechecked!=='true')return 'Reconcile intervening stock movements.';
   if(a.sell&&(!d.comparison?.trim()||!d.asof||!(Number(d.price)>0)||Number(d.price)<Number(d.floor||0)))return 'Enter a dated comparable and price at or above the floor.';
   if(a.sell&&a.net<=0&&d.loss!=='true')return 'Review the projected loss before approval.';
   return '';

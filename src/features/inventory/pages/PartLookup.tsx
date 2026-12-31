@@ -550,7 +550,7 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
       <div className="flex items-center gap-3 ml-4">
         <div className="text-right">
           <div className={`font-semibold ${
-            part.quantity_on_hand <= part.low_stock_threshold 
+            part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold
               ? 'text-destructive' 
               : part.is_in_stock 
                 ? 'text-success' 
@@ -558,7 +558,7 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
           }`}>
             {part.quantity_on_hand} in stock
           </div>
-          {part.quantity_on_hand <= part.low_stock_threshold && (
+          {part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold && (
             <div className="text-xs text-destructive flex items-center gap-1">
               <AlertCircle className="h-3 w-3" />
               Low stock

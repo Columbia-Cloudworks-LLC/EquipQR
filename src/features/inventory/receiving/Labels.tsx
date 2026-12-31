@@ -12,20 +12,24 @@ export function Labels({w,focus}:{w:Work;focus?:Lot}){
  const [filter,setFilter]=useState(focus?.tag??'');
  const [sheet,setSheet]=useState(true);
  const [copies,setCopies]=useState('1');
+ const [mode,setMode]=useState('Per lot');
  const [selected,setSelected]=useState<string[]>(focus?[focus.id]:[]);
  const [proof,setProof]=useState('');
  const [location,setLocation]=useState('');
  const [bin,setBin]=useState('');
  const shown=w.data.lots.filter(l=>includesLot(l,filter));
- const batch=shown.filter(l=>selected.includes(l.id));
+ const batch=shown.filter(l=>selected.includes(l.id)&&!w.job.closed.includes(l.container));
  const number=Number(copies);
+ const perLot=(l:Lot)=>mode==='Per piece'?(l.unit==='ea'?l.qty??0:0):mode==='Per pack'?Number(l.data.quantity||0):number;
+ const valid=batch.every(l=>Number.isInteger(perLot(l))&&perLot(l)>=1&&perLot(l)<=999);
+ const total=batch.reduce((n,l)=>n+perLot(l),0);
  const print=async()=>{
-   const tags=batch.map(l=>({url:qrFullUrl(tagPath(w.job.id,l.id,l.copies+number)),copies:number,
-     lines:[l.tag,l.data.sku||l.data.mpn||'Provisional',l.data.name||'Unknown',l.data.serial||l.data.condition,
-       'Counted '+(l.qty??'?')+' '+l.unit,'Intake bin '+l.bin+' / '+l.container]}));
+   const tags=batch.map(l=>({url:qrFullUrl(tagPath(w.job.id,l.id,l.copies+perLot(l))),copies:perLot(l),
+     lines:[l.tag,l.data.sku||l.data.mpn||'Provisional',l.data.name||'Unknown',(l.data.serial||l.data.condition)+' / '+(l.approved_at?'Review':'HOLD'),
+       'Lot total '+(l.qty??'?')+' '+l.unit,'Intake bin '+l.bin+' / '+l.container]}));
    const pdf=await labelFile(tags,sheet);
    try{
-     for(const l of batch)await command(w.org,w.job.id,'label',{id:l.id,version:l.version,label:'printed',copies:number});
+     for(const l of batch)await command(w.org,w.job.id,'label',{id:l.id,version:l.version,label:'printed',copies:perLot(l)});
      pdf.save('receipt-labels.pdf');
      setSelected([]);
    }finally{await w.refresh();}
@@ -40,6 +44,7 @@ export function Labels({w,focus}:{w:Work;focus?:Lot}){
    const value=parseEquipQRTarget(code);
    if(value.ok&&value.kind==='receiving'){
      const query=new URL(value.path,window.location.origin).searchParams;
+     if(query.get('job')!==w.job.id){setLocation('');setProof('');return;}
      if(query.get('bin'))setLocation(query.get('bin')||'');
      else setProof(value.path);
    }else setLocation(code.toUpperCase().trim());
@@ -52,15 +57,17 @@ export function Labels({w,focus}:{w:Work;focus?:Lot}){
     <p className="text-sm text-muted-foreground">4 × 2 inch labels · print at actual size. Generating a replacement PDF supersedes earlier copies. Apply and verify each new tag.</p>
     <div className={grid}>
       <Field label="Layout" options={['Letter · 10 per sheet','Thermal roll']} value={sheet?'Letter · 10 per sheet':'Thermal roll'} onChange={v=>setSheet(v.startsWith('Letter'))}/>
-      <Field label="Copies per lot" type="number" min={1} value={copies} onChange={setCopies}/>
+      <Field label="Label quantity" value={mode} options={['Per lot','Per piece','Per pack']} onChange={setMode}/>
+      {mode==='Per lot'&&<Field label="Copies per lot" type="number" min={1} value={copies} onChange={setCopies}/>}
       <Field label="Filter by container, tote, bin or lot" value={filter} onChange={setFilter}/>
     </div>
     <div className={row}>
-     <Button variant="outline" onClick={()=>setSelected(shown.map(l=>l.id))}>Select {shown.length} matches</Button>
+     <Button variant="outline" onClick={()=>setSelected(shown.filter(l=>!w.job.closed.includes(l.container)).map(l=>l.id))}>Select {shown.length} matches</Button>
      <Button variant="ghost" onClick={()=>setSelected([])}>Clear</Button>
-     <Button disabled={!batch.length||!Number.isInteger(number)||number<1||number>999||w.busy||!w.online}
+     <Button disabled={!batch.length||!valid||total>1000||w.busy||!w.online}
        onClick={()=>void w.run(print)}>Print {batch.length} lots to PDF</Button>
     </div>
+    {!!selected.length&&<p className="text-sm">{valid&&total<=1000?total+' labels for open containers.':'Choose 1 to 999 copies per lot, up to 1,000 per PDF. Per piece needs an each count and per pack needs whole packs.'}</p>}
     <div className={row}>
       <Field label="Bin tags · leave empty for all" value={bin} options={['',...w.data.bins]} onChange={setBin}/>
       <Button variant="outline" disabled={w.busy||!w.data.bins.length} onClick={()=>void w.run(printBins)}>Download bin labels</Button>
@@ -76,7 +83,7 @@ export function Labels({w,focus}:{w:Work;focus?:Lot}){
      {shown.map(l=>{
        const good=tag===tagPath(w.job.id,l.id,l.copies)&&location===l.bin;
        const mark=(label:string)=>void w.run(async()=>{
-         await command(w.org,w.job.id,'label',{id:l.id,version:l.version,label,bin:location,scan:good?l.id:''});
+         await command(w.org,w.job.id,'label',{id:l.id,version:l.version,label,bin:location,scan:good?l.id:'',copy:l.copies});
          if(label==='verified'){setLocation('');setProof('');}
          await w.refresh();
        });
@@ -87,7 +94,7 @@ export function Labels({w,focus}:{w:Work;focus?:Lot}){
         <div className={row}>
          {l.label==='printed'&&<Button disabled={w.busy||!w.online} onClick={()=>mark('applied')}>Applied</Button>}
          {l.label==='applied'&&<Button disabled={w.busy||!good||!w.online} onClick={()=>mark('verified')}>Verify {l.tag}</Button>}
-         {l.label!=='void'&&l.copies>0&&<Button variant="outline" disabled={w.busy||!w.online} onClick={()=>mark('void')}>Void</Button>}
+         {!w.job.closed.includes(l.container)&&l.label!=='void'&&l.copies>0&&<Button variant="outline" disabled={w.busy||!w.online} onClick={()=>mark('void')}>Void</Button>}
         </div>
        </div>;
      })}

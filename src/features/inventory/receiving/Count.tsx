@@ -5,12 +5,12 @@ import {Button} from '@/components/ui/button';
 import {stageOfflineImages} from '@/services/offlineBlobStore';
 import {Field,Scanner,useFields,grid,input,panel,row} from './Controls';
 import {blankLine,editLine,matches,receipt,conditions,units,type Fields,type Work,type Lot} from './model';
-import {clearLine,deviceId,files,lineFields,queued,readPrivate,savePrivate,scope,sendCount} from './client';
+import {command,hasDrafts,clearLine,deviceId,files,lineFields,queued,readPrivate,savePrivate,scope,sendCount} from './client';
 
 export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
  const {user,org,job,data}=w;
  const device=deviceId();
- const active=data.devices.includes(device);
+ const active=data.mine.includes(device);
  const prefix=scope(user,org,job.id);
  const draft=prefix+'draft:'+(lot?.id||'new');
  const open=job.containers.filter(s=>!job.closed.includes(s));
@@ -20,7 +20,7 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
  const [notice,setNotice]=useState('');
  const [hold,setHold]=useState('');
  const [continuous,setContinuous]=useState(false);
- const hits=matches(line,w.catalog,data.lots);
+ const hits=matches(line,w.catalog,data.lots,data.aliases);
  const selected=w.catalog.find(i=>i.id===line.item);
  const update=(patch:Fields)=>{
     const updated={...line,...patch};
@@ -54,7 +54,7 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
  const reset=async()=>{
    await del(draft);
    setNotice('');
-   if(lot){done();return;}
+   if(lot){setLine(editLine(lot));return;}
    setLine({...blankLine(line.source,line.bin),tote:line.tote||'',supplier:line.supplier||'',seal:line.seal||''});
  };
  const add=async()=>{
@@ -67,6 +67,7 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
    await reset();
    if(w.online)await flush();
    else toast.success('Count saved on this device. Sync before sign-off.');
+   if(lot&&!(await queued(user,org,job.id)).length)done();
  };
  return <div className="space-y-4">
   <section className={panel}>
@@ -75,7 +76,10 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
       <div className={row}>
       {pending.length>0&&<Button disabled={w.busy||!w.online} onClick={()=>void w.run(flush)}>Sync counts</Button>}
       <Button variant="outline" disabled={w.busy||!ready||!w.online||(active&&pending.length>0)}
-       onClick={()=>void w.send(active?'finish':'start',{device})}>{active?'Finish counting':'Start counting'}</Button>
+       onClick={()=>void w.run(async()=>{
+          if(active&&await hasDrafts(user,org,job.id))throw Error('Save or discard all drafts for this job before signing off.');
+          await command(org,job.id,active?'finish':'start',{device});await w.refresh();
+       })}>{active?'Finish counting':'Start counting'}</Button>
       </div>
     </div>
     {!active&&<p className="text-sm text-muted-foreground">Start while online to reserve this device’s sign-off. Each counter must sync and finish before the container can close.</p>}
@@ -84,9 +88,12 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
     {pending.map(p=><div className={row} key={p.key}>
       <span>{p.line.tag} · {p.line.quantity} × {p.line.pack} {p.line.measure}</span>
       <Button variant="outline" size="sm" disabled={w.busy||!w.online} onClick={()=>void w.run(async()=>{
+        if(await readPrivate(draft,user))throw Error('Save or discard the current draft before resolving a conflict.');
         const latest=data.lots.find(l=>l.id===p.line.id);
+        if(latest?.approved_at)throw Error('This lot was already approved. Ask a manager to review it.');
         if(!window.confirm('Move this pending count to the editor? Compare it with the current lot and enter a recount reason.'))return;
-        const next={...p.line,version:String(latest?.version??0),reason:''};
+        const next:Fields={...p.line,version:String(latest?.version??0),reason:''};
+        if(latest){next.tag=latest.tag;next.source=latest.container;}
         await savePrivate(draft,user,next);setLine(next);await del(p.key);
         setPending(await queued(user,org,job.id));setHold('');
         setNotice('Check '+next.tag+' against the latest count. Save only after a physical recount.');
@@ -96,7 +103,7 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
   <fieldset className={panel} disabled={!ready||w.busy||!active}>
     <div className={row+' justify-between'}><strong>{lot?'Recount or identify':'Count a lot'}</strong>
      <Button variant="ghost" onClick={()=>void w.run(async()=>{
-       if(window.confirm('Discard this local draft?')){await clearLine(user,org,draft,line);await reset();}
+       if(window.confirm('Discard this local draft?')){await clearLine(user,org,draft,line);await reset();if(lot)done();}
      })}>Discard draft</Button>
     </div>
     <div className={grid}>
@@ -107,11 +114,11 @@ export function Count({w,lot,done}:{w:Work;lot?:Lot;done:()=>void}){
       {field('barcode','Scan or type barcode')}
       {field('sku','Internal SKU')}
     </div>
-    <Scanner key={continuous?line.id:'once'} automatic={continuous&&active&&!w.busy} onScan={barcode=>update({barcode})}/>
+    <Scanner key={continuous?line.id:'once'} automatic={continuous&&active} onScan={barcode=>update({barcode})}/>
     <label className={row+' text-sm'}><input type="checkbox" checked={continuous} onChange={e=>setContinuous(e.target.checked)}/> Restart camera after each saved lot</label>
     {w.data.manager&&<>
       {!!hits.length&&<div className="rounded-md bg-muted p-3 text-sm"><b>Possible matches · confirm before linking</b>
-      {hits.slice(0,8).map(i=><div key={i.id} className={row+' mt-2'}>{i.name} · {i.sku} · {i.location} · {i.quantity_on_hand} on hand
+      {hits.slice(0,8).map(i=><div key={i.id} className={row+' mt-2'}>{i.image_url&&<img className="h-12 w-12 rounded object-cover" alt="" src={i.image_url}/>}{i.name} · {i.sku} · {i.location} · {i.quantity_on_hand} on hand
         <Button variant="outline" size="sm" onClick={()=>update({item:i.id,sku:i.sku||line.sku,name:i.name})}>Link</Button></div>)}</div>}
       <label className="block text-sm font-medium">Catalog link
        <select className={input} value={line.item||''} onChange={e=>update({item:e.target.value})}>

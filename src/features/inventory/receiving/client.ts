@@ -42,6 +42,10 @@ export async function getJob(user:string,org:string,job:string) {
 }
 
 export const lineFields=z.record(z.string(),z.string());
+export async function hasDrafts(user:string,org:string,job:string){
+  const prefix=scope(user,org,job)+'draft:';
+  return (await keys()).some(key=>typeof key==='string'&&key.startsWith(prefix));
+}
 export async function queued(user:string,org:string,job:string){
   const prefix=scope(user,org,job)+'outbox:';
   const addresses=(await keys()).filter((key):key is string=>typeof key==='string'&&key.startsWith(prefix));
