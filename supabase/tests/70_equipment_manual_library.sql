@@ -52,7 +52,7 @@ set local request.jwt.claim.sub = :'owner';
 -- copy. A different PDF with an identical document count must not mask a change.
 select public.equipment_manuals(:'org','inbox')->>'catalogStamp' as before_copy \gset
 select is(:'before_copy',public.equipment_manuals(:'org','catalog')->>'catalogStamp','empty catalog marker matches the folder');
-select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp',null::text,'missing-source poll skips the catalog marker');
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp',:'before_copy','lightweight status includes the catalog marker');
 select :'org'||'/library/'||gen_random_uuid()||'.pdf' as temp_pdf \gset
 insert into storage.objects(bucket_id,name,metadata) values
   ('equipment-manuals',:'temp_pdf','{"size":512,"mimetype":"application/pdf"}');
@@ -61,6 +61,65 @@ select public.equipment_manuals(:'org','create',jsonb_build_object(
 select public.equipment_manuals(:'org','catalog')->>'catalogStamp' as with_copy \gset
 select isnt(:'with_copy'::text,:'before_copy'::text,'creation changes the marker');
 select is(:'with_copy',public.equipment_manuals(:'org','inbox')->>'catalogStamp','folder and catalog report the same marker');
+-- A second admin submits a create that already lost the shop lock. Its
+-- uploaded object is distinct from the registered version and never published.
+savepoint competing;
+reset role;
+insert into public.organization_members(user_id,organization_id,role) values(:'outsider',:'org','admin');
+set local role authenticated;
+set local request.jwt.claim.sub = :'owner';
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'temp_doc','attach',array[:'machine']));
+select public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp' as one_link \gset
+select isnt(:'one_link'::text,:'with_copy'::text,'a link changes the marker without a new version');
+set local request.jwt.claim.sub = :'outsider';
+select :'org'||'/library/'||gen_random_uuid()||'.pdf' as unused \gset
+insert into storage.objects(bucket_id,name,metadata) values
+  ('equipment-manuals',:'unused','{"size":512,"mimetype":"application/pdf"}');
+select jsonb_build_object('name','Competing title','category','other','driveId','safety-file-01',
+  'path',:'unused','hash',repeat('f',64),'mergeAssignments',true,'attach',array[:'machine',:'other_machine']) as competing \gset
+select throws_ok(format('select public.equipment_manuals(%L,''create'',%L)',:'org',
+  :'competing'::jsonb-'mergeAssignments'),'P0001','PDF already saved. Refresh and use the library copy.','legacy create still reports a conflict');
+select throws_ok(format('select public.equipment_manuals(%L,''create'',%L)',:'org',
+  :'competing'::jsonb||'{"driveId":"different_source"}'::jsonb),'P0001',null,'same bytes from another source never merge');
+select throws_ok(format('select public.equipment_manuals(%L,''create'',%L)',:'org',
+  :'competing'::jsonb||jsonb_build_object('hash',repeat('a',64))),'23505',null,'different PDF on this source never merges');
+select throws_ok(format('select public.equipment_manuals(%L,''create'',%L)',:'org',
+  :'competing'::jsonb||jsonb_build_object('attach',array[:'other_machine',gen_random_uuid()::text])),
+  'P0001','Check selected equipment','invalid merge rejects all links');
+select is(public.equipment_manuals(:'org','inbox')->>'catalogStamp',:'one_link','failed attempts leave the catalog unchanged');
+savepoint separate_sets;
+select is(public.equipment_manuals(:'org','create',:'competing'::jsonb||jsonb_build_object('attach',array[:'other_machine'])),
+  jsonb_build_object('alreadyApproved',:'temp_doc','added',1),'disjoint selections merge without a second submit');
+select is(public.equipment_manuals(:'org','catalog')->'documents'->0->'assignments',
+  jsonb_build_object(:'machine',false,:'other_machine',false),'separate selections are both linked');
+rollback to separate_sets;
+savepoint automatic_match;
+select public.equipment_manuals(:'org','edit',jsonb_build_object('id',:'temp_doc','revision',2,'name','Folder copy',
+  'category','manual','models','[{"make":"Test","model":"AB"}]'::jsonb,'automatic',true));
+select is(public.equipment_manuals(:'org','create',:'competing'),jsonb_build_object('alreadyApproved',:'temp_doc','added',0),
+  'automatic coverage counts as already assigned');
+select is(public.equipment_manuals(:'org','catalog')->'documents'->0->'assignments',jsonb_build_object(:'machine',false),
+  'an automatic match stays rule-based');
+rollback to automatic_match;
+select is(public.equipment_manuals(:'org','create',:'competing'),jsonb_build_object('alreadyApproved',:'temp_doc','added',1),
+  'overlap adds only the new selection to the approved copy');
+select public.equipment_manuals(:'org','catalog') as merged \gset
+select isnt(:'merged'::jsonb->>'catalogStamp',:'one_link','merge changes the marker');
+select is(:'merged'::jsonb->'documents'->0->'assignments',jsonb_build_object(:'machine',false,:'other_machine',false),
+  'both admins keep their selections');
+select is(jsonb_array_length(:'merged'::jsonb->'documents'),1,'one document');
+select is(:'merged'::jsonb->'documents'->0->>'name','Folder copy','original title retained');
+select is(jsonb_array_length(:'merged'::jsonb->'documents'->0->'versions'),1,'no second version');
+select is(:'merged'::jsonb->'documents'->0->'versions'->0->>'path',:'temp_pdf','only the original upload is registered');
+select is(public.equipment_manuals(:'org','create',:'competing'),jsonb_build_object('alreadyApproved',:'temp_doc','added',0),
+  'replaying a completed approval is idempotent');
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp',:'merged'::jsonb->>'catalogStamp',
+  'retry leaves the assignment revision unchanged');
+set local request.jwt.claim.sub = :'owner';
+select public.equipment_manuals(:'org','forget_folder');
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->>'catalogStamp',:'merged'::jsonb->>'catalogStamp',
+  'status still detects assignment changes after disconnect');
+rollback to competing;
 select public.equipment_manuals(:'org','delete',jsonb_build_object('id',:'temp_doc','revision',1));
 select is(public.equipment_manuals(:'org','inbox')->>'catalogStamp',:'before_copy','deletion invalidates the marker without rescanning Drive');
 select public.equipment_manuals(:'org','create',jsonb_build_object(

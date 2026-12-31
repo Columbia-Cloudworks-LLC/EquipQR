@@ -3187,7 +3187,7 @@ begin
   if p_action='catalog' then
     perform manual_library.register_legacy(p_org,null);
     return jsonb_build_object(
-      'catalogStamp',(select coalesce(bit_xor(hashtextextended(m.id::text,m.current_version)),0)::text
+      'catalogStamp',(select coalesce(bit_xor(hashtextextended(m.id::text,m.revision)),0)::text
         from manual_library.documents m where m.organization_id=p_org),
       'machines',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,
         'serial',e.serial_number,'make',btrim(e.manufacturer),'model',btrim(e.model),
@@ -3206,13 +3206,14 @@ begin
           from manual_library.assignments a where a.manual_id=m.id),'{}')) order by m.title,m.id)
         from manual_library.documents m where m.organization_id=p_org),'[]'));
   elsif p_action='inbox' then
-    return coalesce((select jsonb_build_object('folder',folder,'name',name,'recursive',recursive,
-      'automatic',automatic,'checked',checked,'failed',failed,'scanning',cursor_state is not null or lease_until>now() is true,
-      'missing',missing_manuals,
-      'catalogStamp',case when p_params->>'statusOnly'='true' then null else (select coalesce(bit_xor(hashtextextended(m.id::text,m.current_version)),0)::text
-        from manual_library.documents m where m.organization_id=p_org) end,
-      'items',case when p_params->>'statusOnly'='true' then '[]'::jsonb else items end)
-      from manual_library.inboxes where organization_id=p_org),'{}');
+    -- The library also needs the marker for copies without a connected folder.
+    return jsonb_build_object('catalogStamp',(select coalesce(bit_xor(hashtextextended(m.id::text,m.revision)),0)::text
+        from manual_library.documents m where m.organization_id=p_org)) ||
+      coalesce((select jsonb_build_object('folder',folder,'name',name,'recursive',recursive,
+        'automatic',automatic,'checked',checked,'failed',failed,'scanning',cursor_state is not null or lease_until>now() is true,
+        'missing',missing_manuals,
+        'items',case when p_params->>'statusOnly'='true' then '[]'::jsonb else items end)
+        from manual_library.inboxes where organization_id=p_org),'{}');
   elsif p_action='forget_folder' then
     delete from manual_library.inboxes where organization_id=p_org and (approved_by=actor or exists(
       select from public.organization_members where organization_id=p_org and user_id=actor and role='owner' and status='active'));
@@ -3242,6 +3243,27 @@ begin
       if size is null or size not between 5 and 26214400 then raise exception 'Missing PDF or invalid size'; end if;
       if exists(select from manual_library.versions v join manual_library.documents m on m.id=v.manual_id
         where v.organization_id=p_org and v.sha256=digest and m.current_version=v.version) then
+        -- Only a competing first approval of this exact Drive revision may add
+        -- links. The shop lock covers both the match and the assignment write.
+        if p_action='create' and drive is not null and p_params->'mergeAssignments'='true'::jsonb then
+          select m.* into d from manual_library.documents m
+            join manual_library.versions v on v.manual_id=m.id and v.version=m.current_version
+            where m.organization_id=p_org and m.drive_id=drive and v.sha256=digest;
+          if found then
+            -- Leave effective automatic matches alone. Pass unknown and released
+            -- IDs through to the usual all-or-nothing equipment validation.
+            ids:=array(select distinct x.id from (
+              select value::uuid as id from jsonb_array_elements_text(p_params->'attach')
+            ) x where not exists (
+              select from public.equipment e where e.id=x.id and e.organization_id=p_org
+                and e.service_released_at is null and manual_library.assigned(d,e)));
+            if cardinality(ids)>0 then
+              perform manual_library.manage_equipment_manuals(p_org,'assign',
+                jsonb_build_object('id',d.id,'attach',ids));
+            end if;
+            return jsonb_build_object('alreadyApproved',d.id,'added',cardinality(ids));
+          end if;
+        end if;
         raise exception 'PDF already saved. Refresh and use the library copy.';
       end if;
     elsif drive is null or mid is not null then raise exception 'Select a PDF'; end if;
