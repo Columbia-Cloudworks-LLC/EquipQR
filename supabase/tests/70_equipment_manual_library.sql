@@ -75,6 +75,36 @@ set local request.jwt.claim.sub = :'outsider';
 select :'org'||'/library/'||gen_random_uuid()||'.pdf' as unused \gset
 insert into storage.objects(bucket_id,name,metadata) values
   ('equipment-manuals',:'unused','{"size":512,"mimetype":"application/pdf"}');
+-- The same open editor can add links across unrelated assignment revisions.
+-- These are stale requests without a catalog refresh between the two saves.
+savepoint editor_additions;
+select jsonb_build_object('id',:'temp_doc','attach',array[:'other_machine'],
+  'expectedVersion',1,'expectedExclusions','[]'::jsonb) as additions \gset
+select is(public.equipment_manuals(:'org','add_links',:'additions'),to_jsonb(:'temp_doc'::uuid),
+  'an independent addition succeeds after a peer saved another link');
+select is(public.equipment_manuals(:'org','catalog')->'documents'->0->'assignments',
+  jsonb_build_object(:'machine',false,:'other_machine',false),'both editor additions are present');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'->0->'versions'),1,
+  'editing attachments creates no version');
+select throws_ok(format('select public.equipment_manuals(%L,''add_links'',%L)',:'org',
+  :'additions'::jsonb||jsonb_build_object('attach',array[gen_random_uuid()::text])),
+  'P0001','Check selected equipment','editor additions enforce the shop equipment check');
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'temp_doc','detach',array[:'other_machine']));
+select throws_ok(format('select public.equipment_manuals(%L,''add_links'',%L)',:'org',:'additions'),
+  'P0001','Manual changed. Refresh the library and review again.','a stale add cannot undo a new exclusion');
+select is(public.equipment_manuals(:'org','catalog')->'documents'->0->'assignments'->>:'other_machine','true',
+  'the exclusion survived the stale request');
+select is(public.equipment_manuals(:'org','add_links',:'additions'::jsonb||
+  jsonb_build_object('expectedExclusions',array[:'other_machine'])),to_jsonb(:'temp_doc'::uuid),
+  'an admin who saw the exclusion may intentionally reattach');
+rollback to editor_additions;
+savepoint editor_publication;
+select public.equipment_manuals(:'org','publish',jsonb_build_object('id',:'temp_doc','revision',2,'path',:'unused','hash',repeat('e',64)));
+select throws_ok(format('select public.equipment_manuals(%L,''add_links'',%L)',:'org',:'additions'),
+  'P0001','Manual changed. Refresh the library and review again.','publication invalidates an older attachment draft');
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine')),'[]'::jsonb,
+  'a rejected add never exposes the new edition to the other crew');
+rollback to editor_publication;
 select jsonb_build_object('name','Competing title','category','other','driveId','safety-file-01',
   'path',:'unused','hash',repeat('f',64),'mergeAssignments',true,'attach',array[:'machine',:'other_machine']) as competing \gset
 select throws_ok(format('select public.equipment_manuals(%L,''create'',%L)',:'org',

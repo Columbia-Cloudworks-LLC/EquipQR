@@ -23,6 +23,9 @@ type Props = {
 
 export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
   const {formatDate} = useFormatTimestamp();
+  // Saved assignments follow the live catalog. Keep the opening revision for
+  // writes that could replace a peer's metadata, rules, PDF or exclusions.
+  const [initial] = useState(doc);
   const [name,setName] = useState(doc.name);
   const [category,setCategory] = useState(doc.category);
   const [models,setModels] = useState(doc.models);
@@ -34,7 +37,8 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
   const [replacement,setReplacement] = useState<File>();
   const original = attachmentCount(doc,machines);
   const released = doc.released ?? [];
-  const next = {...doc,models,automatic,assignments:{...doc.assignments,...changes}};
+  const draft = {...doc,models,automatic};
+  const next = {...draft,assignments:{...doc.assignments,...changes}};
   const selected = machines.filter(m=>assigned(next,m)).map(m=>m.id);
   const total = selected.length + released.filter(m=>!changes[m.id]).length;
   const pending = machines.filter(m=>suggested(next,m));
@@ -43,22 +47,34 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
     const picked = new Set(ids);
     const updated = {...changes};
     for (const m of machines) {
-      if (assigned(next,m)!==picked.has(m.id)) updated[m.id]=!picked.has(m.id);
+      const checked = picked.has(m.id);
+      if (assigned(next,m)===checked) continue;
+      if (assigned(draft,m)===checked) delete updated[m.id];
+      else updated[m.id]=!checked;
     }
     setChanges(updated);
   };
   async function save(action:'edit'|'delete'|'publish') {
     setBusy(true);setError('');
     try {
-      const target = {id:doc.id,revision:doc.revision};
+      const target = {id:doc.id,revision:initial.revision};
       if (action==='publish' && replacement) {
         await validatePdf(replacement);
         await saveManual(org,{...target,hash:await fingerprint(replacement)},replacement);
       } else if (action==='delete') await libraryAction(org,'delete',target);
-      else await libraryAction(org,'edit',{
-        ...target,name,category,models,automatic,
-        attach:Object.keys(changes).filter(id=>!changes[id]),detach:Object.keys(changes).filter(id=>changes[id]),
-      });
+      else {
+        const attach=Object.keys(changes).filter(id=>!changes[id]);
+        const detach=Object.keys(changes).filter(id=>changes[id]);
+        // Submit only the new links. The server checks the opening edition and
+        // exclusions under the shop lock, even if the next refresh has not run.
+        const additionsOnly=attach.length>0 && !detach.length && name===initial.name && category===initial.category &&
+          models===initial.models && automatic===initial.automatic;
+        if (additionsOnly) await libraryAction(org,'add_links',{
+          id:doc.id,attach,expectedVersion:initial.versions[0]?.version ?? 0,
+          expectedExclusions:attach.filter(id=>initial.assignments[id]===true),
+        });
+        else await libraryAction(org,'edit',{...target,name,category,models,automatic,attach,detach});
+      }
       toast.success(action==='delete' ? 'Manual deleted' : action==='publish' ? 'Revision published' : 'Manual updated');
       close(true);
     } catch (e) { setError(e instanceof Error?e.message:'Could not save changes.'); }
@@ -106,7 +122,7 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
       </div>
     </fieldset>}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span>{original} currently attached · {automatic ? 'Automatic matching' : 'Admin review'}</span>
+      <span aria-live="polite">{original} currently attached · {automatic ? 'Automatic matching' : 'Admin review'}</span>
       <Button disabled={!name.trim()} onClick={()=>void save('edit')}>Save for {total} {total===1?'machine':'machines'}</Button>
     </div>
     <details className="space-y-2 rounded-lg border p-3">
