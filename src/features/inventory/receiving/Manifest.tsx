@@ -63,11 +63,13 @@ function draftIds(d?: Draft | null) {
 export function Manifest({
   w,
   visible = true,
+  onSetup,
   notify,
   onSaved,
 }: {
   w: Work;
   visible?: boolean;
+  onSetup?: () => void;
   notify?: (state: Intake) => void;
   onSaved?: (s: SavedSheet) => void;
 }) {
@@ -358,6 +360,17 @@ export function Manifest({
   }, [invalid, text, lines, accepted, errors, reasons, rowIds]);
   const sync = useManifestSync(w, draft, unresolved, outcomes, restore, notify, onSaved);
   if (!visible) return null;
+  if (w.job.containers.every(code => w.job.closed.includes(code))) {
+    return (
+      <div className={panel}>
+        <p className="font-medium">All containers are closed.</p>
+        <p>Review the report or reopen a container in Setup to receive more stock.</p>
+        {!!unresolved && <p>{unresolved} unposted rows in the saved manifest.</p>}
+        {sync.error && <p role="alert">{sync.error}</p>}
+        {onSetup && <Button variant="outline" disabled={w.busy} onClick={onSetup}>Open Setup</Button>}
+      </div>
+    );
+  }
   if (!sync.ready) return <p role="status">{sync.error || 'Restoring manifest…'}</p>;
   const confirmSeparate = (indices: number[]) => {
     const signature = JSON.stringify(

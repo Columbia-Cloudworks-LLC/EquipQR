@@ -43,6 +43,7 @@ const DynamicImageViewport: React.FC<DynamicImageViewportProps> = ({
   const [pan, setPan] = useState<PanPosition>(DEFAULT_PAN);
   const [canPan, setCanPan] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
   const [isCopying, setIsCopying] = useState(false);
 
   const inlinePanEnabled = hoverCapable && !isMobile;
@@ -141,6 +142,18 @@ const DynamicImageViewport: React.FC<DynamicImageViewportProps> = ({
 
   const objectPosition = effectiveCanPan ? `${pan.x}% ${pan.y}%` : 'center center';
 
+  if (failedSource === src) {
+    return (
+      <div className={cn('flex min-h-32 flex-col items-center justify-center gap-2 bg-muted p-3 text-sm', className)}>
+        <p role="status">Photo unavailable</p>
+        <Button type="button" variant="outline" onClick={event => {
+          event.stopPropagation();
+          setFailedSource(null);
+        }}>Retry photo</Button>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -178,6 +191,7 @@ const DynamicImageViewport: React.FC<DynamicImageViewportProps> = ({
         )}
         style={{ objectPosition }}
         onLoad={handleImageLoad}
+        onError={() => setFailedSource(src)}
         draggable={false}
         loading="lazy"
         decoding="async"

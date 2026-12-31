@@ -174,10 +174,15 @@ function resolveTokenHex(tokenName: string, fallbackHex: string): string {
   return hslToHex(Number(h), Number(s), Number(l));
 }
 
-function buildMarkerSvg(fillColor: string, strokeColor: string): string {
+const sourceSymbols: Record<SourceType, string> = {
+  team: 'T', manual: 'M', scan: 'S', legacy: 'L', geocoded: 'G',
+};
+
+function buildMarkerSvg(fillColor: string, strokeColor: string, source: SourceType): string {
   return `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path d="M14 0C6.268 0 0 6.268 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.268 21.732 0 14 0z" fill="${fillColor}" stroke="${strokeColor}" stroke-width="1.5"/>
-    <circle cx="14" cy="14" r="5" fill="white" opacity="0.9"/>
+    <circle cx="14" cy="14" r="9" fill="white"/>
+    <text x="14" y="18" fill="#111827" text-anchor="middle" font-weight="bold" font-size="12">${sourceSymbols[source]}</text>
   </svg>`;
 }
 
@@ -257,7 +262,7 @@ const EquipmentMarker: React.FC<EquipmentMarkerProps> = ({
             children that are rendered as the marker content. */}
         <div
           style={{ transform: 'translateY(-18px)', pointerEvents: 'none' }}
-          dangerouslySetInnerHTML={{ __html: buildMarkerSvg(colors.fill, colors.stroke) }}
+          dangerouslySetInnerHTML={{ __html: buildMarkerSvg(colors.fill, colors.stroke, sourceType) }}
         />
       </AdvancedMarker>
 
@@ -702,7 +707,10 @@ const MapContent: React.FC<{
       )}
 
       {/* Map Legend — bottom-right to avoid conflict with Google's top-right controls */}
-      <div className="absolute bottom-6 right-4 bg-background/95 backdrop-blur-sm border border-border/80 rounded-xl px-3.5 py-3 shadow-xl z-10 max-w-[220px]">
+      <details className="absolute bottom-8 right-16 z-10 max-h-[75%] max-w-[min(220px,calc(100%-5rem))] overflow-y-auto rounded-xl border bg-background/95 px-3 shadow-lg open:pb-3">
+        <summary className="cursor-pointer py-3 text-sm font-medium">
+          {sourceFilter === 'all' ? 'Map key & filters' : SOURCE_TOKEN_CONFIG[sourceFilter].label}
+        </summary>
         <p className="text-[11px] font-semibold text-muted-foreground/80 uppercase tracking-wider mb-2">Location Source</p>
         <Select
           value={sourceFilter}
@@ -723,7 +731,7 @@ const MapContent: React.FC<{
         <div className="space-y-1.5">
           {(Object.entries(sourceColors) as [SourceType, MarkerColor][]).map(([key, { label }]) => (
             <div key={key} className="flex items-center gap-2.5">
-              <span className={cn("w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-black/10", SOURCE_TOKEN_CLASSES[key].dot)} />
+              <span className={cn("grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold", SOURCE_TOKEN_CLASSES[key].badge)}>{sourceSymbols[key]}</span>
               <span className="text-[11px] text-muted-foreground leading-none">{label}</span>
             </div>
           ))}
@@ -734,7 +742,7 @@ const MapContent: React.FC<{
             </div>
           )}
         </div>
-      </div>
+      </details>
 
     </>
   );

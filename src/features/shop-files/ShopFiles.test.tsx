@@ -8,5 +8,5 @@ it.each([true, false])('offers imports to both roles and restricts owner downloa
     <ShopFiles org="shop" name="Demo" owner={owner} />
   </QueryClientProvider>);
   expect(screen.getByLabelText('Choose CSV file')).toBeInTheDocument();
-  expect(!!screen.queryByRole('button', { name: 'Export all shop data' })).toBe(owner);
+  expect(!!screen.queryByRole('button', { name: 'Export shop data' })).toBe(owner);
 });

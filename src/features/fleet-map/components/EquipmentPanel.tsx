@@ -23,7 +23,7 @@ import {
   Forklift,
   RefreshCw,
 } from 'lucide-react';
-import { formatDistanceToNow, parseISO, isValid } from 'date-fns';
+import { fleetFreshness } from '../utils/fleetFreshness';
 import { cn } from '@/lib/utils';
 import { filterFleetEquipmentBySearch } from '@/features/fleet-map/utils/filterFleetEquipmentBySearch';
 import { FLEET_MAP_SOURCE_LABELS, type FleetMapSource } from '@/utils/effectiveLocation';
@@ -94,22 +94,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
 
   // Most recent location update — derives both the label and a staleness flag.
   // Data older than 24 hours is considered stale and rendered in amber.
-  const lastUpdatedInfo = useMemo(() => {
-    const timestamps = locatedEquipment
-      .map((e) => e.location_updated_at)
-      .filter(Boolean) as string[];
-    if (timestamps.length === 0) return null;
-    const mostRecent = timestamps
-      .map((ts) => parseISO(ts))
-      .filter(isValid)
-      .sort((a, b) => b.getTime() - a.getTime())[0];
-    if (!mostRecent) return null;
-    const isStale = Date.now() - mostRecent.getTime() > 24 * 60 * 60 * 1000;
-    return {
-      label: formatDistanceToNow(mostRecent, { addSuffix: true }),
-      isStale,
-    };
-  }, [locatedEquipment]);
+  const lastUpdatedInfo = useMemo(() => fleetFreshness(locatedEquipment), [locatedEquipment]);
 
   return (
     <div
@@ -174,8 +159,8 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search equipment on map"
-              placeholder="Search equipment..."
+              aria-label="Search this list"
+              placeholder="Search this list"
               className="h-8 pl-8 text-xs"
             />
             {search && (

@@ -80,7 +80,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
             uniqueLocations={uniqueLocations}
             activeFilterCount={activeFilterCount}
             onFilterChange={onFilterChange}
-            onClearFilters={onClearFilters}
+            onClearFilters={() => onFilterChange({ location: undefined, lowStockOnly: false })}
           />
 
           {toolbarControls && (

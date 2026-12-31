@@ -31,7 +31,7 @@ export function MachinePicker({machines,selected,onChange,equipment}:Props) {
         }}>Add same model</Button>
       </div>}
     </div>
-    <Input aria-label="Search equipment" placeholder="Name, model or serial number" value={search}
+    <Input aria-label="Search equipment" placeholder="Name, model or serial" value={search}
       onChange={e=>{setSearch(e.target.value);setLimit(30);}} />
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       <select aria-label="Filter by model" className={selectStyle} value={model} onChange={e=>setModel(e.target.value)}>

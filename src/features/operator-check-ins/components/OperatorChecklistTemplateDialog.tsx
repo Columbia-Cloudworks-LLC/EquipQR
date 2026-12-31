@@ -103,57 +103,58 @@ export function OperatorChecklistTemplateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit operator checklist' : 'New operator checklist'}</DialogTitle>
         </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
 
-        {!ready ? (
-          isLoading || (!isError && existing?.id === templateId) ? (
-            <p role="status">Loading checklist…</p>
-          ) : (
-            <div role="alert" className="space-y-3">
-              <p>Could not open this checklist. Retry before editing.</p>
-              <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
-            </div>
-          )
-        ) : <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Template details</CardTitle>
-              <CardDescription>
-                Name and description help admins identify this checklist when assigning it to
-                equipment.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-0">
-              <div className="space-y-2">
-                <Label htmlFor="template-name">Name</Label>
-                <Input id="template-name" value={name} onChange={(e) => setName(e.target.value)} />
+          {!ready ? (
+            isLoading || (!isError && existing?.id === templateId) ? (
+              <p role="status">Loading checklist…</p>
+            ) : (
+              <div role="alert" className="space-y-3">
+                <p>Could not open this checklist. Retry before editing.</p>
+                <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="template-description">Description</Label>
-                <Textarea
-                  id="template-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={2}
-                  placeholder="Optional internal note for other admins"
-                />
-              </div>
-            </CardContent>
-          </Card>
+            )
+          ) : <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Template details</CardTitle>
+                <CardDescription>
+                  Name and description help admins identify this checklist when assigning it to
+                  equipment.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-0">
+                <div className="space-y-2">
+                  <Label htmlFor="template-name">Name</Label>
+                  <Input id="template-name" value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="template-description">Description</Label>
+                  <Textarea
+                    id="template-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={2}
+                    placeholder="Optional internal note for other admins"
+                  />
+                </div>
+              </CardContent>
+            </Card>
 
-          <OperatorChecklistDataFieldsEditor
-            key={editorSessionKey}
-            fields={dataFields}
-            onChange={setDataFields}
-          />
+            <OperatorChecklistDataFieldsEditor
+              key={editorSessionKey}
+              fields={dataFields}
+              onChange={setDataFields}
+            />
 
-          <OperatorChecklistItemsEditor key={editorSessionKey} items={items} onChange={setItems} />
-        </div>}
-
-        <DialogFooter>
+            <OperatorChecklistItemsEditor key={editorSessionKey} items={items} onChange={setItems} />
+          </div>}
+        </div>
+        <DialogFooter className="shrink-0 border-t pt-3">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

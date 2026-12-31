@@ -33,6 +33,7 @@ describe('WorkOrderQuickActions', () => {
     render(
       <WorkOrderQuickActions
         {...baseProps}
+        identity={{ title: 'Repair pump', equipmentName: 'Excavator', status: 'cancelled' }}
         canDelete
         onDeleteClick={onDeleteClick}
       />,
@@ -43,6 +44,8 @@ describe('WorkOrderQuickActions', () => {
     const menu = screen.getByRole('menu');
     const deleteItem = screen.getByRole('menuitem', { name: /delete work order/i });
 
+    expect(menu).toHaveTextContent('Repair pump');
+    expect(menu).toHaveTextContent('Excavator · Cancelled');
     expect(menu.lastElementChild).toBe(deleteItem);
     expect(deleteItem.previousElementSibling).toHaveAttribute('role', 'separator');
 

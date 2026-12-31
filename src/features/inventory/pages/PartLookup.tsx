@@ -413,7 +413,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           <div className="text-right text-sm text-muted-foreground">
             <div>{inventoryParts.length} in inventory</div>
             <div className={inStockParts.size > 0 ? 'text-success font-medium' : ''}>
-              {inStockParts.size} stocked SKUs with available units
+              {inStockParts.size} stocked {inStockParts.size === 1 ? 'SKU' : 'SKUs'} with available units
             </div>
           </div>
         </div>
@@ -423,7 +423,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           {parts.map((part, idx) => (
             <div
               key={idx}
-              className={`flex items-center justify-between p-3 border-l-2 ${
+              className={`flex flex-col gap-2 break-words p-3 sm:flex-row sm:items-center sm:justify-between border-l-2 ${
                 part.is_matching_input 
                   ? 'border-primary bg-primary/5' 
                   : 'border-transparent hover:bg-muted/50'
@@ -475,9 +475,9 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                 </div>
                 
                 {part.inventory_item_id && (
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-1">
                     {part.inventory_sku && (
-                      <span>SKU: {part.inventory_sku}</span>
+                      <span className="w-full sm:w-auto">SKU: {part.inventory_sku}</span>
                     )}
                     <PartLookupPartMeta
                       location={part.location}
@@ -487,10 +487,10 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                 )}
               </div>
               
-              <div className="flex items-center gap-3 ml-4">
+              <div className="flex items-center justify-between gap-3 sm:ml-4">
                 {part.inventory_item_id && (
                   <>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <div className={`font-semibold ${
                         part.is_low_stock 
                           ? 'text-destructive' 
@@ -526,7 +526,7 @@ interface CompatiblePartRowProps {
 const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem }) => {
   return (
     <div
-      className="flex items-center justify-between px-2 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
+      className="flex flex-col gap-2 break-words sm:flex-row sm:items-center sm:justify-between px-2 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
       onClick={() => onViewItem(part.inventory_item_id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -554,16 +554,16 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
           </Badge>
         </div>
         
-        <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-1">
           {part.sku && (
-            <span>SKU: {part.sku}</span>
+            <span className="w-full sm:w-auto">SKU: {part.sku}</span>
           )}
           <PartLookupPartMeta location={part.location} defaultUnitCost={part.default_unit_cost} />
         </div>
       </div>
       
-      <div className="flex items-center gap-3 ml-4">
-        <div className="text-right">
+      <div className="flex items-center justify-between gap-3 sm:ml-4">
+        <div className="sm:text-right">
           <div className={`font-semibold ${
             part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold
               ? 'text-destructive' 

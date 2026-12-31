@@ -193,10 +193,12 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
             {submissions.length === 0 ? (
               <EmptyState
                 icon={Inbox}
-                title={filtered ? 'No matching submissions' : 'No submissions yet'}
-                description={filtered
-                  ? 'Choose another form or expand the date range to see more responses.'
-                  : 'Share a quick form QR link to start collecting responses.'}
+                title={!forms.length ? 'No forms yet' : filtered ? 'No matching submissions' : 'No submissions yet'}
+                description={!forms.length
+                  ? 'Select New Quick Form, then share its QR code to start collecting responses.'
+                  : filtered
+                    ? 'Choose another form or expand the date range to see more responses.'
+                    : 'Share a quick form QR link to start collecting responses.'}
                 className="border-0 bg-transparent"
               />
             ) : (

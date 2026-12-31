@@ -670,6 +670,7 @@ const WorkOrderDetails = () => {
         onClose={() => setShowWorkOrderQr(false)}
         workOrderId={workOrder.id}
         workOrderTitle={workOrder.title}
+        identity={{ ...workOrder, equipmentName: equipment?.name ?? workOrder.equipmentName }}
         onPrintFieldWorksheet={() => void exports.handleMobileDownloadWorksheet()}
         isPrintingWorksheet={exports.isMobileWorksheetGenerating}
         showFieldWorksheet={permissionLevels.exportAudience === 'admin'}

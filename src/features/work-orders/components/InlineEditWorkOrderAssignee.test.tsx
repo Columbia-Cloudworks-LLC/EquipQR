@@ -49,6 +49,12 @@ describe('InlineEditWorkOrderAssignee', () => {
 
     await user.click(screen.getByRole('button', { name: /edit assignee/i }));
 
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toHaveTextContent('Matt Technician');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    screen.getByRole('combobox').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('option', { name: 'Unassigned' })).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Alex Tech' })).toBeVisible();
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 });

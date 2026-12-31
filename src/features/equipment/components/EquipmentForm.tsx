@@ -180,18 +180,24 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     <>
       <Dialog open={open} onOpenChange={onClose}>
         <DialogContent
-          className="max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          className="flex max-w-4xl max-h-[calc(100dvh-2rem)] flex-col overflow-hidden"
           onOpenAutoFocus={
             isClone
               ? (event) => {
                   // Only the unique identifiers are left to enter — jump straight to them.
                   event.preventDefault();
                   form.setFocus('serial_number');
+                    requestAnimationFrame(() => {
+                      const field = document.activeElement;
+                      if (field instanceof HTMLInputElement && field.name === 'serial_number') {
+                        field.scrollIntoView?.({ block: 'center' });
+                      }
+                    });
                 }
               : undefined
           }
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b pb-3 pr-6">
             <DialogTitle>
               {isEdit ? 'Edit Equipment' : isClone ? 'Add Another Like This' : 'Create New Equipment'}
             </DialogTitle>
@@ -206,7 +212,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
           </DialogHeader>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(handleValidatedSubmit)} className="space-y-6">
+            <form onSubmit={form.handleSubmit(handleValidatedSubmit)} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain scroll-py-16 p-1">
               <TeamSelectionSection
                 onCreateModeChange={setCreatingTeam}
                 disabled={isPending}

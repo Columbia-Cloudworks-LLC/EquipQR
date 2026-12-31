@@ -1,5 +1,5 @@
 import { Eye, Layers, Minus, Pencil, Plus, QrCode } from 'lucide-react';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
 export type InventoryItemActionHandlers = {
@@ -26,8 +26,17 @@ export function InventoryItemActionsMenu({
   onEdit,
   onManageAlternateGroups,
 }: InventoryItemActionsMenuProps) {
+  const limited = item.availableUnits != null && item.availableUnits !== item.quantity_on_hand;
   return (
     <>
+      <DropdownMenuLabel className="break-words">
+        <strong className="block">{item.name}</strong>
+        <span className="font-normal text-muted-foreground">
+          {item.sku && 'SKU ' + item.sku + ' · '}{item.quantity_on_hand} on hand
+          {limited && ' · ' + item.availableUnits + ' available'}
+        </span>
+      </DropdownMenuLabel>
+      <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => onViewDetails(item.id)}>
         <Eye className="mr-2 h-4 w-4" />
         View Details
@@ -45,6 +54,7 @@ export function InventoryItemActionsMenu({
       )}
       {canCreate && (
         <DropdownMenuItem
+          className="mt-1 border-t rounded-t-none"
           onClick={() => {
             void onQuickAdjust(item.id, -1);
           }}

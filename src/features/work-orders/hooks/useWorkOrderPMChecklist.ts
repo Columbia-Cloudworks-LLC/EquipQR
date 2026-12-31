@@ -49,7 +49,9 @@ export const useWorkOrderPMChecklist = ({
   const { data: allTemplates = [], isLoading: isLoadingTemplates } = templatesQuery;
   const restrictions = getSimplifiedOrganizationRestrictions();
   const lastEquipmentIdRef = useRef<string | null>(null);
-  const userSelectedTemplateRef = useRef(false);
+  // Remember whether the user wants PM, but never reuse a machine-specific
+  // choice after the equipment changes.
+  const explicitPM = useRef<boolean | null>(null);
 
   const matchingQuery = useMatchingPMTemplatesForOrganization(
     resolvedOrganizationId,
@@ -98,7 +100,7 @@ export const useWorkOrderPMChecklist = ({
       }
     }
 
-    return filtered.sort((a, b) => a.name.localeCompare(b.name));
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
   }, [
     allTemplates,
     matchingTemplates,
@@ -117,7 +119,7 @@ export const useWorkOrderPMChecklist = ({
   }, [values.pmTemplateId, templates, allTemplates]);
 
   const handleTemplateChange = (templateId: string) => {
-    userSelectedTemplateRef.current = true;
+    explicitPM.current = templateId !== PM_TEMPLATE_NONE_VALUE;
     if (templateId === PM_TEMPLATE_NONE_VALUE) {
       setValue('pmTemplateId', null);
       setValue('hasPM', false);
@@ -127,8 +129,14 @@ export const useWorkOrderPMChecklist = ({
     setValue('hasPM', true);
   };
 
+  const handleIncludePM = () => {
+    explicitPM.current = true;
+    setValue('pmTemplateId', selectedEquipment?.default_pm_template_id ?? null);
+    setValue('hasPM', true);
+  };
+
   const handleClearTemplate = () => {
-    userSelectedTemplateRef.current = true;
+    explicitPM.current = false;
     setValue('pmTemplateId', null);
     setValue('hasPM', false);
   };
@@ -144,13 +152,10 @@ export const useWorkOrderPMChecklist = ({
     }
     lastEquipmentIdRef.current = equipmentId;
 
-    if (userSelectedTemplateRef.current) {
-      return;
-    }
-
-    const defaultTemplateId = selectedEquipment?.default_pm_template_id ?? null;
+    const defaultTemplateId = explicitPM.current === false
+      ? null : selectedEquipment?.default_pm_template_id ?? null;
     setValue('pmTemplateId', defaultTemplateId);
-    setValue('hasPM', Boolean(defaultTemplateId));
+    setValue('hasPM', explicitPM.current ?? Boolean(defaultTemplateId));
   }, [
     autoDefaultFromEquipment,
     selectedEquipment?.id,
@@ -171,6 +176,7 @@ export const useWorkOrderPMChecklist = ({
     restrictions,
     handleTemplateChange,
     handleClearTemplate,
+    handleIncludePM,
     selectValue,
     allowTemplateOverride,
   };

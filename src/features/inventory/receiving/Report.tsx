@@ -86,11 +86,14 @@ export function Report({ w }: { w: Work }) {
           </Button>
         )}
       </header>
-      {status.conflicts.map((s) => (
-        <p role="alert" key={s}>
-          {s}
-        </p>
-      ))}
+      {status.conflicts.length > 0 && (
+        <div role="alert" className="space-y-1">
+          <h3 className="font-semibold">Conflicting tags</h3>
+          <ul className="list-disc pl-5">
+            {status.conflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}
+          </ul>
+        </div>
+      )}
       {!!status.sourceRows.length && (
         <p>
           {status.activeRows.length} manifest rows ·{' '}
@@ -109,8 +112,8 @@ export function Report({ w }: { w: Work }) {
       ) : (
         <p className="rounded-md border border-amber-500 p-3">
           Preliminary · {status.open.length} open containers · {status.devices} active devices ·{' '}
-          {status.unchecked} lots need approval or labels. Unapproved counts are on hold.{' '}
-          {w.online ? 'Complete sign-off before release.' : 'Reconnect to verify the latest totals.'}
+          {status.unchecked} lots need approval or labels.{' '}
+          {status.blockers.map(reason => <span key={reason} className="block font-medium">{reason}</span>)}
         </p>
       )}
       <div className={grid}>

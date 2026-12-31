@@ -1368,7 +1368,7 @@ describe('Sales tax evidence', () => {
     expect(totals).not.toHaveTextContent('1 changed');
     expect(screen.getByText(/Service recorded ·/)).toHaveTextContent('Service recorded · 1');
     expect(screen.getByRole('button', { name: 'Changed invoices · 0' })).toBeVisible();
-    await click('Drafts · 1');
+    await click('Draft slips · 1');
     expect(totals).toHaveTextContent('1 of 3 papers');
     expect(totals).toHaveTextContent('Stock movements0');
     expect(totals).toHaveTextContent('$0.00');
@@ -1392,7 +1392,7 @@ describe('Sales tax evidence', () => {
     );
     await click(/My stack/);
     expect(screen.getByText('$475.75')).toBeVisible();
-    expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('1 of 5 verified · 1 pending · 3 need review');
+    expect(screen.getByText(/QuickBooks amounts ·/)).toHaveTextContent('1 of 5 verified · 1 pending · 3 invoice amounts unverified');
     expect(screen.getByText(/Verified subtotal/)).toHaveTextContent(
       'Verified subtotal · $102.00 including $6.85 tax · 1 changed',
     );
@@ -1511,7 +1511,7 @@ describe('Sales tax evidence', () => {
       await screen.findByLabelText('Paper number');
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       await click(/My stack/);
-      await click('Drafts · 1');
+      await click('Draft slips · 1');
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(getDesk).toHaveBeenCalledTimes(1);
     } finally {

@@ -24,8 +24,8 @@ export const WORK_ORDER_SORT_OPTIONS: { value: string; label: string }[] = [
   { value: 'due_date:desc', label: 'Due Date (latest)' },
   { value: 'priority:desc', label: 'Priority (high first)' },
   { value: 'priority:asc', label: 'Priority (low first)' },
-  { value: 'status:asc', label: 'Status (earliest)' },
-  { value: 'status:desc', label: 'Status (latest)' },
+  { value: 'status:asc', label: 'Status (Submitted → Cancelled)' },
+  { value: 'status:desc', label: 'Status (Cancelled → Submitted)' },
 ];
 
 export const WORK_ORDER_QUICK_FILTER_PRESETS: { label: string; value: QuickFilterPreset }[] = [

@@ -312,6 +312,19 @@ describe('WorkOrderForm', () => {
       }
     });
 
+    it('blocks the create button and keyboard shortcut until a PM checklist is chosen', async () => {
+      renderForm();
+      await fillRequiredFields('Preventative Maintenance');
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM without a template' }));
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      expect(screen.queryByText('Standard forklift checklist')).toBeNull();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await act(async () => {});
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM with tpl-1' }));
+      expect(screen.getByTestId('submit-button')).toBeEnabled();
+    });
+
     it('asks the PM control to turn on when the Preventative Maintenance chip is tapped', () => {
       renderForm();
       expect(screen.getByTestId('pm-toggle')).toHaveAttribute('data-turn-on-signal', '0');

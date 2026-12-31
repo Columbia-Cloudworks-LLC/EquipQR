@@ -1,3 +1,4 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { usePermissions } from '@/hooks/usePermissions';
 import React from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -232,11 +233,11 @@ export const WorkOrderPMChecklist: React.FC<WorkOrderPMChecklistProps> = ({
               <div className="mb-2 flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-primary" />
                 <span className="text-sm font-medium">PM Checklist Preview</span>
-                <span className="text-xs text-muted-foreground">({selectedTemplate.itemCount} items)</span>
+                <span className="text-xs text-muted-foreground">({formatItemCount(selectedTemplate.itemCount)})</span>
               </div>
               <div className="space-y-1 text-xs text-muted-foreground">
                 {selectedTemplate.sections.map((section) => (
-                  <div key={section.name}>• {section.name} ({section.count} items)</div>
+                  <div key={section.name}>• {section.name} ({formatItemCount(section.count)})</div>
                 ))}
               </div>
             </div>

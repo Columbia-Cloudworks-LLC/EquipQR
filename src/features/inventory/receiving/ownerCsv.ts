@@ -51,18 +51,21 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
       ? [l.tag + ' · check ' + prior.title + ' / ' + prior.tag]
       : [];
   });
-  const final =
-    !conflicts.length &&
-    !data.otherPending &&
-    !data.remaining &&
-    !sourceRows.some((r) => r.state === 'pending' || r.state === 'failed') &&
-    online &&
-    !!data.asOf &&
-    !open.length &&
-    !data.devices.length &&
-    !unchecked &&
-    !!data.lots.length;
+  const blockers = [
+    !online && 'Reconnect to verify the latest totals.',
+    online && !data.asOf && 'Refresh to verify the latest counts.',
+    conflicts.length && 'Open Lots and select Review for each conflicting tag.',
+    data.otherPending && 'Finish or take over outstanding rows from other counters in Setup.',
+    (data.remaining || sourceRows.some(r => r.state === 'pending' || r.state === 'failed')) &&
+      'Resolve the unposted or failed rows in Manifest.',
+    open.length && 'Close the remaining containers in Setup.',
+    data.devices.length && 'Sign off the remaining devices in Count.',
+    unchecked && 'Approve counts in Decisions and verify the labels.',
+    !data.lots.length && 'No lots recorded. Reopen a container in Setup and receive at least one lot.',
+  ].filter((message): message is string => typeof message === 'string');
+  const final = blockers.length === 0;
   return {
+    blockers,
     activeRows: sourceRows.filter((r) => !r.archived && r.state !== 'superseded'),
     sourceRows,
     conflicts,

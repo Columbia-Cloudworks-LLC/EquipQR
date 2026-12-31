@@ -16,7 +16,7 @@ function setup(loaded = true, onRetry = vi.fn()) {
       onClose={vi.fn()}
       workOrder={workOrder}
       equipmentId={workOrder.equipment_id}
-      pmData={loaded ? createPreventativeMaintenanceFixture({ template_id: null }) : null}
+      pmData={loaded ? createPreventativeMaintenanceFixture({ template_id: null, checklist_data: [{ condition: 0 }, { condition: 2 }, { condition: null }] }) : null}
       onRetry={onRetry}
       onSave={onSave}
     />,
@@ -34,6 +34,7 @@ describe('PM checklist without a linked template', () => {
     expect(screen.getByText('Choose template')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save PM Changes' })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Remove this checklist'));
+    expect(screen.getByRole('alert')).toHaveTextContent('2 saved answers');
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove checklist' }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ hasPM: false, pmTemplateId: null }), true, expect.any(String));

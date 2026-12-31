@@ -119,7 +119,7 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
               <SheetTitle>Filter work orders</SheetTitle>
               <SheetDescription>
                 Filter by status, assignee, priority{hideDueDateFilter ? '' : ', due date'}, or invoice.
-                Choose a team at the top of the screen.
+                Close filters, tap the workspace name at the top, then choose a team under Team filter.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-6 pb-8 pt-2">

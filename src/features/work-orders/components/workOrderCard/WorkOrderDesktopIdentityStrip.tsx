@@ -57,6 +57,7 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <WorkOrderQuickActions
           workOrderId={workOrder.id}
+          identity={workOrder}
           workOrderStatus={workOrder.status}
           equipmentTeamId={workOrder.equipmentTeamId}
         />

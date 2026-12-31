@@ -132,7 +132,6 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
           active: sortConfig?.field === meta.sortField,
           sortOrder: sortConfig?.field === meta.sortField ? sortConfig.direction : undefined,
           onSort: () => handleSortClick(meta.sortField),
-          hideVisibleTitle: columnKey === STATUS_COLUMN_KEY,
         }),
         cell: ({ row }) => {
           const item = row.original;
@@ -143,7 +142,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
               return (
                 <button
                   type="button"
-                  className="block w-full truncate text-left font-medium hover:text-primary"
+                  className="block w-full whitespace-normal wrap-anywhere text-left font-medium hover:text-primary"
                   data-equipment-id={item.id}
                   {...(isTransitionActive ? { 'data-equipment-transition-active': '' } : {})}
                   style={getEquipmentViewTransitionStyle('name', isTransitionActive)}
@@ -161,7 +160,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
             case 'status':
               return (
                 <div className="flex items-center justify-center">
-                  {item.service_released_at ? 'Released' : <DotStatus status={item.status} className="mt-0" />}
+                  {item.service_released_at ? 'Released' : <DotStatus showLabel status={item.status} className="mt-0" />}
                 </div>
               );
             case 'manufacturer':
@@ -170,7 +169,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
               return <span className="block truncate">{item.model || '—'}</span>;
             case 'serial_number':
               return (
-                <span className="block truncate font-mono text-sm">
+                <span className="block whitespace-normal wrap-anywhere font-mono text-sm">
                   {item.serial_number || '—'}
                 </span>
               );

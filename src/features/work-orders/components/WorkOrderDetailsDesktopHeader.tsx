@@ -304,6 +304,7 @@ export const WorkOrderDetailsDesktopHeader: React.FC<WorkOrderDetailsDesktopHead
         />
 
         <WorkOrderDeleteConfirmDialog
+          identity={workOrder}
           open={showDeleteDialog}
           onOpenChange={setShowDeleteDialog}
           imageData={imageData}

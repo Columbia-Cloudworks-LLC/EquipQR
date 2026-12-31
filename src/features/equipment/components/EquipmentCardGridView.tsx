@@ -1,3 +1,4 @@
+import { DotStatus } from '@/components/ui/dot-status';
 import React from 'react';
 import type { EquipmentClassification } from '../types/equipment';
 import { ownershipLabel } from '../utils/classification';
@@ -23,6 +24,7 @@ interface EquipmentCardGridViewProps {
   equipment: EquipmentClassification & {
     id: string;
     name: string;
+    status?: string;
     service_released_at?: string | null;
     image_url?: string | null;
     team_name?: string;
@@ -99,6 +101,7 @@ export function EquipmentCardGridView({
               >
                 {equipment.name}
               </CardTitle>
+              {equipment.status && !equipment.service_released_at && <DotStatus status={equipment.status} showLabel />}
               {display.unitNumber ? (
                 <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-xs font-mono font-medium">
                   Unit #{display.unitNumber}

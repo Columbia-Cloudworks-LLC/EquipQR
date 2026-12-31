@@ -11,6 +11,7 @@ import { useGoogleWorkspaceExportDestination } from '@/features/organization/hoo
 import {
   GOOGLE_EXPORT_DESTINATION_REQUIRED_SCOPES,
   hasAllGoogleScopes,
+  isGoogleWorkspaceConfigured,
 } from '@/services/google-workspace/auth';
 import { ORGANIZATION_INTEGRATIONS_PATH } from '@/features/organization/constants/routes';
 import { useGoogleWorkspaceConnect } from '@/features/organization/hooks/useGoogleWorkspaceConnect';
@@ -269,7 +270,9 @@ export function GoogleWorkspaceExportDestinationCard({
 
         {!isGoogleWorkspaceConnected && !isLoadingDestination && (
           <p className="text-xs text-muted-foreground">
-            Connect Google Workspace first to choose an organization folder.
+            {isGoogleWorkspaceConfigured()
+              ? 'Connect Google Workspace first to choose an organization folder.'
+              : 'Google Workspace is unavailable in this environment. Drive folders cannot be selected.'}
           </p>
         )}
       </IntegrationCardLayout>

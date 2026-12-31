@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight, Forklift, Search } from 'lucide-react';
 import {
   InventoryEquipmentPickerRow,
   equipmentLabel,
-  equipmentMatches,
+  matchingEquipment,
   type InventoryEquipmentPickerItem,
 } from '@/features/inventory/components/InventoryEquipmentPickerRow';
 import { SelectedEquipmentBadgeList } from '@/components/common/SelectedEquipmentBadgeList';
@@ -28,7 +28,7 @@ export function InventoryItemFormDirectLinksSection({
   const [directLinksOpen, setDirectLinksOpen] = useState(false);
   const [equipmentSearch, setEquipmentSearch] = useState('');
 
-  const filteredEquipment = allEquipment.filter((eq) => equipmentMatches(eq, equipmentSearch));
+  const filteredEquipment = matchingEquipment(allEquipment, equipmentSearch);
 
   return (
     <Collapsible open={directLinksOpen} onOpenChange={setDirectLinksOpen}>

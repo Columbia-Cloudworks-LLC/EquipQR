@@ -41,7 +41,7 @@ import type {
   PreventativeMaintenance,
   UpdatePMData,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import type { PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
+import { getPMActionLabel, type PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
 import type {
   AssigneeNameSummary,
   MobileAssigneeSummary,
@@ -369,7 +369,17 @@ export function WorkOrderDetailsMobileContent({
         open={showStatusSheet}
         onOpenChange={setShowStatusSheet}
         currentStatus={workOrder.status}
-        actions={statusActions}
+        actions={statusActions.map(action =>
+          action.label === 'Complete' && action.disabled && workOrder.has_pm && pmData?.status !== 'completed'
+            ? {
+                ...action,
+                label: getPMActionLabel(pmChecklist),
+                disabled: false,
+                description: 'Complete the checklist before finishing this work order.',
+                action: onContinueChecklist,
+              }
+            : action,
+        )}
         isPending={updateStatusMutation.isPending || acceptanceMutation.isPending}
       />
 

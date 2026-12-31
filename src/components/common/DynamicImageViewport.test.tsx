@@ -29,6 +29,15 @@ describe('DynamicImageViewport', () => {
     expect(controls?.className).toContain('group-hover/viewport:opacity-100');
   });
 
+  it('offers a retry instead of leaving a broken equipment image', () => {
+    render(<DynamicImageViewport src="/image.jpg" alt="Equipment photo" />);
+    fireEvent.error(screen.getByRole('img'));
+    expect(screen.getByText('Photo unavailable')).toBeVisible();
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry photo' }));
+    expect(screen.getByRole('img')).toHaveAttribute('src', '/image.jpg');
+  });
+
   it('shows export controls always on mobile viewports', async () => {
     const { useIsMobile } = await import('@/hooks/use-mobile');
     vi.mocked(useIsMobile).mockReturnValue(true);

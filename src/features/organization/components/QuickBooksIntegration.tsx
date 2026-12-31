@@ -188,7 +188,7 @@ export const QuickBooksIntegration = ({
           <IntegrationInlineActions>
             <Button variant="outline" size="sm" className={integrationActionButtonClassName}
               onClick={() => setDisconnectId(status.connectionId)} disabled={busy}>
-              <Unlink className="h-3.5 w-3.5 mr-1.5" />{expired ? 'Reconnect' : 'Disconnect'}
+              <Unlink className="h-3.5 w-3.5 mr-1.5" />{expired ? 'Disconnect and reconnect' : 'Disconnect'}
             </Button>
             <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" asChild>
               <a href="https://appcenter.intuit.com/app/connect" target="_blank" rel="noopener noreferrer"
@@ -248,7 +248,7 @@ export const QuickBooksIntegration = ({
       )}
       {active && (
         <>
-          <p className="text-sm text-muted-foreground">To change companies, disconnect and choose a company through Intuit.</p>
+          <p className="text-sm text-muted-foreground">{expired ? 'Disconnect and reconnect to choose the company in Intuit.' : 'To change companies, disconnect and choose a company through Intuit.'}</p>
           <AlertDialog open={!!disconnectId && disconnectId === status.connectionId}
             onOpenChange={open => { if (!open) setDisconnectId(undefined); }}>
             <AlertDialogContent className="w-[calc(100%_-_2rem)] max-h-[calc(100dvh_-_2rem)] overflow-y-auto">

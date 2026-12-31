@@ -51,6 +51,9 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
 }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [scrollArea, setScrollArea] = useState<HTMLDivElement | null>(null);
+  const [hasTeamsBelow, setHasTeamsBelow] = useState(false);
+
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } =
     useOrganization();
   const { teamMemberships: memberships } = useTeam();
@@ -58,6 +61,23 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { canCreateTeam } = usePermissions();
   const canCreateTeams = canCreateTeam();
+
+  React.useEffect(() => {
+    if (!scrollArea) return;
+    const updateHint = () => {
+      const remaining = scrollArea.scrollHeight - scrollArea.clientHeight - scrollArea.scrollTop;
+      setHasTeamsBelow(remaining > 2);
+    };
+    updateHint();
+    scrollArea.addEventListener('scroll', updateHint, { passive: true });
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHint) : null;
+    observer?.observe(scrollArea);
+    for (const section of Array.from(scrollArea.children)) observer?.observe(section);
+    return () => {
+      scrollArea.removeEventListener('scroll', updateHint);
+      observer?.disconnect();
+    };
+  }, [scrollArea, showTeamSegment]);
 
   if (!currentOrganization || isLoading) {
     return (
@@ -153,7 +173,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain">
+        <div ref={setScrollArea} className="min-h-0 space-y-6 overflow-y-auto overscroll-contain">
           <section aria-labelledby="mobile-workspace-org-heading">
             <h3
               id="mobile-workspace-org-heading"
@@ -213,7 +233,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   id="mobile-workspace-team-heading"
                   className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
                 >
-                  Team filter
+                  Team filter ({teamMemberships.length})
                 </h3>
                 {canCreateTeams && (
                   <Button
@@ -232,6 +252,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   </Button>
                 )}
               </div>
+              {hasTeamsBelow && <p className="mb-1 text-xs text-muted-foreground">Scroll to see all teams ↓</p>}
               <ul className="space-y-1">
                 <TeamFilterOption
                   label="All teams"

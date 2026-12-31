@@ -97,7 +97,6 @@ const MyTickets: React.FC = () => {
   // Subscribe to realtime ticket updates
   useTicketRealtime();
 
-  // Don't render anything if loading or no tickets
   if (isLoading) {
     return (
       <Card>
@@ -111,9 +110,15 @@ const MyTickets: React.FC = () => {
 
   if (error) return <LoadError label="reported issues" retry={refetch} />;
 
-  // Don't render the section if user has no tickets
   if (!ticketsList || ticketsList.length === 0) {
-    return null;
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>No tickets yet</CardTitle>
+          <CardDescription>After you report an issue, return here to track its status and read replies.</CardDescription>
+        </CardHeader>
+      </Card>
+    );
   }
 
   return (

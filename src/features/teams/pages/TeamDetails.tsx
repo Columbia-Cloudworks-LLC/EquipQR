@@ -260,7 +260,7 @@ const TeamDetails = () => {
             </p>
           </div>
           <div className="p-3 rounded-lg bg-muted/30">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Status</span>
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide block">Status</span>
             <Badge className="bg-success/20 text-success border-success/30 mt-1">
               Active
             </Badge>
@@ -273,13 +273,13 @@ const TeamDetails = () => {
   const renderMembersSection = () => (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle className="flex items-center gap-2">
               <Users className="h-5 w-5" />
               Team Members
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="hidden sm:block">
               Manage team members and their roles
             </CardDescription>
           </div>

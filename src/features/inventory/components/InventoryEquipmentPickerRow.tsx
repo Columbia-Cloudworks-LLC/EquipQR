@@ -1,3 +1,4 @@
+import { searchMatchRank } from '@/utils/searchMatchRank';
 import React from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,12 @@ export function equipmentMatches(e: InventoryEquipmentPickerItem, term: string) 
     value?.toLowerCase().includes(term.trim().toLowerCase())
   );
 }
+export function matchingEquipment(items: readonly InventoryEquipmentPickerItem[], term: string) {
+  const rank = (item: InventoryEquipmentPickerItem) =>
+    searchMatchRank(term, item.name, item.serial_number, item.manufacturer, item.model);
+  return items.filter(item => equipmentMatches(item, term)).sort((a, b) => rank(a) - rank(b));
+}
+
 export function equipmentLabel(e: InventoryEquipmentPickerItem) {
   return { id: e.id, name: e.name + ' · ' + equipmentIdentity(e) };
 }

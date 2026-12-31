@@ -22,7 +22,6 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   onQuickFilter,
   onSortChange,
   filterOptions,
-  hasActiveFilters,
   activeQuickFilter,
   viewMode,
   onViewModeChange,
@@ -108,7 +107,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
       </div>
 
       {/* Active filter badges row -- only when filters are active */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

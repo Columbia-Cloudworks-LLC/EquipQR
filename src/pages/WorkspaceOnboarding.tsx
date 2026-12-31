@@ -38,7 +38,7 @@ import { WorkspacePermissions } from '@/features/organization/components/Workspa
 import { announceIntegrationChange } from '@/features/organization/hooks/useIntegrationChanges';
 
 const WorkspaceOnboarding = () => {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { refreshSession } = useSession();
   const { switchOrganization } = useOrganization();
   const { toast } = useAppToast();
@@ -49,6 +49,17 @@ const WorkspaceOnboarding = () => {
   const { data: onboardingState, isLoading, isError: setupFailed, refetch } = useWorkspaceOnboardingState();
 
   const [isAdding, setIsAdding] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
+  const switchAccount = async () => {
+    setSwitchingAccount(true);
+    try {
+      await signOut({ scope: 'local' });
+      window.location.assign('/auth');
+    } catch {
+      setSwitchingAccount(false);
+      toast({ title: 'Could not sign out. Try again.', variant: 'error' });
+    }
+  };
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
@@ -238,9 +249,19 @@ const WorkspaceOnboarding = () => {
         />
         <Alert>
           <AlertDescription>
-            Sign in with your Google Workspace account to start setup.
+            {user ? 'Your current account cannot start setup. Switch to a business Google account to continue.' : 'Sign in with your Google Workspace account to start setup.'}
           </AlertDescription>
         </Alert>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {user ? (
+            <Button disabled={switchingAccount} onClick={() => void switchAccount()}>
+              {switchingAccount ? 'Signing out…' : 'Sign out and switch accounts'}
+            </Button>
+          ) : (
+            <Button asChild><a href="/auth">Sign in</a></Button>
+          )}
+          <Button variant="outline" asChild><a href="/dashboard">Back to Home</a></Button>
+        </div>
       </Page>
     );
   }

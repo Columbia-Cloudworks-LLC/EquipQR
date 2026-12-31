@@ -48,7 +48,7 @@ function ExportPanel({ org }: { org: string }) {
       </select>
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={download} disabled={!!progress}>
-          {progress ? <Loader2 className="animate-spin" /> : <Download />} Export all shop data
+          {progress ? <Loader2 className="animate-spin" /> : <Download />} Export shop data
         </Button>
         {progress && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancel</Button>}
       </div>

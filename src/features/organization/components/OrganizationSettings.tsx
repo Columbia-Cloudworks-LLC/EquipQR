@@ -244,7 +244,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                               <input
                                 type="color"
                                 value={backgroundColorValue}
-                                onChange={e => field.onChange(e.target.value)}
+                                onChange={e => field.onChange(e.target.value.toLowerCase() === '#ffffff' ? '' : e.target.value)}
                                 disabled={isUpdating}
                                 className="w-9 h-9 rounded border border-input cursor-pointer disabled:cursor-not-allowed shrink-0 p-0.5"
                                 aria-label="Pick a sidebar color"
@@ -278,7 +278,7 @@ export const OrganizationSettings: React.FC<OrganizationSettingsProps> = ({
                           <FormMessage />
                           <p className="text-xs text-muted-foreground">
                             Choose a color for the sidebar header and active menu item. Members can override
-                            it in Personalization. White is reserved for the default yellow.
+                            it in Personalization. Use default restores yellow. Entering white also restores yellow.
                           </p>
                         </FormItem>
                       )}

@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SelectedEquipmentBadgeList } from '@/components/common/SelectedEquipmentBadgeList';
-import { InventoryEquipmentPickerRow, equipmentLabel, equipmentMatches, type InventoryEquipmentPickerItem } from '@/features/inventory/components/InventoryEquipmentPickerRow';
+import { InventoryEquipmentPickerRow, equipmentLabel, matchingEquipment, type InventoryEquipmentPickerItem } from '@/features/inventory/components/InventoryEquipmentPickerRow';
 import InventoryQRCodeDisplay from '@/features/inventory/components/InventoryQRCodeDisplay';
 import { LoadError } from '@/components/common/LoadError';
 import { InventoryItemAdjustQuantityDialog } from '@/features/inventory/pages/components/InventoryItemAdjustQuantityDialog';
@@ -126,7 +126,7 @@ export function InventoryItemDetailDialogs({
 }: InventoryItemDetailDialogsProps) {
   const outlineSecondaryClass = isMobile ? 'border-2 border-input bg-muted/25 hover:bg-muted/40' : '';
   const partLabel = item.sku ? [item.name, 'SKU ' + item.sku].join(' · ') : item.name;
-  const filteredEquipment = allEquipment.filter(eq=>equipmentMatches(eq,equipmentDialog.equipmentSearch));
+  const filteredEquipment = matchingEquipment(allEquipment, equipmentDialog.equipmentSearch);
 
   return (
     <>
@@ -325,7 +325,7 @@ export function InventoryItemDetailDialogs({
               </Label>
               <Input
                 id="group-name"
-                placeholder="e.g., Oil Filter - CAT D6T Compatible"
+                placeholder="e.g. CAT D6T oil filters"
                 value={alternateGroups.newGroupName}
                 onChange={(e) => alternateGroups.setNewGroupName(e.target.value)}
               />
@@ -434,12 +434,23 @@ export function InventoryItemDetailDialogs({
               >
                 Cancel
               </Button>
+              {!groupsPending && !retryGroups && alternateGroups.availableGroupsCount === 0 ? (
+                <Button onClick={() => {
+                  alternateGroups.setShowAddToGroupDialog(false);
+                  alternateGroups.setGroupSearch('');
+                  alternateGroups.setSelectedGroupId(null);
+                  alternateGroups.setShowCreateGroupDialog(true);
+                }}>
+                  Create group
+                </Button>
+              ) : (
               <Button
                 onClick={() => void alternateGroups.handleAddToGroup()}
                 disabled={groupsPending || !!retryGroups || !alternateGroups.selectedGroupId || alternateGroups.addToGroupPending}
               >
                 {alternateGroups.addToGroupPending ? 'Adding...' : 'Add to Group'}
               </Button>
+              )}
             </div>
           </div>
         </DialogContent>

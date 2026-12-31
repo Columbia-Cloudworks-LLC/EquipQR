@@ -26,24 +26,26 @@ export function TeamRoleSelect({
   options,
   required,
 }: TeamRoleSelectProps) {
+  const selected = options.find(role => role.value === value);
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onValueChange} required={required}>
-        <SelectTrigger>
-          <SelectValue placeholder="Select a role" />
+        <SelectTrigger id={id} aria-describedby={id + '-help'} className="w-full">
+          <SelectValue placeholder="Select a role">{selected?.label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {options.map((role) => (
             <SelectItem key={role.value} value={role.value}>
               <div>
                 <div className="font-medium">{role.label}</div>
-                <div className="text-sm text-muted-foreground">{role.description}</div>
+                <div className="whitespace-normal text-sm text-muted-foreground">{role.description}</div>
               </div>
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
+      <p id={id + '-help'} className="text-sm text-muted-foreground">{selected?.description}</p>
     </div>
   );
 }

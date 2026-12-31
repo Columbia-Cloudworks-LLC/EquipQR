@@ -1,3 +1,4 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,6 +34,7 @@ import { WorkOrderScheduling } from './WorkOrderScheduling';
 import { WorkOrderAssignment } from './WorkOrderAssignment';
 import { WorkOrderEquipmentSelector } from './WorkOrderEquipmentSelector';
 import { WorkOrderPMChecklist } from './WorkOrderPMChecklist';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { WorkOrderPMToggle } from './WorkOrderPMToggle';
 import { WorkOrderPriorityPills } from './WorkOrderPriorityPills';
 import { WorkOrderPinToggle } from './WorkOrderPinToggle';
@@ -143,6 +145,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   const [createAnother, setCreateAnother] = useState<boolean>(readCreateAnotherPreference);
   const [pinned, setPinned] = useState<PinnedFields>(NO_PINS);
   const [selectedPmTemplate, setSelectedPmTemplate] = useState<PMTemplateSummary | null>(null);
+  const isMobile = useIsMobile();
+  const [standardFor, setStandardFor] = useState<string | null>(null);
   const [pmTurnOnSignal, setPmTurnOnSignal] = useState(0);
   // Text being typed into Machine Hours at Service. Kept as typed so "123." is
   // not re-rendered as "123" (which turned 123.5 into 1235); null when not editing.
@@ -276,7 +280,12 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
     ? preSelectedEquipment : allEquipment.find(machine => machine.id === form.values.equipmentId);
   const cannotCreate = !isEditMode && (!orderPerms.canCreateAny ||
     (!!form.values.equipmentId && !orderPerms.canCreateForTeam(chosenMachine?.team_id)));
-  const saveDisabled = cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
+  const standardSelected = !isLogMode && !!standardFor && standardFor === form.values.equipmentId;
+  const missingChecklist = !isEditMode && form.values.hasPM && !form.values.pmTemplateId && !standardSelected;
+  const missingStep = !form.values.title?.trim() ? 'Enter a title.'
+    : !form.values.equipmentId ? 'Choose equipment.'
+    : missingChecklist ? 'Choose a PM template or turn off Include PM.' : null;
+  const saveDisabled = missingChecklist || cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
 
   const handleSubmit = async () => {
     if (saveDisabled) return;
@@ -407,6 +416,58 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
       ? isSubmitting ? 'Saving...' : 'Log Completed Work Order'
       : isSubmitting ? 'Creating...' : 'Create Work Order';
 
+  const machineFields = (
+    <>
+      {cannotCreate && (
+        <p className="text-sm text-destructive" role="alert">
+          You need permission to create work orders for this machine. Select an eligible machine or ask your team manager.
+        </p>
+      )}
+      <WorkOrderEquipmentSelector
+        values={form.values}
+        errors={form.errors}
+        setValue={form.setValue}
+        preSelectedEquipment={
+          preSelectedEquipment
+            ? toEquipmentSelectorItem(preSelectedEquipment)
+            : undefined
+        }
+        allEquipment={isEditMode ? allEquipment : allEquipment.filter(machine =>
+          orderPerms.canCreateForTeam(machine.team_id))}
+        isEditMode={isEditMode}
+        isEquipmentPreSelected={isEquipmentPreSelected}
+        canCreateEquipment={canCreateEquipment}
+        canCreateEquipmentForTeam={equipmentPerms.canCreateForTeam}
+        onEquipmentCreated={(newEquipmentId) => {
+          form.setValue('equipmentId', newEquipmentId);
+        }}
+        hideWorkingHours={isLogMode}
+        labelAction={
+          isRapidEntry ? (
+            <WorkOrderPinToggle
+              field="Equipment"
+              pinned={pinned.equipment}
+              onPinnedChange={(value) => setPinned((prev) => ({ ...prev, equipment: value }))}
+            />
+          ) : undefined
+        }
+      />
+      {!isEditMode && (
+        <WorkOrderPMToggle
+          values={pmValues}
+          setValue={setPmValue}
+          selectedEquipment={selectedEquipment}
+          disabled={isSubmitting}
+          onSelectedTemplateChange={setSelectedPmTemplate}
+          allowStandard={!isLogMode}
+          standardSelected={standardSelected}
+          onStandardChange={setStandardFor}
+          turnOnSignal={pmTurnOnSignal}
+        />
+      )}
+    </>
+  );
+
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
@@ -445,11 +506,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   ref={titleInputRef}
                   id={titleFieldId}
                   autoComplete="off"
-                  placeholder={
-                    preSelectedEquipment
-                      ? `Maintenance for ${preSelectedEquipment.name}`
-                      : 'Brief description of the work'
-                  }
+                  placeholder="Brief description of the work"
                   value={form.values.title || ''}
                   onChange={(e) => form.setValue('title', e.target.value)}
                 />
@@ -462,6 +519,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   <p className="text-sm text-destructive">{form.errors.title}</p>
                 )}
               </div>
+
+              {isMobile && machineFields}
 
               <div className="space-y-2">
                 <Label htmlFor={descriptionFieldId}>Description</Label>
@@ -499,7 +558,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 />
               )}
 
-              {!isEditMode && form.values.hasPM ? (
+              {!isEditMode && form.values.hasPM && (isLogMode || !missingChecklist) ? (
                 isLogMode ? (
                   <LogCompletedPMChecklist
                     items={logChecklist.items}
@@ -516,8 +575,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                       <span className="font-medium">PM Checklist Preview</span>
                       <span className="text-xs text-muted-foreground">
                         {selectedPmTemplate
-                          ? `${selectedPmTemplate.name} (${selectedPmTemplate.itemCount} items)`
-                          : 'Standard forklift checklist'}
+                          ? `${selectedPmTemplate.name} (${formatItemCount(selectedPmTemplate.itemCount)})`
+                          : standardSelected ? 'Standard forklift checklist' : 'Loading template…'}
                       </span>
                     </div>
                     {selectedPmTemplate && selectedPmTemplate.sections.length > 0 ? (
@@ -543,40 +602,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 
             {/* Right column: which machine, who, when */}
             <div className="space-y-4 border-t bg-muted/30 px-4 py-4 md:border-l md:border-t-0">
-              {cannotCreate && (
-                <p className="text-sm text-destructive" role="alert">
-                  You need permission to create work orders for this machine. Select an eligible machine or ask your team manager.
-                </p>
-              )}
-              <WorkOrderEquipmentSelector
-                values={form.values}
-                errors={form.errors}
-                setValue={form.setValue}
-                preSelectedEquipment={
-                  preSelectedEquipment
-                    ? toEquipmentSelectorItem(preSelectedEquipment)
-                    : undefined
-                }
-                allEquipment={isEditMode ? allEquipment : allEquipment.filter(machine =>
-                  orderPerms.canCreateForTeam(machine.team_id))}
-                isEditMode={isEditMode}
-                isEquipmentPreSelected={isEquipmentPreSelected}
-                canCreateEquipment={canCreateEquipment}
-                canCreateEquipmentForTeam={equipmentPerms.canCreateForTeam}
-                onEquipmentCreated={(newEquipmentId) => {
-                  form.setValue('equipmentId', newEquipmentId);
-                }}
-                hideWorkingHours={isLogMode}
-                labelAction={
-                  isRapidEntry ? (
-                    <WorkOrderPinToggle
-                      field="Equipment"
-                      pinned={pinned.equipment}
-                      onPinnedChange={(value) => setPinned((prev) => ({ ...prev, equipment: value }))}
-                    />
-                  ) : undefined
-                }
-              />
+              {!isMobile && machineFields}
 
               <div className="space-y-2">
                 <Label id="work-order-priority-label">Priority</Label>
@@ -724,17 +750,6 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 />
               )}
 
-              {!isEditMode && (
-                <WorkOrderPMToggle
-                  values={pmValues}
-                  setValue={setPmValue}
-                  selectedEquipment={selectedEquipment}
-                  disabled={isSubmitting}
-                  onSelectedTemplateChange={setSelectedPmTemplate}
-                  turnOnSignal={pmTurnOnSignal}
-                />
-              )}
-
               {isLogMode && isQuickBooksEnabled() ? (
                 <div className="space-y-1.5 rounded-lg border bg-background px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
@@ -760,6 +775,9 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
         </div>
 
         <div className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
+          {!isEditMode && missingStep && (
+            <p role="status" className="w-full text-sm font-medium">{missingStep}</p>
+          )}
           {!isEditMode ? (
             <div className="flex items-center gap-2">
               <Switch

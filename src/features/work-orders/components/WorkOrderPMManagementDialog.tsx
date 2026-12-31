@@ -14,6 +14,7 @@ import type { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrde
 import type { WorkOrderPMChecklistSetValue } from '@/features/work-orders/hooks/useWorkOrderPMChecklist';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import type { PreventativeMaintenance } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { getPMChecklistStats } from '../utils/pmChecklistStats';
 import { WORK_ORDER_PM_MANAGEMENT_DOCS_URL } from '@/lib/documentationUrl';
 
 interface WorkOrderPMManagementDialogProps {
@@ -64,6 +65,8 @@ export function WorkOrderPMManagementDialog({
   const changed = unlinked
     ? unlinkedAction === 'remove' || (unlinkedAction === 'replace' && !!pmTemplateId)
     : pmTemplateId !== (pmData?.template_id ?? null);
+  const destructive = pmReady && workOrder.has_pm && changed;
+  const { progress: saved } = getPMChecklistStats(pmData?.checklist_data);
   const canSave = pmReady && changed && !isUpdating;
 
   const values = useMemo(
@@ -184,12 +187,17 @@ export function WorkOrderPMManagementDialog({
           </p>
         </div>
 
+        {destructive && (
+          <p role="alert" className="shrink-0 break-words text-sm font-medium text-destructive">
+            {hasPM ? 'Replacing' : 'Removing'} the checklist for “{workOrder.title}” will permanently delete {saved} saved {saved === 1 ? 'answer' : 'answers'}.
+          </p>
+        )}
         <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => { void handleSave(); }} disabled={!canSave}>
-            {isUpdating ? 'Saving…' : workOrder.has_pm && changed && !hasPM ? 'Remove checklist' : 'Save PM Changes'}
+          <Button type="button" variant={destructive ? 'destructive' : 'default'} onClick={() => { void handleSave(); }} disabled={!canSave}>
+            {isUpdating ? 'Saving…' : destructive ? (hasPM ? 'Replace checklist' : 'Remove checklist') : 'Save PM Changes'}
           </Button>
         </DialogFooter>
       </DialogContent>

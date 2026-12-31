@@ -190,7 +190,7 @@ describe('FleetMap page', () => {
     mockUseGoogleMapsKey.mockReturnValue({ googleMapsKey: 'test', isLoading: false, error: null });
     mockUseTeamFleetData.mockReturnValue({ data: mockTeamFleetData, isLoading: false, error: null });
     render(<FleetMap />);
-    expect(await screen.findByLabelText('Search equipment on map')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Search this list')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Scan only' }));
     expect(screen.getByText(/No markers from this source/)).toBeInTheDocument();
   });

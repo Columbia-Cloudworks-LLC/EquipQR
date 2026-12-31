@@ -284,16 +284,7 @@ function CompactUploadLayout(props: UploadLayoutProps) {
               className="h-full w-full object-contain"
               onError={session.kind === 'current' ? onImageError : undefined}
             />
-            {session.kind === 'current' && (
-              <button
-                type="button"
-                className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                disabled={disabled || isProcessing}
-                onClick={onPickFile}
-              >
-                <span className="text-xs font-medium text-white">Replace</span>
-              </button>
-            )}
+
           </div>
           {session.kind === 'pending' ? (
             <div className="flex items-center gap-2">
@@ -305,16 +296,17 @@ function CompactUploadLayout(props: UploadLayoutProps) {
                 onCancel={onCancelPreview}
               />
             </div>
-          ) : onDelete ? (
-            <button
-              type="button"
-              className="text-xs text-destructive hover:underline disabled:opacity-50"
-              disabled={disabled || isProcessing}
-              onClick={onDelete}
-            >
-              {isDeleting ? 'Removing...' : 'Remove'}
-            </button>
-          ) : null}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={disabled || isProcessing} onClick={onPickFile}>
+                {label?.toLowerCase().includes('logo') ? 'Change logo' : 'Replace'}
+              </Button>
+              {onDelete && <Button type="button" size="sm" variant="ghost" className="text-destructive"
+                disabled={disabled || isProcessing} onClick={onDelete}>
+                {isDeleting ? 'Removing...' : 'Remove'}
+              </Button>}
+            </div>
+          )}
         </div>
       )}
       {session.kind === 'pending' && !thumbnailSrc && (

@@ -38,9 +38,9 @@ import type {
 const COL = {
   select: 48,
   name: 220,
-  sku: 120,
+  sku: 166,
   external_id: 130,
-  location: 150,
+  location: 188,
   quantity_on_hand: 110,
   low_stock_threshold: 110,
   default_unit_cost: 120,
@@ -98,7 +98,7 @@ function InventoryBulkListRow({
     <div
       {...ariaAttributes}
       role="row"
-      style={{ ...style, display: 'flex', width: TOTAL_COL_WIDTH }}
+      style={{ ...style, display: 'flex', minWidth: TOTAL_COL_WIDTH, width: '100%' }}
       aria-selected={isSelected}
       tabIndex={0}
       className={cn(
@@ -132,7 +132,7 @@ function InventoryBulkListRow({
         {editableTextCell(row, 'name')}
       </div>
       <div
-        style={{ width: COL.sku, flexShrink: 0 }}
+        style={{ width: COL.sku, flexShrink: 0, flexGrow: 1 }}
         className="flex items-center px-1"
         role="gridcell"
       >
@@ -146,7 +146,7 @@ function InventoryBulkListRow({
         {editableTextCell(row, 'external_id', { mono: true })}
       </div>
       <div
-        style={{ width: COL.location, flexShrink: 0 }}
+        style={{ width: COL.location, flexShrink: 0, flexGrow: 1 }}
         className="flex items-center px-1"
         role="gridcell"
       >
@@ -413,7 +413,7 @@ export const InventoryBulkGrid: React.FC<InventoryBulkGridProps> = ({
       >
         {/* ── Sticky header ── */}
         <div
-          style={{ width: TOTAL_COL_WIDTH, minWidth: TOTAL_COL_WIDTH }}
+          style={{ width: listWidth, minWidth: TOTAL_COL_WIDTH }}
           className="flex border-b bg-muted/30 sticky top-0 z-10"
           role="rowgroup"
         >
@@ -446,7 +446,7 @@ export const InventoryBulkGrid: React.FC<InventoryBulkGridProps> = ({
                 return (
                   <div
                     key={header.id}
-                    style={{ width, flexShrink: 0 }}
+                    style={{ width, flexShrink: 0, flexGrow: key === 'sku' || key === 'location' ? 1 : 0 }}
                     className="flex items-center h-[38px] px-0"
                     role="columnheader"
                     aria-sort={

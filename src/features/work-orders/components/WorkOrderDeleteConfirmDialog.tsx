@@ -1,3 +1,4 @@
+import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
 import React from 'react';
 import {
   AlertDialog,
@@ -20,6 +21,7 @@ type WorkOrderDeleteImageSummary = {
 type WorkOrderDeleteConfirmDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  identity?: WorkOrderIdentityProps;
   imageData?: WorkOrderDeleteImageSummary | null;
   isDeleting: boolean;
   onConfirm: () => void;
@@ -33,6 +35,7 @@ export function WorkOrderDeleteConfirmDialog({
   open,
   onOpenChange,
   imageData,
+  identity,
   isDeleting,
   onConfirm,
   requireTypedConfirm = false,
@@ -55,6 +58,7 @@ export function WorkOrderDeleteConfirmDialog({
           <AlertDialogTitle>Delete Work Order</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-4">
+              <WorkOrderIdentity {...identity} />
               <p>
                 Are you sure you want to delete this work order? This action is irreversible and will permanently remove:
               </p>

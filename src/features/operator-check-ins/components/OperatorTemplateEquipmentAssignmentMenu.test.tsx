@@ -191,7 +191,7 @@ describe('OperatorTemplateEquipmentAssignmentMenu', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Assign to equipment/i }));
     fireEvent.click(await screen.findByLabelText(/Truck 101/i));
-    fireEvent.click(screen.getByRole('button', { name: 'Inverse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Invert selection' }));
     fireEvent.click(screen.getByRole('button', { name: 'Assign checklist' }));
 
     await waitFor(() => {

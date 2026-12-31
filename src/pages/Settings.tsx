@@ -164,21 +164,21 @@ function PersonalPrivacy() {
               currentEmailPrivate={data.email_private === true}
               onUpdate={() => refetch()}
             />
+            <p role="status" className="flex gap-2 text-sm font-medium">
+              <MapPin size={18} className="shrink-0" aria-hidden />
+              {org && !org.scanLocationCollectionEnabled
+                ? 'Scan GPS is off. ' + org.name + ' has turned off QR scan location collection.'
+                : data.limit_sensitive_pi
+                  ? 'Scan GPS is off by your choice in every shop.'
+                  : org
+                    ? 'Scan GPS is allowed in ' + org.name + ' with device permission.'
+                    : 'Your preference allows GPS. Check the current shop and device permissions.'}
+            </p>
             <SensitivePrivacySettings
               key={'gps-' + data.limit_sensitive_pi}
               currentLimitSensitivePi={data.limit_sensitive_pi === true}
               onUpdate={() => refetch()}
             />
-            <p role="status" className="flex gap-2 text-sm text-muted-foreground">
-              <MapPin size={18} className="shrink-0" aria-hidden />
-              {data.limit_sensitive_pi
-                ? 'Your personal choice blocks GPS collection for your QR scans in every shop.'
-                : !org
-                  ? 'GPS collection also requires an organization setting and device permission.'
-                  : org.scanLocationCollectionEnabled
-                    ? org.name + ' allows scan locations. Your device must also grant permission.'
-                    : org.name + ' has turned off QR scan location collection.'}
-            </p>
           </>
         )}
       </div>

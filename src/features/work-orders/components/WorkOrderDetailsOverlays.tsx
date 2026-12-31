@@ -166,6 +166,7 @@ export function WorkOrderDetailsOverlays({
 
       {isMobile && (
         <MobileWorkOrderActionSheet
+          identity={workOrder}
           open={showMobileActionSheet}
           onOpenChange={onMobileActionSheetOpenChange}
           workOrderId={workOrder.id}

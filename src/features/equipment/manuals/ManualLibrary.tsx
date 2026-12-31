@@ -146,7 +146,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
               })}
             </div>}
             {tab==='library' && <>
-              <Input aria-label="Search manual library" placeholder="Search titles, types or compatible models" value={query}
+              <Input aria-label="Search manual library" placeholder="Title, type or model" value={query}
                 onChange={e=>setQuery(e.target.value)} />
               {!!catalog.data.documents.length && <label className="flex items-center gap-2">
                 <input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)} /> Needs assignment review

@@ -247,7 +247,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Input
               ref={nameInputRef}
               id="wizard-name"
-              placeholder="e.g., Oil Filter — CAT D6T Compatible"
+              placeholder="e.g. CAT D6T oil filters"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -288,7 +288,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Label htmlFor="wizard-notes">Verification Notes</Label>
             <Textarea
               id="wizard-notes"
-              placeholder="Evidence or notes supporting this alternate relationship..."
+              placeholder="Why these parts interchange"
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -300,7 +300,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Input
               id="wizard-evidence-url"
               type="url"
-              placeholder="https://example.com/cross-reference-guide"
+              placeholder="https://example.com/parts"
               value={evidenceUrl}
               onChange={(e) => setEvidenceUrl(e.target.value)}
             />
