@@ -1,9 +1,16 @@
 -- Keep issue evidence with the inventory transaction, even after cost deletion.
 -- Only the charge RPC and correction trigger can write this private record.
 create table warehouse.charge_allocations (
-  cost uuid primary key references public.inventory_transactions(id) on delete cascade,
-  submitted jsonb not null,
-  outstanding jsonb not null
+  cost uuid primary key,
+  submitted jsonb,
+  outstanding jsonb not null,
+  -- Earlier charges may lack even a matching inventory transaction. A
+  -- quantity-only entry can be reconciled into a hold, never onto a shelf.
+  issue uuid references public.inventory_transactions(id) on delete cascade,
+  constraint charge_allocation_origin check (
+    (issue is null and submitted is null) or
+    (issue is not null and issue=cost and submitted is not null)
+  )
 );
 alter table warehouse.charge_allocations enable row level security;
 revoke all on warehouse.charge_allocations from public, anon, authenticated;
@@ -210,8 +217,8 @@ begin
  -- residual issue to allocate. All rows roll back together on failure.
  perform warehouse.post_adjustment(org,request,part_id,-total,note,work_id,true);
  if work_id is not null then
-   insert into warehouse.charge_allocations(cost,submitted,outstanding)
-     select request,selected,jsonb_agg(jsonb_build_object('lot',s.lot,'bin',s.bin,'qty',s.qty,
+   insert into warehouse.charge_allocations(cost,issue,submitted,outstanding)
+     select request,request,selected,jsonb_agg(jsonb_build_object('lot',s.lot,'bin',s.bin,'qty',s.qty,
        'tag',coalesce(l.tag,'Opening balance'),'job',l.job) order by x.ord)
      from jsonb_array_elements(selected) with ordinality x(v,ord)
      cross join lateral jsonb_to_record(x.v) s(lot uuid,bin text,qty integer)
@@ -339,11 +346,21 @@ declare
   request uuid:=coalesce(intake,gen_random_uuid());
   note text:=case when intake is null then 'Corrected charge ' else 'Returned to receiving ' end||charge.id;
 begin
-  if amount<1 or amount>charge.quantity then raise exception 'Check the correction quantity'; end if;
+  if amount is null or amount<1 or amount>charge.quantity then raise exception 'Check the correction quantity'; end if;
   perform pg_advisory_xact_lock(hashtextextended(org::text,1902));
   perform 1 from public.inventory_items where id=charge.inventory_item_id and organization_id=org for update;
   if not found then raise exception 'Part unavailable'; end if;
+  if intake is not null then
+    -- Record the unresolved quantity only on the first explicit reconciliation.
+    -- The work order and its stock item are both locked by this point.
+    insert into warehouse.charge_allocations(cost,outstanding)
+      values(charge.id,jsonb_build_array(jsonb_build_object('qty',charge.quantity::integer)))
+      on conflict(cost) do nothing;
+  end if;
   select * into strict a from warehouse.charge_allocations where cost=charge.id for update;
+  if a.issue is null and intake is null then
+    raise exception 'Original bin unknown. Use Reconcile in Receiving on the charge.';
+  end if;
   if (select sum(qty) from jsonb_to_recordset(a.outstanding) s(qty int)) is distinct from charge.quantity then
     raise exception 'Refresh the charge before correcting stock';
   end if;
@@ -443,7 +460,7 @@ begin
   end if;
   select c.* into charge from public.work_order_costs c
     join public.work_orders w on w.id=c.work_order_id and w.organization_id=org
-    join warehouse.charge_allocations a on a.cost=c.id
+    join warehouse.units u on u.item=c.inventory_item_id
     where c.id=(p->>'cost')::uuid and c.work_order_id=(p->>'work')::uuid
       and c.updated_at=(p->>'updated')::timestamptz and public.can_access_work_order_costs(w.id,auth.uid())
       and w.status not in ('completed','cancelled') for update of c;
@@ -490,8 +507,11 @@ begin
    if public.is_org_admin(actor,org) is not true or not exists (
      select from public.work_orders w where w.id=(p->>'work')::uuid and w.organization_id=org
        and public.can_access_work_order_costs(w.id,actor)) then raise exception 'Work order unavailable' using errcode='42501'; end if;
-   return jsonb_build_object('lines',coalesce((select jsonb_object_agg(a.cost,a.outstanding)
-     from public.work_order_costs c join warehouse.charge_allocations a on a.cost=c.id
+   -- Empty sources identify tracked charges with no reliable pick history.
+   return jsonb_build_object('lines',coalesce((select jsonb_object_agg(c.id,
+       case when a.issue is null then '[]'::jsonb else a.outstanding end)
+     from public.work_order_costs c join warehouse.units u on u.item=c.inventory_item_id
+     left join warehouse.charge_allocations a on a.cost=c.id
      where c.work_order_id=(p->>'work')::uuid),'{}'),
      'bins',coalesce((select jsonb_agg(code order by code) from warehouse.bins where organization_id=org),'[]'));
  end if;

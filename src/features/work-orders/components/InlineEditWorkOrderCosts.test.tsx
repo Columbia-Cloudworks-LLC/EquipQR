@@ -196,6 +196,42 @@ describe('Add Cost Item for parts consumers', () => {
     });
   });
 
+  it('routes an older charge without a source to inspection before stock can be restored', async () => {
+    const user = userEvent.setup();
+    const older = {
+      id: 'older',
+      work_order_id: 'wo-1',
+      description: 'Filter',
+      quantity: 2,
+      unit_price_cents: 2500,
+      total_price_cents: 5000,
+      created_by: 'user-1',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      inventory_item_id: 'filter-1',
+      original_quantity: 2,
+    } satisfies WorkOrderCost;
+    chargeRpc.mockResolvedValueOnce({ data: { lines: { older: [] }, bins: ['B2'] }, error: null });
+    render(<InlineEditWorkOrderCosts {...props} costs={[older]} />);
+    await user.click(screen.getByRole('button', { name: /edit costs/i }));
+    await user.click(await screen.findByRole('button', { name: 'Reconcile in Receiving' }));
+    const submit = screen.getByRole('button', { name: 'Reduce charge and inspect' });
+    expect(submit).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText('Receiving bin'), 'B2');
+    await user.type(screen.getByLabelText('Condition and reason'), 'Counted on return');
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() =>
+      expect(chargeRpc).toHaveBeenCalledWith(
+        'receive_inventory',
+        expect.objectContaining({
+          p_action: 'work_return',
+          p_params: expect.objectContaining({ work: 'wo-1', cost: 'older', qty: 1, bin: 'B2' }),
+        })
+      )
+    );
+  });
+
   it('charges the selected bin only after checking the available units at that lot', async () => {
     const user = userEvent.setup();
     const part = {

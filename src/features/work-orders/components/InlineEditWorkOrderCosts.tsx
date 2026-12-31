@@ -125,9 +125,13 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
   const deleting = costs.find(c => c.id === costToDelete?.id);
   const unsynced = !!deleting && '_isPendingSync' in deleting && !!deleting._isPendingSync;
   const sources = costToDelete && allocations.data?.lines[costToDelete.id];
-  const extraPick = editCosts.some(c =>
-    allocations.data?.lines[c.id] && c.quantity > (costs.find(row => row.id === c.id)?.quantity ?? 0)
-  );
+  const needsReconciliation = !unsynced && sources?.length === 0;
+  const needsStockAction = costs.some(c => {
+    const saved = allocations.data?.lines[c.id];
+    if (!saved) return false;
+    const next = editCosts.find(row => row.id === c.id)?.quantity ?? 0;
+    return next > c.quantity || (!saved.length && next !== c.quantity);
+  });
   const formatCurrency = formatWorkOrderCostCurrency;
   const calculateSubtotal = () => calculateWorkOrderCostsSubtotal(costs);
 
@@ -424,7 +428,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
               size="sm"
               className="min-h-11"
               onClick={() => void handleSave()}
-              disabled={isSaving || extraPick}
+              disabled={isSaving || needsStockAction}
             >
               <Check className="mr-2 h-4 w-4 shrink-0" aria-hidden />
               Save
@@ -469,7 +473,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
                   Add from Inventory
                 </Button>
               )}
-              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSave()} disabled={isSaving || extraPick}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSave()} disabled={isSaving || needsStockAction}>
                 <Check className="h-4 w-4 mr-1" aria-hidden />
                 Save
               </Button>
@@ -513,12 +517,16 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
       <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{unsynced ? 'Cancel pending pick?' : 'Restore Inventory?'}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {unsynced ? 'Cancel pending pick?' : needsReconciliation ? 'Original bin unknown' : 'Restore Inventory?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               Remove <strong>{deleting?.description ?? 'this inventory charge'}</strong>?
-              {sources && <span className="block">{describeSources(sources)}</span>}
+              {!!sources?.length && <span className="block">{describeSources(sources)}</span>}
               <span className="block">
-                {unsynced ? 'Save to cancel this pending charge on this device.' : (
+                {unsynced ? 'Save to cancel this pending charge on this device.' : needsReconciliation ? (
+                  <>Use Reconcile in Receiving to count the parts and remove this charge.</>
+                ) : (
                   <>Save to restore {deleting?.quantity ?? costToDelete?.quantity} unit(s) for an entry mistake.
                   Receive physical returns separately for inspection.</>
                 )}
@@ -529,12 +537,12 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
             <AlertDialogCancel onClick={() => setCostToDelete(null)}>
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction
+            {!needsReconciliation && <AlertDialogAction
               disabled={!unsynced && !!deleting && (allocations.isFetching || allocations.isError)}
               onClick={confirmDelete}
             >
               {unsynced ? 'Remove pending charge' : 'Delete & Restore Inventory'}
-            </AlertDialogAction>
+            </AlertDialogAction>}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

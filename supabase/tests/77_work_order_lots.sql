@@ -109,5 +109,27 @@ select is((select data->>'workOrder' from warehouse.lots where id=(:'physical'::
 select is((select quantity from public.work_order_costs where work_order_id=:'work'),1::numeric,'return reduced billed quantity once');
 delete from public.work_order_costs where work_order_id=:'work';
 select is(pg_temp.balances(),array[6,4,1,1],'only remaining source restored after partial physical return');
+
+-- Before source tracking, the cost row could predate its item entering Receiving.
+-- Such charges must never invent a shelf, even if a return is retried.
+insert into public.work_order_costs (id,created_by,work_order_id,description,quantity,unit_price_cents,inventory_item_id,original_quantity)
+  values(gen_random_uuid(),:'m',:'work','Older filter',2,300,:'part',2) returning id as older \gset
+set local role authenticated;
+select is(pg_temp.receive('work_allocations',:'pick')#>array['lines',:'older'],'[]'::jsonb,'older charge is flagged for reconciliation');
+select jsonb_build_object('request',gen_random_uuid(),'work',:'work','cost',id,'qty',1,'updated',updated_at,
+ 'bin','IQ-B2','reason','Count old charge against physical stock') recon from public.work_order_costs where id=:'older' \gset
+select ok(pg_temp.rejected('work_return',jsonb_set(:'recon','{bin}','"MISSING"')),'an older charge still requires a real bin');
+select pg_temp.receive('work_return',:'recon');
+select pg_temp.receive('work_return',:'recon');
+select is((select quantity from public.work_order_costs where id=:'older'),1::numeric,'partial reconciliation reduces the bill once');
+select throws_ok(format('delete from public.work_order_costs where id=%L',:'older'),
+  'P0001','Original bin unknown. Use Reconcile in Receiving on the charge.','restoring untraced stock directly stays blocked');
+select pg_temp.receive('work_return',(:'recon'::jsonb||jsonb_build_object('request',gen_random_uuid(),'updated',updated_at)))
+  from public.work_order_costs where id=:'older';
+reset role;
+select is((select count(*) from public.work_order_costs where id=:'older'),0::bigint,'final historical unit removed from bill');
+select is((select sum(qty) from warehouse.lots where data->>'workCharge'=:'older' and approved_at is null),2::bigint,
+  'both units held for inspection');
+select is(pg_temp.balances(),array[6,4,1,1],'no legacy return goes straight to available stock');
 select * from finish();
 rollback;

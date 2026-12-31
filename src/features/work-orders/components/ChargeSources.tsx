@@ -25,6 +25,7 @@ export function useChargeAllocations(org: string, work: string, enabled: boolean
 }
 
 export function describeSources(lines: Allocations['lines'][string]) {
+  if (!lines.length) return 'Original bin unknown';
   return lines.map((s) => s.bin + ' / ' + s.tag + ' × ' + s.qty).join(' · ');
 }
 
@@ -85,11 +86,12 @@ export function ChargeSources({
     <section aria-label="Issued stock" className="space-y-2 rounded-lg border p-3 text-sm">
       <strong>Issued stock</strong>
       <p>
-        Correct an entry by reducing or removing its charge. The last source shown is restored first. Use Add
-        from inventory for more units.
+        For recorded picks, reduce or remove a charge to restore the last source shown first. Use Add from
+        inventory for more units.
       </p>
       {tracked.map((c) => {
         const draft = edits.find((s) => s.id === c.id);
+        const untraced = !data.lines[c.id].length;
         return (
           <div key={c.id} className="space-y-1 border-t pt-2">
             <p className="font-medium">
@@ -98,7 +100,14 @@ export function ChargeSources({
             {draft && draft.quantity > c.quantity && (
               <p role="alert">Pick additional units using Add from inventory.</p>
             )}
-            {(!draft || draft.quantity < c.quantity) && (
+            {untraced && (
+              <p>
+                This older charge has no recorded source. Count the parts in a receiving bin before reducing
+                the charge.
+                {!canReturn && ' Save or cancel other edits to reconcile this charge.'}
+              </p>
+            )}
+            {!untraced && (!draft || draft.quantity < c.quantity) && (
               <p>
                 Saving will restore {c.quantity - (draft?.quantity ?? 0)} to the original stock. For a
                 physical return, cancel edits and receive it for inspection.
@@ -119,7 +128,7 @@ export function ChargeSources({
                     setReason('');
                   }}
                 >
-                  Receive physical return
+                  {untraced ? 'Reconcile in Receiving' : 'Receive physical return'}
                 </Button>
               ) : (
                 <fieldset disabled={busy} className="space-y-2">
@@ -127,7 +136,13 @@ export function ChargeSources({
                     This reduces the charge immediately and holds the returned part in Receiving until it is
                     inspected and placed.
                   </p>
-                  <Field label="Units returned" type="number" min={1} value={qty} onChange={setQty} />
+                  <Field
+                    label={untraced ? 'Units to reconcile' : 'Units returned'}
+                    type="number"
+                    min={1}
+                    value={qty}
+                    onChange={setQty}
+                  />
                   <Field label="Receiving bin" options={['', ...data.bins]} value={bin} onChange={setBin} />
                   <Field label="Condition and reason" value={reason} onChange={setReason} maxLength={500} />
                   {error && <p role="alert">{error}</p>}
