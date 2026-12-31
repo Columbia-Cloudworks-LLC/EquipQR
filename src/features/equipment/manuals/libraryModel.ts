@@ -43,7 +43,10 @@ export function pendingDriveFiles(items:Inbox['items'],catalog:ManualCatalog) {
   return items.filter(item=>bySource.has(item.id) ? bySource.get(item.id)!==item.hash : !hashes.has(item.hash));
 }
 
-export const loadInbox = async (org:string) => inboxSchema.parse(await libraryAction(org,'inbox'));
+// Status belongs to the shop's folder connection, never to the crew's PDF.
+const manualInbox = inboxSchema.extend({missing:z.array(z.string()).default([])});
+export const loadInbox = async (org:string,statusOnly=false) =>
+  manualInbox.parse(await libraryAction(org,'inbox',statusOnly ? {statusOnly:true} : {}));
 
 const lower = (s:string) => s.trim().toLowerCase();
 export const modelKey = (item:Model) => JSON.stringify([lower(item.make),lower(item.model)]);
