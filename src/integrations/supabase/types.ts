@@ -5842,6 +5842,10 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: undefined
       }
+      consume_file_removal_challenge: {
+        Args: { p_challenge: string }
+        Returns: boolean
+      }
       consume_quickbooks_consent: {
         Args: { p_nonce: string; p_session_token: string }
         Returns: {

@@ -55,7 +55,9 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const documents = catalog.data?.documents.filter(d=>[d.name,categories[d.category],...d.models.flatMap(m=>[m.make,m.model])]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase())) ?? [];
   const source = inbox.data;
-  return <Dialog open modal={!picker} onOpenChange={open=>{if (!open && !picker && !busy) onClose();}}>
+  // Google opens its picker in a separate iframe below the app's dialog layer.
+  // Release the overlay and focus trap until selection or cancellation.
+  return <Dialog open={!picker} onOpenChange={open=>{if (!open && !picker && !busy) onClose();}}>
     <DialogContent size="lg" data-clarity-mask="true" onInteractOutside={event=>event.preventDefault()}
       className="w-[calc(100%-1.5rem)] min-w-0 grid-cols-1 p-4 sm:p-6">
       <DialogHeader className="pr-5 text-left">

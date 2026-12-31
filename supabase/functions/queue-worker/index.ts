@@ -15,8 +15,8 @@
  *   4. On transient failure, leave the message for vt retry.
  *   5. Loop until empty or MAX_BATCHES_PER_INVOCATION.
  *
- * Authentication: service-role bearer via `authorizeServiceRoleRequest`
- * (exact key match or gateway-verified service_role JWT; requires verify_jwt = true).
+ * The full drain requires a service-role bearer. A gateway-verified anon bearer
+ * plus a one-use cleanup challenge can only flush pending file removals.
  */
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
@@ -25,7 +25,7 @@ import {
   createJsonResponse,
 } from "../_shared/supabase-clients.ts";
 import { serveServiceRolePostWorker } from "../_shared/service-role-post-preamble.ts";
-import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
+import { authorizeServiceRoleRequest, hasGatewayAnonRole, readSchedulerChallenge } from "../_shared/service-role-auth.ts";
 import { reportJobSuccess } from "../_shared/better-stack-heartbeat.ts";
 import { EXPORTS_QUEUE_NAME } from "../_shared/export-job.ts";
 
@@ -437,11 +437,29 @@ export async function flushFileRemovals(client: SupabaseClient) {
   }
 }
 
+// The gateway credential is public. Consume a dedicated scheduler challenge
+// before reading the queue. Only committed database rows supply storage paths.
+export async function runScheduledFileCleanup(req: Request, getClient: () => SupabaseClient): Promise<boolean> {
+  if (!hasGatewayAnonRole(req)) return false;
+  const challenge = await readSchedulerChallenge(req);
+  if (!challenge) return false;
+
+  const client = getClient();
+  const { data, error } = await client.rpc("consume_file_removal_challenge", { p_challenge: challenge });
+  if (error || data !== true) return false;
+  await flushFileRemovals(client);
+  return true;
+}
+
 if (import.meta.main) {
   serveServiceRolePostWorker(FUNCTION_NAME, async (req, ctx, { supabaseUrl, serviceRoleKey }) => {
 
+    const storageClient = () => createClient(supabaseUrl, serviceRoleKey);
     const auth = authorizeServiceRoleRequest(req, serviceRoleKey);
     if (!auth.ok) {
+      if (await runScheduledFileCleanup(req, storageClient)) {
+        return createJsonResponse({ success: true });
+      }
       logStep("auth-rejected", { correlation_id: ctx.correlationId, reason: auth.reason });
       return createErrorResponse("Unauthorized", 401);
     }
@@ -457,7 +475,7 @@ if (import.meta.main) {
     const startedAt = Date.now();
     const drainClient = buildSupabaseDrainClient(supabaseUrl, serviceRoleKey);
     const result = await runDrainLoop(drainClient);
-    await flushFileRemovals(createClient(supabaseUrl, serviceRoleKey));
+    await flushFileRemovals(storageClient());
     const elapsedMs = Date.now() - startedAt;
 
     logStep("drain-finished", {

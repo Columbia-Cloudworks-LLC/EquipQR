@@ -40,7 +40,7 @@ The following rules protect export jobs:
 - Enqueue and status RPCs require `auth.uid()` and org membership; equipment export requires org admin.
 - Work-order scoped exporters (requestor/viewer) are limited to their team memberships inside the RPC.
 - Storage objects are readable only by the owning user path segment; service role writes.
-- `queue-worker` / `process-export-job` accept service-role Bearer only.
+- Export processing in `queue-worker` and `process-export-job` requires a service-role bearer.
 
 ## Local verification
 
