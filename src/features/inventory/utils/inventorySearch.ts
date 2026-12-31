@@ -35,6 +35,25 @@ export function matchNumber(item: PartialInventoryItem, values: (string | undefi
   return { direct, alternate, label };
 }
 
+// A partial search can suggest a replacement, but issuing it requires the
+// complete number so the work order records what the technician requested.
+export function searchMatch(item: PartialInventoryItem, search?: string) {
+  const match = matchNumber(item, [search]);
+  const key = number(search ?? '');
+  if (!key || match.direct || match.alternate ||
+      [item.sku, item.external_id, ...(item.part_identifiers ?? []).map(i => i.norm_value)]
+        .some(value => value && number(value).includes(key)) ||
+      (search && item.name.toLowerCase().includes(search.trim().toLowerCase()))) {
+    return { ...match, partial: false };
+  }
+  const alternate = item.crossReferences?.find(ref => ref.number.includes(key));
+  if (!alternate) return { ...match, partial: false };
+  return {
+    direct: false, alternate, partial: true,
+    label: 'Alternate number ' + alternate.number + ' · enter the full number to confirm',
+  };
+}
+
 export const available = (item: PartialInventoryItem) => item.availableUnits ?? item.quantity_on_hand;
 
 export function inventorySearch(search?: string) {

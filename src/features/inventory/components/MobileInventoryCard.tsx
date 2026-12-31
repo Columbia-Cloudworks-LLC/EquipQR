@@ -1,4 +1,4 @@
-import { inventoryLocation, matchNumber } from '../utils/inventorySearch';
+import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import React from 'react';
 import {
   MoreVertical,
@@ -51,7 +51,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
   groupCount = 0,
   search,
 }) => {
-  const match = matchNumber(item, [search]);
+  const match = searchMatch(item, search);
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onShowQR(item);

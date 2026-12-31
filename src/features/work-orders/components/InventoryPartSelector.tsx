@@ -1,4 +1,4 @@
-import { available, inventoryLocation, inventorySearch, matchNumber } from '@/features/inventory/utils/inventorySearch';
+import { available, inventoryLocation, inventorySearch, searchMatch } from '@/features/inventory/utils/inventorySearch';
 import React, { useState, useMemo } from 'react';
 import { Search, Package, AlertTriangle, RefreshCw, ArrowUpDown, Plus } from 'lucide-react';
 import {
@@ -102,8 +102,9 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
   const { cents, bps } = sellingPrice(Math.round(Number(selectedItem?.default_unit_cost ?? 0) * 100), pricing.data ?? []);
   const offline = isOfflineFallback || pricing.isPaused;
   const waitingForPrice = !hidePrices && !offline && (pricing.isFetching || !pricing.data || pricing.isError);
-  const replacement = selectedItem && matchNumber(selectedItem, [searchTerm]).alternate;
-  const canAdd = !!selectedItem && (!replacement || replacement.verified) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= available(selectedItem);
+  const match = selectedItem ? searchMatch(selectedItem, searchTerm) : null;
+  const replacement = match?.alternate;
+  const canAdd = !!selectedItem && !match?.partial && (!replacement || replacement.verified) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= available(selectedItem);
   const handleSelect = () => {
     if (!canAdd || waitingForPrice) return;
     const price = hidePrices ? 0 : cents / 100;
@@ -211,52 +212,56 @@ export const InventoryPartSelector: React.FC<InventoryPartSelectorProps> = ({
             </div>
           ) : (
             <div className="space-y-2" role="radiogroup" aria-label={isOfflineFallback ? 'Saved parts' : 'Compatible parts'}>
-              {filteredAndSortedItems.map(item => (
-                <label
-                  key={item.id}
-                  className={`flex items-center gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring ${
-                    selectedItemId === item.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
-                  } ${available(item) > 0 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
-                >
-                  <input
-                    type="radio"
-                    name="work-order-part"
-                    className="h-4 w-4 shrink-0 accent-primary"
-                    value={item.id}
-                    checked={selectedItemId === item.id}
-                    disabled={available(item) < 1 || matchNumber(item, [searchTerm]).alternate?.verified === false}
-                    onChange={() => {
-                      setSelectedItemId(item.id);
-                      setQuantity('1');
-                    }}
-                  />
-                  <span className="min-w-0 flex-1 break-words">
-                    <span className="block font-medium">{item.name}</span>
-                    <span className="block text-sm text-muted-foreground">
-                      {[item.sku, item.external_id, inventoryLocation(item)].filter(Boolean).join(', ')}
+              {filteredAndSortedItems.map(item => {
+                const hint = searchMatch(item, searchTerm);
+                const blocked = available(item) < 1 || hint.partial || hint.alternate?.verified === false;
+                return (
+                  <label
+                    key={item.id}
+                    className={`flex items-center gap-3 rounded-lg border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring ${
+                      selectedItemId === item.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
+                    } ${!blocked ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                  >
+                    <input
+                      type="radio"
+                      name="work-order-part"
+                      className="h-4 w-4 shrink-0 accent-primary"
+                      value={item.id}
+                      checked={selectedItemId === item.id}
+                      disabled={blocked}
+                      onChange={() => {
+                        setSelectedItemId(item.id);
+                        setQuantity('1');
+                      }}
+                    />
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="block font-medium">{item.name}</span>
+                      <span className="block text-sm text-muted-foreground">
+                        {[item.sku, item.external_id, inventoryLocation(item)].filter(Boolean).join(', ')}
+                      </span>
+                      {hint.alternate && (
+                        <span className="block text-sm">{hint.label}</span>
+                      )}
+                      {item.hasAlternates && (
+                        <Badge variant="outline" className="mr-1 mt-1 text-xs text-info">
+                          <RefreshCw className="mr-1 h-3 w-3" aria-hidden />Alternates
+                        </Badge>
+                      )}
+                      {item.isLowStock && item.quantity_on_hand > 0 && (
+                        <Badge variant="destructive" className="mt-1 text-xs">
+                          <AlertTriangle className="mr-1 h-3 w-3" aria-hidden />Low stock
+                        </Badge>
+                      )}
                     </span>
-                    {matchNumber(item, [searchTerm]).alternate && (
-                      <span className="block text-sm">{matchNumber(item, [searchTerm]).label}</span>
-                    )}
-                    {item.hasAlternates && (
-                      <Badge variant="outline" className="mr-1 mt-1 text-xs text-info">
-                        <RefreshCw className="mr-1 h-3 w-3" aria-hidden />Alternates
-                      </Badge>
-                    )}
-                    {item.isLowStock && item.quantity_on_hand > 0 && (
-                      <Badge variant="destructive" className="mt-1 text-xs">
-                        <AlertTriangle className="mr-1 h-3 w-3" aria-hidden />Low stock
-                      </Badge>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-right text-sm tabular-nums">
-                    <span className="block font-medium">{item.quantity_on_hand > 0 ? `${available(item)} available · ${item.quantity_on_hand} on hand` : 'Out of stock'}</span>
-                    {!hidePrices && item.default_unit_cost != null && (
-                      <span className="text-muted-foreground">${Number(item.default_unit_cost).toFixed(2)}/unit</span>
-                    )}
-                  </span>
-                </label>
-              ))}
+                    <span className="shrink-0 text-right text-sm tabular-nums">
+                      <span className="block font-medium">{item.quantity_on_hand > 0 ? `${available(item)} available · ${item.quantity_on_hand} on hand` : 'Out of stock'}</span>
+                      {!hidePrices && item.default_unit_cost != null && (
+                        <span className="text-muted-foreground">${Number(item.default_unit_cost).toFixed(2)}/unit</span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           )}
         </div>

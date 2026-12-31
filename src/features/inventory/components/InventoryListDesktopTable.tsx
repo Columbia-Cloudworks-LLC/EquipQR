@@ -1,4 +1,4 @@
-import { inventoryLocation, matchNumber } from '../utils/inventorySearch';
+import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import { useMemo } from 'react';
 import {
   getCoreRowModel,
@@ -116,7 +116,7 @@ export function InventoryListDesktopTable({
         cell: ({ row }) => {
           const vm = row.original;
           const item = vm.item;
-          const match = matchNumber(item, [filters.search]);
+          const match = searchMatch(item, filters.search);
           const stockHealth = getStockHealthPresentation(item);
           const stockStatusLabel =
             stockHealth.label === 'Healthy' ? 'In Stock' : stockHealth.label;

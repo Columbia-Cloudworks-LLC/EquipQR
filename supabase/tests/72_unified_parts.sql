@@ -57,6 +57,10 @@ update public.part_alternate_groups set status='verified', description='D5', not
 select is((select verified_by from public.part_alternate_groups where id=:'grp'),:'m'::uuid,'actual reviewer recorded');
 select is(public.inventory_window(:'org','{"search":"CAT1R0749"}',0,20)->>'total','2','find forward replacement');
 select is(public.inventory_window(:'org','{"search":"WIX222"}',0,20)->>'total','1','do not reverse one-way replacement');
+select is((select count(*) from public.get_alternates_for_part_number(:'org','CAT1R') where inventory_item_id=:'alt'),1::bigint,
+  'partial normalized primary SKU finds its one-way substitution');
+select is((select count(*) from public.get_alternates_for_part_number(:'org','WIX2') where inventory_item_id=:'part'),0::bigint,
+  'partial secondary SKU never reverses the substitution');
 select is((select count(*) from public.get_alternates_for_part_number(:'org','WIX222') where inventory_item_id=:'part'),0::bigint,'number lookup honors direction');
 select is((select count(*) from public.get_alternates_for_inventory_item(:'org',:'alt') where inventory_item_id=:'part'),0::bigint,'item lookup honors direction');
 update public.part_alternate_groups set replaces_primary=false where id=:'grp';
@@ -100,15 +104,34 @@ select pg_temp.receive('label',jsonb_build_object('version',8,'label','place','b
 select is(public.inventory_window(:'org',jsonb_build_object('itemId',:'part'),0,1)#>'{rows,0,pickableBins}','{"A-02":3,"B-01":0}'::jsonb,'pickable bins exclude reservations');
 select pg_temp.receive('issue_plan','{"version":9}');
 select is(public.inventory_window(:'org',jsonb_build_object('itemId',:'part'),0,1)#>'{rows,0,shopBins}','{"A-02":3,"B-01":1}'::jsonb,'planned pick came from reserved bin');
+-- In pgTAP every now() in a test file is identical. Give the opening stock a
+-- genuinely earlier timestamp, as in a count posted before the approval RPC.
+reset role;
+alter table public.inventory_items disable trigger update_inventory_items_updated_at;
+update public.inventory_items set updated_at=now()-interval '1 hour' where id=:'part' and organization_id=:'org';
+alter table public.inventory_items enable trigger update_inventory_items_updated_at;
+set local role authenticated;
 -- Two separately tagged lots counted at the same stock version must post together.
 select pg_temp.receive('receive',jsonb_build_object('id',:'dev','version',0,'source','C2','tag','P02','bin','A-02',
  'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
 select pg_temp.receive('receive',jsonb_build_object('id',:'other','version',0,'source','C1','tag','P03','bin','B-01',
  'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
+select pg_temp.receive('receive',jsonb_build_object('id',:'machine','version',0,'source','C1','tag','P04','bin','B-01',
+ 'unit','ea','item',:'part','qty',1,'data','{"condition":"sealed"}'::jsonb));
+-- A third lot was counted before an unrelated movement. It must stay on hold.
+reset role;
+update warehouse.lots set stock_version=now()-interval '2 hours' where id=:'machine' and job=:'job';
+set local role authenticated;
 select jsonb_build_object('rows',jsonb_agg(jsonb_build_object('action','approve','params',jsonb_build_object(
  'request',gen_random_uuid(),'id',id,'version',1,'decision','{"keep":1,"reason":"filter","test":"sealed","fit":"ZX","fitConfirmed":true,"finalLabels":true}'::jsonb)))) as two
  from unnest(array[:'dev',:'other']) id \gset
-select is(pg_temp.receive('batch',:'two'),'[{"saved":true},{"saved":true}]'::jsonb,'same SKU across containers, separate lots');
+select pg_temp.receive('batch',jsonb_set(:'two','{rows,2}',
+ jsonb_set(jsonb_set(:'two'::jsonb#>'{rows,0}','{params,id}',to_jsonb(:'machine'::text)),
+  '{params,request}',to_jsonb(gen_random_uuid())))) as posted \gset
+select is(:'posted'::jsonb-2,'[{"saved":true},{"saved":true}]'::jsonb,'same SKU across containers, separate lots');
+select ok(:'posted'::jsonb#>>'{2,error}' like 'Stock changed%', 'earlier external change still requires review');
 select is(pg_temp.receive('batch',:'two'),'[{"replayed":true},{"replayed":true}]'::jsonb,'same batch retry does not double post');
+select is((select count(*) from public.inventory_transactions where inventory_item_id=:'part' and change_amount=1),
+  2::bigint,'only one posting for each of the two tags');
 select * from finish();
 rollback;

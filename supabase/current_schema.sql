@@ -11146,16 +11146,8 @@ BEGIN
     WHERE pi.organization_id = p_organization_id
       AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%')
   ),
-  matching_groups AS (
-    SELECT DISTINCT pagm.group_id
-    FROM public.part_alternate_group_members pagm
-    INNER JOIN matching_identifiers mi ON pagm.part_identifier_id = mi.matched_id
-
-    UNION
-
-    SELECT DISTINCT pagm.group_id
-    FROM public.part_alternate_group_members pagm
-    INNER JOIN public.inventory_items ii ON pagm.inventory_item_id = ii.id
+  matching_items AS (
+    SELECT ii.id AS matched_item FROM public.inventory_items ii
     WHERE ii.organization_id = p_organization_id
       AND (
         ii.id IN (SELECT linked_item FROM matching_identifiers)
@@ -11164,6 +11156,15 @@ BEGIN
         OR lower(trim(ii.external_id)) = v_norm_value
         OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'
       )
+  ),
+  -- Use exactly the same input matches for direction, badges and direct hits.
+  matching_groups AS (
+    SELECT m.group_id, bool_or(m.is_primary) AS primary_matched
+    FROM public.part_alternate_group_members m
+    LEFT JOIN public.part_identifiers pi ON pi.id=m.part_identifier_id AND pi.organization_id=p_organization_id
+    WHERE m.part_identifier_id IN (SELECT matched_id FROM matching_identifiers)
+       OR coalesce(m.inventory_item_id,pi.inventory_item_id) IN (SELECT matched_item FROM matching_items)
+    GROUP BY m.group_id
   ),
   group_results AS (
     SELECT
@@ -11187,25 +11188,15 @@ BEGIN
       (COALESCE(ii.quantity_on_hand, 0) > 0) AS is_in_stock,
       (coalesce(ii.low_stock_threshold,5)>0 and COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
       pagm.is_primary,
-      (
-        ii.id IN (SELECT linked_item FROM matching_identifiers)
-        OR (pi.norm_value IS NOT NULL AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%'))
-        OR (ii.sku IS NOT NULL AND (lower(trim(ii.sku)) = v_norm_value OR lower(trim(ii.sku)) ILIKE v_search_pattern OR public.inventory_number(ii.sku) like '%'||public.inventory_number(v_norm_value)||'%'))
-        OR (ii.external_id IS NOT NULL AND (lower(trim(ii.external_id)) = v_norm_value OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'))
-      ) AS is_matching_input
+      (ii.id IN (SELECT matched_item FROM matching_items)
+        OR pi.id IN (SELECT matched_id FROM matching_identifiers)) AS is_matching_input
     FROM matching_groups mg
     INNER JOIN public.part_alternate_groups pag ON pag.id = mg.group_id
     INNER JOIN public.part_alternate_group_members pagm ON pagm.group_id = pag.id
     LEFT JOIN public.part_identifiers pi ON pi.id = pagm.part_identifier_id
     LEFT JOIN public.inventory_items ii ON ii.id = COALESCE(pagm.inventory_item_id, pi.inventory_item_id)
     WHERE pag.organization_id = p_organization_id and pag.status<>'deprecated'
-      and (not pag.replaces_primary or exists (
-        select from public.part_alternate_group_members src
-        left join public.inventory_items primary_item on primary_item.id=src.inventory_item_id and primary_item.organization_id=p_organization_id
-        where src.group_id=pag.id and src.is_primary and (
-          src.part_identifier_id in (select matched_id from matching_identifiers) or
-          src.inventory_item_id in (select linked_item from matching_identifiers) or
-          public.inventory_number(v_norm_value) in (public.inventory_number(primary_item.sku),public.inventory_number(primary_item.external_id)))))
+      and (not pag.replaces_primary or mg.primary_matched)
   ),
   direct_inventory_matches AS (
     SELECT
@@ -11233,11 +11224,7 @@ BEGIN
     FROM public.inventory_items ii
     WHERE ii.organization_id = p_organization_id
       AND (
-        ii.id IN (SELECT linked_item FROM matching_identifiers)
-        OR lower(trim(ii.sku)) = v_norm_value
-        OR lower(trim(ii.sku)) ILIKE v_search_pattern OR public.inventory_number(ii.sku) like '%'||public.inventory_number(v_norm_value)||'%'
-        OR lower(trim(ii.external_id)) = v_norm_value
-        OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'
+        ii.id IN (SELECT matched_item FROM matching_items)
         OR lower(trim(ii.name)) ILIKE v_search_pattern
       )
       AND NOT EXISTS (select from group_results r where r.inventory_item_id=ii.id)
@@ -26865,6 +26852,14 @@ begin
        then raise exception 'Owner or administrator approval required for sale stock' using errcode='42501'; end if;
      if l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object' then raise exception 'Check the decision and container'; end if;
      perform warehouse.check_decision(l,p->'decision',actor);
+     -- A successful stock posting keeps the item locked for this transaction.
+     -- Only later lots counted against that same opening version may follow it.
+     -- The event's prior snapshot and the lot's stored count version stay intact.
+     if l.item is not null and l.stock_version is not null
+        and (checked->>l.item::text)::timestamptz=l.stock_version then
+       select updated_at into strict l.stock_version from public.inventory_items
+        where id=l.item and organization_id=org;
+     end if;
      l:=warehouse.release_stock(l,p->'decision',actor,request);
      if coalesce((l.decision->>'planned')::int,0)+coalesce((l.decision->>'spares')::int,0)>0 then
        insert into warehouse.reservations(lot,planned,spares,work_order)
@@ -27309,7 +27304,8 @@ begin
        if coalesce(entry->>'action','') not in ('receive','count','approve','transfer','label') or
           jsonb_typeof(entry->'params') is distinct from 'object' then raise exception 'Invalid batch operation'; end if;
        outcome:=warehouse.apply_receipt(org,entry->>'action',(entry->'params')||jsonb_build_object('job',target),checked);
-       if entry->>'action'='approve' and outcome ? 'saved' then
+       if entry->>'action'='approve' and outcome ? 'saved'
+          and not coalesce((entry#>>'{params,decision,rechecked}')::boolean,false) then
          select checked||coalesce(jsonb_object_agg(l.item::text,l.stock_version),'{}') into checked
            from warehouse.lots l join warehouse.positions s on s.lot=l.id
            where l.id=(entry#>>'{params,id}')::uuid and l.organization_id=org and l.job=target

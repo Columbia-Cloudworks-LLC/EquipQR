@@ -125,6 +125,14 @@ begin
        then raise exception 'Owner or administrator approval required for sale stock' using errcode='42501'; end if;
      if l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object' then raise exception 'Check the decision and container'; end if;
      perform warehouse.check_decision(l,p->'decision',actor);
+     -- A successful stock posting keeps the item locked for this transaction.
+     -- Only later lots counted against that same opening version may follow it.
+     -- The event's prior snapshot and the lot's stored count version stay intact.
+     if l.item is not null and l.stock_version is not null
+        and (checked->>l.item::text)::timestamptz=l.stock_version then
+       select updated_at into strict l.stock_version from public.inventory_items
+        where id=l.item and organization_id=org;
+     end if;
      l:=warehouse.release_stock(l,p->'decision',actor,request);
      if coalesce((l.decision->>'planned')::int,0)+coalesce((l.decision->>'spares')::int,0)>0 then
        insert into warehouse.reservations(lot,planned,spares,work_order)
@@ -245,7 +253,8 @@ begin
        if coalesce(entry->>'action','') not in ('receive','count','approve','transfer','label') or
           jsonb_typeof(entry->'params') is distinct from 'object' then raise exception 'Invalid batch operation'; end if;
        outcome:=warehouse.apply_receipt(org,entry->>'action',(entry->'params')||jsonb_build_object('job',target),checked);
-       if entry->>'action'='approve' and outcome ? 'saved' then
+       if entry->>'action'='approve' and outcome ? 'saved'
+          and not coalesce((entry#>>'{params,decision,rechecked}')::boolean,false) then
          select checked||coalesce(jsonb_object_agg(l.item::text,l.stock_version),'{}') into checked
            from warehouse.lots l join warehouse.positions s on s.lot=l.id
            where l.id=(entry#>>'{params,id}')::uuid and l.organization_id=org and l.job=target
