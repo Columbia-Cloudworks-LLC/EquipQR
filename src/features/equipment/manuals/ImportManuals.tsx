@@ -6,7 +6,7 @@ import { driveId, type Inbox, type Selection } from '@/features/private-evidence
 import { chooseFiles, loadPicker, pickerConfigured } from '@/features/private-evidence/googlePicker';
 import { fingerprint } from '@/features/private-evidence/sources';
 import { validatePdf } from './manualFiles';
-import { type ManualCatalog } from './libraryModel';
+import { pendingDriveFiles, type ManualCatalog } from './libraryModel';
 import { ReviewManuals } from './ReviewManuals';
 
 export type ImportDraft = { reference:boolean; link:string; ready:boolean; status:string; error:string };
@@ -45,10 +45,7 @@ export function ImportManuals(props:Props) {
   if (inputs.length) return <ReviewManuals {...props} />;
   if (folder) {
     if (!source?.folder) return null;
-    const pending = source.items.filter(item=>{
-      const previous=catalog.documents.find(doc=>doc.driveId===item.id);
-      return previous ? previous.versions[0]?.hash!==item.hash : !catalog.documents.some(doc=>doc.versions[0]?.hash===item.hash);
-    });
+    const pending = pendingDriveFiles(source.items,catalog);
     return <div className="space-y-2">
       <p>{source.items.length} PDFs · {source.items.length-pending.length} up to date</p>
       <Button disabled={!pending.length || source.failed || source.scanning} onClick={()=>setInputs(pending.map(item=>({

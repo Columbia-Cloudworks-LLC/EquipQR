@@ -10,7 +10,7 @@ import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { type Selection } from '@/features/private-evidence/intake';
 import { DriveFolder } from '@/features/private-evidence/DriveFolder';
 import { categories, libraryAction } from './manualFiles';
-import { assigned, attachmentCount, loadCatalog, loadFleetStamp, loadInbox, suggested, type Document } from './libraryModel';
+import { assigned, attachmentCount, loadCatalog, loadFleetStamp, loadInbox, pendingDriveFiles, suggested, type Document } from './libraryModel';
 import { ManualEditor } from './ManualEditor';
 import { ImportManuals, type ImportDraft } from './ImportManuals';
 
@@ -36,7 +36,17 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const client = useQueryClient();
   const online = useBrowserOnline();
   const live = { enabled:!!user && online, gcTime:0, staleTime:0, retry:false } as const;
-  const catalog = useQuery({ ...live,queryKey:['manual-library',user?.id,org],queryFn:()=>loadCatalog(org) });
+  // Scanning changes the saved inbox. Approval in another session changes
+  // only the catalog. Read both without starting a scan or disturbing a review.
+  const watchingFolder = live.enabled && tab==='folder' && !busy && !inputs.length;
+  const inbox = useQuery({ ...live,enabled:watchingFolder,queryKey:['manual-inbox',user?.id,org],
+    queryFn:()=>loadInbox(org),refetchInterval:watchingFolder ? 5000 : false,
+    refetchOnWindowFocus:true,refetchOnReconnect:true });
+  const catalog = useQuery({ ...live,queryKey:['manual-library',user?.id,org],queryFn:()=>loadCatalog(org),
+    refetchOnWindowFocus:tab!=='folder' || watchingFolder,refetchOnReconnect:tab!=='folder' || watchingFolder,
+    // A full catalog includes the fleet. Stop polling it once all PDFs match.
+    refetchInterval:q=>watchingFolder && inbox.data?.folder && q.state.data &&
+      pendingDriveFiles(inbox.data.items,q.state.data).length ? 5000 : false });
   // Equipment changes in another session don't invalidate this client's cache.
   // Check one row while the library is visible to avoid reloading all versions on each tick.
   const watch = live.enabled && tab==='library' && !busy && !!catalog.data;
@@ -53,8 +63,6 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
     const changed = previous===undefined ? fleet.data.count!==machineCount : previous!==fleet.data.stamp;
     if (changed) void refetch();
   },[watch,fleet.data,machineCount,refetch]);
-  const inbox = useQuery({ ...live,enabled:live.enabled && tab==='folder',queryKey:['manual-inbox',user?.id,org],
-    queryFn:()=>loadInbox(org),refetchInterval:q=>q.state.data?.scanning?10000:60000 });
   const unit = catalog.data?.machines.find(m=>m.id===equipment);
   const refresh = async () => {
     await Promise.all([catalog.refetch(),client.invalidateQueries({queryKey:['equipment-manuals',user?.id,org]})]);
@@ -126,7 +134,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
                 <p className="text-muted-foreground">{catalog.data.documents.length?'No matching manuals.':'No manuals yet. Add a PDF or review a Drive folder.'}</p>}
             </>}
             {tab==='folder' && !inputs.length && (source ?
-              <DriveFolder org={org} source={source} refresh={async()=>{await inbox.refetch();}}
+              <DriveFolder org={org} source={source} refresh={async()=>{await Promise.all([inbox.refetch(),catalog.refetch()]);}}
                 disconnectManuals={async()=>{await libraryAction(org,'forget_folder');}} /> :
               inbox.isError ? <Button onClick={()=>void inbox.refetch()}>Retry loading the folder</Button> : <p>Loading folder…</p>)}
             {tab!=='library' && <ImportManuals {...{org,equipment,inputs,setInputs,setBusy,setPicker,refresh,draft,updateDraft}}
