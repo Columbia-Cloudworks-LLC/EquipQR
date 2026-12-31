@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, FileText, FolderOpen, Plus } from 'lucide-react';
+import { AlertTriangle, BookOpen, FileText, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,19 @@ import { ImportManuals, type ImportDraft } from './ImportManuals';
 const tabs = { library:'Library', add:'Add manuals', folder:'Drive folder' };
 type Tab = keyof typeof tabs;
 type Props = { org:string; equipment?:string; onClose:()=>void };
+
+function MissingSource({docs}:{docs?:Document[]}) {
+  return <div role="status" className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
+    <strong className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+      <AlertTriangle aria-hidden="true" className="size-4" />Source missing
+    </strong>
+    <p>The last completed scan did not find {docs && docs.length>1?'these files':'this file'} in the synced Drive folder.
+      {' '}Approved copies stay available. Check the folder and file permissions to resume updates.</p>
+    {docs && <ul className="max-h-32 list-disc overflow-y-auto break-words pl-5">
+      {docs.map(doc=><li key={doc.id}>{doc.name}</li>)}
+    </ul>}
+  </div>;
+}
 
 export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const [tab,setTab] = useState<Tab>(equipment?'add':'library');
@@ -50,6 +63,11 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   // Equipment changes in another session don't invalidate this client's cache.
   // Check one row while the library is visible to avoid reloading all versions on each tick.
   const watch = live.enabled && tab==='library' && !busy && !!catalog.data;
+  // Poll just the missing IDs while the library is open, never the full Drive
+  // inventory. Source changes do not alter a manual's approved revision.
+  const status = useQuery({ ...live,queryKey:['manual-inbox',user?.id,org,'status'],
+    enabled:watch && !!catalog.data?.documents.some(d=>!!d.driveId && !!d.versions.length),
+    queryFn:()=>loadInbox(org,true),refetchInterval:q=>q.state.data?.folder ? 5000 : false });
   const fleet = useQuery({ ...live,enabled:watch,queryKey:['manual-fleet',user?.id,org],
     queryFn:()=>loadFleetStamp(org),refetchInterval:5000,refetchOnWindowFocus:true });
   const lastStamp = useRef<string>(undefined);
@@ -79,6 +97,8 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const documents = catalog.data?.documents.filter(d=>[d.name,categories[d.category],...d.models.flatMap(m=>[m.make,m.model])]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase())) ?? [];
   const source = inbox.data;
+  const missing = new Set((tab==='folder' ? source : status.data)?.missing);
+  const missingDocs = catalog.data?.documents.filter(d=>d.driveId && d.versions.length && missing.has(d.id)) ?? [];
   // Google opens its picker in a separate iframe below the app's dialog layer.
   // Release the overlay and focus trap until selection or cancellation.
   return <Dialog open={!picker} onOpenChange={open=>{if (!open && !picker && !busy) onClose();}}>
@@ -96,6 +116,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
             Unable to refresh the library. Showing the last loaded data.
             <Button variant="link" disabled={catalog.isFetching} onClick={()=>void refresh()}>Retry</Button>
           </div>}
+          {edit && missing.has(edit.id) && <MissingSource />}
           {edit ? <ManualEditor {...{org,equipment,setBusy}} doc={edit} machines={catalog.data.machines} close={saved=>{
             setEdit(undefined);if (saved) void refresh();
           }} /> : <>
@@ -122,6 +143,9 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
                   <FileText className="size-5 text-muted-foreground" />
                   <div className="min-w-0 flex-1 basis-44 break-words">
                     <strong>{doc.name}</strong>
+                    {missing.has(doc.id) && <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                      <AlertTriangle aria-hidden="true" className="size-3.5" />Source missing
+                    </p>}
                     <p className="text-xs text-muted-foreground">{categories[doc.category]} · {doc.versions.length?'v'+doc.versions[0].version:'Drive link'}
                       {' · '}{count} {count===1?'machine':'machines'}{doc.automatic && ' · Automatic'}</p>
                     {!!pending && <p className="text-primary">{pending} suggested {pending===1?'match':'matches'}</p>}
@@ -137,6 +161,8 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
               <DriveFolder org={org} source={source} refresh={async()=>{await Promise.all([inbox.refetch(),catalog.refetch()]);}}
                 disconnectManuals={async()=>{await libraryAction(org,'forget_folder');}} /> :
               inbox.isError ? <Button onClick={()=>void inbox.refetch()}>Retry loading the folder</Button> : <p>Loading folder…</p>)}
+            {tab==='folder' && !inputs.length && !!missingDocs.length &&
+              <MissingSource docs={missingDocs} />}
             {tab!=='library' && <ImportManuals {...{org,equipment,inputs,setInputs,setBusy,setPicker,refresh,draft,updateDraft}}
               folder={tab==='folder'} source={source} catalog={catalog.data} />}
           </>}

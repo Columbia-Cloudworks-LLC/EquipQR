@@ -78,6 +78,57 @@ select public.equipment_manuals(:'org','publish',jsonb_build_object('id',:'doc',
 select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'->0->'versions'),2,'previous version retained');
 select throws_ok(format('select public.equipment_manuals(%L,''delete'',%L)',:'org',
   jsonb_build_object('id',:'doc','revision',6)),'P0001',null,'linked documents cannot be deleted');
+-- A picked copy and a Drive link are not missing just because they are absent
+-- from a folder. Only a previous completed scan can establish membership.
+reset role;
+insert into manual_library.documents(organization_id,title,category,drive_id) values
+  (:'org','Reference only','other','drive_link_only');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox')->'missing','[]'::jsonb,'no warning for a picker source outside the folder');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch',
+  '[{"id":"source_0123456"},{"id":"drive_link_only"}]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->'items','[]'::jsonb,'library status omits the folder inventory');
+select is(jsonb_array_length(public.equipment_manuals(:'org','inbox')->'items'),2,'full scan inventory still available');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb,'cursor','next'));
+select is(public.equipment_manuals(:'org','inbox')->'missing','[]'::jsonb,'partial scan cannot mark a source missing');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('failure',:'org',jsonb_build_object('lease',:'lease'));
+select is(public.equipment_manuals(:'org','inbox')->'missing','[]'::jsonb,'failed scan cannot mark a source missing');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox')->'missing',jsonb_build_array(:'doc'::uuid),'empty scan flags only the approved copy');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch',
+  jsonb_build_array(jsonb_build_object('id','replacement_001','name','Hydraulics','hash',repeat('b',64)))));
+select is(public.equipment_manuals(:'org','inbox','{"statusOnly":true}')->'missing',jsonb_build_array(:'doc'::uuid),
+  'same content under a different file ID does not clear a missing source');
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0->>'path',:'v2','latest copy retained while missing');
+set local role authenticated;
+set local request.jwt.claim.sub = :'tech';
+select throws_ok(format('select public.equipment_manuals(%L,''inbox'',''{"statusOnly":true}'')',:'org'),'42501',null,'crew cannot read source status');
+select ok(not (public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0 ? 'missing'),'no source status in crew list');
+set local request.jwt.claim.sub = :'outsider';
+select throws_ok(format('select public.equipment_manuals(%L,''inbox'')',:'org'),'42501',null,'other shop admin cannot read source status');
+reset role;
+set local request.jwt.claim.sub = :'owner';
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','cursor','next',
+  'batch','[{"id":"source_0123456","name":"renamed.pdf"}]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox')->'missing',jsonb_build_array(:'doc'::uuid),'partial scan does not clear a missing source');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox')->'missing','[]'::jsonb,'restored ID on an earlier page clears warning on completion');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[]'::jsonb));
+select is(public.equipment_manuals(:'org','inbox')->'missing',jsonb_build_array(:'doc'::uuid),'later disappearance is reported again');
+select public.manual_drive_worker('connect',:'org',jsonb_build_object('actor',:'owner','credential',:'credential',
+  'folder','manual_folder_02','name','Other folder','recursive',false,'automatic',false));
+select is(public.equipment_manuals(:'org','inbox')->'missing','[]'::jsonb,'replacing the folder resets source history');
+delete from manual_library.documents where organization_id=:'org' and drive_id='drive_link_only';
+set local role authenticated;
 set local request.jwt.claim.sub = :'tech';
 select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0->>'path',:'v2','assigned crew reads latest');
 select ok(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))::text not like '%source_0123456%','copy hides Drive identity');
