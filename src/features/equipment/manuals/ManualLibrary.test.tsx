@@ -5,7 +5,12 @@ import { chooseFiles } from '@/features/private-evidence/googlePicker';
 import ManualLibrary from './ManualLibrary';
 
 const { rpc, from } = vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn()}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc,from}}));
+const store = vi.hoisted(()=>({upload:vi.fn(),remove:vi.fn()}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc,from,storage:{from:()=>store}}}));
+vi.mock('@/utils/storageQuota',()=>({validateStorageQuota:vi.fn()}));
+vi.mock('@/features/private-evidence/sources',()=>({
+  fromDrive:async()=>new File(['%PDF-1.7'],'Service.pdf',{type:'application/pdf'}),
+}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'owner'}})}));
 vi.mock('@/hooks/useFormatTimestamp',()=>({useFormatTimestamp:()=>({formatDate:(s:string)=>s})}));
 vi.mock('@/features/private-evidence/DriveFolder',()=>({DriveFolder:()=>null}));
@@ -26,6 +31,8 @@ const fleet = {
 beforeEach(()=>{
   from.mockReturnValue(fleet);
   fleet.limit.mockReset().mockResolvedValue({count:2,data:[{id:'b',updated_at:'today'}]});
+  store.upload.mockReset().mockResolvedValue({error:null});
+  store.remove.mockReset().mockResolvedValue({error:null});
   rpc.mockReset();
   rpc.mockImplementation(async (_,params)=>({data:params.p_action==='catalog'?{documents:[manual],machines}:
     params.p_action==='inbox'?{folder:'manual_folder',items:[item,{...item,id:'different_id',name:'CAT 320.pdf',hash:'other'}]}:'ok'}));
@@ -194,6 +201,97 @@ it('suggests folder matches across the shop and excludes revisions from bulk sel
   expect(screen.getByText('Review 2 machines')).toBeInTheDocument();
   expect(screen.getByText('Save selection (1)')).toBeInTheDocument();
   expect(rpc.mock.calls.every(([,arg])=>['catalog','inbox'].includes(arg.p_action))).toBe(true);
+});
+
+const alreadyApproved='Already approved by another admin';
+const duplicateError='PDF already saved. Refresh and use the library copy.';
+const changedError='Manual changed. Refresh the library and review again.';
+const approvedManual={...manual,revision:2,versions:[{...manual.versions[0],version:2,hash:item.hash},...manual.versions]};
+
+async function reviewRace({publish=false,items=[item],after=[approvedManual],error=publish?changedError:duplicateError,
+  failRefresh=false}={}) {
+  let submitted=false;
+  rpc.mockImplementation(async (_,p)=>{
+    if (p.p_action==='inbox') return {data:{folder:'manual_folder',items}};
+    if (p.p_action==='catalog') {
+      if (submitted && failRefresh) return {error:{code:'503'}};
+      return {data:{machines,documents:submitted?after:publish?[manual]:[]}};
+    }
+    if (p.p_action==='assign') return {data:'doc'};
+    submitted=true;
+    if (p.p_params.driveId==='saved_source') return {data:'other'};
+    return {error:{code:'P0001',message:p.p_params.driveId==='failed_source'?'Manual unavailable':error}};
+  });
+  open();
+  fireEvent.click(await screen.findByText('Drive folder'));
+  fireEvent.click(await screen.findByText(items.length===1?'Review 1 file':'Review '+items.length+' files'));
+}
+
+it.each([false,true])('finishes a competing Drive approval without retrying (revision %s)',async publish=>{
+  await reviewRace({publish});
+  const dialog=screen.getByRole('dialog');
+  const action=publish?'Publish to 1 machine':'Save to library';
+  fireEvent.click(screen.getByText(action));
+  expect(await screen.findByText(alreadyApproved)).toHaveAttribute('role','status');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText(/retry|0 saved|Cancel/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(action)).not.toBeInTheDocument();
+  expect(store.remove).toHaveBeenCalledWith([store.upload.mock.calls[0][0]]);
+  expect(catalogCalls()).toHaveLength(2);
+  fireEvent.click(screen.getByText('Done'));
+  expect(await screen.findByText('Review 0 files')).toBeDisabled();
+  expect(screen.getByText('1 PDF · 1 up to date')).toBeVisible();
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(store.upload).toHaveBeenCalledTimes(1);
+  expect(rpc.mock.calls.filter(([,p])=>p.p_action===(publish?'publish':'create'))).toHaveLength(1);
+});
+it.each([
+  {reason:'only a historical match',after:[{...approvedManual,versions:[{...approvedManual.versions[0],hash:'different'},approvedManual.versions[0]]}]},
+  {reason:'the same bytes on another Drive file',after:[{...approvedManual,driveId:'other'}]},
+  {reason:'a deleted and recreated manual',after:[{...approvedManual,id:'replacement'}]},
+  {reason:'an unrelated save error',error:'Manual unavailable'},
+  {reason:'a failed catalog refresh',failRefresh:true},
+])('keeps the original review actionable for $reason',async options=>{
+  await reviewRace({publish:true,...options});
+  fireEvent.click(screen.getByText('Publish to 1 machine'));
+  expect(await screen.findByText(options.error ?? changedError)).toBeVisible();
+  expect(screen.queryByText(alreadyApproved)).not.toBeInTheDocument();
+  expect(screen.getByText('Publish to 1 machine')).toBeEnabled();
+  expect(screen.getByText('Cancel')).toBeVisible();
+});
+it('finishes when the approved manual already covers the selected machines',async()=>{
+  await reviewRace({items:[{...item,name:'CAT 320.pdf'}],after:[{...approvedManual,automatic:true}]});
+  fireEvent.click(screen.getByText('Attach to 2 machines'));
+  expect(await screen.findByText(alreadyApproved)).toBeVisible();
+  expect(screen.getByText('Done')).toBeEnabled();
+  expect(screen.queryByText(/Attach to|retry/i)).not.toBeInTheDocument();
+  expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
+});
+it('offers only unfulfilled equipment links on the approved copy and never uploads it again',async()=>{
+  await reviewRace({items:[{...item,name:'CAT 320.pdf'}]});
+  fireEvent.click(screen.getByText('Attach to 2 machines'));
+  expect(await screen.findByText(alreadyApproved)).toBeVisible();
+  expect(screen.getByText('Attach to 1 machine')).toBeEnabled();
+  expect(screen.getByText('Done')).toBeEnabled();
+  expect(rpc.mock.calls.some(([,p])=>p.p_action==='assign')).toBe(false);
+  fireEvent.click(screen.getByText('Attach to 1 machine'));
+  expect(await screen.findByText('Manual saved')).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith('equipment_manuals',{p_org:'org',p_action:'assign',p_params:{id:'doc',attach:['b']}});
+  expect(store.upload).toHaveBeenCalledTimes(1);
+});
+it('separates successful, already approved and failed rows in a batch',async()=>{
+  const saved={...item,id:'saved_source',hash:'two',name:'Other.pdf'};
+  const failed={...item,id:'failed_source',hash:'three',name:'Missing.pdf'};
+  await reviewRace({items:[item,saved,failed]});
+  for (const input of [item,saved,failed]) fireEvent.click(screen.getByLabelText(input.name));
+  fireEvent.click(screen.getByText('Save selection (3)'));
+  expect(await screen.findByText(alreadyApproved)).toBeVisible();
+  expect(screen.getByText(/1 saved · 1 already approved/)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Manual unavailable');
+  expect(screen.getByLabelText(item.name)).toBeDisabled();
+  expect(screen.getByLabelText(saved.name)).toBeDisabled();
+  expect(screen.getByLabelText(failed.name)).toBeChecked();
+  expect(screen.getByText('Save selection (1)')).toBeEnabled();
 });
 
 it('updates an open Drive review count after another admin approves, without rescanning Drive',async()=>{
