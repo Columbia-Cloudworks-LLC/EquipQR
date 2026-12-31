@@ -83,6 +83,28 @@ it('updates matches after a model correction without resetting the current edit'
     expect(rpc).toHaveBeenCalledTimes(2);
   } finally {vi.useRealTimers();}
 });
+it('keeps the draft mounted through a failed background refresh and retry',async()=>{
+  vi.useFakeTimers();
+  try {
+    open();
+    await tick(50);
+    fireEvent.click(screen.getByText('Manage'));
+    const title=screen.getByLabelText('Manual title');
+    fireEvent.change(title,{target:{value:'Unsaved edit'}});
+    fireEvent.click(screen.getByLabelText(/Automatically assign/));
+    rpc.mockResolvedValueOnce({error:{code:'503'}});
+    fleet.limit.mockResolvedValue({count:2,data:[{id:'b',updated_at:'later'}]});
+    await tick(5100);
+    expect(title).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to refresh the library');
+    fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+    await tick(50);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Manual title')).toHaveValue('Unsaved edit');
+    expect(screen.getByLabelText(/Automatically assign/)).toBeChecked();
+    expect(rpc).toHaveBeenCalledTimes(3);
+  } finally {vi.useRealTimers();}
+});
 it('keeps future matches in review until the admin explicitly enables automatic assignment',async()=>{
   open();
   expect(await screen.findByText('1 suggested match')).toBeInTheDocument();

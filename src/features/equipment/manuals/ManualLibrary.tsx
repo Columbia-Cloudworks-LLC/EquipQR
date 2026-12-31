@@ -80,10 +80,14 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
         <DialogTitle>{edit?'Manage manual':'Manual library'}</DialogTitle>
         <DialogDescription className="break-words">{tab!=='folder' && unit && unit.name+' · '}Only shop admins and assigned crews can read attached manuals. Keep financial records in Private documents.</DialogDescription>
       </DialogHeader>
-      {!online ? <p>Reconnect to manage manuals.</p> : catalog.isError ? <div role="alert">Unable to load library.
+      {!online ? <p>Reconnect to manage manuals.</p> : catalog.isLoadingError ? <div role="alert">Unable to load library.
         <Button variant="link" onClick={()=>void refresh()}>Retry</Button></div> :
         !catalog.data ? <p role="status">Loading library…</p> :
         <fieldset className="min-w-0 space-y-4 text-sm" disabled={busy}>
+          {catalog.isRefetchError && <div role="alert">
+            Unable to refresh the library. Showing the last loaded data.
+            <Button variant="link" disabled={catalog.isFetching} onClick={()=>void refresh()}>Retry</Button>
+          </div>}
           {edit ? <ManualEditor {...{org,equipment,setBusy}} doc={edit} machines={catalog.data.machines} close={saved=>{
             setEdit(undefined);if (saved) void refresh();
           }} /> : <>
