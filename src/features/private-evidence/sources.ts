@@ -6,9 +6,9 @@ import { type Context } from './model';
 
 export const catalog = async (org: string) => catalogSchema.parse(await rpc(org,'catalog'));
 export const inbox = async (org: string) => inboxSchema.parse(await rpc(org,'inbox'));
-export async function refreshDrive(org: string, options?: { folder: string; automatic: boolean; recursive: boolean }) {
+export async function refreshDrive(org: string, options?: { folder: string; automatic: boolean; recursive: boolean }, manuals = false) {
   const { data, error } = await supabase.functions.invoke<{ started: boolean }>('private-document-drive',
-    { body: { org, action: options ? 'connect' : 'scan', ...options } });
+    { body: { org, action: options ? 'connect' : 'scan', ...options, collection: manuals ? 'manuals' : undefined } });
   if (error || !data?.started) throw new Error('Check the connected Workspace account, folder access or a scan in progress.');
 }
 export function validateFile(file: File, imageOnly = false) {
@@ -19,13 +19,14 @@ export async function fingerprint(blob: Blob) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
   return Array.from(bytes, x => x.toString(16).padStart(2,'0')).join('');
 }
-export async function fromDrive(org: string, item: DriveItem) {
+export async function fromDrive(org: string, item: DriveItem, manualPdf?: (file: File) => Promise<void>) {
   const { data, error } = await supabase.functions.invoke<Blob>('private-document-drive',
-    { body: { org, id: item.id, action: 'download' } });
+    { body: { org, id: item.id, action: 'download', collection: manualPdf ? 'manuals' : undefined } });
   if (error || !(data instanceof Blob) || data.size !== item.size || await fingerprint(data) !== item.hash)
     throw new Error('Drive file changed or unavailable. Scan the folder again.');
   const file = new File([data], item.name, { type: item.mime });
-  validateFile(file);
+  if (manualPdf) await manualPdf(file);
+  else validateFile(file);
   return file;
 }
 export async function fileDocument(org: string, selection: Selection, filing: Filing, reference = false, review?: string) {

@@ -53,3 +53,15 @@ Deno.test("a moved or replaced file cannot be retrieved from an old listing", as
   await simulate([Response.json({...file,sha256Checksum:hash}),Response.json({id:folder,mimeType:"application/vnd.google-apps.folder"}),
     new Response(blob)],async () => assertEquals((await readItem("fixture",{...item,hash})).size,6));
 });
+
+Deno.test("manual scans accept PDFs through 25 MB without widening private document limits", async () => {
+  const large = { ...file, size: String(25 * 1024 * 1024) };
+  const page = { files: [large, { ...large, size: String(Number(large.size) + 1) },
+    { ...file, id: "picture-abcdefgh", mimeType: "image/png" }] };
+  await simulate([Response.json(page), Response.json(page)], async () => {
+    const manuals = await scanBatch("fixture", task, 1, true);
+    assertEquals(manuals.batch.map(f => f.id), [file.id]);
+    const office = await scanBatch("fixture", task);
+    assertEquals(office.batch.map(f => f.id), ["picture-abcdefgh"]);
+  });
+});

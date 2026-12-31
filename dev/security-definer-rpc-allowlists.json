@@ -17,6 +17,7 @@
     "support_grant_is_live",
     "user_is_org_admin",
     "user_is_org_member",
+    "manual_file_access",
     "owns_paperwork_draft",
     "photo_access"
   ],
@@ -139,6 +140,7 @@
     "update_manual_external_customer_contact",
     "update_member_quickbooks_permission",
     "update_work_order_note",
+    "manage_equipment_manuals",
     "manage_private_drafts",
     "receiving_command",
     "manage_rental_returns",
@@ -161,6 +163,7 @@
     "edit_inventory_item",
     "edit_order_pm",
     "equipment_delete_impact",
+    "equipment_manuals",
     "export_shop_page",
     "finished_paperwork",
     "get_alternates_for_inventory_item",

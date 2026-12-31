@@ -1,0 +1,121 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+\set owner '40000000-0000-0000-0000-000000000001'
+\set viewer '40000000-0000-0000-0000-000000000002'
+\set outsider '40000000-0000-0000-0000-000000000003'
+\set org '40000000-aaaa-0000-0000-000000000001'
+\set other '40000000-aaaa-0000-0000-000000000002'
+\set team '40000000-bbbb-0000-0000-000000000001'
+\set machine '40000000-cccc-0000-0000-000000000001'
+\set ticket '40000000-eeee-0000-0000-000000000001'
+insert into auth.users (id,instance_id,email,email_confirmed_at,role,aud,created_at,updated_at,raw_app_meta_data,raw_user_meta_data)
+select ('40000000-0000-0000-0000-00000000000'||n)::uuid,'00000000-0000-0000-0000-000000000000',
+       'desk-'||n||'@equipqr.test',now(),'authenticated','authenticated',now(),now(),'{}','{}'
+from generate_series(1,4) n;
+insert into public.organizations(id,name) values (:'org','First shop'),(:'other','Second shop');
+insert into public.organization_members(user_id,organization_id,role) values
+  (:'owner',:'org','owner'),(:'viewer',:'org','member'),(:'outsider',:'other','admin');
+insert into public.teams(id,organization_id,name) values (:'team',:'org','Team A');
+insert into public.team_members(team_id,user_id,role) values (:'team',:'viewer','viewer');
+insert into public.equipment(id,organization_id,team_id,name,manufacturer,model,serial_number,location,installation_date,working_hours)
+values (:'machine',:'org',:'team','Loader','Test','ZX','TEST4001','Yard',current_date-500,249);
+insert into public.work_orders(id,organization_id,equipment_id,title,description,created_by,priority)
+values(:'ticket',:'org',:'machine','INTERNAL ONLY','Private shop notes',:'owner','medium');
+
+\set tech '40000000-0000-0000-0000-000000000004'
+\set part '40000000-dddd-0000-0000-000000000001'
+\set customer '40000000-aaaa-0000-0000-000000000006'
+\set other_team '40000000-bbbb-0000-0000-000000000002'
+\set other_machine '40000000-cccc-0000-0000-000000000002'
+insert into public.organization_members(user_id,organization_id,role) values(:'tech',:'org','member');
+insert into public.team_members(team_id,user_id,role) values(:'team',:'tech','technician');
+insert into public.teams(id,organization_id,name) values(:'other_team',:'org','Restricted crew');
+insert into public.equipment(id,organization_id,team_id,name,manufacturer,model,serial_number,location,installation_date)
+values (:'other_machine',:'org',:'other_team','Restricted truck','Test','AB','PRIVATE','Yard',current_date);
+select :'org'||'/library/'||gen_random_uuid()||'.pdf' as pdf, :'org'||'/library/'||gen_random_uuid()||'.pdf' as v2 \gset
+select ok(not has_function_privilege('anon','public.equipment_manuals(uuid,text,jsonb)','execute'),'no anonymous API');
+select ok(not has_function_privilege('authenticated','public.manual_drive_worker(text,uuid,jsonb)','execute'),'worker is service-only');
+insert into public.google_workspace_credentials(organization_id,domain,refresh_token,access_token_expires_at,connected_email)
+  values(:'org','equipqr.test','fixture',now(),'desk-1@equipqr.test') returning id as credential \gset
+select public.manual_drive_worker('connect',:'org',jsonb_build_object('actor',:'owner','credential',:'credential',
+  'folder','manual_folder_01','name','Manuals','recursive',true,'automatic',false));
+select is(public.manual_drive_worker('due',null,'{}'),'[]'::jsonb,'automatic scans off by default');
+select ok(not exists(select from private_evidence.inboxes where organization_id=:'org'),'no private document inventory changes');
+select public.manual_drive_worker('claim',:'org','{}')->>'lease' as lease \gset
+select is(public.manual_drive_worker('commit',:'org',jsonb_build_object('lease',:'lease','batch','[{"id":"safety-file-01"}]'::jsonb)),
+  'true'::jsonb,'worker commits approved folder');
+select is(public.manual_drive_worker('file',:'org','{"id":"safety-file-01"}')->>'folder','manual_folder_01','approved root');
+set local role authenticated;
+set local request.jwt.claim.sub = :'owner';
+insert into storage.objects(bucket_id,name,metadata) values
+('equipment-manuals',:'pdf','{"size":2048,"mimetype":"application/pdf"}'),
+('equipment-manuals',:'v2','{"size":16384,"mimetype":"application/pdf"}');
+select public.equipment_manuals(:'org','create',jsonb_build_object('name','Hydraulics','category','manual',
+  'driveId','source_0123456','hash',repeat('a',64),'path',:'pdf','attach',array[:'machine']))#>>'{}' as doc \gset
+select is(public.equipment_manuals(:'org','catalog')->'documents'->0->>'automatic','false','new manual requires review');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'machines'),2,'admin can review both teams');
+select public.equipment_manuals(:'org','edit',jsonb_build_object('id',:'doc','revision',2,'name','Hydraulics',
+  'category','manual','models','[{"make":"Test","model":"AB"}]'::jsonb));
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine')),'[]'::jsonb,'rules default to review');
+select public.equipment_manuals(:'org','edit',jsonb_build_object('id',:'doc','revision',3,'name','Hydraulics',
+  'category','manual','models','[{"make":"Test","model":"AB"}]'::jsonb,'automatic',true));
+select is(jsonb_array_length(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine'))),1,'opt in applies model');
+reset role;
+insert into public.equipment(organization_id,name,manufacturer,model,serial_number,location,installation_date)
+  select :'org','Unit '||n,'TEST','ab','M-'||n,'Yard',current_date from generate_series(1,200) n;
+select jsonb_agg(id) as bulk from public.equipment where serial_number like 'M-%' and organization_id=:'org' \gset
+select count(*) as matches from public.equipment e join manual_library.documents d on manual_library.assigned(d,e)
+  where d.id=:'doc' \gset
+select is(:'matches'::int,202,'future matches across the fleet');
+set local role authenticated;
+set local request.jwt.claim.sub = :'owner';
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'doc','attach',:'bulk'::jsonb,'detach',array[:'other_machine']));
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine')),'[]'::jsonb,'exclusions win');
+select throws_ok(format('select public.equipment_manuals(%L,''assign'',%L)',:'org',
+  jsonb_build_object('id',:'doc','attach',array[:'other_machine',gen_random_uuid()::text])),'P0001',null,'invalid selection fails as a unit');
+select public.equipment_manuals(:'org','publish',jsonb_build_object('id',:'doc','revision',5,'hash',repeat('b',64),'path',:'v2'));
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'->0->'versions'),2,'previous version retained');
+select throws_ok(format('select public.equipment_manuals(%L,''delete'',%L)',:'org',
+  jsonb_build_object('id',:'doc','revision',6)),'P0001',null,'linked documents cannot be deleted');
+set local request.jwt.claim.sub = :'tech';
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0->>'path',:'v2','assigned crew reads latest');
+select ok(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))::text not like '%source_0123456%','copy hides Drive identity');
+select throws_ok(format('select public.equipment_manuals(%L,''catalog'')',:'org'),'42501',null,'no catalog for crew');
+select is((select count(*) from storage.objects where name in (:'v2',:'pdf')),1::bigint,'crew can only download current PDF');
+set local request.jwt.claim.sub = :'viewer';
+select is((select count(*) from storage.objects where name=:'v2'),0::bigint,'viewer denied');
+set local request.jwt.claim.sub = :'outsider';
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine')),'[]'::jsonb,'other organization denied');
+set local request.jwt.claim.sub = :'owner';
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'doc','detach',array[:'machine']));
+set local request.jwt.claim.sub = :'tech';
+select is((select count(*) from storage.objects where name=:'v2'),0::bigint,'detaching last accessible machine revokes read');
+reset role;
+select is((select count(*) from manual_library.assignments where manual_id=:'doc' and not excluded),200::bigint,'other links retained');
+-- Older open tabs still upload directly under the equipment id.
+select :'org'||'/'||:'other_machine'||'/'||gen_random_uuid()||'--manual--Late upload.pdf' as legacy,
+       :'org'||'/'||:'machine'||'/'||gen_random_uuid()||'--schematic--Field.pdf' as field \gset
+set local role authenticated;
+set local request.jwt.claim.sub = :'owner';
+insert into storage.objects(bucket_id,name,metadata) values
+  ('equipment-manuals',:'legacy','{"size":222}'),('equipment-manuals',:'field','{"size":333}');
+set local request.jwt.claim.sub = :'tech';
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0->>'path',
+  :'field','assigned crew can see a late upload before the first admin visit');
+set local request.jwt.claim.sub = :'owner';
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),3,'catalog registers remaining old uploads');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),3,'legacy registration is idempotent');
+select public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine'))->0->>'id' as archived \gset
+select public.manage_service_tag(:'other_machine',:'org','release',null,now()-interval '1 week',true);
+select is((select d->'released'->0->>'id' from jsonb_array_elements(public.equipment_manuals(:'org','catalog')->'documents') d
+  where d->>'id'=:'archived'),:'other_machine','released attachments are visible to the admin');
+select throws_ok(format('select public.equipment_manuals(%L,''assign'',%L)',:'org',
+  jsonb_build_object('id',:'archived','attach',array[:'other_machine'])),'P0001',null,'released record cannot receive a new attachment');
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'archived','detach',array[:'other_machine']));
+select is(public.equipment_manuals(:'org','delete',jsonb_build_object('id',:'archived','revision',2)),
+  'true'::jsonb,'admin can detach and delete the last released assignment');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),2,'queued deletion cannot reappear on refresh');
+reset role;
+select * from finish();
+rollback;

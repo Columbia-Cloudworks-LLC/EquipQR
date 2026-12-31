@@ -14,7 +14,10 @@ Deno.serve(withCorrelationId(async (req) => {
     if (!claim) return new Response(null, { status: 403 });
     const db = createAdminSupabaseClient();
     const orgs = await worker<string[]>(db, null, claim.action, { challenge: claim.challenge });
-    const results = await Promise.allSettled(orgs.map(org => scan(db, org)));
+    const manuals = await worker<string[]>(db, null, "due", {}, true);
+    const results = await Promise.allSettled([
+      ...orgs.map(org => scan(db, org)), ...manuals.map(org => scan(db, org, true)),
+    ]);
     return Response.json({ failed: results.filter(r => r.status === "rejected").length });
   } catch {
     return new Response(null, { status: 403 });

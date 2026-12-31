@@ -1,0 +1,73 @@
+import { z } from 'zod';
+import { categorySchema, libraryAction } from './manualFiles';
+import { inboxSchema, type Selection } from '@/features/private-evidence/intake';
+
+const model = z.object({ make:z.string(), model:z.string() });
+const machine = model.extend({
+  id:z.string(), name:z.string(), serial:z.string(), team:z.string(), teamId:z.string().nullable(),
+});
+const version = z.object({
+  version:z.number(), path:z.string(), hash:z.string().nullable(), size:z.number(), created:z.string(),
+});
+const document = z.object({
+  id:z.string(), name:z.string(), category:categorySchema, driveId:z.string().nullable(),
+  revision:z.number(), versions:version.array(), models:model.array(), automatic:z.boolean(),
+  released:machine.pick({id:true,name:true,serial:true}).array().optional(),
+  // false = directly attached, true = expressly excluded, absent = use rule.
+  assignments:z.record(z.string(),z.boolean()),
+});
+const catalog = z.object({ documents:document.array(), machines:machine.array() });
+export type Machine = z.infer<typeof machine>;
+export type Model = z.infer<typeof model>;
+export type Document = z.infer<typeof document>;
+export type ManualCatalog = z.infer<typeof catalog>;
+export const loadCatalog = async (org:string) => catalog.parse(await libraryAction(org,'catalog'));
+export const loadInbox = async (org:string) => inboxSchema.parse(await libraryAction(org,'inbox'));
+
+const lower = (s:string) => s.trim().toLowerCase();
+export const modelKey = (item:Model) => JSON.stringify([lower(item.make),lower(item.model)]);
+export const sameModel = (a:Model,b:Model) => modelKey(a) === modelKey(b);
+export const matches = (doc:Document,m:Machine) => doc.models.some(r => sameModel(r,m));
+export const assigned = (doc:Document,m:Machine) => Object.hasOwn(doc.assignments,m.id)
+  ? !doc.assignments[m.id] : doc.automatic && matches(doc,m);
+export const attachmentCount = (doc:Document,machines:Machine[]) =>
+  machines.filter(m=>assigned(doc,m)).length + (doc.released?.length ?? 0);
+export const suggested = (doc:Document,m:Machine) =>
+  !doc.automatic && !Object.hasOwn(doc.assignments,m.id) && matches(doc,m);
+
+export function distinctModels(machines:Model[]) {
+  return [...new Map(machines.filter(m => m.make && m.model).map(m =>
+    [modelKey(m),{ make:m.make, model:m.model }])).values()]
+    .sort((a,b) => (a.make+' '+a.model).localeCompare(b.make+' '+b.model));
+}
+
+const clean = (value:string) => ' ' + lower(value).replace(/[^\p{L}\d]+/gu,' ').trim() + ' ';
+function has(text:string, value:string) {
+  const token = clean(value);
+  return token.trim().length >= 2 && text.includes(token);
+}
+
+// Only suggest complete model tokens. A bare model shared by manufacturers
+// is ambiguous. A unique serial number is more specific than any model.
+export function suggestMachines(input:Selection,machines:Machine[]) {
+  function candidates(source:string) {
+    const text = clean(source);
+    const bySerial = machines.filter(m => m.serial.length>=4 && has(text,m.serial));
+    if (bySerial.length===1) return bySerial;
+    const byModel = machines.filter(m => has(text,m.model));
+    const byMake = byModel.filter(m => has(text,m.make));
+    if (byMake.length) return byMake;
+    return new Set(byModel.map(modelKey)).size===1 ? byModel : [];
+  }
+  const metadata = candidates(input.name+' '+(input.item?.path ?? ''));
+  return (metadata.length ? metadata : candidates(input.text ?? '')).map(m=>m.id);
+}
+
+export function sourceMatch(input:Selection, documents:Document[]) {
+  const source = documents.find(d => input.driveId && d.driveId===input.driveId);
+  if (source && input.hash && source.versions[0]?.hash!==input.hash) return { publish:source };
+  const duplicate = source ?? documents.find(d => input.hash && d.versions[0]?.hash===input.hash);
+  return { duplicate };
+}
+
+export const unique = (ids:string[]) => Array.from(new Set(ids));

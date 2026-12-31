@@ -1,0 +1,116 @@
+import { useReducer, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, FileText, FolderOpen, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { useAuth } from '@/hooks/useAuth';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
+import { type Selection } from '@/features/private-evidence/intake';
+import { DriveFolder } from '@/features/private-evidence/DriveFolder';
+import { categories, libraryAction } from './manualFiles';
+import { assigned, attachmentCount, loadCatalog, loadInbox, suggested, type Document } from './libraryModel';
+import { ManualEditor } from './ManualEditor';
+import { ImportManuals, type ImportDraft } from './ImportManuals';
+
+const tabs = { library:'Library', add:'Add manuals', folder:'Drive folder' };
+type Tab = keyof typeof tabs;
+type Props = { org:string; equipment?:string; onClose:()=>void };
+
+export default function ManualLibrary({ org,equipment,onClose }:Props) {
+  const [tab,setTab] = useState<Tab>(equipment?'add':'library');
+  const [query,setQuery] = useState('');
+  const [edit,setEdit] = useState<Document>();
+  const [busy,setBusy] = useState(false);
+  const [picker,setPicker] = useState(false);
+  // Radix remounts the content when the external picker takes focus.
+  // Keep the draft and authorization result outside that subtree.
+  const [draft,updateDraft] = useReducer(
+    (current:ImportDraft,patch:Partial<ImportDraft>)=>({...current,...patch}),
+    {reference:false,link:'',ready:false,status:'',error:''},
+  );
+  const [inputs,setInputs] = useState<Selection[]>([]);
+  const [review,setReview] = useState(false);
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const online = useBrowserOnline();
+  const live = { enabled:!!user && online, gcTime:0, staleTime:0, retry:false } as const;
+  const catalog = useQuery({ ...live,queryKey:['manual-library',user?.id,org],queryFn:()=>loadCatalog(org) });
+  const inbox = useQuery({ ...live,enabled:live.enabled && tab==='folder',queryKey:['manual-inbox',user?.id,org],
+    queryFn:()=>loadInbox(org),refetchInterval:q=>q.state.data?.scanning?10000:60000 });
+  const unit = catalog.data?.machines.find(m=>m.id===equipment);
+  const refresh = async () => {
+    await Promise.all([catalog.refetch(),client.invalidateQueries({queryKey:['equipment-manuals',user?.id,org]})]);
+  };
+  async function attach(id:string) {
+    if (!equipment) return;
+    setBusy(true);
+    try {
+      await libraryAction(org,'assign',{id,attach:[equipment]});
+      await refresh();toast.success('Manual attached');
+    } catch { toast.error('Unable to attach manual. Refresh and check your access.'); }
+    finally { setBusy(false); }
+  }
+  const documents = catalog.data?.documents.filter(d=>[d.name,categories[d.category],...d.models.flatMap(m=>[m.make,m.model])]
+    .join(' ').toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  const source = inbox.data;
+  return <Dialog open modal={!picker} onOpenChange={open=>{if (!open && !picker && !busy) onClose();}}>
+    <DialogContent size="lg" data-clarity-mask="true" onInteractOutside={event=>event.preventDefault()}
+      className="w-[calc(100%-1.5rem)] min-w-0 grid-cols-1 p-4 sm:p-6">
+      <DialogHeader className="pr-5 text-left">
+        <DialogTitle>{edit?'Manage manual':'Manual library'}</DialogTitle>
+        <DialogDescription className="break-words">{tab!=='folder' && unit && unit.name+' · '}Only shop admins and assigned crews can read attached manuals. Keep financial records in Private documents.</DialogDescription>
+      </DialogHeader>
+      {!online ? <p>Reconnect to manage manuals.</p> : catalog.isError ? <div role="alert">Unable to load library.
+        <Button variant="link" onClick={()=>void refresh()}>Retry</Button></div> :
+        !catalog.data ? <p role="status">Loading library…</p> :
+        <fieldset className="min-w-0 space-y-4 text-sm" disabled={busy}>
+          {edit ? <ManualEditor {...{org,equipment,setBusy}} doc={edit} machines={catalog.data.machines} close={saved=>{
+            setEdit(undefined);if (saved) void refresh();
+          }} /> : <>
+            {!inputs.length && <div className="flex flex-wrap gap-2">
+              {(Object.keys(tabs) as Tab[]).map(key=>{
+                const Icon = key==='add'?Plus:key==='folder'?FolderOpen:BookOpen;
+                return <Button key={key} size="sm" variant={tab===key?'default':'outline'}
+                  aria-pressed={tab===key} onClick={()=>setTab(key)}><Icon />{tabs[key]}</Button>;
+              })}
+            </div>}
+            {tab==='library' && <>
+              <Input aria-label="Search manual library" placeholder="Search titles, types or compatible models" value={query}
+                onChange={e=>setQuery(e.target.value)} />
+              {!!catalog.data.documents.length && <label className="flex items-center gap-2">
+                <input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)} /> Needs assignment review
+              </label>}
+              <div className="divide-y">{documents.map(doc=>{
+                const machines=catalog.data?.machines ?? [];
+                const pending=machines.filter(m=>suggested(doc,m)).length;
+                if (review && !pending) return null;
+                const linked=unit && assigned(doc,unit);
+                const count=attachmentCount(doc,machines);
+                return <div className="flex flex-wrap items-center gap-2 py-3" key={doc.id}>
+                  <FileText className="size-5 text-muted-foreground" />
+                  <div className="min-w-0 flex-1 basis-44 break-words">
+                    <strong>{doc.name}</strong>
+                    <p className="text-xs text-muted-foreground">{categories[doc.category]} · {doc.versions.length?'v'+doc.versions[0].version:'Drive link'}
+                      {' · '}{count} {count===1?'machine':'machines'}{doc.automatic && ' · Automatic'}</p>
+                    {!!pending && <p className="text-primary">{pending} suggested {pending===1?'match':'matches'}</p>}
+                  </div>
+                  {unit && <Button size="sm" disabled={linked} onClick={()=>void attach(doc.id)}>{linked?'Attached':'Attach here'}</Button>}
+                  <Button size="sm" variant="outline" onClick={()=>setEdit(doc)}>Manage</Button>
+                </div>;
+              })}</div>
+              {!documents.some(d=>!review || catalog.data?.machines.some(m=>suggested(d,m))) &&
+                <p className="text-muted-foreground">{catalog.data.documents.length?'No matching manuals.':'No manuals yet. Add a PDF or review a Drive folder.'}</p>}
+            </>}
+            {tab==='folder' && !inputs.length && (source ?
+              <DriveFolder org={org} source={source} refresh={async()=>{await inbox.refetch();}}
+                disconnectManuals={async()=>{await libraryAction(org,'forget_folder');}} /> :
+              inbox.isError ? <Button onClick={()=>void inbox.refetch()}>Retry loading the folder</Button> : <p>Loading folder…</p>)}
+            {tab!=='library' && <ImportManuals {...{org,equipment,inputs,setInputs,setBusy,setPicker,refresh,draft,updateDraft}}
+              folder={tab==='folder'} source={source} catalog={catalog.data} />}
+          </>}
+        </fieldset>}
+    </DialogContent>
+  </Dialog>;
+}

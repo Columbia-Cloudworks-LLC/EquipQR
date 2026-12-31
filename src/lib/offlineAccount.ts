@@ -6,6 +6,7 @@ import { forgetOfflineKey, lockOfflineStorage, unlockOfflineStorage } from './of
 
 const queuePrefix = (userId: string) => `equipqr_offline_queue_${userId}_`;
 const teamPrefix = (userId: string) => `equipqr_offline_team_scope_${userId}_`;
+const manualPrefix = (userId: string) => 'equipqr:manuals:' + userId + ':';
 const readPrefix = (userId: string) => `equipqr:tq:${userId}:`;
 const addresses = async () => (await keys()).filter((key): key is string => typeof key === 'string');
 
@@ -28,7 +29,7 @@ async function prepare(userId: string) {
 }
 
 async function signOut(userId: string) {
-  const reads = (await addresses()).filter(key => key.startsWith(readPrefix(userId)));
+  const reads = (await addresses()).filter(key => key.startsWith(readPrefix(userId)) || key.startsWith(manualPrefix(userId)));
   if (reads.length) await delMany(reads);
   for (const address of Object.keys(localStorage)) {
     if (address.startsWith(teamPrefix(userId)) ||
@@ -76,6 +77,7 @@ export async function purgeRemovedOrganizationReads(userId: string, organization
   const allowed = new Set(organizations);
   const prefix = readPrefix(userId);
   const removed = (await addresses()).filter(key => {
+    if (key.startsWith(manualPrefix(userId))) return !allowed.has(key.slice(manualPrefix(userId).length).split(':')[0]);
     if (!key.startsWith(prefix)) return false;
     const org = key.slice(prefix.length).split('-v1-')[0];
     return org !== 'user' && !allowed.has(org);

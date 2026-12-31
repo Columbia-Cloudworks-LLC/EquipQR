@@ -34,7 +34,9 @@ function Folders({ org, choose }: { org: string; choose: (id: string) => void })
   </div>;
 }
 
-export function DriveFolder({ org, source, refresh }: { org: string; source: Inbox; refresh: () => Promise<void> }) {
+export function DriveFolder({ org, source, refresh, disconnectManuals }: {
+  org: string; source: Inbox; refresh: () => Promise<void>; disconnectManuals?: () => Promise<void>;
+}) {
   const { formatDateTime } = useFormatTimestamp();
   const [editing,setEditing] = useState(!source.folder);
   const [url,setUrl] = useState(source.folder ? 'https://drive.google.com/drive/folders/' + source.folder : '');
@@ -48,8 +50,9 @@ export function DriveFolder({ org, source, refresh }: { org: string; source: Inb
   async function update(action: 'connect'|'scan'|'forget_folder'|'clear_rules') {
     setBusy(true); setError('');
     try {
-      if (action === 'connect' && folder && consent) await refreshDrive(org,{ folder,recursive,automatic });
-      else if (action === 'scan') await refreshDrive(org);
+      if (action === 'connect' && folder && consent) await refreshDrive(org,{ folder,recursive,automatic },!!disconnectManuals);
+      else if (action === 'scan') await refreshDrive(org,undefined,!!disconnectManuals);
+      else if (action === 'forget_folder' && disconnectManuals) await disconnectManuals();
       else if (action === 'forget_folder' || action === 'clear_rules') await rpc(org,action);
       setEditing(action === 'forget_folder'); setConsent(false);
     } catch {
@@ -77,9 +80,9 @@ export function DriveFolder({ org, source, refresh }: { org: string; source: Inb
         {browse && <Folders org={org} choose={id => { setUrl('https://drive.google.com/drive/folders/' + id); setBrowse(false); }} />}
         <label className="flex items-start gap-2"><input type="checkbox" checked={recursive} onChange={e => setRecursive(e.target.checked)} /> Include subfolders</label>
         <label className="flex items-start gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} /> Check for new and updated files automatically</label>
-        <p>EquipQR reads names, file details and fingerprints for downloadable PDFs, JPEGs and PNGs up to 10 MB. It never moves or edits Drive files. Changing the source resets the list and filing rules.</p>
+        <p>EquipQR reads names, file details and fingerprints for downloadable {disconnectManuals ? 'PDFs up to 25 MB' : 'PDFs, JPEGs and PNGs up to 10 MB'}. It never moves or edits Drive files. Changing the source resets the list and filing rules.</p>
         <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
-          I authorize this shop’s owners and admins to view and copy files in the selected folder. I’ve excluded owner-only files.</label>
+          I authorize this shop’s owners and admins to view and copy files in the selected folder. {disconnectManuals ? 'I selected a dedicated manuals folder without private paperwork.' : 'I’ve excluded owner-only files.'}</label>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={!consent || !folder} onClick={() => void update('connect')}>{busy ? 'Scanning…' : 'Connect and scan'}</Button>
           {source.folder && <>

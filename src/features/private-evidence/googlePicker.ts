@@ -30,7 +30,9 @@ export function loadPicker() {
 
 // The per-user grant lives only in this picker interaction. It never becomes
 // a shop credential or authorizes a background folder scan.
-export async function chooseFiles(reference: boolean, multiple: boolean): Promise<Selection[]> {
+export async function chooseFiles(reference: boolean, multiple: boolean,
+  manualPdf?: (file: File) => Promise<void>): Promise<Selection[]> {
+  const types = manualPdf ? 'application/pdf' : fileTypes;
   const token = await new Promise<string>((resolve,reject) => {
     const failed = () => reject(new Error('Google Drive authorization cancelled or unavailable.'));
     google.accounts.oauth2.initTokenClient({
@@ -40,9 +42,9 @@ export async function chooseFiles(reference: boolean, multiple: boolean): Promis
   });
   const docs = await new Promise<google.picker.DocumentObject[]>((resolve,reject) => {
     const picker = new google.picker.PickerBuilder().setDeveloperKey(key).setAppId(import.meta.env.VITE_GOOGLE_PICKER_APP_ID || client.split('-')[0])
-      .setOAuthToken(token).setOrigin(location.origin).setSelectableMimeTypes(fileTypes)
-      .addView(new google.picker.DocsView().setIncludeFolders(true).setMimeTypes(fileTypes))
-      .addView(new google.picker.DocsView().setEnableDrives(true).setIncludeFolders(true).setMimeTypes(fileTypes))
+      .setOAuthToken(token).setOrigin(location.origin).setSelectableMimeTypes(types)
+      .addView(new google.picker.DocsView().setIncludeFolders(true).setMimeTypes(types))
+      .addView(new google.picker.DocsView().setEnableDrives(true).setIncludeFolders(true).setMimeTypes(types))
       .setCallback(result => {
         if (result.action === google.picker.Action.PICKED) resolve(result.docs ?? []);
         if (result.action === google.picker.Action.CANCEL) resolve([]);
@@ -54,14 +56,17 @@ export async function chooseFiles(reference: boolean, multiple: boolean): Promis
   const result: Selection[] = [];
   for (const doc of docs) {
     if (!doc.name || !doc.mimeType) throw new Error("Drive file details unavailable.");
+    if (manualPdf && doc.mimeType !== 'application/pdf') throw new Error('Choose PDF manuals.');
     const item = { name: doc.name, driveId: doc.id };
     if (reference) { result.push(item); continue; }
-    if (Number(doc.sizeBytes) > 10485760) throw new Error('Choose files up to 10 MB each.');
+    const limit = manualPdf ? 25 : 10;
+    if (Number(doc.sizeBytes) > limit * 1024 * 1024) throw new Error('Choose files up to ' + limit + ' MB each.');
     const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(doc.id) +
       '?alt=media&supportsAllDrives=true', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
     if (!response.ok) throw new Error('Google Drive did not permit this download.');
     const file = new File([await response.blob()],doc.name,{ type: doc.mimeType });
-    validateFile(file);
+    if (manualPdf) await manualPdf(file);
+    else validateFile(file);
     result.push({ ...item, file });
   }
   return result;
