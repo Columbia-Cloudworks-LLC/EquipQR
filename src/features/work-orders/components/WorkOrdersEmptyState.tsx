@@ -6,6 +6,7 @@ import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrde
 
 interface WorkOrdersEmptyStateProps {
   hasActiveFilters: boolean;
+  searchOnly?: boolean;
   activePresets: Set<QuickFilterPreset>;
   onClearFilters?: () => void;
   canCreate?: boolean;
@@ -13,6 +14,7 @@ interface WorkOrdersEmptyStateProps {
 
 export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
   hasActiveFilters,
+  searchOnly,
   activePresets,
   onClearFilters,
   canCreate,
@@ -25,7 +27,9 @@ export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
         <Wrench className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
         <h3 className="text-lg font-semibold mb-2">No work orders found</h3>
         <p className="text-muted-foreground mb-4">
-          {hasActiveFilters
+          {searchOnly
+            ? 'Try another title or equipment name.'
+            : hasActiveFilters
             ? isMyWorkActive
               ? 'No work orders are currently assigned to you.'
               : 'No work orders match your current filters.'
@@ -33,7 +37,7 @@ export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
               : 'Work orders will appear here when your team creates them.'}
         </p>
         {hasActiveFilters && onClearFilters && (
-          <Button variant="outline" onClick={onClearFilters}>Clear filters</Button>
+          <Button variant="outline" onClick={onClearFilters}>{searchOnly ? 'Clear search' : 'Clear filters'}</Button>
         )}
       </CardContent>
     </Card>

@@ -325,7 +325,7 @@ export function InventoryItemDetailDialogs({
               </Label>
               <Input
                 id="group-name"
-                placeholder="e.g., Oil Filter - CAT D6T Compatible"
+                placeholder="e.g. CAT D6T oil filters"
                 value={alternateGroups.newGroupName}
                 onChange={(e) => alternateGroups.setNewGroupName(e.target.value)}
               />

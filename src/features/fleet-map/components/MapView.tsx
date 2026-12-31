@@ -707,7 +707,7 @@ const MapContent: React.FC<{
       )}
 
       {/* Map Legend — bottom-right to avoid conflict with Google's top-right controls */}
-      <details className="absolute bottom-7 right-3 z-10 max-h-[80%] max-w-[220px] overflow-y-auto rounded-xl border bg-background/95 px-3 shadow-lg open:pb-3">
+      <details className="absolute bottom-8 right-16 z-10 max-h-[75%] max-w-[min(220px,calc(100%-5rem))] overflow-y-auto rounded-xl border bg-background/95 px-3 shadow-lg open:pb-3">
         <summary className="cursor-pointer py-3 text-sm font-medium">
           {sourceFilter === 'all' ? 'Map key & filters' : SOURCE_TOKEN_CONFIG[sourceFilter].label}
         </summary>

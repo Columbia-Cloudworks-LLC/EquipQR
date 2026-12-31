@@ -12,8 +12,6 @@ import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -160,14 +158,6 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] [&_[role=menuitem]]:min-h-11" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuLabel className="break-words">
-                  <strong className="block">{item.name}</strong>
-                  <span className="font-normal text-muted-foreground">
-                    {item.sku && 'SKU ' + item.sku + ' · '}{item.quantity_on_hand} on hand
-                    {limited && ' · ' + item.availableUnits + ' available'}
-                  </span>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
                 <InventoryItemActionsMenu
                   item={item}
                   canCreate={canCreate}

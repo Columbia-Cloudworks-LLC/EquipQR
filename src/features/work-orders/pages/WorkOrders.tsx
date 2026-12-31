@@ -546,6 +546,7 @@ const WorkOrders = () => {
                 showCards={showCards}
                 workOrders={workOrders}
                 hasActiveFilters={hasActiveFilters}
+                searchOnly={!!filters.searchQuery.trim() && getActiveFilterCount() === 0}
                 activePresets={activePresets}
                 onClearFilters={resetListFilters}
                 canCreate={canCreateWorkOrders}

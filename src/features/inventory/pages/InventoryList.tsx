@@ -361,8 +361,8 @@ const InventoryList = () => {
     setFilters(prev => ({ ...prev, search: '', lowStockOnly: false, location: undefined }));
     setQuickFilters([]);
   };
-  const hasActiveFilters =
-    !!filters.search?.trim() || filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
+  const hasFilters = !!filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
+  const hasActiveFilters = !!filters.search?.trim() || hasFilters;
 
   const emptyCatalog = total === 0 && !hasActiveFilters && !hasReceiptMatches && !isPlaceholderData && !metadataFailed && !metadata.totalCount;
 
@@ -525,14 +525,14 @@ const InventoryList = () => {
               </h3>
               <p className="mb-4 text-muted-foreground">
                 {hasReceiptMatches
-                  ? 'No catalog item matches these filters. Open the receipt above before entering any stock.'
+                  ? 'No catalog item matches. Open the receipt above before entering any stock.'
                   : hasActiveFilters
-                    ? 'No items match your filters.'
+                    ? hasFilters ? 'No items match your filters.' : 'Try another part name or SKU.'
                     : canCreate
                       ? 'Get started by adding your first inventory item.'
                       : 'A parts manager or administrator can add items to this inventory.'}
               </p>
-              {hasActiveFilters && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
+              {hasActiveFilters && <Button variant="outline" onClick={clearFilters}>{hasFilters ? 'Clear filters' : 'Clear search'}</Button>}
               {canCreate && !hasReceiptMatches && !hasActiveFilters && (
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button onClick={handleAddItem}><Plus aria-hidden />Add Item</Button>

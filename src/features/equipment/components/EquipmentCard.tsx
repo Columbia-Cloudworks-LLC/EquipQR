@@ -183,7 +183,7 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
             )}
             <div className="flex items-center gap-1">
               <Calendar className="h-3 w-3 flex-shrink-0" />
-              <span className="truncate font-tabular">Last service · {display.lastMaintenanceMobileDisplay}</span>
+              <span className="font-tabular" title={display.lastMaintenanceMobileDisplay}>Last service · {display.lastMaintenanceDisplay}</span>
             </div>
           </div>
 

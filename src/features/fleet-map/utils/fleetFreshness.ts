@@ -10,6 +10,5 @@ export function fleetFreshness(locations: readonly { location_updated_at?: strin
   return {
     isStale: age > 86_400_000,
     label: formatDistanceToNow(mostRecent, { addSuffix: true }),
-    days: Math.floor(age / 86_400_000),
   };
 }

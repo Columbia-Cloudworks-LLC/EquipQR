@@ -60,7 +60,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-3 pt-3 border-t">
       <span className="inline-flex items-center gap-1">
         <Calendar className="h-3.5 w-3.5 shrink-0" />
-        {fmtDate(createdDateValue)}
+        Created {fmtDate(createdDateValue)}
       </span>
 
       {dueLabel && (

@@ -248,7 +248,7 @@ export function InventoryListDesktopTable({
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)]" onClick={(e) => e.stopPropagation()}>
               <InventoryItemActionsMenu
                 item={item}
                 canCreate={canCreate}

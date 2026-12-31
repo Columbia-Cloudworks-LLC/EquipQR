@@ -86,11 +86,14 @@ export function Report({ w }: { w: Work }) {
           </Button>
         )}
       </header>
-      {status.conflicts.map((s) => (
-        <p role="alert" key={s}>
-          {s}
-        </p>
-      ))}
+      {status.conflicts.length > 0 && (
+        <div role="alert" className="space-y-1">
+          <h3 className="font-semibold">Conflicting tags</h3>
+          <ul className="list-disc pl-5">
+            {status.conflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}
+          </ul>
+        </div>
+      )}
       {!!status.sourceRows.length && (
         <p>
           {status.activeRows.length} manifest rows ·{' '}

@@ -132,7 +132,6 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
           active: sortConfig?.field === meta.sortField,
           sortOrder: sortConfig?.field === meta.sortField ? sortConfig.direction : undefined,
           onSort: () => handleSortClick(meta.sortField),
-          hideVisibleTitle: columnKey === STATUS_COLUMN_KEY,
         }),
         cell: ({ row }) => {
           const item = row.original;
@@ -170,7 +169,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
               return <span className="block truncate">{item.model || '—'}</span>;
             case 'serial_number':
               return (
-                <span className="block truncate font-mono text-sm">
+                <span className="block whitespace-normal break-all font-mono text-sm">
                   {item.serial_number || '—'}
                 </span>
               );

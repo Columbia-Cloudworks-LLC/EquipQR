@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { User, UserMinus, Edit3, Clock } from 'lucide-react';
 import WorkOrderAssignmentSelector from './WorkOrderAssignmentSelector';
 import type { AssignmentWorkOrderContext } from '@/features/work-orders/hooks/useWorkOrderContextualAssignment';
@@ -59,6 +59,9 @@ const WorkOrderAssigneeDisplay: React.FC<WorkOrderAssigneeDisplayProps> = ({
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Change Assignment</CardTitle>
+          <CardDescription>
+            {assignment.type === 'user' ? 'Currently assigned to ' + assignment.name : 'Currently unassigned'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <WorkOrderAssignmentSelector

@@ -506,11 +506,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   ref={titleInputRef}
                   id={titleFieldId}
                   autoComplete="off"
-                  placeholder={
-                    preSelectedEquipment
-                      ? `Maintenance for ${preSelectedEquipment.name}`
-                      : 'Brief description of the work'
-                  }
+                  placeholder="Brief description of the work"
                   value={form.values.title || ''}
                   onChange={(e) => form.setValue('title', e.target.value)}
                 />

@@ -19,8 +19,12 @@ import { WorkOrderDueTimePicker } from '@/features/work-orders/components/WorkOr
 import { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { cn } from '@/lib/utils';
 
-/** Time applied when the user taps "Add time" on an all-day due date. */
-const DEFAULT_DUE_TIME = '09:00';
+/** Keep the suggested time on the selected day, including late at night. */
+function suggestedDueTime(day: string, now = new Date()): string {
+  if ((day && day !== dueDatePresetValue(0, now)) || now.getHours() < 9) return '09:00';
+  if (now.getHours() === 23) return '23:59';
+  return String(now.getHours() + 1) + ':00';
+}
 
 /** One-tap due dates, as days from today. */
 const DUE_DATE_PRESETS: ReadonlyArray<{ label: string; ariaLabel: string; days: number }> = [
@@ -160,7 +164,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
                 variant="link"
                 size="sm"
                 className="h-auto p-0"
-                onClick={() => handleDueTimeChange(DEFAULT_DUE_TIME)}
+                onClick={() => handleDueTimeChange(suggestedDueTime(dueDayInputValue(due)))}
               >
                 <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
                 Add time

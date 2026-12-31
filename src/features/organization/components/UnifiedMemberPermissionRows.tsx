@@ -9,6 +9,7 @@ import {
   getPartsConsumerPermissionDisplay,
   getPartsManagerPermissionDisplay,
   getQuickBooksPermissionDisplay,
+  inheritsPartsAccess,
   shouldShowMobilePermissionSection,
   type UnifiedMemberPermissionContext,
 } from '@/features/organization/utils/unifiedMemberPermissionRules';
@@ -212,9 +213,7 @@ export function UnifiedMemberQuickBooksControl({
 }
 
 function inheritedPartsAccess(member: UnifiedMember) {
-  const role = member.organizationRole;
-  return member.type === 'member' && (role === 'admin' || role === 'owner')
-    ? 'Via ' + role + ' role' : '—';
+  return inheritsPartsAccess(member) ? 'Via ' + member.organizationRole + ' role' : '—';
 }
 
 export function UnifiedMemberPartsManagerControl({
@@ -372,6 +371,11 @@ export function UnifiedMemberPermissionRows({
           onQuickBooksToggle={onQuickBooksToggle}
           layout="mobile"
         />
+        {inheritsPartsAccess(member) && (context.canManagePartsManagers || context.canManagePartsConsumers) && (
+          <p className="text-sm text-muted-foreground">
+            Parts manager and consumer access included with the {member.organizationRole} role.
+          </p>
+        )}
         <UnifiedMemberPartsManagerControl
           member={member}
           context={context}

@@ -54,7 +54,7 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
   const blockers = [
     !online && 'Reconnect to verify the latest totals.',
     online && !data.asOf && 'Refresh to verify the latest counts.',
-    conflicts.length && 'Resolve the conflicting tags above.',
+    conflicts.length && 'Open Lots and select Review for each conflicting tag.',
     data.otherPending && 'Finish or take over outstanding rows from other counters in Setup.',
     (data.remaining || sourceRows.some(r => r.state === 'pending' || r.state === 'failed')) &&
       'Resolve the unposted or failed rows in Manifest.',

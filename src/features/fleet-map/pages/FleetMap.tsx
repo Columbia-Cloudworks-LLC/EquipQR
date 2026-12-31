@@ -249,7 +249,7 @@ const FleetMap: React.FC = () => {
             <span className="font-semibold text-foreground">{totalEquipmentCount}</span>
             {' located'}
           </span>
-          {latest?.isStale && <span className="font-medium text-foreground">· Stale {latest.days}d</span>}
+          {latest?.isStale && <span className="font-medium text-foreground">· Stale, {latest.label}</span>}
         </div>
       </div>
 

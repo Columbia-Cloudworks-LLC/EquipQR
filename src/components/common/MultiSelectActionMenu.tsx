@@ -193,7 +193,7 @@ export function MultiSelectActionMenu({
           )}
         </div>
 
-        <div className="min-h-36 max-h-[min(45dvh,24rem)] overflow-y-auto overscroll-contain border-y px-4 py-2">
+        <div className="min-h-20 max-h-[min(45dvh,24rem)] overflow-y-auto overscroll-contain border-y px-4 py-2">
           {isLoading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{loadingText}</p>
           ) : options.length === 0 ? (
@@ -236,8 +236,8 @@ export function MultiSelectActionMenu({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
-          <p role="status" className="text-xs text-muted-foreground">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 bg-popover p-3 sm:p-4">
+          <p role="status" className="mr-auto text-xs text-muted-foreground max-sm:w-full">
             {filteredOptions.length} {filteredOptions.length === 1 ? 'match' : 'matches'} · <span>{selectedIds.length} selected</span>
           </p>
           <Button type="button" size="sm" variant="outline" disabled={isPending} onClick={() => {

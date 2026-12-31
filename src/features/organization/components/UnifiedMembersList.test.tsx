@@ -222,7 +222,7 @@ describe('UnifiedMembersList', () => {
           isLoading={false} canInviteMembers={true} />
       );
       const row = screen.getByRole('row', { name: new RegExp(name) });
-      await user.click(within(row).getByRole('button', { name: 'Member options' }));
+      await user.click(within(row).getByRole('button', { name: /^Member options for / }));
       const remove = screen.getByRole('menuitem', { name: 'Remove Member' });
       if (name === 'Alice Admin') {
         expect(remove).toHaveAttribute('aria-disabled', 'true');
@@ -246,7 +246,7 @@ describe('UnifiedMembersList', () => {
         isLoading={false} canInviteMembers={true} />
     );
     const row = screen.getByRole('row', { name: /invitee@example.com/ });
-    await user.click(within(row).getByRole('button', { name: 'Member options' }));
+    await user.click(within(row).getByRole('button', { name: /^Member options for / }));
     await user.click(screen.getByRole('menuitem', { name }));
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(mutate).toHaveBeenCalledWith('inv-1');
