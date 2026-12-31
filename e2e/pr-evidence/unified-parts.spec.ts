@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { test, expect } from '../user/fixtures/equipqr-test';
 import { evidencePause, evidenceScreenshot } from './shared/evidence-helpers';
 
@@ -90,9 +91,27 @@ test.describe('Parts receiving @pr-evidence', () => {
     const input = field('Scan bin or placed sticker');
     await input.fill('RACK-A');
     await input.press('Enter');
-    await input.fill(page.url() + '&copy=1');
-    await input.press('Enter');
+    // Read an actual QR through the camera and try the same label via a keyboard scanner.
+    const code = page.url() + '&copy=1';
+    const qr = await QRCode.toDataURL(code, { scale: 8 });
+    await page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const stream = canvas.captureStream(10);
+        canvas.getContext('2d')?.drawImage(image, 0, 0);
+        return stream;
+      };
+    }, qr);
+    await button('Scan barcode or QR').click();
     await expect(page.getByText(/Verified P\d+ · SHOP in RACK-A/)).toBeVisible();
     await evidenceScreenshot(page, '04-placement', { target: input });
+    await input.fill(code);
+    await input.press('Enter');
+    await expect(page.getByText(/Wrong bin, already verified or superseded sticker/)).toBeVisible();
   });
 });

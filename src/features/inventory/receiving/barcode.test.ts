@@ -1,8 +1,10 @@
-import { expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest';
+import QrScanner from 'qr-scanner';
 import BitArray from '@zxing/library/es2015/core/common/BitArray';
 import NotFoundException from '@zxing/library/es2015/core/NotFoundException';
 import { CompactUpcReader } from './compactUpc';
-import { createBarcodeReader } from './barcode';
+import { createBarcodeReader, createLabelReader } from './barcode';
 
 // Fixed bar patterns include the symbol guards and check digits. Keep leading
 // zeros so a change in reader order cannot silently turn a UPC into an EAN.
@@ -48,16 +50,32 @@ it('rejects a truncated UPC-E row without a quiet zone', () => {
   expect(() => new CompactUpcReader().decodeRow(0, row)).toThrow(NotFoundException);
 });
 
-it('decodes an EquipQR lot label with the same camera reader', async () => {
-  const QRCode = (await import('qrcode')).default;
-  const text = 'https://preview.equipqr.app/dashboard/inventory/receiving?job=1&view=Labels&lot=2&copy=3';
-  const { size, data }: { size: number; data: Uint8Array } = QRCode.create(text).modules;
-  const width = (size + 8) * 5;
-  const pixels = new Uint8ClampedArray(width * width).fill(255);
-  for (let y = 0; y < size * 5; y++) {
-    for (let x = 0; x < size * 5; x++) {
-      if (data[Math.floor(y / 5) * size + Math.floor(x / 5)]) pixels[(y + 20) * width + x + 20] = 0;
+// The browser receiving spec also scans a generated lot QR through a video stream.
+it('reuses the QR worker after blank frames and stops it when the camera closes', async () => {
+  const terminate = vi.fn();
+  vi.stubGlobal(
+    'Worker',
+    class {
+      terminate = terminate;
     }
+  );
+  const worker = new Worker('test-qr-worker');
+  const start = vi.spyOn(QrScanner, 'createQrEngine').mockResolvedValue(worker);
+  const scan = vi.spyOn(QrScanner, 'scanImage').mockRejectedValue(QrScanner.NO_QR_CODE_FOUND);
+  try {
+    const labels = createLabelReader();
+    expect(start).not.toHaveBeenCalled();
+    const frame = document.createElement('canvas');
+    expect(await labels.read(frame)).toBe('');
+    expect(await labels.read(frame)).toBe('');
+    expect(start).toHaveBeenCalledTimes(1);
+    scan.mockRejectedValueOnce(new Error('Camera unavailable'));
+    await expect(labels.read(frame)).rejects.toThrow('Camera unavailable');
+    labels.close();
+    await Promise.resolve();
+    expect(terminate).toHaveBeenCalledOnce();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
-  expect(createBarcodeReader()(pixels, width, width)).toBe(text);
 });
