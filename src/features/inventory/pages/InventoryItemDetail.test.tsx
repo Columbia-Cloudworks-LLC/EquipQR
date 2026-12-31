@@ -656,6 +656,20 @@ describe('InventoryItemDetail - Equipment Links', () => {
     } as unknown as ReturnType<typeof useInventoryModule.useEquipmentMatchingItemRules>);
   });
 
+  it('keeps the compatible equipment count up to date when toggling a machine', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await activateTab(/compatibility/i);
+    await user.click(screen.getByRole('button', { name: /^manage$/i }));
+
+    const machine = await screen.findByRole('checkbox', { name: /Bulldozer 1/i });
+    expect(machine).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(machine);
+    expect(screen.getByText('0 selected')).toBeVisible();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+  });
+
   it('displays compatible equipment in Compatibility tab', async () => {
     renderDetail();
     expectItemHeading();

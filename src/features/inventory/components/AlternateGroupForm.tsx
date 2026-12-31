@@ -219,7 +219,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
       </div>
 
       {/* Actions */}
-      <div className="flex justify-end gap-2 pt-4">
+      <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isPending}>
           Cancel
         </Button>

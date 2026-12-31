@@ -149,7 +149,7 @@ const FleetMap: React.FC = () => {
       return (
         <Page maxWidth="7xl" padding="responsive">
           <div className="space-y-4">
-            <PageHeader title="Fleet Map" description="Unable to load fleet map data" />
+            <PageHeader title="Fleet Map" />
             <FleetMapErrorBoundary error={errorMessage} onRetry={() => window.location.reload()} isRetrying={false} />
           </div>
         </Page>
@@ -178,7 +178,7 @@ const FleetMap: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-4">
-          <PageHeader title="Fleet Map" description={errorMessage} />
+          <PageHeader title="Fleet Map" />
           <FleetMapErrorBoundary error={errorMessage} onRetry={retryMapsKey} isRetrying={mapsKeyLoading} />
         </div>
       </Page>

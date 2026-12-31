@@ -125,6 +125,7 @@ export function InventoryItemDetailDialogs({
   onDelete,
 }: InventoryItemDetailDialogsProps) {
   const outlineSecondaryClass = isMobile ? 'border-2 border-input bg-muted/25 hover:bg-muted/40' : '';
+  const partLabel = item.sku ? [item.name, 'SKU ' + item.sku].join(' · ') : item.name;
   const filteredEquipment = allEquipment.filter(eq=>equipmentMatches(eq,equipmentDialog.equipmentSearch));
 
   return (
@@ -133,8 +134,8 @@ export function InventoryItemDetailDialogs({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete Inventory Item</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete "{item.name}"? This will permanently delete the item and all its transaction history. This action cannot be undone.
+            <DialogDescription className="wrap-anywhere">
+              Are you sure you want to delete "{partLabel}"? This will permanently delete the item and all its transaction history. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">
@@ -158,8 +159,8 @@ export function InventoryItemDetailDialogs({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Final Confirmation</DialogTitle>
-            <DialogDescription>
-              This will permanently delete "{item.name}" and {transactionCount == null ? 'its entire transaction history' : `all ${transactionCount} transaction record${transactionCount !== 1 ? 's' : ''}`}. This action cannot be undone.
+            <DialogDescription className="wrap-anywhere">
+              This will permanently delete "{partLabel}" and {transactionCount == null ? 'its entire transaction history' : `all ${transactionCount} transaction record${transactionCount !== 1 ? 's' : ''}`}. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           {retryHistory ? <LoadError label="transaction history" retry={retryHistory} /> :
@@ -216,17 +217,18 @@ export function InventoryItemDetailDialogs({
       />
 
       <Dialog open={equipmentDialog.showAddEquipmentDialog} onOpenChange={equipmentDialog.setShowAddEquipmentDialog}>
-        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden max-sm:p-4">
           <DialogHeader>
-            <DialogTitle>Manage Compatible Equipment</DialogTitle>
-            <DialogDescription>
-              Select equipment that is compatible with this inventory item
+            <DialogTitle className="pr-6">Manage Compatible Equipment</DialogTitle>
+            <DialogDescription className="wrap-anywhere">
+              Select equipment compatible with {partLabel}.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
+                aria-label="Search equipment"
                 placeholder="Search equipment..."
                 value={equipmentDialog.equipmentSearch}
                 onChange={(e) => equipmentDialog.setEquipmentSearch(e.target.value)}
@@ -260,30 +262,33 @@ export function InventoryItemDetailDialogs({
               onRemove={(id) => equipmentDialog.handleEquipmentToggle(id, false)}
               removeControl="button"
             />
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => equipmentDialog.setShowAddEquipmentDialog(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => void equipmentDialog.handleSaveEquipmentCompatibility()}
-                disabled={equipmentDialog.bulkLinkPending || equipmentPending || !!retryEquipment}
-              >
-                {equipmentDialog.bulkLinkPending ? 'Saving...' : 'Save Changes'}
-              </Button>
-            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-3">
+            <span role="status" className="mr-auto text-sm tabular-nums text-muted-foreground">
+              {equipmentDialog.selectedEquipmentIds.length} selected
+            </span>
+            <Button variant="outline" onClick={() => equipmentDialog.setShowAddEquipmentDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void equipmentDialog.handleSaveEquipmentCompatibility()}
+              disabled={equipmentDialog.bulkLinkPending || equipmentPending || !!retryEquipment}
+            >
+              {equipmentDialog.bulkLinkPending ? 'Saving...' : 'Save Changes'}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
 
       <Dialog open={showEditRules} onOpenChange={setShowEditRules}>
-        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden max-sm:p-4">
           <DialogHeader>
-            <DialogTitle>Edit Compatibility Rules</DialogTitle>
-            <DialogDescription>
-              Define manufacturer and model patterns to automatically match this part with compatible equipment.
+            <DialogTitle className="pr-6">Edit Compatibility Rules</DialogTitle>
+            <DialogDescription className="wrap-anywhere">
+              Match {partLabel} to equipment by manufacturer and model.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-1">
             {showEditRules && (
               <Suspense fallback={<Skeleton className="h-32 w-full" />}>
                 <CompatibilityRulesEditor
@@ -293,14 +298,14 @@ export function InventoryItemDetailDialogs({
                 />
               </Suspense>
             )}
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => setShowEditRules(false)} disabled={bulkSetRulesPending}>
-                Cancel
-              </Button>
-              <Button onClick={() => void onSaveCompatibilityRules()} disabled={bulkSetRulesPending}>
-                {bulkSetRulesPending ? 'Saving...' : 'Save Rules'}
-              </Button>
-            </div>
+          </div>
+          <div className="flex shrink-0 justify-end gap-2 border-t pt-3">
+            <Button variant="outline" onClick={() => setShowEditRules(false)} disabled={bulkSetRulesPending}>
+              Cancel
+            </Button>
+            <Button onClick={() => void onSaveCompatibilityRules()} disabled={bulkSetRulesPending}>
+              {bulkSetRulesPending ? 'Saving...' : 'Save Rules'}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -309,9 +314,8 @@ export function InventoryItemDetailDialogs({
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Create Alternate Group</DialogTitle>
-            <DialogDescription>
-              Create a new alternate group with this item as the first member.
-              Other interchangeable parts can be added later.
+            <DialogDescription className="wrap-anywhere">
+              Start a group with {partLabel}. You can add more parts later.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -361,8 +365,8 @@ export function InventoryItemDetailDialogs({
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Add to Alternate Group</DialogTitle>
-            <DialogDescription>
-              Select an existing alternate group to add this item to.
+            <DialogDescription className="wrap-anywhere">
+              Choose a group for {partLabel}.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

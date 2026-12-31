@@ -127,6 +127,11 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                 {limited ? 'available' : 'on hand'}
               </span>
             </div>
+            {!limited && (item.quantity_on_hand <= 0 || (item.isLowStock ?? item.quantity_on_hand <= item.low_stock_threshold)) && (
+              <p className={cn('text-xs font-medium', getQuantityClassName(item))}>
+                {getStockHealthPresentation(item).label}
+              </p>
+            )}
             {limited && (
               <p className="text-xs text-muted-foreground">
                 {item.quantity_on_hand} on hand

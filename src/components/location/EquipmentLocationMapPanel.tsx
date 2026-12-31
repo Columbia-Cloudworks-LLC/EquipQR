@@ -259,21 +259,6 @@ export function EquipmentLocationMapPanel({
   );
 
   const renderMapArea = () => {
-    if (isKeyLoading) {
-      return (
-        <div
-          className="rounded-lg bg-muted/50 border flex items-center justify-center"
-          style={{ height: mapHeight }}
-        >
-          <p className="text-xs text-muted-foreground">Loading map...</p>
-        </div>
-      );
-    }
-
-    if (keyError || !googleMapsKey) {
-      return <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retryMapsKey} />;
-    }
-
     if (!center) {
       return (
         <div
@@ -291,6 +276,21 @@ export function EquipmentLocationMapPanel({
           </div>
         </div>
       );
+    }
+
+    if (isKeyLoading) {
+      return (
+        <div
+          className="rounded-lg bg-muted/50 border flex items-center justify-center"
+          style={{ height: mapHeight }}
+        >
+          <p className="text-xs text-muted-foreground">Loading map...</p>
+        </div>
+      );
+    }
+
+    if (keyError || !googleMapsKey) {
+      return <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retryMapsKey} />;
     }
 
     return (

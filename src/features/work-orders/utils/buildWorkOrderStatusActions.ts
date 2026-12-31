@@ -48,7 +48,7 @@ export function buildWorkOrderStatusActions({
         });
       }
       actions.push({
-        label: 'Cancel',
+        label: 'Cancel work order',
         action: () => onStatusChange('cancelled'),
         icon: X,
         variant: 'outline',
@@ -69,7 +69,7 @@ export function buildWorkOrderStatusActions({
           disabled: !hasAssignee,
         },
         {
-          label: 'Cancel',
+          label: 'Cancel work order',
           action: () => onStatusChange('cancelled'),
           icon: X,
           variant: 'outline',
@@ -130,7 +130,7 @@ export function buildWorkOrderStatusActions({
           description: 'Resume work on this order',
         },
         {
-          label: 'Cancel',
+          label: 'Cancel work order',
           action: () => onStatusChange('cancelled'),
           icon: X,
           variant: 'outline',

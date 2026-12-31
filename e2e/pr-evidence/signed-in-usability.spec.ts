@@ -33,13 +33,19 @@ test.describe('Signed-in usability @pr-evidence', () => {
     await evidencePause(page, 450);
     await choice.click();
     await expect(picker).toBeHidden();
+    const serial = create.locator('#work-order-equipment-select').getByText(/^S\/N /);
+    await expect(serial).toBeVisible();
+    await expect.poll(() => serial.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await evidencePause(page, 550);
+    await evidenceScreenshot(page, '03-selected-equipment', { target: serial });
+
     const addTime = create.getByRole('button', { name: /add time/i });
     await addTime.scrollIntoViewIfNeeded();
     await addTime.click();
     const minutes = create.getByRole('combobox', { name: 'Due minute' });
     await expect(minutes).toHaveText(/\d{2}/);
     await evidencePause(page, 550);
-    await evidenceScreenshot(page, '03-due-time', { target: minutes });
+    await evidenceScreenshot(page, '04-due-time', { target: minutes });
     await evidencePause(page, 900);
   });
 });

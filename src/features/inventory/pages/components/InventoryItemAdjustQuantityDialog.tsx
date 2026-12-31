@@ -91,9 +91,13 @@ export function InventoryItemAdjustQuantityDialog({
       <ReceiptMatches result={lots} />
       {org && itemId && (stock.isError || !stock.data || (stock.isFetching && !stock.data.unit)) ? (
         stock.isError ? (
-          <p role="alert">
-            Unable to check the bins. <Button onClick={() => void stock.refetch()}>Retry</Button>
-          </p>
+          <div className="space-y-3">
+            <p role="alert">Unable to check the bins.</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+              <Button onClick={() => void stock.refetch()}>Retry</Button>
+            </div>
+          </div>
         ) : (
           <p>Checking bins…</p>
         )

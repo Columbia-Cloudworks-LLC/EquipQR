@@ -635,6 +635,7 @@ const EquipmentDetails = () => {
 
         <EquipmentDetailsModals
           equipmentId={equipmentId}
+          serialNumber={equipment.serial_number}
           equipmentName={equipment.name}
           organizationId={currentOrganization.id}
           isAdmin={isAdmin}

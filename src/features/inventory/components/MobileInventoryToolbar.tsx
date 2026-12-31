@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Filter, AlertTriangle } from 'lucide-react';
+import { Search, Filter, AlertTriangle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +55,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
   const [isPersonalizationOpen, setIsPersonalizationOpen] = React.useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = React.useState(false);
 
+  const searchInput = React.useRef<HTMLInputElement>(null);
   const sortBy = filters.sortBy ?? DEFAULT_SORT_BY;
   const sortOrder = filters.sortOrder ?? DEFAULT_SORT_ORDER;
   const hasNonDefaultSort = sortBy !== DEFAULT_SORT_BY || sortOrder !== DEFAULT_SORT_ORDER;
@@ -82,12 +83,28 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchInput}
             placeholder="Name, SKU or ID"
             value={filters.search || ''}
             onChange={(e) => onFilterChange({ search: e.target.value })}
-            className="h-11 pl-9"
+            className="h-11 pl-9 pr-11"
             aria-label="Search inventory by name, SKU, or ID"
           />
+          {filters.search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute right-0 top-0 size-11"
+              aria-label="Clear search"
+              onClick={() => {
+                onFilterChange({ search: '' });
+                searchInput.current?.focus();
+              }}
+            >
+              <X className="size-4" aria-hidden />
+            </Button>
+          )}
         </div>
 
         <MobileListPersonalizationSheet

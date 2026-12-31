@@ -263,7 +263,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             type="button"
             variant="outline"
             aria-haspopup="dialog"
-            aria-label={selectedEquipment ? `Equipment: ${selectedEquipment.name}. Change` : 'Select equipment'}
+            aria-label={selectedEquipment ? `Equipment: ${formatEquipmentTriggerLabel(selectedEquipment)}. Change` : 'Select equipment'}
             onClick={() => setEquipmentSearchOpen(true)}
             className={cn(
               'h-auto min-h-11 w-full justify-start gap-2 px-3 text-left font-normal',
@@ -271,8 +271,15 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             )}
           >
             <Search className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">
-              {selectedEquipment ? formatEquipmentTriggerLabel(selectedEquipment) : 'Select equipment'}
+            <span className="min-w-0 flex-1 whitespace-normal wrap-anywhere">
+              {selectedEquipment ? (
+                <>
+                  <span className="block">{selectedEquipment.name}</span>
+                  {selectedEquipment.serial_number && (
+                    <span className="block font-mono text-xs text-muted-foreground">S/N {selectedEquipment.serial_number}</span>
+                  )}
+                </>
+              ) : 'Select equipment'}
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 opacity-50" aria-hidden />
           </Button>

@@ -1,4 +1,5 @@
-import { Loader2, Search } from 'lucide-react';
+import { useRef } from 'react';
+import { Loader2, Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +12,7 @@ type WorkOrderSearchInputProps = {
 };
 
 export function WorkOrderSearchInput({ mobile, value, onChange, onSubmit, updating }: WorkOrderSearchInputProps) {
+  const searchInput = useRef<HTMLInputElement>(null);
   const Icon = updating ? Loader2 : Search;
   return (
     <>
@@ -23,6 +25,7 @@ export function WorkOrderSearchInput({ mobile, value, onChange, onSubmit, updati
         )}
       />
       <Input
+        ref={searchInput}
         id={mobile ? 'work-order-search-mobile' : undefined}
         placeholder="Search work orders..."
         value={value}
@@ -33,9 +36,22 @@ export function WorkOrderSearchInput({ mobile, value, onChange, onSubmit, updati
           }
         }}
         enterKeyHint="search"
-        className={mobile ? 'h-11 pl-9' : 'h-8 pl-8 text-sm bg-transparent'}
+        className={mobile ? 'h-11 pl-9 pr-11' : 'h-8 pl-8 text-sm bg-transparent'}
         aria-label="Search work orders"
       />
+      {mobile && value && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          className="absolute right-0 top-0 flex size-11 items-center justify-center"
+          onClick={() => {
+            onChange('');
+            searchInput.current?.focus();
+          }}
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      )}
       <span className="sr-only" role="status">{updating ? 'Updating work orders…' : ''}</span>
     </>
   );
