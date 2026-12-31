@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EquipmentService } from '@/features/equipment/services/EquipmentService';
 import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
 import { equipment as equipmentKeys, queryKeys } from '@/lib/queryKeys';
@@ -261,6 +261,27 @@ export function useOfflineEquipmentDownload(
   // Team ids arrive as a new array on every render; key the effect on their
   // content. Their order is kept: it is part of the equipment list's cache key.
   const teamIdsKey = options.userTeamIds ? options.userTeamIds.join(',') : null;
+  // Pinned manuals have a separate seven-day lifetime. Refresh them on
+  // reconnect and focus even if the six-hour equipment download is still fresh.
+  useQuery({
+    queryKey: ['pinned-manuals', userId, organizationId, isOrgAdmin, teamIdsKey],
+    enabled: enabled && isOnline && !!userId && !!organizationId,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: true,
+    refetchInterval: 5 * 60 * 1000,
+    queryFn: async ({ signal }) => {
+      if (!userId || !organizationId) return null;
+      const { refreshPinnedPdfs } = await import('@/features/equipment/manuals/offlineManuals');
+      const teamScope = teamAccessQueryScope(isOrgAdmin, options.userTeamIds);
+      const known = queryClient.getQueryData<{ id: string }[]>(offlineSavedKeys.equipmentList(organizationId, teamScope));
+      await refreshPinnedPdfs(userId, organizationId, known ?? [], signal);
+      return null;
+    },
+  });
+
   const [retry, setRetry] = useState(0);
   const [refreshCheck, setRefreshCheck] = useState(0);
   // Signal drops and session refreshes preserve progress. An explicit

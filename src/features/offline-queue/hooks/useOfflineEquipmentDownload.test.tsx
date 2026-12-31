@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+const mockRefreshPins = vi.hoisted(() => vi.fn());
+vi.mock('@/features/equipment/manuals/offlineManuals', () => ({ refreshPinnedPdfs: mockRefreshPins }));
+
 const mockGetSummaries = vi.hoisted(() => vi.fn());
 const mockGetAllFullRecords = vi.hoisted(() => vi.fn());
 const mockListTemplates = vi.hoisted(() => vi.fn());
@@ -59,6 +62,7 @@ function setup() {
 describe('offline equipment download', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    mockRefreshPins.mockReset();
     localStorage.clear();
     vi.mocked(useBrowserOnline).mockReturnValue(true);
     mockGetSummaries.mockReset().mockResolvedValue({ success: true, data: records });
@@ -71,6 +75,30 @@ describe('offline equipment download', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('refreshes pins on reconnect and every five minutes independently of the full download', async () => {
+    const { wrapper } = setup();
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    vi.mocked(useBrowserOnline).mockReturnValue(false);
+    const view = renderHook(() => useOfflineEquipmentDownload('user-1', ORG_ID, { isOrgAdmin: true }), { wrapper });
+    await tick(100);
+    expect(mockRefreshPins).not.toHaveBeenCalled();
+    vi.mocked(useBrowserOnline).mockReturnValue(true);
+    view.rerender();
+    await tick(100);
+    expect(mockRefreshPins).toHaveBeenCalledWith('user-1', ORG_ID, expect.any(Array), expect.any(AbortSignal));
+    await tick(300000);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(2);
+    vi.mocked(useBrowserOnline).mockReturnValue(false);
+    view.rerender();
+    await tick(300000);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(2);
+    vi.mocked(useBrowserOnline).mockReturnValue(true);
+    view.rerender();
+    await tick(100);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(3);
+    view.unmount();
   });
 
   it('saves the list, every full record and the PM templates under the keys the screens read', async () => {
