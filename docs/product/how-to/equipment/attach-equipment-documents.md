@@ -41,6 +41,8 @@ Check the machines for each file. Select the files you want and save your select
 
 For changed copies, review the new PDF before publishing it across the fleet. To download an earlier copy, open **Manage** and **Versions and source**.
 
+When another admin publishes a PDF, the open **Drive folder** updates its review count within a few seconds. Keep the tab visible and online. This check uses the last scan and leaves an active review alone.
+
 A scan never publishes files. Disconnecting the folder leaves shop copies intact.
 
 ## Review matching equipment
@@ -59,7 +61,7 @@ To remove a link from an archived record, open **Manage** and uncheck the record
 
 While online, open **Manuals and documents** on the machine and select **Save offline for 7 days**. Keep the equipment record available on the same device.
 
-When an admin publishes a revision, an open dialog checks for it every five seconds. While the app is online, it also checks saved manuals for the active shop every five minutes and when you reconnect. Updates keep the original seven-day expiry.
+When an admin publishes a revision, an open dialog checks for it every five seconds. While the app is online, it also checks saved manuals for the active shop every five minutes and when you reconnect. When multiple machines use the same revision, tabs in the same browser profile can reuse its download for your account and shop. EquipQR checks access to each machine. Each saved copy keeps its original seven-day expiry.
 
 Before going offline, check that the latest version says **Saved offline**. If you see **Retrying update**, the device still has the previous version. Leave the app connected until the download finishes. Signing out removes saved manuals. Drive links require a connection.
 

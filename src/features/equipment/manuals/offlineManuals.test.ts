@@ -140,3 +140,57 @@ it('returns retained metadata without fetching PDF bytes or dropping other pins 
   await refreshSavedPdfs('a','org','ex14',[revised],new AbortController().signal);
   expect(await savedPdfs('a','org','ex14')).toEqual([revised,second]);
 });
+
+it('downloads one new revision for 300 independently authorized pins, including a competing open dialog',async()=>{
+  const machines=Array.from({length:300},(_,i)=>'pump-'+i);
+  for(const id of machines)await pinPdf('a','org',id,manual,pdf);
+  vi.mocked(listManuals).mockResolvedValue([revised]);
+  const signal=new AbortController().signal;
+  await Promise.all([refreshPinnedPdfs('a','org',[],signal),
+    refreshSavedPdfs('a','org',machines[10],[revised],signal),
+    refreshSavedPdfs('a','org',machines[11],[revised],signal)]);
+  expect(listManuals).toHaveBeenCalledTimes(300);
+  expect(readPdf).toHaveBeenCalledTimes(1);
+  for(const id of machines)expect(await (await savedPdf('a','org',id,revised)).text()).toBe('%PDF-newer');
+  await unpinPdf('a','org',machines[0],manual.id);
+  expect(await (await savedPdf('a','org',machines[1],revised)).text()).toBe('%PDF-newer');
+},15000);
+
+it('only reuses an unexpired, same-account and same-shop revision',async()=>{
+  await pinPdf('a','org','old',revised,nextPdf);
+  const now=vi.spyOn(Date,'now').mockReturnValue(Date.now()+8*86400000);
+  try {
+    await pinPdf('b','org','other',revised,nextPdf);
+    await pinPdf('a','elsewhere','other',revised,nextPdf);
+    await pinPdf('a','org','current',manual,pdf);
+    await refreshSavedPdfs('a','org','current',[revised],new AbortController().signal);
+    expect(readPdf).toHaveBeenCalledTimes(1);
+    expect(await (await savedPdf('a','org','current',revised)).text()).toBe('%PDF-newer');
+  } finally {now.mockRestore();}
+});
+
+it('coalesces new saves but never uses a peer as permission to save another machine',async()=>{
+  vi.mocked(listManuals).mockResolvedValue([revised]);
+  await Promise.all(['one','two'].map(id=>pinPdf('a','org',id,revised)));
+  expect(readPdf).toHaveBeenCalledTimes(1);
+  expect(listManuals).toHaveBeenCalledTimes(2);
+  vi.mocked(listManuals).mockResolvedValue([]);
+  await expect(pinPdf('a','org','denied',revised)).rejects.toThrow('Manual changed');
+  expect(await savedPdfs('a','org','denied')).toEqual([]);
+  await unpinPdf('a','org','one',manual.id);
+  expect(await (await savedPdf('a','org','two',revised)).text()).toBe('%PDF-newer');
+});
+
+it('limits a failed download to one attempt per sweep and retries on the next check',async()=>{
+  await pinPdf('a','org','one',manual,pdf);
+  await pinPdf('a','org','two',manual,pdf);
+  vi.mocked(listManuals).mockResolvedValue([revised]);
+  vi.mocked(readPdf).mockRejectedValueOnce(new Error('Interrupted'));
+  const refresh=()=>refreshPinnedPdfs('a','org',[],new AbortController().signal);
+  await refresh();
+  expect(readPdf).toHaveBeenCalledTimes(1);
+  for(const id of ['one','two'])expect(await savedPdfs('a','org',id)).toEqual([manual]);
+  await refresh();
+  expect(readPdf).toHaveBeenCalledTimes(2);
+  for(const id of ['one','two'])expect(await savedPdfs('a','org',id)).toEqual([revised]);
+});

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { categorySchema, libraryAction } from './manualFiles';
-import { inboxSchema, type Selection } from '@/features/private-evidence/intake';
+import { inboxSchema, type Inbox, type Selection } from '@/features/private-evidence/intake';
 
 const model = z.object({ make:z.string(), model:z.string() });
 const machine = model.extend({
@@ -33,6 +33,14 @@ export async function loadFleetStamp(org:string) {
   if (error) throw error;
   const latest = data[0];
   return {count,stamp:[count,latest?.id,latest?.updated_at].join('/')};
+}
+
+// Use the same comparison for the Drive counter and the catalog watcher.
+// A Drive source wins over a same-content copy filed under another document.
+export function pendingDriveFiles(items:Inbox['items'],catalog:ManualCatalog) {
+  const bySource=new Map(catalog.documents.filter(doc=>doc.driveId).map(doc=>[doc.driveId,doc.versions[0]?.hash]));
+  const hashes=new Set(catalog.documents.map(doc=>doc.versions[0]?.hash));
+  return items.filter(item=>bySource.has(item.id) ? bySource.get(item.id)!==item.hash : !hashes.has(item.hash));
 }
 
 export const loadInbox = async (org:string) => inboxSchema.parse(await libraryAction(org,'inbox'));

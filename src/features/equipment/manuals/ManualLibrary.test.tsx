@@ -188,3 +188,36 @@ it('suggests folder matches across the shop and excludes revisions from bulk sel
   expect(screen.getByText('Save selection (1)')).toBeInTheDocument();
   expect(rpc.mock.calls.every(([,arg])=>['catalog','inbox'].includes(arg.p_action))).toBe(true);
 });
+
+it('updates an open Drive review count after another admin approves, without rescanning Drive',async()=>{
+  vi.useFakeTimers();
+  try {
+    let current=manual;
+    let candidates=[item];
+    rpc.mockImplementation(async (_,params)=>({data:params.p_action==='catalog'?{documents:[current],machines}:
+      {folder:'manual_folder',name:'Service manuals',items:candidates}}));
+    const view=open();
+    await tick(60);
+    fireEvent.click(screen.getByText('Drive folder'));
+    await tick(60);
+    expect(screen.getByText('Review 1 file')).toBeEnabled();
+    const dialog=screen.getByRole('dialog');
+    current={...manual,revision:2,versions:[{...manual.versions[0],version:2,hash:item.hash}]};
+    await tick(5100);
+    expect(screen.getByText('1 PDFs · 1 up to date')).toBeVisible();
+    expect(screen.getByText('Review 0 files')).toBeDisabled();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    const calls=()=>rpc.mock.calls.filter(([,p])=>p.p_action==='catalog').length;
+    const before=calls();
+    await tick(10500);
+    expect(calls()).toBe(before);
+    candidates=[{...item,hash:'third'}];
+    await tick(5100);
+    expect(screen.getByText('Review 1 file')).toBeEnabled();
+    expect(rpc.mock.calls.every(([,p])=>['catalog','inbox'].includes(p.p_action))).toBe(true);
+    view.unmount();
+    const final=rpc.mock.calls.length;
+    await tick(10000);
+    expect(rpc).toHaveBeenCalledTimes(final);
+  } finally {vi.useRealTimers();}
+});

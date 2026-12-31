@@ -7,7 +7,7 @@ import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription } from '@/components/ui/dialog';
 import { driveUrl } from '@/features/private-evidence/intake';
-import { categories, detach, downloadPdf, listManuals, readPdf, type Manual } from './manualFiles';
+import { categories, detach, downloadPdf, listManuals, type Manual } from './manualFiles';
 import { pinPdf, refreshSavedPdfs, savedPdf, savedPdfs, unpinPdf } from './offlineManuals';
 
 const ManualLibrary = lazy(() => import('./ManualLibrary'));
@@ -27,7 +27,7 @@ function FileRow({ file, user, org, equipment, manage, online, saved, updating, 
         toast.success('Detached from this machine');
       } else if (action==='pin' && file.path) {
         if (saved) await unpinPdf(user,org,equipment,file.id);
-        else await pinPdf(user,org,equipment,file,await readPdf(file.path));
+        else await pinPdf(user,org,equipment,file);
         toast.success(saved ? 'Offline copy removed' : 'Saved on this device for 7 days');
       } else {
         if (online) await downloadPdf(file);
