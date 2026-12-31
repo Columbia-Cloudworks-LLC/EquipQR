@@ -1,10 +1,27 @@
 import { expect, it } from 'vitest';
 import { createBarcodeReader } from './barcode';
 
-it('keeps scanning after a blank frame and decodes an EAN-13 without a network lookup', () => {
-  // Guard bars, encoded digits and check digit of 4006381333931.
-  const bits =
-    '10100011010100111010111101111010001001011001101010100001010000101000010111010010000101100110101';
+// Fixed bar patterns include the symbol guards and check digits. Keep leading
+// zeros so a change in reader order cannot silently turn a UPC into an EAN.
+it.each([
+  [
+    'EAN-13',
+    '4006381333931',
+    '10100011010100111010111101111010001001011001101010100001010000101000010111010010000101100110101',
+  ],
+  [
+    'UPC-A',
+    '036000291452',
+    '10100011010111101010111100011010001101000110101010110110011101001100110101110010011101101100101',
+  ],
+  ['UPC-E', '04252614', '101001110100100110111001001101101011110011001010101'],
+  ['UPC-E with an invalid check digit', '', '101001110100100110110001001101100001010011001010101'],
+  ['UPC-E case 1', '13434530', '101011110101000110111101001110101110010100001010101'],
+  ['UPC-E case 2', '03456741', '101010000100111010110001000010101110110100011010101'],
+  ['UPC-E case 3', '03456781', '101010000100111010110001000010101110110110111010101'],
+  ['EAN-8', '96385074', '1010001011010111101111010110111010101001110111001010001001011100101'],
+  ['Code 128', 'ABC', '11010010000101000110001000101100010001000110110011011001100011101011'],
+])('checks %s after a blank frame offline', (_name, expected, bits) => {
   const width = bits.length * 4 + 160;
   const height = 144;
   const pixels = new Uint8ClampedArray(width * height).fill(255);
@@ -16,5 +33,19 @@ it('keeps scanning after a blank frame and decodes an EAN-13 without a network l
       if (bit === '1') pixels.fill(0, x, x + 4);
     });
   }
-  expect(scan(pixels, width, height)).toBe('4006381333931');
+  expect(scan(pixels, width, height)).toBe(expected);
+});
+
+it('decodes an EquipQR lot label with the same camera reader', async () => {
+  const QRCode = (await import('qrcode')).default;
+  const text = 'https://preview.equipqr.app/dashboard/inventory/receiving?job=1&view=Labels&lot=2&copy=3';
+  const { size, data }: { size: number; data: Uint8Array } = QRCode.create(text).modules;
+  const width = (size + 8) * 5;
+  const pixels = new Uint8ClampedArray(width * width).fill(255);
+  for (let y = 0; y < size * 5; y++) {
+    for (let x = 0; x < size * 5; x++) {
+      if (data[Math.floor(y / 5) * size + Math.floor(x / 5)]) pixels[(y + 20) * width + x + 20] = 0;
+    }
+  }
+  expect(createBarcodeReader()(pixels, width, width)).toBe(text);
 });
