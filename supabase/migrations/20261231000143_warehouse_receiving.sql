@@ -28,7 +28,7 @@ create table warehouse.lots (
  item uuid references public.inventory_items(id) on delete restrict,
  stock_version timestamptz, version int not null default 1,
  label text not null default 'pending' check(label in ('pending','printed','applied','verified','void')),
- copies int not null default 0, decision jsonb, approved_by uuid, approved_at timestamptz,
+ copies int not null default 0, proposal jsonb, proposed_by uuid, decision jsonb, approved_by uuid, approved_at timestamptz,
  sale_status text not null default 'none', listing text, proceeds numeric(14,2),
  foreign key (organization_id,job) references warehouse.jobs(organization_id,id) on delete cascade,
  foreign key (organization_id,bin) references warehouse.bins,
@@ -115,7 +115,7 @@ create policy receiving_no_delete on storage.objects as restrictive for delete t
 create function warehouse.snapshot(org uuid, target uuid, actor uuid, manager boolean)
 returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object(
-  'manager',manager,
+  'manager',manager, 'canReleaseSale',manager and public.is_org_admin(actor,org),
   'jobs',coalesce((select jsonb_agg(to_jsonb(j) order by j.created_at desc) from warehouse.jobs j
      where organization_id=org and (manager or actor=any(counters))),'[]'),
   'bins',coalesce((select jsonb_agg(code order by code) from warehouse.bins b where organization_id=org
@@ -129,9 +129,10 @@ returns jsonb language sql stable set search_path='' as $$
     from warehouse.lots l where l.organization_id=org and l.item is not null and l.approved_at is not null and l.job<>target
   ),'[]') else '[]'::jsonb end,
   'lots',coalesce((select jsonb_agg(case when manager then to_jsonb(l)||jsonb_build_object(
+       'balance_qty',(select i.quantity_on_hand from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'balance_version',(select i.updated_at from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'positions',coalesce((select jsonb_object_agg(p.bin,p.qty) from warehouse.positions p where p.lot=l.id),'{}'))
-     else to_jsonb(l)-array['decision','proceeds','listing','expected','stock_version'] end order by l.tag)
+     else to_jsonb(l)-array['decision','proposal','proposed_by','proceeds','listing','expected','stock_version'] end order by l.tag)
      from warehouse.lots l where l.organization_id=org and l.job=target),'[]'),
   'events',case when manager then coalesce((select jsonb_agg(e order by occurred desc) from
     (select lot,actor,action,occurred,payload->>'reason' as reason, payload->>'qty' as qty,
@@ -151,6 +152,7 @@ declare
   shop int:=use_now+planned+spares;
   stock public.inventory_items;
   code text:=nullif(btrim(l.data->>'sku'),'');
+  mark record;
 begin
   if l.approved_at is not null or l.qty is null or l.label<>'verified' or
     least(use_now,planned,spares,sale,scrap)<0 or shop+sale+scrap>l.qty or
@@ -187,6 +189,22 @@ begin
       if stock.updated_at is distinct from l.stock_version and (not coalesce((d->>'rechecked')::boolean,false)
           or nullif(d->>'balanceVersion','')::timestamptz is distinct from stock.updated_at)
         then raise exception 'Stock changed since counting. Check movements and acknowledge before posting'; end if;
+    end if;
+    -- A manager must opt in. A conflicting marking never reassigns another part.
+    if coalesce((d->>'register')::boolean,false) then
+      for mark in
+        select field,kind::public.part_identifier_type as kind,btrim(l.data->>field) as raw
+        from (values ('barcode','upc'),('mpn','mpn'),('oem','oem'),('aftermarket','aftermarket'),
+          ('alias','cross_ref'),('casting','cross_ref')) m(field,kind)
+        where nullif(btrim(l.data->>field),'') is not null
+      loop
+        insert into public.part_identifiers(organization_id,identifier_type,raw_value,norm_value,inventory_item_id,manufacturer,notes,created_by)
+          values(l.organization_id,mark.kind,mark.raw,lower(mark.raw),l.item,l.data->>'manufacturer','Confirmed '||mark.field||' on receipt '||l.tag,actor)
+          on conflict(organization_id,identifier_type,norm_value) do nothing;
+        if not exists(select from public.part_identifiers i where i.organization_id=l.organization_id and i.inventory_item_id=l.item
+          and i.identifier_type=mark.kind and i.norm_value=lower(mark.raw))
+          then raise exception 'Marking % is already registered. Review it before linking any identifiers',mark.raw; end if;
+      end loop;
     end if;
     insert into warehouse.units values(l.item,l.unit) on conflict do nothing;
     if not exists(select from warehouse.units where item=l.item and unit=l.unit)
@@ -305,20 +323,28 @@ begin
        update warehouse.lots set data=info,bin=dest,qty=amount,unit=p->>'unit',expected=l.expected,item=l.item,
           stock_version=l.stock_version,counted_by=case when amount is distinct from l.qty then actor else l.counted_by end,
           counted_at=case when amount is distinct from l.qty then now() else l.counted_at end,
-          label='pending',version=version+1 where id=lid;
+          label='pending',proposal=null,proposed_by=null,version=version+1 where id=lid;
      end if;
    elsif op='label' then
-     if l.container=any(j.closed) or label_state is null or not (label_state in ('printed','void')
+     if (l.approved_at is not null and not manager) or l.container=any(j.closed) or label_state is null or not (label_state in ('printed','void')
        or (label_state='applied' and l.label='printed')
-       or (label_state='verified' and l.label='applied' and dest is not distinct from l.bin and (p->>'copy')::int is not distinct from l.copies and (p->>'scan') is not distinct from lid::text))
+       or (label_state='verified' and l.label='applied' and (dest is not distinct from l.bin or exists(select from warehouse.positions wp where wp.lot=lid and wp.bin=dest)) and (p->>'copy')::int is not distinct from l.copies and (p->>'scan') is not distinct from lid::text))
        then raise exception 'Check the lot tag, label sequence and destination bin'; end if;
      update warehouse.lots set label=label_state,version=version+1,
        copies=copies+case when label_state='printed' then least(999,greatest(1,(p->>'copies')::int)) else 0 end where id=lid;
+   elsif op='propose' then
+     if l.approved_at is not null or l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object'
+         or octet_length((p->'decision')::text)>30000 then raise exception 'Review an open lot before proposing'; end if;
+     update warehouse.lots set version=version+1,proposal=(p->'decision')-array['rechecked','balanceVersion','variance','loss'],proposed_by=actor where id=lid;
    elsif op='approve' then
+     if coalesce((p#>>'{decision,sell}')::integer,0)>0 and not public.is_org_admin(actor,org)
+       then raise exception 'Owner or administrator approval required for sale stock' using errcode='42501'; end if;
      if l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object' then raise exception 'Check the decision and container'; end if;
      l:=warehouse.release_stock(l,p->'decision',actor,request);
-     update warehouse.lots set version=version+1,item=l.item,approved_by=actor,approved_at=l.approved_at,decision=l.decision,sale_status=l.sale_status where id=lid;
+     update warehouse.lots set version=version+1,item=l.item,proposal=null,proposed_by=null,approved_by=actor,approved_at=l.approved_at,decision=l.decision,sale_status=l.sale_status where id=lid;
    elsif op='reverse' then
+     if l.sale_status<>'none' and not public.is_org_admin(actor,org)
+       then raise exception 'Owner or administrator approval required to reverse sale stock' using errcode='42501'; end if;
      if l.container=any(j.closed) or l.approved_at is null or l.sale_status not in ('reserved','none','cancelled','returned')
        or nullif(trim(p->>'reason'),'') is null then raise exception 'Reopen the container, clear any listing and supply a reason'; end if;
      amount:=coalesce((l.decision->>'keep')::int,0)+coalesce((l.decision->>'planned')::int,0)+coalesce((l.decision->>'spares')::int,0);
@@ -339,10 +365,12 @@ begin
      insert into warehouse.positions values(lid,dest,amount) on conflict(lot,bin) do update set qty=warehouse.positions.qty+excluded.qty;
      update warehouse.lots set version=version+1 where id=lid;
    elsif op='sale' then
+     if not public.is_org_admin(actor,org) then raise exception 'Owner or administrator approval required' using errcode='42501'; end if;
+     if l.label<>'verified' and next_state not in ('returned','cancelled') then raise exception 'Verify the current tag first'; end if;
      if next_state is null or (l.sale_status||'>'||next_state) not in ('reserved>listed','reserved>cancelled','listed>sold','listed>cancelled','sold>picked','sold>cancelled','picked>shipped','picked>cancelled','shipped>returned')
        then raise exception 'Invalid listing transition'; end if;
      if next_state='listed' and nullif(trim(p->>'listing'),'') is null then raise exception 'Enter a listing ID'; end if;
-     if next_state='sold' and (p->>'proceeds') is null then raise exception 'Enter actual net proceeds'; end if;
+     if next_state='sold' and coalesce(p->>'proceeds','') !~ '^-?[0-9]+(\.[0-9]{1,2})?$' then raise exception 'Enter actual net proceeds'; end if;
      update warehouse.lots set version=version+1,sale_status=next_state,
         listing=case when next_state='listed' then p->>'listing' else listing end,
         proceeds=case when next_state='sold' then (p->>'proceeds')::numeric when next_state in ('returned','cancelled') then null else proceeds end
@@ -408,7 +436,9 @@ begin
         and (nullif($2->>'location','') is null or location=$2->>'location')
         and (nullif($2->>'search','') is null or name ilike $5 or sku ilike $5 or external_id ilike $5 or location ilike $5
           or public.inventory_number(sku) like '%%'||public.inventory_number($2->>'search')||'%%'
-          or public.inventory_number(external_id) like '%%'||public.inventory_number($2->>'search')||'%%')
+          or public.inventory_number(external_id) like '%%'||public.inventory_number($2->>'search')||'%%'
+          or i.id in (select pi.inventory_item_id from public.part_identifiers pi where pi.organization_id=$1
+            and public.inventory_number(pi.norm_value) like '%%'||public.inventory_number($2->>'search')||'%%'))
     ), categories as materialized (
       select *,missing_location or missing_cost or missing_sku as missing_data,
         case when threshold=0 then 0 else case status when 0 then 4 when 1 then 3 when 2 then 2 when 3 then case when qty<=threshold*1.5 then 1 else 0 end end end reorder_priority
@@ -493,7 +523,7 @@ BEGIN
 
   RETURN QUERY
   WITH matching_identifiers AS (
-    SELECT pi.id AS matched_id
+    SELECT pi.id AS matched_id,pi.inventory_item_id AS linked_item
     FROM public.part_identifiers pi
     WHERE pi.organization_id = p_organization_id
       AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%')
@@ -510,7 +540,8 @@ BEGIN
     INNER JOIN public.inventory_items ii ON pagm.inventory_item_id = ii.id
     WHERE ii.organization_id = p_organization_id
       AND (
-        lower(trim(ii.sku)) = v_norm_value
+        ii.id IN (SELECT linked_item FROM matching_identifiers)
+        OR lower(trim(ii.sku)) = v_norm_value
         OR lower(trim(ii.sku)) ILIKE v_search_pattern OR public.inventory_number(ii.sku) like '%'||public.inventory_number(v_norm_value)||'%'
         OR lower(trim(ii.external_id)) = v_norm_value
         OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'
@@ -539,7 +570,8 @@ BEGIN
       (coalesce(ii.low_stock_threshold,5)>0 and COALESCE(ii.quantity_on_hand, 0) <= COALESCE(ii.low_stock_threshold, 5)) AS is_low_stock,
       pagm.is_primary,
       (
-        (pi.norm_value IS NOT NULL AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%'))
+        ii.id IN (SELECT linked_item FROM matching_identifiers)
+        OR (pi.norm_value IS NOT NULL AND (pi.norm_value = v_norm_value OR pi.norm_value ILIKE v_search_pattern OR public.inventory_number(pi.norm_value) like '%'||public.inventory_number(v_norm_value)||'%'))
         OR (ii.sku IS NOT NULL AND (lower(trim(ii.sku)) = v_norm_value OR lower(trim(ii.sku)) ILIKE v_search_pattern OR public.inventory_number(ii.sku) like '%'||public.inventory_number(v_norm_value)||'%'))
         OR (ii.external_id IS NOT NULL AND (lower(trim(ii.external_id)) = v_norm_value OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'))
       ) AS is_matching_input
@@ -576,7 +608,8 @@ BEGIN
     FROM public.inventory_items ii
     WHERE ii.organization_id = p_organization_id
       AND (
-        lower(trim(ii.sku)) = v_norm_value
+        ii.id IN (SELECT linked_item FROM matching_identifiers)
+        OR lower(trim(ii.sku)) = v_norm_value
         OR lower(trim(ii.sku)) ILIKE v_search_pattern OR public.inventory_number(ii.sku) like '%'||public.inventory_number(v_norm_value)||'%'
         OR lower(trim(ii.external_id)) = v_norm_value
         OR lower(trim(ii.external_id)) ILIKE v_search_pattern OR public.inventory_number(ii.external_id) like '%'||public.inventory_number(v_norm_value)||'%'

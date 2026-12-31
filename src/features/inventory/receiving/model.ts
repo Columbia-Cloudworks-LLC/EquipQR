@@ -3,126 +3,260 @@ import type { InventoryItem } from '../types/inventory';
 
 const textFields = z.record(z.string(), z.string());
 const job = z.object({
-  id:z.string(), title:z.string(), containers:z.array(z.string()), counters:z.array(z.string()), closed:z.array(z.string()),
+  id: z.string(),
+  title: z.string(),
+  containers: z.array(z.string()),
+  counters: z.array(z.string()),
+  closed: z.array(z.string()),
 });
 const lot = z.object({
-  id:z.string(), tag:z.string(), container:z.string(), bin:z.string(), data:textFields, unit:z.string(),
-  qty:z.number().nullable(), expected:z.number().nullish(), item:z.string().nullable(), version:z.number(),
-  counted_by:z.string().nullable(), counted_at:z.string().nullable(), label:z.string(), copies:z.number(),
-  positions:z.record(z.string(),z.number()).default({}), approved_by:z.string().nullable(), approved_at:z.string().nullable(),
-  stock_version:z.string().nullish(),balance_version:z.string().nullish(),decision:z.record(z.string(),z.coerce.string()).nullish(), sale_status:z.string(), listing:z.string().nullish(), proceeds:z.number().nullish(),
+  id: z.string(),
+  tag: z.string(),
+  container: z.string(),
+  bin: z.string(),
+  data: textFields,
+  unit: z.string(),
+  qty: z.number().nullable(),
+  expected: z.number().nullish(),
+  item: z.string().nullable(),
+  version: z.number(),
+  counted_by: z.string().nullable(),
+  counted_at: z.string().nullable(),
+  label: z.string(),
+  copies: z.number(),
+  positions: z.record(z.string(), z.number()).default({}),
+  approved_by: z.string().nullable(),
+  approved_at: z.string().nullable(),
+  proposal: z.record(z.string(), z.coerce.string()).nullish(),
+  proposed_by: z.string().nullish(),
+  balance_qty: z.number().nullish(),
+  stock_version: z.string().nullish(),
+  balance_version: z.string().nullish(),
+  decision: z.record(z.string(), z.coerce.string()).nullish(),
+  sale_status: z.string(),
+  listing: z.string().nullish(),
+  proceeds: z.number().nullish(),
 });
 export const snapshot = z.object({
-  manager:z.boolean(), jobs:z.array(job), bins:z.array(z.string()), devices:z.array(z.string()),mine:z.array(z.string()).default([]),aliases:z.array(textFields).default([]),lots:z.array(lot),
-  events:z.array(z.object({actor:z.string(),lot:z.string().nullable(),action:z.string(),occurred:z.string(),
-    reason:z.string().nullish(),bin:z.string().nullish(),qty:z.string().nullish()})),
+  manager: z.boolean(),
+  canReleaseSale: z.boolean().default(false),
+  jobs: z.array(job),
+  bins: z.array(z.string()),
+  devices: z.array(z.string()),
+  mine: z.array(z.string()).default([]),
+  aliases: z.array(textFields).default([]),
+  lots: z.array(lot),
+  events: z.array(
+    z.object({
+      actor: z.string(),
+      lot: z.string().nullable(),
+      action: z.string(),
+      occurred: z.string(),
+      reason: z.string().nullish(),
+      bin: z.string().nullish(),
+      qty: z.string().nullish(),
+    })
+  ),
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export type Lot = z.infer<typeof lot>;
 export type Job = z.infer<typeof job>;
-export type Fields = Record<string,string>;
-export type Payload = Record<string,string|number|Fields|string[]|null>;
-export type Change = (action:string, fields:Payload) => Promise<void>;
+export type Fields = Record<string, string>;
+export type Payload = Record<string, string | number | Fields | string[] | null>;
+export type Change = (action: string, fields: Payload) => Promise<void>;
 export interface Work {
-  run:(fn:()=>Promise<void>)=>Promise<void>;
-  job:Job; data:Snapshot; org:string; user:string; catalog:InventoryItem[];
-  send:Change; busy:boolean; online:boolean; refresh:()=>Promise<void>;
+  run: (fn: () => Promise<void>) => Promise<void>;
+  job: Job;
+  data: Snapshot;
+  org: string;
+  user: string;
+  catalog: InventoryItem[];
+  send: Change;
+  busy: boolean;
+  online: boolean;
+  refresh: () => Promise<void>;
 }
-export const conditions = ['untested','sealed','opened','serviceable','damaged','core','expired'];
-export const units:Record<string,[string,number]> = {
-  each:['ea',1], inches:['in',1], feet:['in',12], metres:['mm',1000], kilograms:['g',1000], litres:['ml',1000],
+export const conditions = ['untested', 'sealed', 'opened', 'serviceable', 'damaged', 'core', 'expired'];
+export const units: Record<string, [string, number]> = {
+  each: ['ea', 1],
+  inches: ['in', 1],
+  feet: ['in', 12],
+  metres: ['mm', 1000],
+  kilograms: ['g', 1000],
+  litres: ['ml', 1000],
 };
-export function count(value:string, pack:string, measure:string) {
+export function count(value: string, pack: string, measure: string) {
   if (!value?.trim()) return null;
-  const size=Number(pack||1);
-  const raw=Number(value)*size*(units[measure]?.[1]??NaN);
-  if (!Number.isSafeInteger(size)||size<1||!(raw>=0&&raw<=2147483647)||Math.abs(Math.round(raw)-raw)>1e-7)
-    throw Error('Enter a nonnegative count that converts to whole stock units and a positive whole pack size.');
+  const size = Number(pack || 1);
+  const raw = Number(value) * size * (units[measure]?.[1] ?? NaN);
+  if (
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    !(raw >= 0 && raw <= 2147483647) ||
+    Math.abs(Math.round(raw) - raw) > 1e-7
+  )
+    throw Error(
+      'Enter a nonnegative count that converts to whole stock units and a positive whole pack size.'
+    );
   return Math.round(raw);
 }
-export const normalized=(s?:string|null)=>s?.toLowerCase().replace(/[^a-z0-9]/g,'')??'';
-export const marks=['sku','barcode','mpn','oem','aftermarket','casting','alias'];
-export function matches(fields:Fields, catalog:InventoryItem[],lots:Lot[],aliases:Fields[]=[]) {
-  const values=marks.map(key=>normalized(fields[key])).filter(Boolean);
-  if(!values.length)return [];
-  const hits=(s?:string|null)=>!!s && values.some(v=>normalized(s)===v);
-  const links=new Set(lots.filter(l=>l.item&&marks.some(k=>hits(l.data[k]))).map(l=>l.item));
-  for(const a of aliases)if(marks.some(k=>hits(a[k])))links.add(a.item);
-  return catalog.filter(i=>links.has(i.id)||hits(i.sku)||hits(i.external_id));
+export const normalized = (s?: string | null) => s?.toLowerCase().replace(/[^a-z0-9]/g, '') ?? '';
+export const marks = ['sku', 'barcode', 'mpn', 'oem', 'aftermarket', 'casting', 'alias'];
+export function matches(fields: Fields, catalog: InventoryItem[], lots: Lot[], aliases: Fields[] = []) {
+  const values = marks.map((key) => normalized(fields[key])).filter(Boolean);
+  if (!values.length) return [];
+  const hits = (s?: string | null) => !!s && values.some((v) => normalized(s) === v);
+  const links = new Set(lots.filter((l) => l.item && marks.some((k) => hits(l.data[k]))).map((l) => l.item));
+  for (const a of aliases) if (marks.some((k) => hits(a[k]))) links.add(a.item);
+  return catalog.filter((i) => links.has(i.id) || hits(i.sku) || hits(i.external_id));
 }
-export function blankLine(source:string,bin:string):Fields {
-  const id=crypto.randomUUID();
-  return {id,source,tag:source+'-'+id.slice(0,8).toUpperCase(),bin,pack:'1',measure:'each',condition:'untested',version:'0'};
+export function blankLine(source: string, bin: string): Fields {
+  const id = crypto.randomUUID();
+  return {
+    id,
+    source,
+    tag: source + '-' + id.slice(0, 8).toUpperCase(),
+    bin,
+    pack: '1',
+    measure: 'each',
+    condition: 'untested',
+    version: '0',
+  };
 }
-export function editLine(l:Lot):Fields {
-  return {...l.data,source:l.container,bin:l.bin,tag:l.tag,id:l.id,version:String(l.version),item:l.item??'',
-    expected:l.expected==null?'':String(l.expected),reason:''};
+export function editLine(l: Lot): Fields {
+  return {
+    ...l.data,
+    source: l.container,
+    bin: l.bin,
+    tag: l.tag,
+    id: l.id,
+    version: String(l.version),
+    item: l.item ?? '',
+    expected: l.expected == null ? '' : String(l.expected),
+    reason: '',
+  };
 }
-export function receipt(fields:Fields):Payload {
-  const {id,tag,source,bin,item,expected,reason,version,...data}=fields;
-  if (!source || !tag?.trim() || !bin || !units[data.measure]) throw Error('Choose a source, tag, unit and bin.');
-  const qty=count(data.quantity,data.pack,data.measure);
-  if (data.serial && qty!==1) throw Error('Count a serialized unit individually.');
-  return {id,tag:tag.trim().toUpperCase(),source,bin,item:item||null,reason:reason||'',version:Number(version),
-    expected:count(expected,'1','each'),qty,unit:units[data.measure][0],data};
+export function receipt(fields: Fields): Payload {
+  const { id, tag, source, bin, item, expected, reason, version, ...data } = fields;
+  if (!source || !tag?.trim() || !bin || !units[data.measure])
+    throw Error('Choose a source, tag, unit and bin.');
+  const qty = count(data.quantity, data.pack, data.measure);
+  if (data.serial && qty !== 1) throw Error('Count a serialized unit individually.');
+  return {
+    id,
+    tag: tag.trim().toUpperCase(),
+    source,
+    bin,
+    item: item || null,
+    reason: reason || '',
+    version: Number(version),
+    expected: count(expected, '1', 'each'),
+    qty,
+    unit: units[data.measure][0],
+    data,
+  };
 }
-export const dollars=(n:number)=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
-export function allocation(l:Lot, decision:Fields=l.decision??{}) {
-  const n=(key:string)=>Number(decision[key]||0);
-  const keep=n('keep')+n('planned')+n('spares');
-  const sell=['cancelled','returned'].includes(l.sale_status)?0:n('sell');
-  const scrap=n('scrap');
-  const hold=(l.qty??0)-keep-sell-scrap;
-  const costs=['fees','shipping','packing','labour'].reduce((total,k)=>total+n(k),0);
-  const net=sell?Math.round((n('price')-costs)*100)/100:0;
-  return {keep,sell,hold,scrap,net,avoided:keep*n('replacement'),free:Math.max(0,(l.qty??0)-keep-scrap-sell)};
+export const dollars = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+export function allocation(l: Lot, decision: Fields = l.decision ?? {}) {
+  const n = (key: string) => Number(decision[key] || 0);
+  const keep = n('keep') + n('planned') + n('spares');
+  const sell = ['cancelled', 'returned'].includes(l.sale_status) ? 0 : n('sell');
+  const scrap = n('scrap');
+  const hold = (l.qty ?? 0) - keep - sell - scrap;
+  const costs = ['fees', 'shipping', 'packing', 'labour'].reduce((total, k) => total + n(k), 0);
+  const net = sell ? Math.round((n('price') - costs) * 100) / 100 : 0;
+  return {
+    keep,
+    sell,
+    hold,
+    scrap,
+    net,
+    avoided: keep * n('replacement'),
+    free: Math.max(0, (l.qty ?? 0) - keep - scrap - sell),
+  };
 }
-export function summarize(lots:Lot[]) {
-  const balances=new Map<string,{counted:number;keep:number;sell:number;hold:number;scrap:number}>();
-  let avoided=0, net=0, actual=0,unknownCost=0,open=0;
-  for(const l of lots) {
-    const a=allocation(l);
-    const b=balances.get(l.unit)??{counted:0,keep:0,sell:0,hold:0,scrap:0};
-    b.counted+=l.qty??0;
-    for(const k of ['keep','sell','hold','scrap'] as const)b[k]+=a[k];
-    balances.set(l.unit,b);
-    avoided+=a.avoided;
-    if(l.proceeds==null)net+=a.net;
-    else actual+=l.proceeds;
-    if(a.keep&&!l.decision?.replacement)unknownCost++;
-    if(!l.approved_at)open++;
+export function summarize(lots: Lot[]) {
+  const balances = new Map<
+    string,
+    { counted: number; keep: number; sell: number; hold: number; scrap: number }
+  >();
+  let avoided = 0,
+    net = 0,
+    actual = 0,
+    unknownCost = 0,
+    open = 0;
+  for (const l of lots) {
+    const a = allocation(l);
+    const b = balances.get(l.unit) ?? { counted: 0, keep: 0, sell: 0, hold: 0, scrap: 0 };
+    b.counted += l.qty ?? 0;
+    for (const k of ['keep', 'sell', 'hold', 'scrap'] as const) b[k] += a[k];
+    balances.set(l.unit, b);
+    avoided += a.avoided;
+    if (l.proceeds == null) net += a.net;
+    else actual += l.proceeds;
+    if (a.keep && !l.decision?.replacement) unknownCost++;
+    if (!l.approved_at) open++;
   }
-  return {balances,avoided,net,actual,unknownCost,open};
+  return { balances, avoided, net, actual, unknownCost, open };
 }
 
-export const transitions:Record<string,string[]>={
-  reserved:['listed','cancelled'],listed:['sold','cancelled'],sold:['picked','cancelled'],
-  picked:['shipped','cancelled'],shipped:['returned'],
+export const transitions: Record<string, string[]> = {
+  reserved: ['listed', 'cancelled'],
+  listed: ['sold', 'cancelled'],
+  sold: ['picked', 'cancelled'],
+  picked: ['shipped', 'cancelled'],
+  shipped: ['returned'],
 };
-export const conditionReady=(v:string)=>['sealed','opened','serviceable'].includes(v);
-export function validation(l:Lot,d:Fields) {
-  const a=allocation(l,d);
-  if(l.qty==null||l.label!=='verified')return 'Count the lot and verify its label first.';
-  if(['keep','planned','spares','sell','scrap'].some(k=>!Number.isSafeInteger(Number(d[k]||0))||Number(d[k]||0)<0)||a.hold<0)
+export const conditionReady = (v: string) => ['sealed', 'opened', 'serviceable'].includes(v);
+export function validation(l: Lot, d: Fields) {
+  const a = allocation(l, d);
+  if (l.qty == null || l.label !== 'verified') return 'Count the lot and verify its label first.';
+  if (
+    ['keep', 'planned', 'spares', 'sell', 'scrap'].some(
+      (k) => !Number.isSafeInteger(Number(d[k] || 0)) || Number(d[k] || 0) < 0
+    ) ||
+    a.hold < 0
+  )
     return 'Use whole stock units and allocate no more than counted.';
-  if(['cost','replacement','price','floor','fees','shipping','packing','labour'].some(k=>d[k]&&(!Number.isFinite(Number(d[k]))||Number(d[k])<0)))return 'Enter nonnegative prices and expenses.';
-  if(!d.reason?.trim())return 'Record the decision and next action.';
-  if(l.expected!=null&&l.expected!==l.qty&&d.variance!=='true')return 'Review the variance.';
-  if((a.keep||a.sell)&&(!conditionReady(l.data.condition)||!d.test?.trim()||(!l.item&&!l.data.sku?.trim())))return 'Identify and inspect usable stock. Hold anything unverified.';
-  if(a.keep&&(!d.fit?.trim()||(!l.item&&(d.create!=='true'||!l.data.name?.trim()))))return 'Confirm shop demand and the catalog destination.';
-  if(a.keep&&l.item&&l.stock_version!==l.balance_version&&d.rechecked!=='true')return 'Reconcile intervening stock movements.';
-  if(a.sell&&(!d.comparison?.trim()||!d.asof||!(Number(d.price)>0)||Number(d.price)<Number(d.floor||0)))return 'Enter a dated comparable and price at or above the floor.';
-  if(a.sell&&a.net<=0&&d.loss!=='true')return 'Review the projected loss before approval.';
+  if (
+    ['cost', 'replacement', 'price', 'floor', 'fees', 'shipping', 'packing', 'labour'].some(
+      (k) => d[k] && (!Number.isFinite(Number(d[k])) || Number(d[k]) < 0)
+    )
+  )
+    return 'Enter nonnegative prices and expenses.';
+  if (!d.reason?.trim()) return 'Record the decision and next action.';
+  if (l.expected != null && l.expected !== l.qty && d.variance !== 'true') return 'Review the variance.';
+  if (
+    (a.keep || a.sell) &&
+    (!conditionReady(l.data.condition) || !d.test?.trim() || (!l.item && !l.data.sku?.trim()))
+  )
+    return 'Identify and inspect usable stock. Hold anything unverified.';
+  if (a.keep && (!d.fit?.trim() || (!l.item && (d.create !== 'true' || !l.data.name?.trim()))))
+    return 'Confirm shop demand and the catalog destination.';
+  if (a.keep && l.item && l.stock_version !== l.balance_version && d.rechecked !== 'true')
+    return 'Reconcile intervening stock movements.';
+  if (
+    a.sell &&
+    (!d.comparison?.trim() || !d.asof || !(Number(d.price) > 0) || Number(d.price) < Number(d.floor || 0))
+  )
+    return 'Enter a dated comparable and price at or above the floor.';
+  if (a.sell && a.net <= 0 && d.loss !== 'true') return 'Review the projected loss before approval.';
   return '';
 }
-export function variance(l:Lot){
-  if(l.qty===null)return 'Uncounted';
-  if(l.expected==null)return 'Unplanned';
-  return l.qty===l.expected?'Matched':l.qty>l.expected?'Over '+(l.qty-l.expected):'Short '+(l.expected-l.qty);
+export function variance(l: Lot) {
+  if (l.qty === null) return 'Uncounted';
+  if (l.expected == null) return 'Unplanned';
+  return l.qty === l.expected
+    ? 'Matched'
+    : l.qty > l.expected
+      ? 'Over ' + (l.qty - l.expected)
+      : 'Short ' + (l.expected - l.qty);
 }
-export function includesLot(l:Lot, value:string){
-  if(!value)return true;
-  const term=value.trim().toLowerCase();
-  return [l.tag,l.bin,l.container,l.id,...Object.keys(l.positions),...Object.values(l.data)]
-    .some(s=>s.toLowerCase().includes(term)||Boolean(normalized(term)&&normalized(s).includes(normalized(term))));
+export function includesLot(l: Lot, value: string) {
+  if (!value) return true;
+  const term = value.trim().toLowerCase();
+  return [l.tag, l.bin, l.container, l.id, ...Object.keys(l.positions), ...Object.values(l.data)].some(
+    (s) =>
+      s.toLowerCase().includes(term) || Boolean(normalized(term) && normalized(s).includes(normalized(term)))
+  );
 }

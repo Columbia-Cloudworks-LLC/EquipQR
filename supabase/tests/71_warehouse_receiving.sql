@@ -78,12 +78,14 @@ select pg_temp.receive('receive',jsonb_build_object('version',0,'id',:'dev','sou
 select pg_temp.receive('label',jsonb_build_object('version',1,'id',:'dev','label','printed','copies',1));
 select pg_temp.receive('label',jsonb_build_object('version',2,'id',:'dev','label','applied'));
 select pg_temp.receive('label',jsonb_build_object('version',3,'id',:'dev','label','verified','copy',1,'scan',:'dev','bin','B-01'));
-select jsonb_build_object('version',4,'id',:'dev','decision','{"keep":"20","sell":"5","comparison":"sale","price":"12","test":"ok","reason":"review","fit":"D5","create":true,"asof":"2026-10-05"}'::jsonb) as mixed \gset
+select jsonb_build_object('version',4,'id',:'dev','decision','{"keep":"20","sell":"5","comparison":"sale","price":"12","test":"ok","reason":"review","fit":"D5","create":true,"register":true,"asof":"2026-10-05"}'::jsonb) as mixed \gset
 select ok(pg_temp.rejected('approve',jsonb_set(:'mixed','{decision,fees}','13')),'loss flagged');
 select ok(pg_temp.rejected('approve',jsonb_set(:'mixed','{decision,fees}','-3')),'negative expense blocked');
 select pg_temp.receive('approve',:'mixed');
 select is((select quantity_on_hand from public.inventory_items where sku='HOSE'),20,'new catalog item posted');
 select is((select low_stock_threshold from public.inventory_items where sku='HOSE'),0,'surplus is not reordered');
+select is((public.inventory_window(:'org','{"search":"123ab"}',0,10)->>'total')::int,1,'confirmed casting number finds the catalog item');
+select is((select count(*) from public.get_alternates_for_part_number(:'org','123AB')),1::bigint,'part lookup recognizes confirmed aliases');
 select pg_temp.receive('sale',jsonb_build_object('version',5,'id',:'dev','state','listed','listing','TEST-2'));
 select pg_temp.receive('sale',jsonb_build_object('version',6,'id',:'dev','state','sold','proceeds','10.05'));
 select is(pg_temp.receive('read')->'lots'->1->>'proceeds','10.05','actual proceeds recorded in dollars');
@@ -98,5 +100,35 @@ update public.inventory_items set default_unit_cost=18.40 where id=:'part';
 select is((public.inventory_window(:'org','{}',0,1)->>'priced')::int,1,'priced coverage includes rows beyond the page');
 select is((public.inventory_window(:'org','{}',0,1)->>'knownCost')::numeric,55.20,'known cost uses decimal dollars across all pages');
 select is((public.inventory_window(:'org','{"search":"HOSE"}',0,1)->>'priced')::int,0,'filtered missing price stays unknown');
+reset role;
+insert into public.parts_managers(organization_id,user_id,assigned_by) values(:'org',:'c',:'m');
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'c',true);
+select is(pg_temp.receive('read')->>'canReleaseSale','false','a manager can review but not authorize sale stock');
+select pg_temp.receive('propose','{"version":10,"decision":{"owner":"Pat","sell":"4","loss":"true","variance":"true"}}');
+select is(pg_temp.receive('read')->'lots'->0->'proposal','{"owner":"Pat","sell":"4"}'::jsonb,'proposal never approves a variance or loss');
+select throws_ok($$select pg_temp.receive('approve','{"version":11,"decision":{"sell":"4"}}')$$,
+ '42501',null,'sale release requires owner or admin');
+select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'saving a proposal cannot issue or reserve parts');
+select set_config('request.jwt.claim.sub',:'m',true);
+select is(pg_temp.receive('read')->>'canReleaseSale','true','owner can approve sale stock');
+-- Exercise the export cursor with duplicate display names and prices beyond the first page.
+insert into public.inventory_items(organization_id,name,sku,quantity_on_hand,low_stock_threshold,default_unit_cost,created_by)
+select :'org','Bulk filter','RECV-BATCH-'||n,
+  case n when 1 then 16 when 301 then 3 when 501 then 5 else 0 end,0,
+  case n when 1 then 18.40 when 301 then 86.00 when 501 then 24.50 end,:'m'
+from generate_series(1,501) n;
+select public.inventory_window(:'org','{"search":"recVbatch"}',0,200) as page_one \gset
+select public.inventory_window(:'org',jsonb_build_object('search','recVbatch',
+ 'afterName',:'page_one'::jsonb#>>'{rows,-1,name}','afterId',:'page_one'::jsonb#>>'{rows,-1,id}'),0,200) as page_two \gset
+select public.inventory_window(:'org',jsonb_build_object('search','recVbatch',
+ 'afterName',:'page_two'::jsonb#>>'{rows,-1,name}','afterId',:'page_two'::jsonb#>>'{rows,-1,id}'),0,200) as page_three \gset
+select is((select count(distinct r->>'id') from jsonb_array_elements(
+ (:'page_one'::jsonb->'rows')||(:'page_two'::jsonb->'rows')||(:'page_three'::jsonb->'rows')) r),501::bigint,'all export pages contain unique IDs despite tied names');
+select is((:'page_two'::jsonb->>'knownCost')::numeric,674.90,'all three known prices retain dollar precision across pages');
+select is((:'page_two'::jsonb->>'priced')::int,3,'exclude unknown costs from coverage');
+select is((public.inventory_window(:'org','{"search":"RECV-BATCH","quick":["reorder-needed"]}',0,10)->>'total')::int,0,'a zero threshold disables reorder even at zero balance');
+select is(warehouse.photo_access(concat_ws('/',:'org',:'job',:'c','test.png')),true,'a manager can review job evidence');
+select is(warehouse.photo_access(concat_ws('/',:'other',:'job',:'c','test.png')),false,'evidence paths must match the receipt organization');
 select * from finish();
 rollback;
