@@ -101,7 +101,7 @@ function Board({ rows, ...props }: BoardProps & { rows: TripRow[] }) {
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><LockKeyhole className="size-4" />
           {back ? 'Trips for this record' : 'Private to active owners and admins'}</p>
       </div>
-      <Button aria-expanded={adding} onClick={() => setAdding(!adding)}>{adding ? 'Dismiss' : <><Plus />New trip</>}</Button>
+      <Button variant={adding ? 'outline' : 'default'} aria-expanded={adding} onClick={() => setAdding(!adding)}>{adding ? 'Dismiss' : <><Plus />New trip</>}</Button>
     </header>
     {adding && <Booking {...props} />}
     <div className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 sm:grid-cols-4">
@@ -114,7 +114,7 @@ function Board({ rows, ...props }: BoardProps & { rows: TripRow[] }) {
     <Input type="search" autoComplete="off" aria-label="Search trips" placeholder="Machine, ticket or driver"
       value={search} onChange={e => setSearch(e.target.value)} />
     <div className="flex flex-wrap gap-2">
-      {Object.entries({ active: 'Active', ...tripStages, issues: 'Exceptions', late: 'Late', all: 'All' }).map(([key, label]) =>
+      {Object.entries({ active: 'Active', ...tripStages, issues: 'Open exceptions', late: 'Late', all: 'All' }).map(([key, label]) =>
         <Button key={key} variant={group === key ? 'default' : 'outline'} size="sm" aria-pressed={group === key}
           onClick={() => setGroup(key)}>{label} {visible(key).length}</Button>)}
     </div>

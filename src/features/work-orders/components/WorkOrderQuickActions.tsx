@@ -1,3 +1,4 @@
+import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
 import React from 'react';
 import { InvoiceReviewDialog } from './InvoiceReviewDialog';
 import { useNavigate } from 'react-router-dom';
@@ -6,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -20,6 +22,7 @@ interface WorkOrderQuickActionsProps {
   workOrderId: string;
   /** Work order status for QuickBooks export eligibility */
   workOrderStatus: WorkOrderStatus;
+  identity?: WorkOrderIdentityProps;
   /** Team ID derived from the equipment assigned to this work order */
   equipmentTeamId?: string | null;
   canDelete?: boolean;
@@ -33,6 +36,7 @@ interface WorkOrderQuickActionsProps {
 export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
   workOrderId,
   workOrderStatus,
+  identity,
   equipmentTeamId,
   canDelete = false,
   onDeleteClick,
@@ -76,7 +80,13 @@ export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48" onClick={stopCardNavigation}>
+      <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] [&_[role=menuitem]]:min-h-11" onClick={stopCardNavigation}>
+        {identity && (
+          <>
+            <DropdownMenuLabel><WorkOrderIdentity {...identity} /></DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onClick={handleAddNote}>
           <Plus className="h-4 w-4 mr-2" />
           Add Note

@@ -24,7 +24,7 @@ describe('EquipmentCardGridView', () => {
   const display = getEquipmentCardDisplayModel(mockEquipment, testUserSettingsSydney);
   const pmReadout = getEquipmentCardPmReadout(undefined);
 
-  it('does not render status badge or header PM dot', () => {
+  it('names the status without a redundant header PM dot', () => {
     render(
       <EquipmentCardGridView
         equipment={mockEquipment}
@@ -35,7 +35,7 @@ describe('EquipmentCardGridView', () => {
       />,
     );
 
-    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeVisible();
     expect(screen.queryByText('PM')).not.toBeInTheDocument();
     expect(screen.getByText('PM status')).toBeInTheDocument();
   });

@@ -20,6 +20,7 @@ import { useTeamFleetData } from '@/features/teams/hooks/useTeamFleetData';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MapView } from '@/features/fleet-map/components/MapView';
 import type { TeamHQLocation } from '@/features/fleet-map/components/MapView';
+import { fleetFreshness } from '../utils/fleetFreshness';
 import EquipmentPanel from '@/features/fleet-map/components/EquipmentPanel';
 import type { UnlocatedEquipment } from '@/features/fleet-map/components/EquipmentPanel';
 import Page from '@/components/layout/Page';
@@ -125,6 +126,8 @@ const FleetMap: React.FC = () => {
       setHasCompletedInitialLoad(true);
     }
   }, [hasFirstPaintInputs]);
+
+  const latest = useMemo(() => fleetFreshness(equipmentLocations), [equipmentLocations]);
 
   // Handle equipment select from panel
   const handleEquipmentSelect = (id: string) => {
@@ -237,7 +240,7 @@ const FleetMap: React.FC = () => {
         <div className="flex-1" />
 
         {/* Right status group */}
-        <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex w-full items-center gap-2 text-xs text-muted-foreground sm:w-auto">
           <div className="w-px h-4 bg-border/40" />
           <MapPin className="h-3.5 w-3.5" />
           <span>
@@ -246,6 +249,7 @@ const FleetMap: React.FC = () => {
             <span className="font-semibold text-foreground">{totalEquipmentCount}</span>
             {' located'}
           </span>
+          {latest?.isStale && <span className="font-medium text-foreground">· Stale {latest.days}d</span>}
         </div>
       </div>
 

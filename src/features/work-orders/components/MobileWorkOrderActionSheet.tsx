@@ -31,6 +31,7 @@ import {
   getWorkOrderSheetQuickActionButtonProps,
   groupWorkOrderSheetQuickActions,
 } from '@/features/work-orders/utils/workOrderSheetQuickActionStyles';
+import type { WorkOrderIdentityProps } from './WorkOrderIdentity';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { WorkOrderExportAudience } from '@/features/work-orders/utils/workOrderExportAccess';
 import type { WorkOrderFileExportHandlers } from '@/features/work-orders/types/workOrderFileExportHandlers';
@@ -52,6 +53,7 @@ interface MobileWorkOrderActionSheetProps {
   onOpenChange: (open: boolean) => void;
   workOrderId: string;
   workOrderStatus: WorkOrderStatus;
+  identity?: WorkOrderIdentityProps;
   equipmentTeamId?: string | null;
   organizationId?: string;
   exportAudience: WorkOrderExportAudience;
@@ -70,6 +72,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
   onOpenChange,
   workOrderId,
   workOrderStatus,
+  identity,
   equipmentTeamId,
   organizationId,
   exportAudience,
@@ -276,6 +279,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
       {invoiceReviewOpen && <InvoiceReviewDialog workOrderId={workOrderId} open onOpenChange={setInvoiceReviewOpen} />}
 
       <WorkOrderDeleteConfirmDialog
+        identity={identity}
         open={showDeleteDialog}
         onOpenChange={setShowDeleteDialog}
         imageData={imageData}

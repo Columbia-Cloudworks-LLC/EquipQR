@@ -82,8 +82,8 @@ function Stack({
   );
   const groups = {
     All: matching,
-    Drafts: matching.filter((s) => s.state === 'draft' || s.state === 'ready'),
-    'Ready to review': ready,
+    'Draft slips': matching.filter((s) => s.state === 'draft' || s.state === 'ready'),
+    'Slips ready to review': ready,
     'Stock recorded': matching.filter(
       (s) => s.moves?.length && !['posted', 'internal', 'billed'].includes(s.state),
     ),
@@ -179,7 +179,7 @@ function Stack({
             <p className="font-semibold">
               QuickBooks amounts · {verifiedCount} of {posted.length} verified
               {pending > 0 && ' · ' + pending + ' pending'}
-              {unverified > 0 && ' · ' + unverified + (unverified === 1 ? ' needs review' : ' need review')}
+              {unverified > 0 && ' · ' + unverified + (unverified === 1 ? ' invoice amount unverified' : ' invoice amounts unverified')}
             </p>
             {verifiedCount > 0 && (
               <p>

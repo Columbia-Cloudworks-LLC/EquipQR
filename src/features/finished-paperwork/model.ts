@@ -475,6 +475,7 @@ export function invoiceStatus(inv: NonNullable<Slip['invoice']>) {
     return (inv.balanceCents ?? 0) > 0 ? 'Check in QuickBooks' : 'Paid';
   }
   if (inv.sentAt && (!state || /unsent|draft/i.test(state))) return 'Sent';
+  if (state?.toLowerCase() === 'draft') return 'Draft invoice';
   if (state) return state.charAt(0).toUpperCase() + state.slice(1);
   const total = invoiceAmounts(inv).checked?.total ?? inv.totalCents;
   return inv.balanceCents != null && inv.balanceCents < total ? 'Payment recorded' : 'Created unsent';

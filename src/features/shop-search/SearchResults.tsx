@@ -11,6 +11,8 @@ import { useDebounced } from '@/hooks/useDebounced';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
 const kinds = ['equipment', 'part', 'work_order', 'customer', 'team'] as const;
+import { searchMatchRank } from '@/utils/searchMatchRank';
+
 const group = {
   equipment: { title: 'Equipment', icon: Forklift, path: 'equipment' },
   part: { title: 'Parts', icon: Package, path: 'inventory' },
@@ -134,6 +136,9 @@ export default function SearchResults({ org, close }: { org: string; close: () =
         )}
         {kinds.map(kind => {
           const matches = rows.filter(row => row.kind === kind);
+            if (!customer && kind === 'equipment') {
+              matches.sort((a, b) => searchMatchRank(term, a.label, a.detail) - searchMatchRank(term, b.label, b.detail));
+            }
           if (!matches.length) return null;
           const { title, icon: Icon } = group[kind];
           return (

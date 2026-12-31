@@ -86,7 +86,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             id="audit-log-search"
-            placeholder="Search by name or user..."
+            placeholder="Name or user"
             value={filters.search ?? ''}
             onChange={(e) => onFilterChange({ ...filters, search: e.target.value || undefined })}
             className="h-8 pl-8 pr-7 text-sm bg-transparent"

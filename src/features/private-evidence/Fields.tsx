@@ -51,7 +51,7 @@ export function RecordPicker({ org, owner, usage = false, onSubject }: {
       {subject !== 'shop' && (
         <>
           <div className="flex gap-2">
-            <Input placeholder="Find a record by name or number" aria-label="Search records" value={search}
+            <Input placeholder="Name or number" aria-label="Search records" value={search}
               maxLength={100} onChange={e => setSearch(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setTerm(search.trim()); } }} />
             <Button type="button" variant="outline" onClick={() => setTerm(search.trim())}>Find</Button>

@@ -619,7 +619,7 @@ const WorkOrders = () => {
             </>
           )}
 
-          {isMobile && chrome.surface === 'list' && !offlineCoverage && totalAccessibleCount > 0 && (
+          {isMobile && chrome.surface === 'list' && !offlineCoverage && hasActiveFilters && totalAccessibleCount > totalFilteredCount && (
             <MobileListGlanceCount
               resultCount={totalFilteredCount}
               totalCount={totalAccessibleCount}
@@ -668,6 +668,7 @@ const WorkOrders = () => {
         onClose={() => setQrWorkOrder(null)}
         workOrderId={qrWorkOrder?.id ?? ''}
         workOrderTitle={qrWorkOrder?.title}
+        identity={qrWorkOrder ?? undefined}
         onPrintFieldWorksheet={handlePrintFieldWorksheet}
         showFieldWorksheet={isManager}
       />
@@ -677,6 +678,7 @@ const WorkOrders = () => {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
+        identity={deleteTarget ?? undefined}
         imageData={deleteTargetImageData}
         isDeleting={deleteWorkOrderMutation.isPending}
         onConfirm={handleDeleteConfirm}

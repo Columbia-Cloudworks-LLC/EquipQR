@@ -1,3 +1,4 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
@@ -71,7 +72,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
       : null;
   const summaryParts = [
     `${sectionCount} section${sectionCount === 1 ? '' : 's'}`,
-    `${totalItems} item${totalItems === 1 ? '' : 's'}`,
+    formatItemCount(totalItems),
     intervalLabel,
   ].filter(Boolean);
 

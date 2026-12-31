@@ -364,6 +364,8 @@ const InventoryList = () => {
   const hasActiveFilters =
     !!filters.search?.trim() || filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
 
+  const emptyCatalog = total === 0 && !hasActiveFilters && !hasReceiptMatches && !isPlaceholderData && !metadataFailed && !metadata.totalCount;
+
   if (!currentOrganization) {
     return (
       <Page maxWidth="7xl" padding="responsive">
@@ -459,7 +461,7 @@ const InventoryList = () => {
           inlineActions
           hideDescriptionOnMobile
           description={`Manage inventory items for ${currentOrganization.name}`}
-          actions={
+          actions={!emptyCatalog && (
             <InventoryListPageActions
               canCreate={canCreate && (hasActiveFilters || viewModels.length > 0 || hasReceiptMatches)}
               canManage={canManage}
@@ -467,7 +469,7 @@ const InventoryList = () => {
               onAddItem={handleAddItem}
               onNavigateBulk={() => void openBulk()}
             />
-          }
+          )}
         />
 
         {!DEVICE_NAVIGATION_ENABLED && (
@@ -488,25 +490,27 @@ const InventoryList = () => {
             <Button variant="outline" size="sm" onClick={() => void retryMetadata()}>Retry</Button>
           </div>
         )}
-        <InventoryListFilterToolbar
-          isMobile={isMobile}
-          filters={filters}
-          uniqueLocations={uniqueLocations}
-          activeFilterCount={activeFilterCount}
-          canExport={canCreate}
-          items={paginatedDesktopRows.map(row => row.item)}
-          scope={{ load: loadMatches, total, busy: Boolean(isPlaceholderData || loadingScope) }}
-          toolbarControls={!isMobile ? desktopToolbarControls : undefined}
-          density={!isMobile ? tablePrefs.density : undefined}
-          onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
-          healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total}
-            priced={resultPage ? resultPage.priced : viewModels.filter(row => !row.missingUnitCost).length}
-            knownCost={resultPage ? resultPage.knownCost : viewModels.reduce((sum, row) => sum + row.inventoryValue, 0)}
-          /> : undefined}
-          quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
-          onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-          onClearFilters={clearFilters}
-        />
+        {!emptyCatalog && (
+          <InventoryListFilterToolbar
+            isMobile={isMobile}
+            filters={filters}
+            uniqueLocations={uniqueLocations}
+            activeFilterCount={activeFilterCount}
+            canExport={canCreate}
+            items={paginatedDesktopRows.map(row => row.item)}
+            scope={{ load: loadMatches, total, busy: Boolean(isPlaceholderData || loadingScope) }}
+            toolbarControls={!isMobile ? desktopToolbarControls : undefined}
+            density={!isMobile ? tablePrefs.density : undefined}
+            onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
+            healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total}
+              priced={resultPage ? resultPage.priced : viewModels.filter(row => !row.missingUnitCost).length}
+              knownCost={resultPage ? resultPage.knownCost : viewModels.reduce((sum, row) => sum + row.inventoryValue, 0)}
+            /> : undefined}
+            quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
+            onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+            onClearFilters={clearFilters}
+          />
+        )}
 
         {isMobile && quickFilters.length > 0 && (
           <InventoryQuickFilterChips {...chipProps} activeOnly />
@@ -530,10 +534,12 @@ const InventoryList = () => {
               </p>
               {hasActiveFilters && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
               {canCreate && !hasReceiptMatches && !hasActiveFilters && (
-                <Button onClick={handleAddItem}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Item
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={handleAddItem}><Plus aria-hidden />Add Item</Button>
+                  {emptyCatalog && <Button asChild variant="outline">
+                    <Link to="/dashboard/inventory/receiving">Receive parts</Link>
+                  </Button>}
+                </div>
               )}
             </CardContent>
           </Card>

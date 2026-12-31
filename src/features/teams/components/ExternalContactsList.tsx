@@ -307,7 +307,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="email@example.com"
+                  placeholder="name@shop.com"
                 />
               </div>
               <div className="space-y-2">
@@ -327,7 +327,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                 id="contact-role"
                 value={form.role}
                 onChange={(e) => setForm({ ...form, role: e.target.value })}
-                placeholder="e.g. Site Manager, Billing"
+                placeholder="e.g. Site manager"
               />
             </div>
           </div>

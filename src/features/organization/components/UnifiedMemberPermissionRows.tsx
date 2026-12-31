@@ -211,6 +211,12 @@ export function UnifiedMemberQuickBooksControl({
   );
 }
 
+function inheritedPartsAccess(member: UnifiedMember) {
+  const role = member.organizationRole;
+  return member.type === 'member' && (role === 'admin' || role === 'owner')
+    ? 'Via ' + role + ' role' : '—';
+}
+
 export function UnifiedMemberPartsManagerControl({
   member,
   context,
@@ -232,7 +238,7 @@ export function UnifiedMemberPartsManagerControl({
   if (display === 'not-applicable') {
     return layout === 'desktop' ? (
       <DesktopPermissionControl icon={icon} label="Parts manager">
-        <span className="text-xs text-muted-foreground">—</span>
+        <span className="text-xs text-muted-foreground">{inheritedPartsAccess(member)}</span>
       </DesktopPermissionControl>
     ) : null;
   }
@@ -295,7 +301,7 @@ export function UnifiedMemberPartsConsumerControl({
   if (display === 'not-applicable') {
     return layout === 'desktop' ? (
       <DesktopPermissionControl icon={icon} label="Parts consumer">
-        <span className="text-xs text-muted-foreground">—</span>
+        <span className="text-xs text-muted-foreground">{inheritedPartsAccess(member)}</span>
       </DesktopPermissionControl>
     ) : null;
   }

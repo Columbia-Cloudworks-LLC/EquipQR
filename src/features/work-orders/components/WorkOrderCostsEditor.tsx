@@ -67,6 +67,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
       ) : null}
 
       <WorkOrderCostLineList
+        editing
         costs={costs}
         isMobile={isMobile}
         formatCurrency={formatCurrency}

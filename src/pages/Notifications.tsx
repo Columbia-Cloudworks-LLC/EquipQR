@@ -173,11 +173,14 @@ const Notifications: React.FC = () => {
               <Bell className="h-16 w-16 mx-auto mb-4 opacity-30" />
               <p className="text-lg font-medium mb-2">No notifications found</p>
               <p className="text-sm">
-                {searchTerm || filterType !== 'all' || filterRead !== 'all'
-                  ? 'Try adjusting your filters'
-                  : 'You\'ll see work order notifications here'
-                }
+                {searchTerm ? 'Try another search.' : filterType !== 'all' || filterRead !== 'all'
+                  ? 'Try adjusting your filters.' : "You'll see work order notifications here."}
               </p>
+              {searchTerm ? (
+                <Button variant="outline" className="mt-3" onClick={() => setSearchTerm('')}>Clear search</Button>
+              ) : (filterType !== 'all' || filterRead !== 'all') && (
+                <Button variant="outline" className="mt-3" onClick={() => { setFilterType('all'); setFilterRead('all'); }}>Clear filters</Button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

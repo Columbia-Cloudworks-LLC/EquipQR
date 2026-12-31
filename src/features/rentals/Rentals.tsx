@@ -81,7 +81,7 @@ function Register({ org, user, equipment, rows }: { org: string; user: string; e
         {equipment && rows.length > 0 && <p className="font-medium">{rows[0].machine.name} · {rows[0].machine.serial}</p>}
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><LockKeyhole className="size-4" />Private to active owners and admins</p>
       </div>
-      <Button onClick={() => setAdding(!adding)} aria-expanded={adding}>{adding ? 'Dismiss' : <><Plus />New rental</>}</Button>
+      <Button variant={adding ? 'outline' : 'default'} onClick={() => setAdding(!adding)} aria-expanded={adding}>{adding ? 'Dismiss' : <><Plus />New rental</>}</Button>
     </header>
     {adding && <Reserve org={org} user={user} equipment={equipment} />}
     <section aria-label="Rental overview" className="grid grid-cols-2 gap-4 rounded-xl border bg-card p-4 md:grid-cols-4">

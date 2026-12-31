@@ -109,8 +109,8 @@ export function Report({ w }: { w: Work }) {
       ) : (
         <p className="rounded-md border border-amber-500 p-3">
           Preliminary · {status.open.length} open containers · {status.devices} active devices ·{' '}
-          {status.unchecked} lots need approval or labels. Unapproved counts are on hold.{' '}
-          {w.online ? 'Complete sign-off before release.' : 'Reconnect to verify the latest totals.'}
+          {status.unchecked} lots need approval or labels.{' '}
+          {status.blockers.map(reason => <span key={reason} className="block font-medium">{reason}</span>)}
         </p>
       )}
       <div className={grid}>

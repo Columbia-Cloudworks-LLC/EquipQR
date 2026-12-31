@@ -68,7 +68,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
   });
   const dateLabel = dueLabel
     ? (isWorkOrderOverdue ? `Overdue ${dueLabel}` : `Due ${dueLabel}`)
-    : formatRelative(createdDateValue);
+    : 'Created ' + formatRelative(createdDateValue);
 
   const isPendingSync = Boolean((workOrder as MergedWorkOrder)._isPendingSync);
   const showInvoiceRow =
@@ -219,6 +219,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
             <div className="shrink-0 self-end">
               <WorkOrderQuickActions
                 workOrderId={workOrder.id}
+                identity={workOrder}
                 workOrderStatus={workOrder.status}
                 equipmentTeamId={workOrder.equipmentTeamId}
                 canDelete={canDelete}

@@ -149,6 +149,9 @@ const Dashboard = () => {
     ? 'Stats updated at ' + formatDateTime(new Date(dataUpdatedAt))
     : null;
 
+  const showFirstJob = !selectedTeamId && !statsQuery.isError && dashboardStats?.completedWorkOrders === 0 &&
+    !ordersQuery.isError && !!ordersQuery.data && (!dashboardStats.openWorkOrders || priorityOrders.length > 0) &&
+    (currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin');
   const alerts = (overdueCount > 0 || needsAttentionCount > 0 || overdueMachines.length > 0) && (
     <section
       aria-label="Needs review"
@@ -352,17 +355,16 @@ const Dashboard = () => {
             {toolbar}
           </div>
 
+          {alerts}
           {user?.id && <InvitationInbox userId={user.id} />}
-          {!selectedTeamId && !statsQuery.isError && dashboardStats?.completedWorkOrders === 0 &&
-            !ordersQuery.isError && ordersQuery.data && (!dashboardStats.openWorkOrders || priorityOrders.length > 0) &&
-            (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (
+          {showFirstJob && (
               <FirstJob org={currentOrganization.id} equipmentCount={dashboardStats.totalEquipment}
                 order={priorityOrders[0]?.id} />
             )}
           <ProvisionedYardQuickBooksPrompt />
 
           <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
-          {isMobile && dashboardStats?.totalEquipment !== 0 && <MobileDashboardHero />}
+          {isMobile && !showFirstJob && dashboardStats?.totalEquipment !== 0 && <MobileDashboardHero />}
           {syncError && <LoadError label="your dashboard layout" retry={retrySync} />}
           {retrySave && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm">
@@ -385,7 +387,6 @@ const Dashboard = () => {
           {ordersQuery.isError && (
             <LoadError label="priority work orders" retry={ordersQuery.refetch} />
           )}
-          {alerts}
 
           {priorityOrders.length > 0 && (
             <section aria-label="Priority open work" className="overflow-hidden rounded-lg border bg-card">

@@ -141,7 +141,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
               Refresh
             </Button>
             {data?.manager && (
-              <Button onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New receipt'}</Button>
+              <Button variant={creating ? 'outline' : 'default'} onClick={() => setCreating(!creating)}>{creating ? 'Cancel' : 'New receipt'}</Button>
             )}
           </div>
         </div>
@@ -263,6 +263,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
                   key={work.data.handoff ?? 'original'}
                   w={work}
                   visible={section === 'Manifest'}
+                  onSetup={() => goto('Setup')}
                   notify={setIntake}
                   onSaved={onSaved}
                 />

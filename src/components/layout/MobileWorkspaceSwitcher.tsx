@@ -213,7 +213,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   id="mobile-workspace-team-heading"
                   className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
                 >
-                  Team filter
+                  Team filter ({teamMemberships.length})
                 </h3>
                 {canCreateTeams && (
                   <Button
@@ -232,6 +232,7 @@ const MobileWorkspaceSwitcher: React.FC<MobileWorkspaceSwitcherProps> = ({
                   </Button>
                 )}
               </div>
+              {teamMemberships.length > 4 && <p className="mb-1 text-xs text-muted-foreground">Scroll to see all teams ↓</p>}
               <ul className="space-y-1">
                 <TeamFilterOption
                   label="All teams"

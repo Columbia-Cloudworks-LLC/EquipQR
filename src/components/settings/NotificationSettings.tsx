@@ -175,17 +175,28 @@ const NotificationSettings: React.FC = () => {
           <h3 className="font-medium text-xs text-muted-foreground mb-3 uppercase tracking-wide">
             {teams[0]?.organization_name}
           </h3>
-          <div className="space-y-3">
-            {teams.map((team) => (
-              <TeamNotificationSetting
-                key={team.team_id}
-                team={team}
-                setting={settingsMap[`${team.organization_id}-${team.team_id}`]}
-                isSaving={updateSettingsMutation.isPending}
-                onUpdate={handleUpdateSetting}
-              />
-            ))}
-          </div>
+          {(['membership', 'organization'] as const).map(source => {
+            const group = teams.filter(team =>
+              (team.user_role === 'owner' || team.user_role === 'admin') === (source === 'organization'),
+            );
+            if (!group.length) return null;
+            return (
+              <section key={source} className="mb-4 space-y-3">
+                <h4 className="text-sm font-medium">
+                  {source === 'membership' ? 'Teams you belong to' : 'Available through your organization role'} ({group.length})
+                </h4>
+                {group.map(team => (
+                  <TeamNotificationSetting
+                    key={team.team_id}
+                    team={team}
+                    setting={settingsMap[`${team.organization_id}-${team.team_id}`]}
+                    isSaving={updateSettingsMutation.isPending}
+                    onUpdate={handleUpdateSetting}
+                  />
+                ))}
+              </section>
+            );
+          })}
         </div>
       ))}
 

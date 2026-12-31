@@ -161,7 +161,7 @@ const EquipmentTable: React.FC<EquipmentTableProps> = ({
             case 'status':
               return (
                 <div className="flex items-center justify-center">
-                  {item.service_released_at ? 'Released' : <DotStatus status={item.status} className="mt-0" />}
+                  {item.service_released_at ? 'Released' : <DotStatus showLabel status={item.status} className="mt-0" />}
                 </div>
               );
             case 'manufacturer':

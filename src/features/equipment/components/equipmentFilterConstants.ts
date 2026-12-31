@@ -14,7 +14,7 @@ export const EQUIPMENT_STATUS_FILTER_LABELS: Record<(typeof EQUIPMENT_STATUS_FIL
   active: 'Active',
   maintenance: 'Maintenance',
   inactive: 'Inactive',
-  out_of_service: 'Out of Service',
+  out_of_service: 'Needs attention',
   archived: 'Released archive',
 };
 

@@ -95,7 +95,7 @@ function SecurityAndData() {
           </div>
           <div className="shop-copy">
             <h3>1. Download the shop records</h3>
-            <p>As an owner, open Data &amp; privacy in your shop settings. Under Shop data, choose a CSV ZIP archive or a single JSON file, then Export all shop data. Check the record counts in the manifest against your fleet, including released machines. Keep the download private.</p>
+            <p>As an owner, open Data &amp; privacy in your shop settings. Under Shop data, choose a CSV ZIP archive or a single JSON file, then Export shop data. Check the record counts in the manifest against your fleet, including released machines. Keep the download private.</p>
             <h3>2. Save the service history</h3>
             <p>The archive excludes uploads, private notes, scan logs and credentials. Save the files you need separately. For an Excel report, select the teams, statuses and dates in Reports. Export the Audit Log separately.</p>
             <h3>3. Check your files before leaving</h3>

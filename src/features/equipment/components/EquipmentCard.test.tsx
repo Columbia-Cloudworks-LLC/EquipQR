@@ -132,16 +132,16 @@ describe('EquipmentCard', () => {
     });
   });
 
-  describe('Status rail (no badge)', () => {
-    it('does not render status badge text on grid cards', () => {
+  describe('Status text and rail', () => {
+    it('names the status on both phone and desktop cards', () => {
       render(
         <EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} viewMode="grid" />,
       );
 
-      expect(screen.queryByText('Active')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Active')).toHaveLength(2);
     });
 
-    it('does not render status badge text for maintenance status on grid cards', () => {
+    it('names maintenance on both phone and desktop cards', () => {
       const maintenanceEquipment = { ...mockEquipment, status: 'maintenance' };
       render(
         <EquipmentCard
@@ -151,7 +151,7 @@ describe('EquipmentCard', () => {
         />,
       );
 
-      expect(screen.queryByText('Under Maintenance')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Under Maintenance')).toHaveLength(2);
     });
   });
 

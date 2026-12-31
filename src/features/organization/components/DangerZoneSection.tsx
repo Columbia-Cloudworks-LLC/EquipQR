@@ -105,7 +105,9 @@ export const DangerZoneSection: React.FC<DangerZoneSectionProps> = ({
                 {transferableAdmins.length === 0 ? (
                   <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                     <Info className="h-3.5 w-3.5" />
-                    Promote an admin first
+                    <a className="inline-flex min-h-11 items-center font-medium underline" href="/dashboard/organization/members">
+                      Promote an admin in People &amp; access
+                    </a>
                   </p>
                 ) : (
                   <Button

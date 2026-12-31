@@ -85,7 +85,7 @@ export function AuditLogTimeRangePicker({
           <ToggleGroupItem
             key={btn.value}
             value={btn.value}
-            className="h-8 whitespace-nowrap px-2 text-xs"
+            className="h-8 whitespace-nowrap px-2 text-xs data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground"
             aria-label={btn.ariaLabel}
           >
             {btn.label}

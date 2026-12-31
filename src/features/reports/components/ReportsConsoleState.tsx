@@ -36,10 +36,10 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
               <p className="mt-2 text-sm text-muted-foreground">
                 {isNoOrg
                   ? 'Choose an organization from the header to view available export modules and record counts.'
-                  : 'No reports are available for your current role. Ask an organization admin about team access or a fleet export.'}
+                  : 'Fleet exports require an organization owner or admin. Team exports require a requestor or viewer role. Ask your admin for the report you need.'}
               </p>
               <Link className="mt-4 inline-flex min-h-11 items-center text-primary underline" to="/dashboard">
-                Back to dashboard
+                Back to Home
               </Link>
             </div>
           </CardContent>

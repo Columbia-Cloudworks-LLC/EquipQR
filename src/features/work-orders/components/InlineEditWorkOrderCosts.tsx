@@ -347,7 +347,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
   const costsHasInlineError = costValidationPhase === 'dirty' && !validateCosts();
 
   return (
-    <div className="overflow-x-hidden space-y-3">
+    <div className="overflow-x-clip space-y-3">
       {allocations.isError && (
         <Button type="button" variant="outline" onClick={() => void allocations.refetch()}>
           Retry loading stock sources
@@ -421,7 +421,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
             suppressMobileChrome
           />
 
-          <div className="grid grid-cols-2 gap-2 border-t pt-3">
+          <div className="sticky bottom-0 z-10 grid grid-cols-2 gap-2 border-t bg-card py-3">
             <Button
               type="button"
               variant="default"
@@ -448,7 +448,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
         </div>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-3 border-b bg-card py-2">
             <h4 className="text-sm font-medium">Edit Cost Items</h4>
             <div className="flex max-w-full flex-wrap justify-end gap-2">
               <Button
@@ -473,7 +473,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
                   Add from Inventory
                 </Button>
               )}
-              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSave()} disabled={isSaving || needsStockAction}>
+              <Button type="button" size="sm" onClick={() => void handleSave()} disabled={isSaving || needsStockAction}>
                 <Check className="h-4 w-4 mr-1" aria-hidden />
                 Save
               </Button>

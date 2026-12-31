@@ -122,7 +122,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         </Label>
         <Input
           id="name"
-          placeholder="e.g., Oil Filter - CAT D6T Compatible"
+          placeholder="e.g. CAT D6T oil filters"
           {...register('name')}
           disabled={isPending}
         />
@@ -190,7 +190,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         <Label htmlFor="notes">Verification Notes</Label>
         <Textarea
           id="notes"
-          placeholder="Evidence or notes supporting this alternate relationship..."
+          placeholder="Why these parts interchange"
           rows={3}
           {...register('notes')}
           disabled={isPending}
@@ -206,7 +206,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         <Input
           id="evidence_url"
           type="url"
-          placeholder="https://example.com/cross-reference-guide"
+          placeholder="https://example.com/parts"
           {...register('evidence_url')}
           disabled={isPending}
         />

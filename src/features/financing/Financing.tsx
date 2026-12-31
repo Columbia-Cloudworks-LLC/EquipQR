@@ -91,7 +91,7 @@ function Register({ rows, ...scope }: Scope & { rows: FinanceRow[] }) {
         <p className="mt-1 text-sm text-muted-foreground">{scope.unit ? rows[0]?.name ?? 'Equipment financing' :
           'Private register for active owners and admins'}</p>
       </div>
-      <Button aria-expanded={creating} onClick={() => setCreating(!creating)}>
+      <Button variant={creating ? 'outline' : 'default'} aria-expanded={creating} onClick={() => setCreating(!creating)}>
         {creating ? 'Dismiss' : <><Plus />New loan or lien</>}</Button>
     </header>
     {creating && <NewClaim {...scope} />}

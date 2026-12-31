@@ -1,3 +1,4 @@
+import { DotStatus } from '@/components/ui/dot-status';
 import React from 'react';
 import type { EquipmentClassification } from '../types/equipment';
 import { ownershipLabel } from '../utils/classification';
@@ -182,11 +183,12 @@ const EquipmentCard: React.FC<EquipmentCardProps> = ({
             )}
             <div className="flex items-center gap-1">
               <Calendar className="h-3 w-3 flex-shrink-0" />
-              <span className="truncate font-tabular">{display.lastMaintenanceMobileDisplay}</span>
+              <span className="truncate font-tabular">Last service · {display.lastMaintenanceMobileDisplay}</span>
             </div>
           </div>
 
           <div className="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            {!equipment.service_released_at && <DotStatus status={equipment.status} showLabel />}
             {equipment.ownership_type && <span className="text-xs font-medium">{ownershipLabel(equipment)}</span>}
             <PMStatusIndicator status={pmStatus} size="sm" />
             <span

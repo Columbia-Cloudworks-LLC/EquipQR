@@ -45,6 +45,7 @@ export function InventoryItemActionsMenu({
       )}
       {canCreate && (
         <DropdownMenuItem
+          className="mt-1 border-t rounded-t-none"
           onClick={() => {
             void onQuickAdjust(item.id, -1);
           }}

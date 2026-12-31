@@ -344,7 +344,9 @@ const Equipment = () => {
         )}
         {!isPlaceholderData && (!listError || pendingCount > 0) && (
         <EquipmentGrid
-          hasLocalFilters={hasActiveFilters}
+          hasLocalFilters={filters.status !== 'all' || filters.manufacturer !== 'all' || filters.location !== 'all' ||
+            Boolean(filters.maintenanceDateFrom || filters.maintenanceDateTo || filters.installationDateFrom ||
+              filters.installationDateTo || filters.warrantyExpiring)}
           teamScoped={filters.team !== 'all'}
           equipment={filters.status === 'archived' ? paginatedEquipment : mergedEquipment}
           searchQuery={filters.search}

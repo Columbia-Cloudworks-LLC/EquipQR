@@ -144,7 +144,7 @@ export function MultiSelectActionMenu({
       <PopoverContent
         align={align}
         collisionPadding={8}
-        className="flex max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto overscroll-contain p-0"
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-[28rem] max-w-[calc(100vw-1rem)] flex-col overflow-y-auto overscroll-contain p-0"
       >
         <div className="shrink-0 space-y-2 p-3 sm:space-y-3 sm:p-4">
           <div className="space-y-1">
@@ -163,7 +163,7 @@ export function MultiSelectActionMenu({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs"
+                className="h-9 px-2 text-xs"
                 disabled={isPending || selectableFilteredIds.length === 0}
                 onClick={selectAll}
               >
@@ -173,7 +173,7 @@ export function MultiSelectActionMenu({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs"
+                className="h-9 px-2 text-xs"
                 disabled={isPending || selectedIds.length === 0}
                 onClick={selectNone}
               >
@@ -183,17 +183,17 @@ export function MultiSelectActionMenu({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs"
+                className="h-9 px-2 text-xs"
                 disabled={isPending || selectableFilteredIds.length === 0}
                 onClick={selectInverse}
               >
-                Inverse
+                Invert selection
               </Button>
             </div>
           )}
         </div>
 
-        <div className="min-h-24 max-h-64 overflow-y-auto overscroll-contain border-y px-4 py-2">
+        <div className="min-h-36 max-h-[min(45dvh,24rem)] overflow-y-auto overscroll-contain border-y px-4 py-2">
           {isLoading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{loadingText}</p>
           ) : options.length === 0 ? (
@@ -219,7 +219,7 @@ export function MultiSelectActionMenu({
                     >
                       <span className="block font-medium leading-tight">{option.label}</span>
                       {option.sublabel && (
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block break-words text-xs text-muted-foreground">
                           {option.sublabel}
                         </span>
                       )}
@@ -236,8 +236,15 @@ export function MultiSelectActionMenu({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 p-3 sm:p-4">
-          <p className="text-xs text-muted-foreground">{selectedIds.length} selected</p>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
+          <p role="status" className="text-xs text-muted-foreground">
+            {filteredOptions.length} {filteredOptions.length === 1 ? 'match' : 'matches'} · <span>{selectedIds.length} selected</span>
+          </p>
+          <Button type="button" size="sm" variant="outline" disabled={isPending} onClick={() => {
+            setSelectedIds([]);
+            setSearch('');
+            setOpen(false);
+          }}>Cancel</Button>
           <Button
             type="button"
             size="sm"
