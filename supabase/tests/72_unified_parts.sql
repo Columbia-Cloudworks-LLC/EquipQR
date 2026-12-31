@@ -55,6 +55,13 @@ select throws_ok(format('update public.part_alternate_groups set status=''verifi
 update public.part_alternate_groups set status='verified', description='D5', notes='Dealer catalogue 24',
  replaces_primary=true, verified_by=:'c' where id=:'grp';
 select is((select verified_by from public.part_alternate_groups where id=:'grp'),:'m'::uuid,'actual reviewer recorded');
+-- A number on an inventory member also finds the replacements for that member.
+insert into public.part_identifiers(organization_id,inventory_item_id,identifier_type,raw_value,norm_value,created_by)
+ values (:'org',:'part','oem','OEM-8042','oem-8042',:'m'),(:'org',:'alt','oem','OE-2508','oe-2508',:'m');
+select is(public.inventory_window(:'org','{"search":"OEM8042"}',0,20)->>'total','2','linked OEM number finds both the primary and its substitute');
+select ok(exists(select from jsonb_array_elements(public.inventory_window(:'org','{"search":"OEM80"}',0,20)->'rows') p
+ where p->>'id'=:'alt' and p->'crossReferences' @> '[{"number":"oem8042","verified":true}]'::jsonb),'partial search retains the verified linked number on the substitute');
+select is(public.inventory_window(:'org','{"search":"OE2508"}',0,20)->>'total','1','linked secondary number never reverses the substitution');
 select is(public.inventory_window(:'org','{"search":"CAT1R0749"}',0,20)->>'total','2','find forward replacement');
 select is(public.inventory_window(:'org','{"search":"WIX222"}',0,20)->>'total','1','do not reverse one-way replacement');
 select is((select count(*) from public.get_alternates_for_part_number(:'org','CAT1R') where inventory_item_id=:'alt'),1::bigint,

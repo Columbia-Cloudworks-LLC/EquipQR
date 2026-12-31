@@ -14461,7 +14461,10 @@ begin
          sum(pending) unverified,sum(units-free) blocked from warehouse.bin_balances($1) group by part
     ), members as materialized (
       select g.id, g.name,g.status,g.replaces_primary,m.is_primary,coalesce(m.inventory_item_id,p.inventory_item_id) part,
-             p.raw_value,i.sku,i.external_id
+             array[p.raw_value,i.sku,i.external_id] || array(
+               select linked.norm_value from public.part_identifiers linked
+               where linked.organization_id=$1 and linked.inventory_item_id=i.id
+             ) as numbers
       from public.part_alternate_groups g join public.part_alternate_group_members m on m.group_id=g.id
       left join public.part_identifiers p on p.id=m.part_identifier_id and p.organization_id=$1
       left join public.inventory_items i on i.id=coalesce(m.inventory_item_id,p.inventory_item_id) and i.organization_id=$1
@@ -14469,7 +14472,7 @@ begin
     ), cross_refs as materialized (
       select distinct a.part,public.inventory_number(mark) as number,b.name,b.status
       from members a join members b on a.id=b.id
-      cross join lateral unnest(array[b.raw_value,b.sku,b.external_id]) mark
+      cross join lateral unnest(b.numbers) mark
       where a.part is not null and a.part is distinct from b.part and nullif(public.inventory_number(mark),'') is not null
         and (not a.replaces_primary or (b.is_primary and not a.is_primary))
     ), eligible as (
