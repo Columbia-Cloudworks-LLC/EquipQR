@@ -3187,6 +3187,8 @@ begin
   if p_action='catalog' then
     perform manual_library.register_legacy(p_org,null);
     return jsonb_build_object(
+      'catalogStamp',(select coalesce(bit_xor(hashtextextended(m.id::text,m.current_version)),0)::text
+        from manual_library.documents m where m.organization_id=p_org),
       'machines',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,
         'serial',e.serial_number,'make',btrim(e.manufacturer),'model',btrim(e.model),
         'team',coalesce(t.name,'Unassigned'),'teamId',e.team_id) order by e.name,e.id)
@@ -3207,6 +3209,8 @@ begin
     return coalesce((select jsonb_build_object('folder',folder,'name',name,'recursive',recursive,
       'automatic',automatic,'checked',checked,'failed',failed,'scanning',cursor_state is not null or lease_until>now() is true,
       'missing',missing_manuals,
+      'catalogStamp',case when p_params->>'statusOnly'='true' then null else (select coalesce(bit_xor(hashtextextended(m.id::text,m.current_version)),0)::text
+        from manual_library.documents m where m.organization_id=p_org) end,
       'items',case when p_params->>'statusOnly'='true' then '[]'::jsonb else items end)
       from manual_library.inboxes where organization_id=p_org),'{}');
   elsif p_action='forget_folder' then

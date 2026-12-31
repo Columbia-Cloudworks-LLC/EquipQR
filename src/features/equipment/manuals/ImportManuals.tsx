@@ -47,7 +47,7 @@ export function ImportManuals(props:Props) {
     if (!source?.folder) return null;
     const pending = pendingDriveFiles(source.items,catalog);
     return <div className="space-y-2">
-      <p>{source.items.length} PDFs · {source.items.length-pending.length} up to date</p>
+      <p>{source.items.length} {source.items.length===1?'PDF':'PDFs'} · {source.items.length-pending.length} up to date</p>
       <Button disabled={!pending.length || source.failed || source.scanning} onClick={()=>setInputs(pending.map(item=>({
         name:item.name,hash:item.hash,driveId:item.id,item,
       })))}>Review {pending.length} {pending.length===1?'file':'files'}</Button>

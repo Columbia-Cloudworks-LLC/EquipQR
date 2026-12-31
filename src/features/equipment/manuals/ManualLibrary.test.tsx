@@ -186,6 +186,7 @@ it('attaches a library copy directly to another machine without uploading',async
 it('suggests folder matches across the shop and excludes revisions from bulk selection',async()=>{
   open('a');
   fireEvent.click(await screen.findByText('Drive folder'));
+  expect(await screen.findByText('2 PDFs · 0 up to date')).toBeVisible();
   fireEvent.click(await screen.findByText('Review 2 files'));
   fireEvent.click(screen.getByText('Select matches'));
   expect(screen.getByLabelText('Service.pdf')).not.toBeChecked();
@@ -210,7 +211,7 @@ it('updates an open Drive review count after another admin approves, without res
     const dialog=screen.getByRole('dialog');
     current={...manual,revision:2,versions:[{...manual.versions[0],version:2,hash:item.hash}]};
     await tick(5100);
-    expect(screen.getByText('1 PDFs · 1 up to date')).toBeVisible();
+    expect(screen.getByText('1 PDF · 1 up to date')).toBeVisible();
     expect(screen.getByText('Review 0 files')).toBeDisabled();
     expect(screen.getByRole('dialog')).toBe(dialog);
     const before=catalogCalls().length;
@@ -224,6 +225,76 @@ it('updates an open Drive review count after another admin approves, without res
     const final=rpc.mock.calls.length;
     await tick(10000);
     expect(rpc).toHaveBeenCalledTimes(final);
+  } finally {vi.useRealTimers();}
+});
+
+it('brings back a single PDF for review when another admin deletes the last matching copy',async()=>{
+  vi.useFakeTimers();
+  try {
+    const copy={...manual,versions:[{...manual.versions[0],hash:item.hash}]};
+    let documents=[copy];
+    let catalogStamp='saved';
+    rpc.mockImplementation(async (_,p)=>({data:p.p_action==='catalog' ? {catalogStamp,documents,machines} :
+      {folder:'manual_folder',items:[item],catalogStamp}}));
+    const view=open();
+    await tick(60);
+    fireEvent.click(screen.getByText('Drive folder'));
+    await tick(60);
+    const dialog=screen.getByRole('dialog');
+    expect(screen.getByText('1 PDF · 1 up to date')).toBeVisible();
+    expect(screen.getByText('Review 0 files')).toBeDisabled();
+    await tick(10500);
+    expect(catalogCalls()).toHaveLength(1);
+
+    documents=[];
+    catalogStamp='0';
+    await tick(5100);
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(screen.getByText('1 PDF · 0 up to date')).toBeVisible();
+    expect(screen.getByText('Review 1 file')).toBeEnabled();
+    await tick(10500);
+    expect(catalogCalls()).toHaveLength(2);
+
+    documents=[{...copy,id:'new-copy'}];
+    catalogStamp='replaced';
+    await tick(5100);
+    expect(screen.getByText('1 PDF · 1 up to date')).toBeVisible();
+    expect(screen.getByText('Review 0 files')).toBeDisabled();
+    expect(catalogCalls()).toHaveLength(3);
+    expect(rpc.mock.calls.every(([,p])=>['catalog','inbox'].includes(p.p_action))).toBe(true);
+    view.unmount();
+  } finally {vi.useRealTimers();}
+});
+
+it('retries a failed deletion refresh and leaves an active review alone',async()=>{
+  vi.useFakeTimers();
+  try {
+    let deleted=false;
+    let fail=true;
+    rpc.mockImplementation(async (_,p)=>{
+      const catalogStamp=deleted?'new':'old';
+      if (p.p_action==='inbox') return {data:{catalogStamp,folder:'manual_folder',items:[{...item,hash:'old'}]}};
+      if (deleted && fail) {fail=false;return {error:{code:'503'}};}
+      return {data:{catalogStamp,documents:deleted?[]:[manual],machines}};
+    });
+    const view=open();
+    await tick(60);
+    fireEvent.click(screen.getByText('Drive folder'));
+    await tick(60);
+    deleted=true;
+    await tick(5100);
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to refresh the library');
+    await tick(5100);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Review 1 file'));
+    const title=screen.getByLabelText('Manual title');
+    fireEvent.change(title,{target:{value:'Keep my draft'}});
+    const before=rpc.mock.calls.length;
+    deleted=false;
+    await tick(10500);
+    expect(rpc).toHaveBeenCalledTimes(before);
+    expect(title).toHaveValue('Keep my draft');
+    view.unmount();
   } finally {vi.useRealTimers();}
 });
 
@@ -259,6 +330,7 @@ it('marks only the missing shop copy and updates the open library, editor and fo
     await tick(80);
     missing=['doc','other'];
     await tick(5100);
+    expect(screen.getByText('0 PDFs · 0 up to date')).toBeVisible();
     const notice=screen.getByRole('status');
     expect(notice).toHaveTextContent('Source missing');
     expect(notice).toHaveTextContent('Service');
