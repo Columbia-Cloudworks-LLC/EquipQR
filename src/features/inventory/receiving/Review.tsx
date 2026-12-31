@@ -1,4 +1,4 @@
-import { ClaimWarning, conflictingLot, verifiedIdentity } from './claims';
+import { SerialWarning, duplicateSerial, ClaimWarning, conflictingLot, verifiedIdentity } from './claims';
 import { Packing } from './Packing';
 import { identityIssues, Markings } from './Identity';
 import { useFields } from './useFields';
@@ -15,10 +15,11 @@ import {
 } from '../services/inventoryCompatibilityRulesService';
 import { getAlternatesForInventoryItem } from '../services/partAlternatesService';
 import { getInventoryTransactions } from '../services/inventoryService';
-import { bucket, files } from './client';
+import { bucket, files, command } from './client';
 import { Check, Field, grid, input, panel, row } from './Controls';
 import {
   allocation,
+  snapshot,
   completeCosts,
   saleOptions,
   saleReadiness,
@@ -31,7 +32,7 @@ import {
   type Work,
   type Fields,
 } from './model';
-import { listingCsv, productPhoto, sellerArchive } from './seller';
+import { activeListing, listingCsv, productPhoto, sellerArchive } from './seller';
 import { downloadCsv, downloadBlob } from '@/utils/exportUtils';
 
 function Evidence({
@@ -98,7 +99,7 @@ function Evidence({
                     src={file.signedUrl}
                   />
                 </a>
-                {!!l.approved_at && !!allocation(l).sell && (
+                {activeListing(l) && (
                   <Check
                     label={'Share photo ' + (i + 1)}
                     checked={chosen.includes(files(l.data.photos)[i])}
@@ -279,9 +280,11 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
   const order = orders.data?.find((o) => o.id === d.workOrder);
   const identity = !!identityIssues(w, l).length;
   const item = w.catalog.find((i) => i.id === l.item);
+  const duplicate = !l.approved_at && duplicateSerial(w.data, { ...l.data, id: l.id, item: l.item ?? '' });
   const conflict = conflictingLot(w.data, l.data, l);
   const verified = verifiedIdentity(l, d, !!item && receiptMatch(item, { sku: d.identityEvidence }).direct);
   const blocked =
+    (duplicate ? 'Resolve the repeated serial before approval.' : '') ||
     (conflict ? 'Check delivery in Count before approval.' : '') ||
     validation(l, d) ||
     (identity && (a.keep || a.sell) && !verified
@@ -314,7 +317,17 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const missing = saleReadiness(l, chosen.length);
   const [releaseReason, setReleaseReason] = useState('');
-  const packet = () => downloadCsv(listingCsv(l), 'listing-draft.csv');
+  // A different session may have shipped the lot while this tab was open.
+  const currentSale = async () => {
+    const live = snapshot.parse(await command(w.org, w.job.id, 'read'));
+    const sale = live.lots.find((entry) => entry.id === l.id);
+    if (!sale || sale.version !== l.version || !activeListing(sale)) {
+      await w.refresh();
+      throw Error('Sale changed. Review the current status before exporting.');
+    }
+    return sale;
+  };
+  const packet = async () => downloadCsv(listingCsv(await currentSale()), 'listing-draft.csv');
   const archive = async () => {
     if (chosen.length > 12) throw Error('Select up to 12 photos per packet.');
     const images: Uint8Array[] = [];
@@ -323,7 +336,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
       if (result.error) throw Error('Could not read a selected photo. Check access and retry.');
       images.push(await productPhoto(result.data));
     }
-    const zip = sellerArchive(l, images);
+    const zip = sellerArchive(await currentSale(), images);
     downloadBlob(new Blob([new Uint8Array(zip)], { type: 'application/zip' }), 'seller-packet.zip');
   };
   return (
@@ -365,6 +378,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           </p>
         )}
       </section>
+      {duplicate && <SerialWarning match={duplicate} job={w.job.id} />}
       {conflict && <ClaimWarning match={conflict} />}
       <fieldset className={panel} disabled={!!l.approved_at || w.busy}>
         <h2 className="font-semibold">Allocate inspected stock</h2>
@@ -563,7 +577,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
               {l.reservation.planned > 0 && (
                 <Button
                   variant="outline"
-                  disabled={w.busy || !w.online || l.label !== 'verified'}
+                  disabled={w.busy || !w.online || !(l.plannedReady ?? l.label === 'verified')}
                   onClick={() => {
                     if (
                       window.confirm(
@@ -596,22 +610,32 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           <SeparateHold w={w} l={l} held={a.hold} />
           {!!a.sell && (
             <>
-              {l.sale_status === 'reserved' && <Packing w={w} l={l} />}
-              <Button variant="outline" onClick={packet}>
-                Download listing draft
-              </Button>
-              {!!missing.length && <p>Before exporting or marking listed · {missing.join(' · ')}</p>}
-              <Button
-                variant="outline"
-                disabled={!w.online || w.busy || !!missing.length}
-                onClick={() => void w.run(archive)}
-              >
-                Download seller ZIP · {chosen.length} photos
-              </Button>
-              <p className="text-sm">
-                Only the public folder is for buyers. Check photos above before sharing. The internal slip
-                includes the pickup bin and price floor. No listing is published.
-              </p>
+              {activeListing(l) ? (
+                <>
+                  {l.sale_status === 'reserved' && <Packing w={w} l={l} />}
+                  <Button
+                    variant="outline"
+                    disabled={w.busy || !w.online || !!missing.length}
+                    onClick={() => void w.run(packet)}
+                  >
+                    Download listing draft
+                  </Button>
+                  {!!missing.length && <p>Before exporting or marking listed · {missing.join(' · ')}</p>}
+                  <Button
+                    variant="outline"
+                    disabled={!w.online || w.busy || !!missing.length}
+                    onClick={() => void w.run(archive)}
+                  >
+                    Download seller ZIP · {chosen.length} photos
+                  </Button>
+                  <p className="text-sm">
+                    Only the public folder is for buyers. Check photos above before sharing. The internal slip
+                    includes the pickup bin and price floor. No listing is published.
+                  </p>
+                </>
+              ) : (
+                <p>Sale history · {l.sale_status} · Listing exports are closed.</p>
+              )}
               <div className={grid}>
                 <Field
                   label="Listing ID / reference"

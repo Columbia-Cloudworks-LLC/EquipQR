@@ -37,6 +37,7 @@ const lot = z.object({
   claimed_at: z.string().optional(),
   counted_at: z.string().nullable(),
   label: z.string(),
+  plannedReady: z.boolean().optional(),
   copies: z.number(),
   reservation: z
     .object({ planned: z.number(), spares: z.number(), workOrder: z.string().nullable() })
@@ -60,7 +61,8 @@ export const sourceRow = z.object({
   row: z.number(),
   source: z.string(),
   tag: z.string(),
-  state: z.enum(['posted', 'skipped', 'failed', 'pending']),
+  state: z.enum(['posted', 'skipped', 'failed', 'pending', 'superseded']),
+  origin: z.string().optional(),
   reason: z.string(),
 });
 export type SourceRow = z.infer<typeof sourceRow>;
@@ -86,6 +88,8 @@ export const snapshot = z.object({
         tag: z.string(),
         title: z.string(),
         delivery: z.string().nullish(),
+        serial: z.string().nullish(),
+        bin: z.string().optional(),
         item: z.string().nullish(),
         restricted: z.boolean(),
         keys: z.array(z.string()),
@@ -100,6 +104,10 @@ export const snapshot = z.object({
         actor: z.string(),
         revision: z.string(),
         saved: z.string().nullish(),
+        archived: z.boolean().optional(),
+        handoffAt: z.string().nullish(),
+        handoffReason: z.string().nullish(),
+        fromName: z.string().nullish(),
         name: z.string(),
         remaining: z.number(),
         rows: z.array(sourceRow),
@@ -252,6 +260,7 @@ export function receipt(fields: Fields): Payload {
   if (!source || !tag?.trim() || !bin || !units[data.measure])
     throw Error('Choose a source, tag, unit and bin.');
   const qty = count(data.quantity, data.pack, data.measure);
+  if (data.serial?.trim() && !normalized(data.serial)) throw Error('Check the serial number.');
   if (data.serial?.trim() && qty != null && qty > 1) throw Error('Count a serialized unit individually.');
   return {
     id,
@@ -284,9 +293,19 @@ export function saleOptions(l: Lot, d: Fields = l.decision ?? {}) {
   }
   return offers.sort((a, b) => b.net - a.net);
 }
+export function listingIdentity(l: Lot) {
+  const d = l.decision ?? {};
+  const brand = d.unbranded === 'true' ? 'Unbranded' : (d.listingBrand ?? l.data.manufacturer ?? '').trim();
+  const mpn = (d.listingMpn ?? l.data.mpn ?? '').trim();
+  return { brand, mpn, reason: mpn ? '' : (d.noMpnReason?.trim() ?? '') };
+}
+
 export function saleReadiness(l: Lot, photos: number) {
+  const { brand, mpn, reason } = listingIdentity(l);
   return [
     l.label !== 'verified' && 'verify current stickers',
+    !brand && 'enter a brand or confirm unbranded',
+    !mpn && !reason && 'enter an MPN or explain why it does not apply',
     !photos && 'select a product photo',
     !l.data.dimensions?.trim() && 'add dimensions',
     !l.data.weight?.trim() && 'add weight',

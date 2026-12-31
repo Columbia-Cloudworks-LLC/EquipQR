@@ -112,7 +112,7 @@ const InventoryList = () => {
   const adjustMutation = useAdjustInventoryQuantity();
 
   const canCreate = canManageInventory(isPartsManager);
-  const receiptHits = useReceiptMatches(canCreate ? currentOrganization?.id : undefined, filters.search ?? '');
+  const receiptHits = useReceiptMatches(canCreate ? currentOrganization?.id : undefined, filters.search ?? '', undefined, true);
   const hasReceiptMatches = canCreate && !!receiptHits.data?.length;
   const initializedFromUrl = useRef(false);
 

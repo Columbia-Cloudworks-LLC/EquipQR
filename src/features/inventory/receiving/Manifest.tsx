@@ -1,4 +1,11 @@
-import { ClaimWarning, conflictingLot, deliveryRef } from './claims';
+import {
+  SerialWarning,
+  serialClaim,
+  duplicateSerial,
+  ClaimWarning,
+  conflictingLot,
+  deliveryRef,
+} from './claims';
 import { useCallback, useMemo, useState } from 'react';
 import { useManifestSync, type Draft, type Intake, type SavedSheet } from './useManifestSync';
 import { EntryGrid } from './EntryGrid';
@@ -80,7 +87,7 @@ export function Manifest({
     [sheetId, text, mapping, accepted, reasons, errors, posted]
   );
   const sheet = useMemo(() => parseSheet(text), [text]);
-  const change = (value: string, replace = false) => {
+  const change = (value: string, replace = false, gridEdit = false) => {
     if (
       replace &&
       text &&
@@ -90,7 +97,8 @@ export function Manifest({
       return;
     if (replace && value !== text) setSheetId(crypto.randomUUID());
     const next = parseSheet(value);
-    const sameHeaders = !replace && JSON.stringify(sheet.headers) === JSON.stringify(next.headers);
+    const sameHeaders =
+      !replace && (gridEdit || JSON.stringify(sheet.headers) === JSON.stringify(next.headers));
     // Preserve row decisions when the scanner appends another lot. Edits invalidate only changed rows.
     const unchanged = (fields: Fields) =>
       Object.fromEntries(
@@ -99,7 +107,11 @@ export function Manifest({
           return (
             sameHeaders &&
             next.rows[index] &&
-            JSON.stringify(next.rows[index]) === JSON.stringify(sheet.rows[index])
+            sheet.rows[index] &&
+            Array.from(
+              { length: Math.max(next.rows[index].length, sheet.rows[index].length) },
+              (_, i) => (next.rows[index][i] ?? '') === (sheet.rows[index][i] ?? '')
+            ).every(Boolean)
           );
         })
       );
@@ -122,6 +134,7 @@ export function Manifest({
     (mapped.length !== new Set(mapped).size ? 'Map each field once.' : '');
   const lines = useMemo(() => {
     const lookup = receiptIndex(w.catalog, w.data.lots, w.data.aliases);
+    const serials: ReturnType<typeof serialClaim>[] = [];
     const seen = new Set<string>();
     const existing = new Map(w.data.lots.map((l) => [l.tag, l]));
     const skus = new Map<string, string[]>();
@@ -201,9 +214,20 @@ export function Manifest({
       } catch (e) {
         issue = e instanceof Error ? e.message : 'Invalid count';
       }
+      const identity = { ...line, item: candidates.find((c) => c.id === accepted[index])?.id || line.item };
+      const duplicate = duplicateSerial(w.data, identity, serials);
+      if (
+        !issue &&
+        line.serial &&
+        accepted[index] !== 'skip' &&
+        accepted[key] !== 'skip' &&
+        (!line.quantity?.trim() || Number(line.quantity) !== 0)
+      )
+        serials.push(serialClaim(identity));
       const conflict = conflictingLot(w.data, { ...line, item: accepted[index] || line.item }, prior);
       if (status !== 'Already received' && !issue) {
-        if (conflict) issue = 'Possible repeat receipt';
+        if (duplicate) issue = 'Duplicate serial number';
+        else if (conflict) issue = 'Possible repeat receipt';
         else if (line.delivery?.trim() && !deliveryRef(line.delivery)) issue = 'Check delivery reference';
       }
       if (posted[index] === tag && prior) {
@@ -211,7 +235,7 @@ export function Manifest({
         issue = '';
         changes.length = 0;
       }
-      return { line, counted, index, status, issue, conflict, candidates, changes, key, sku };
+      return { line, counted, index, status, issue, duplicate, conflict, candidates, changes, key, sku };
     });
     return rows.map((r) => ({ ...r, similar: skus.get(r.sku) ?? [] }));
   }, [sheet, w.catalog, w.data, w.job, mapping, posted, accepted]);
@@ -323,7 +347,13 @@ export function Manifest({
         )}
       </div>
       <fieldset disabled={w.busy} className="min-w-0 space-y-3">
-        <EntryGrid w={w} text={text} change={change} />
+        <EntryGrid
+          w={w}
+          text={text}
+          change={(value) => change(value, false, true)}
+          fields={sheet.headers.map(dest)}
+          invalid={invalid}
+        />
         <h2 className="font-semibold">Import a manifest</h2>
         <p className="text-sm">
           Paste a spreadsheet with headers or open CSV. Leave quantity blank for a blind count. Expected
@@ -445,6 +475,7 @@ export function Manifest({
                       key,
                       similar,
                       conflict,
+                      duplicate,
                     }) => (
                       <div key={index} className={row + ' border-t py-2 text-sm'}>
                         <b>
@@ -452,20 +483,25 @@ export function Manifest({
                         </b>{' '}
                         {line.sku || line.barcode || line.name} / {line.bin} / {counted}
                         <span className={issue ? 'text-destructive' : ''}>{issue || status}</span>
-                        {status !== 'Already received' && (conflict || line.delivery !== undefined) && (
-                          <div>
-                            {conflict && <ClaimWarning match={conflict} />}
-                            <input
-                              className={input}
-                              aria-label={'Delivery reference ' + line.tag}
-                              placeholder="Delivery reference"
-                              value={line.delivery ?? ''}
-                              onChange={(e) =>
-                                setAccepted({ ...accepted, [index + ':delivery']: e.target.value })
-                              }
-                            />
-                          </div>
+                        {status !== 'Already received' && duplicate && (
+                          <SerialWarning match={duplicate} job={w.job.id} />
                         )}
+                        {status !== 'Already received' &&
+                          !duplicate &&
+                          (conflict || line.delivery !== undefined) && (
+                            <div>
+                              {conflict && <ClaimWarning match={conflict} />}
+                              <input
+                                className={input}
+                                aria-label={'Delivery reference ' + line.tag}
+                                placeholder="Delivery reference"
+                                value={line.delivery ?? ''}
+                                onChange={(e) =>
+                                  setAccepted({ ...accepted, [index + ':delivery']: e.target.value })
+                                }
+                              />
+                            </div>
+                          )}
                         {(accepted[index] === 'skip' || accepted[key] === 'skip') && (
                           <input
                             className={input}

@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
-import { Field, grid, panel } from './Controls';
+import { Check, Field, grid, panel } from './Controls';
 import { bucket, command } from './client';
 import type { Lot, Work } from './model';
 
 export function Packing({ w, l }: { w: Work; l: Lot }) {
   const [dimensions, setDimensions] = useState(l.data.dimensions ?? '');
   const [weight, setWeight] = useState(l.data.weight ?? '');
+  const [brand, setBrand] = useState(l.decision?.listingBrand ?? l.data.manufacturer ?? '');
+  const [unbranded, setUnbranded] = useState(l.decision?.unbranded === 'true');
+  const [mpn, setMpn] = useState(l.decision?.listingMpn ?? l.data.mpn ?? '');
+  const [reason, setReason] = useState(l.decision?.noMpnReason ?? '');
   const [file, setFile] = useState<File>();
   const save = async () => {
     let photo = '';
@@ -18,7 +22,17 @@ export function Packing({ w, l }: { w: Work; l: Lot }) {
       const { error } = await supabase.storage.from(bucket).upload(photo, file, { upsert: false });
       if (error) throw error;
     }
-    await command(w.org, w.job.id, 'packet', { id: l.id, version: l.version, dimensions, weight, photo });
+    await command(w.org, w.job.id, 'packet', {
+      id: l.id,
+      version: l.version,
+      dimensions,
+      weight,
+      photo,
+      listingBrand: brand.trim(),
+      unbranded: String(unbranded),
+      listingMpn: mpn.trim(),
+      noMpnReason: mpn.trim() ? '' : reason.trim(),
+    });
     await w.refresh();
   };
   return (
@@ -29,6 +43,14 @@ export function Packing({ w, l }: { w: Work; l: Lot }) {
         separately.
       </p>
       <div className={grid}>
+        <Field label="Listing brand" value={brand} onChange={setBrand} disabled={unbranded} />
+        <Check
+          label="I confirmed this part is unbranded"
+          checked={unbranded}
+          onChange={() => setUnbranded(!unbranded)}
+        />
+        <Field label="Manufacturer part number for listing" value={mpn} onChange={setMpn} />
+        {!mpn.trim() && <Field label="Why no MPN applies (internal)" value={reason} onChange={setReason} />}
         <Field label="Packed dimensions with units" value={dimensions} onChange={setDimensions} />
         <Field label="Packed weight with units" value={weight} onChange={setWeight} />
         <label>

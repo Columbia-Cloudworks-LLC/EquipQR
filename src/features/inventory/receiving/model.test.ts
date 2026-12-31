@@ -1,9 +1,9 @@
 import { conflictingLot, verifiedIdentity } from './claims';
 import { proposal, quotePlan, missingPacket } from './economics';
-import { printBatches, printRanges } from './labelPlan';
+import { replacementTags, printBatches, printRanges } from './labelPlan';
 import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { sellerArchive } from './seller';
+import { listingCsv, sellerArchive } from './seller';
 import { parseSheet } from './manifestCsv';
 import { sourceCsv, ownerCsv, decisionSummary, closeout } from './ownerCsv';
 import {
@@ -144,6 +144,8 @@ describe('allocation, review and the owner report', () => {
     expect(validation(lot, { ...plan, workOrder: '' })).toMatch(/open work order/);
     expect(validation(lot, { ...plan, fitConfirmed: '' })).toMatch(/Confirm fit/);
     expect(saleReadiness({ ...lot, data: {}, decision: plan }, 0)).toEqual([
+      'enter a brand or confirm unbranded',
+      'enter an MPN or explain why it does not apply',
       'select a product photo',
       'add dimensions',
       'add weight',
@@ -206,7 +208,12 @@ describe('allocation, review and the owner report', () => {
 });
 
 it('separates public listing content, reviewed photos and private picking instructions', () => {
-  const sold = { ...lot, decision: { ...plan, floor: '60' }, approved_at: '2026-12-31' };
+  const sold = {
+    ...lot,
+    sale_status: 'reserved',
+    decision: { ...plan, listingBrand: 'FilterCo', listingMpn: 'F10', floor: '60' },
+    approved_at: '2026-12-31',
+  };
   expect(() => sellerArchive(sold, [])).toThrow(/photo/);
   expect(() => sellerArchive({ ...sold, data: { ...sold.data, weight: '' } }, [new Uint8Array([1])])).toThrow(
     /weight/
@@ -218,6 +225,49 @@ it('separates public listing content, reviewed photos and private picking instru
   expect(csv).toContain('Oil filter');
   expect(csv).not.toMatch(/A-01|secret|private|Keep for service|18\.40/);
   expect(() => sellerArchive({ ...sold, sale_status: 'cancelled' }, [])).toThrow(/active/);
+});
+
+it('requires buyer identity, keeps exceptions private and closes exports at shipment', () => {
+  const sale = { ...lot, sale_status: 'reserved', approved_at: '2026-12-31', decision: plan };
+  expect(missingPacket(sale)).toHaveLength(2);
+  expect(() => listingCsv(sale)).toThrow(/brand/);
+  const checked = { ...sale, decision: { ...plan, unbranded: 'true', noMpnReason: 'internal review' } };
+  expect(missingPacket(checked)).toEqual([]);
+  expect(listingCsv(checked)).toContain('Unbranded');
+  expect(listingCsv(checked)).toContain('Does not apply');
+  expect(listingCsv(checked)).not.toContain('internal review');
+  for (const sale_status of ['sold', 'picked', 'shipped', 'returned', 'cancelled']) {
+    expect(() => sellerArchive({ ...checked, sale_status }, [new Uint8Array([1])])).toThrow(/active/);
+    expect(() => listingCsv({ ...checked, sale_status })).toThrow(/active/);
+  }
+});
+
+it('replaces a single piece without changing its position or reusing a QR number', () => {
+  const large = {
+    ...lot,
+    copies: 1001,
+    stickers: Array.from({ length: 1001 }, (_, i) => ({
+      copy: i + 1,
+      qty: 1,
+      bin: 'A-01',
+      purpose: 'HOLD',
+      state: 'printed',
+      mode: 'piece',
+      needed: 1001,
+    })),
+  };
+  const tags = replacementTags('j', large, 517, 517);
+  expect(tags).toHaveLength(1);
+  expect(tags[0].url).toContain('copy=1002');
+  expect(tags[0].lines).toContain('Piece 517 of 1001 / 1 ea');
+  expect(() => replacementTags('j', large, 1, 1001)).toThrow();
+  expect(() => replacementTags('j', large, 1002, 1002)).toThrow();
+});
+
+it('refuses to issue a label when a critical identifier cannot fit', async () => {
+  await expect(
+    labelFile([{ copies: 1, url: 'https://example.test', lines: ['Original', 'X'.repeat(900)] }], false)
+  ).rejects.toThrow(/too long/);
 });
 
 describe('label printing', () => {
@@ -386,6 +436,40 @@ describe('Stock controls', () => {
         expect(csv).toContain(field);
     }
     expect(sourceCsv(job.title, closeout(job, data, true, 'C1'))).not.toContain('V003');
+  });
+  it('exports the original counter and keeps superseded lines out of active counts', () => {
+    const transferred = snapshot.parse({
+      ...data,
+      sheets: [
+        {
+          ...data.sheets?.[0],
+          name: 'Mike',
+          handoffAt: 'now',
+          handoffReason: 'shift end',
+          rows: [
+            {
+              origin: 'Marcus',
+              state: 'superseded',
+              source: 'C1',
+              row: 2,
+              tag: 'OLD',
+              reason: 'Sheet replaced',
+            },
+            { origin: 'Marcus', state: 'pending', source: 'C2', row: 3, tag: 'LEFT', reason: 'Recount' },
+            { state: 'skipped', source: 'C1', row: 4, tag: 'OLD2', reason: 'Sheet replaced · Choose match' },
+            { state: 'skipped', source: 'C2', row: 5, tag: 'BAD', reason: 'Not delivered' },
+          ],
+        },
+      ],
+    });
+    const status = closeout(job, transferred, true);
+    expect(status.activeRows.map((r) => r.tag)).toEqual(['LEFT', 'BAD']);
+    const src = sourceCsv(job.title, status);
+    for (const value of ['Marcus', 'Mike', 'OLD', 'superseded', 'shift end', 'Not delivered'])
+      expect(src).toContain(value);
+    const summary = decisionSummary(job.title, [], status);
+    expect(summary).toContain('Manifest superseded');
+    expect(summary).not.toContain('OLD2');
   });
   it('prints a large lot in bounded ranges and resumes at the next unique sticker', () => {
     const large = { ...lot, qty: 1001, copies: 4, label: 'pending' };

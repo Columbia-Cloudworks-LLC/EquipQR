@@ -21,9 +21,19 @@ const columns = [
   'serial',
 ];
 const modes = ['One scan per lot', 'Increment one confirmed lot', 'Enter quantity'];
-const encode = (lines: Fields[]) => Papa.unparse(lines, { columns });
-
-export function EntryGrid({ w, text, change }: { w: Work; text: string; change: (s: string) => void }) {
+export function EntryGrid({
+  w,
+  text,
+  change,
+  fields,
+  invalid,
+}: {
+  w: Work;
+  text: string;
+  change: (s: string) => void;
+  fields: string[];
+  invalid: string;
+}) {
   const open = w.job.containers.filter((c) => !w.job.closed.includes(c));
   const [source, setSource] = useState(open[0] || '');
   const [bin, setBin] = useState(w.data.bins[0] || '');
@@ -33,21 +43,33 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
   const [condition, setCondition] = useState('untested');
   const [mode, setMode] = useState(modes[0]);
   const [lotTag, setLotTag] = useState('');
-  const [previous, setPrevious] = useState<string>();
+  const [previous, setPrevious] = useState<{ before: string; after: string }>();
   const [activeRow, setActiveRow] = useState(0);
   const [message, setMessage] = useState('');
   const scanner = useRef<HTMLInputElement>(null);
   const quantity = useRef<HTMLInputElement>(null);
   const sheet = parseSheet(text);
-  if (text && sheet.headers.join(',') !== columns.join(',')) return null;
+  if (text && (invalid || sheet.rows.some((r) => r.length !== sheet.headers.length)))
+    return <p role="status">Check the column mapping and row lengths below to resume scanning this sheet.</p>;
+  // Retain the supplier's original order, ignored columns, and raw cell values.
+  // Extend the sheet only to store scanner fields it does not already map.
+  const extra = columns.filter((k) => !fields.includes(k));
+  const outputFields = [...fields, ...extra];
   const lines: Fields[] = sheet.rows.map((values) =>
-    Object.fromEntries(columns.map((key, i) => [key, values[i] ?? '']))
+    Object.fromEntries(columns.map((k) => [k, values[fields.indexOf(k)] ?? '']))
   );
   const cursor = Math.min(activeRow, lines.length - 1);
   const current = lines[cursor];
+  const start = Math.max(0, Math.floor(cursor / 25) * 25);
   const save = (list: Fields[]) => {
-    setPrevious(text);
-    change(encode(list));
+    const encoded = Papa.unparse([
+      [...sheet.headers, ...extra],
+      ...list.map((line, index) =>
+        outputFields.map((k, i) => (columns.includes(k) ? line[k] : (sheet.rows[index]?.[i] ?? '')))
+      ),
+    ]);
+    setPrevious({ before: text, after: encoded });
+    change(encoded);
   };
   const append = (barcode = '', amount = '1') => {
     const matches = barcode ? w.catalog.filter((i) => matchNumber(i, [barcode]).direct) : [];
@@ -156,9 +178,9 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
         </Button>
         <Button
           variant="ghost"
-          disabled={previous === undefined}
+          disabled={!previous || previous.after !== text}
           onClick={() => {
-            change(previous || '');
+            if (previous?.after === text) change(previous.before);
             setPrevious(undefined);
             setMessage('Last entry undone');
             scanner.current?.focus();
@@ -210,6 +232,22 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
       )}
       {!!lines.length && (
         <div className="hidden md:block max-h-72 overflow-auto">
+          {lines.length > 25 && (
+            <div className={row}>
+              <Button variant="outline" size="sm" disabled={!start} onClick={() => setActiveRow(start - 25)}>
+                Previous 25
+              </Button>
+              Rows {start + 1}–{Math.min(start + 25, lines.length)} of {lines.length}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={start + 25 >= lines.length}
+                onClick={() => setActiveRow(start + 25)}
+              >
+                Next 25
+              </Button>
+            </div>
+          )}
           <table className="text-sm">
             <thead>
               <tr>
@@ -219,12 +257,12 @@ export function EntryGrid({ w, text, change }: { w: Work; text: string; change: 
               </tr>
             </thead>
             <tbody>
-              {lines.map((line, index) => (
-                <tr key={index}>
+              {lines.slice(start, start + 25).map((line, index) => (
+                <tr key={start + index}>
                   {columns.map((k) => (
                     <td key={k}>
                       <input
-                        aria-label={k + ' row ' + (index + 1)}
+                        aria-label={k + ' row ' + (start + index + 1)}
                         className={input + ' min-w-32'}
                         value={line[k]}
                         onChange={(e) => {

@@ -93,10 +93,13 @@ export function Report({ w }: { w: Work }) {
       ))}
       {!!status.sourceRows.length && (
         <p>
-          {status.sourceRows.length} manifest rows ·{' '}
+          {status.activeRows.length} manifest rows ·{' '}
           {['posted', 'skipped', 'failed', 'pending']
-            .map((state) => status.sourceRows.filter((r) => r.state === state).length + ' ' + state)
+            .map((state) => status.activeRows.filter((r) => r.state === state).length + ' ' + state)
             .join(' · ')}
+          {status.sourceRows.length > status.activeRows.length && (
+            <> · {status.sourceRows.length - status.activeRows.length} superseded rows in history</>
+          )}
         </p>
       )}
       {status.status === 'Final' ? (

@@ -61,6 +61,69 @@ export function conflictingLot(data: Snapshot, fields: Fields, lot?: Lot) {
   }
 }
 
+type SerialClaim = {
+  id?: string;
+  job?: string;
+  title?: string;
+  bin?: string;
+  tag: string;
+  serial?: string | null;
+  item?: string | null;
+  keys: string[];
+};
+
+export function serialClaim(line: Fields): SerialClaim {
+  return {
+    tag: line.tag,
+    bin: line.bin,
+    item: line.item,
+    serial: line.serial,
+    keys: marks.map((k) => normalized(line[k])).filter(Boolean),
+  };
+}
+
+// The serial belongs to the physical unit. A delivery reference or an
+// alternate-group membership must never create a second unit.
+export function duplicateSerial(data: Snapshot, line: Fields, earlier: SerialClaim[] = []) {
+  const key = normalized(line.serial);
+  if (!key || (line.quantity?.trim() && Number(line.quantity) === 0)) return;
+  const current = serialClaim(line);
+  const same = (other: SerialClaim) =>
+    normalized(other.serial) === key &&
+    (current.item && other.item
+      ? current.item === other.item
+      : !current.keys.length || !other.keys.length || current.keys.some((k) => other.keys.includes(k)));
+  const local = data.lots.find(
+    (l) => l.id !== line.id && l.qty !== 0 && same({ ...serialClaim(l.data), item: l.item })
+  );
+  if (local) return { id: local.id, tag: local.tag, bin: local.bin, keys: [] };
+  return data.priorLots?.find(same) ?? earlier.find(same);
+}
+
+export function SerialWarning({ match, job }: { match: SerialClaim; job: string }) {
+  const label = [match.title, match.tag, match.bin].filter(Boolean).join(' · ');
+  return (
+    <p role="alert">
+      Duplicate serial.{' '}
+      {match.id ? (
+        <a
+          className="underline"
+          target="_blank"
+          rel="noreferrer"
+          href={
+            '/dashboard/inventory/receiving?job=' + (match.job ?? job) + '&view=Decisions&lot=' + match.id
+          }
+        >
+          Review {label}
+        </a>
+      ) : (
+        <>Check the earlier row {label}</>
+      )}
+      . Recount, move or return the original unit.
+    </p>
+  );
+}
+
 export function ClaimWarning({ match }: { match: Claim }) {
   return (
     <p role="alert">
