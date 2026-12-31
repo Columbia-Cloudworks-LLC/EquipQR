@@ -14,7 +14,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 ### Added
 
 - **Parts receiving** — Import shipments, count offline, verify lot labels and put parts away by bin. Review shop needs and prepare approved sale drafts and owner reports.
-- **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. Review new matches or opt in to automatic assignment.
+- **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. New matches appear in the open library for review unless you opt in to automatic assignment.
 
 ### Changed
 

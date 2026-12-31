@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { chooseFiles } from '@/features/private-evidence/googlePicker';
 import ManualLibrary from './ManualLibrary';
 
-const rpc = vi.hoisted(()=>vi.fn());
-vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc}}));
+const { rpc, from } = vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn()}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc,from}}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'owner'}})}));
 vi.mock('@/hooks/useFormatTimestamp',()=>({useFormatTimestamp:()=>({formatDate:(s:string)=>s})}));
 vi.mock('@/features/private-evidence/DriveFolder',()=>({DriveFolder:()=>null}));
@@ -19,16 +19,70 @@ const machines=[machine,{...machine,id:'b',name:'Digger',serial:'EX-015'}];
 const manual={id:'doc',name:'Service',driveId:'manual_source',category:'manual',models:[{make:'CAT',model:'320'}],
   assignments:{a:false},automatic:false,revision:1,versions:[{path:'original.pdf',version:1,created:'today',hash:'old',size:7}]};
 const item={id:'manual_source',name:'Service.pdf',hash:'new',mime:'application/pdf',size:8,path:'',parent:'folder'};
+const fleet = {
+  select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),is:vi.fn().mockReturnThis(),
+  order:vi.fn().mockReturnThis(),limit:vi.fn(),
+};
 beforeEach(()=>{
+  from.mockReturnValue(fleet);
+  fleet.limit.mockReset().mockResolvedValue({count:2,data:[{id:'b',updated_at:'today'}]});
   rpc.mockReset();
   rpc.mockImplementation(async (_,params)=>({data:params.p_action==='catalog'?{documents:[manual],machines}:
     params.p_action==='inbox'?{folder:'manual_folder',items:[item,{...item,id:'different_id',name:'CAT 320.pdf',hash:'other'}]}:'ok'}));
 });
 function open(equipment?:string) {
-  render(<QueryClientProvider client={new QueryClient()}>
+  return render(<QueryClientProvider client={new QueryClient()}>
     <ManualLibrary org="org" equipment={equipment} onClose={()=>{}} />
   </QueryClientProvider>);
 }
+const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+
+it('refreshes review suggestions in place when another user adds a machine',async()=>{
+  vi.useFakeTimers();
+  try {
+    fleet.limit.mockResolvedValue({count:1,data:[{id:'a',updated_at:'today'}]});
+    rpc.mockResolvedValueOnce({data:{documents:[manual],machines:[machine]}});
+    const view=open();
+    await tick(50);
+    fireEvent.change(screen.getByLabelText('Search manual library'),{target:{value:'CAT'}});
+    fireEvent.click(screen.getByLabelText('Needs assignment review'));
+    expect(screen.getByText('No matching manuals.')).toBeInTheDocument();
+    await tick(5000);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    fleet.limit.mockResolvedValue({count:2,data:[{id:'b',updated_at:'today'}]});
+    await tick(5100);
+    expect(screen.getByText('1 suggested match')).toBeInTheDocument();
+    expect(screen.getByLabelText('Needs assignment review')).toBeChecked();
+    expect(screen.getByLabelText('Search manual library')).toHaveValue('CAT');
+    expect(from).toHaveBeenCalledWith('equipment');
+    expect(fleet.eq).toHaveBeenCalledWith('organization_id','org');
+    expect(fleet.is).toHaveBeenCalledWith('service_released_at',null);
+    await tick(5000);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    view.unmount();
+    const calls=fleet.limit.mock.calls.length;
+    await tick(10000);
+    expect(fleet.limit).toHaveBeenCalledTimes(calls);
+  } finally {vi.useRealTimers();}
+});
+it('updates matches after a model correction without resetting the current edit',async()=>{
+  vi.useFakeTimers();
+  try {
+    rpc.mockResolvedValueOnce({data:{documents:[manual],machines:[machine,{...machines[1],model:'321'}]}});
+    open();
+    await tick(50);
+    fireEvent.click(screen.getByText('Manage'));
+    const title=screen.getByLabelText('Manual title');
+    fireEvent.change(title,{target:{value:'Draft title'}});
+    expect(screen.queryByText(/suggested matches/)).not.toBeInTheDocument();
+    fleet.limit.mockResolvedValue({count:2,data:[{id:'b',updated_at:'later'}]});
+    await tick(5100);
+    expect(screen.getByText('Select 1 suggested matches')).toBeVisible();
+    expect(screen.getByLabelText('Manual title')).toHaveValue('Draft title');
+    expect(screen.getByLabelText(/Automatically assign/)).not.toBeChecked();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  } finally {vi.useRealTimers();}
+});
 it('keeps future matches in review until the admin explicitly enables automatic assignment',async()=>{
   open();
   expect(await screen.findByText('1 suggested match')).toBeInTheDocument();

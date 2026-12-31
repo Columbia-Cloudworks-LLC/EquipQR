@@ -1,4 +1,4 @@
-import { useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, FileText, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,7 +10,7 @@ import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { type Selection } from '@/features/private-evidence/intake';
 import { DriveFolder } from '@/features/private-evidence/DriveFolder';
 import { categories, libraryAction } from './manualFiles';
-import { assigned, attachmentCount, loadCatalog, loadInbox, suggested, type Document } from './libraryModel';
+import { assigned, attachmentCount, loadCatalog, loadFleetStamp, loadInbox, suggested, type Document } from './libraryModel';
 import { ManualEditor } from './ManualEditor';
 import { ImportManuals, type ImportDraft } from './ImportManuals';
 
@@ -37,6 +37,22 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
   const online = useBrowserOnline();
   const live = { enabled:!!user && online, gcTime:0, staleTime:0, retry:false } as const;
   const catalog = useQuery({ ...live,queryKey:['manual-library',user?.id,org],queryFn:()=>loadCatalog(org) });
+  // Equipment changes in another session don't invalidate this client's cache.
+  // Check one row while the library is visible to avoid reloading all versions on each tick.
+  const watch = live.enabled && tab==='library' && !busy && !!catalog.data;
+  const fleet = useQuery({ ...live,enabled:watch,queryKey:['manual-fleet',user?.id,org],
+    queryFn:()=>loadFleetStamp(org),refetchInterval:5000,refetchOnWindowFocus:true });
+  const lastStamp = useRef<string>(undefined);
+  const {refetch} = catalog;
+  const machineCount = catalog.data?.machines.length;
+  useEffect(()=>{
+    if (!watch || !fleet.data) return;
+    const previous = lastStamp.current;
+    lastStamp.current = fleet.data.stamp;
+    // A machine may arrive between the initial catalog and the first check.
+    const changed = previous===undefined ? fleet.data.count!==machineCount : previous!==fleet.data.stamp;
+    if (changed) void refetch();
+  },[watch,fleet.data,machineCount,refetch]);
   const inbox = useQuery({ ...live,enabled:live.enabled && tab==='folder',queryKey:['manual-inbox',user?.id,org],
     queryFn:()=>loadInbox(org),refetchInterval:q=>q.state.data?.scanning?10000:60000 });
   const unit = catalog.data?.machines.find(m=>m.id===equipment);
