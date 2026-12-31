@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { supabase } from '@/integrations/supabase/client';
 import { categorySchema, libraryAction } from './manualFiles';
 import { inboxSchema, type Selection } from '@/features/private-evidence/intake';
 
@@ -22,6 +23,18 @@ export type Model = z.infer<typeof model>;
 export type Document = z.infer<typeof document>;
 export type ManualCatalog = z.infer<typeof catalog>;
 export const loadCatalog = async (org:string) => catalog.parse(await libraryAction(org,'catalog'));
+
+// Match the catalog's active fleet. An exact count catches removals, and the
+// latest update catches make/model edits even when the count stays the same.
+export async function loadFleetStamp(org:string) {
+  const {data,count,error} = await supabase.from('equipment').select('id,updated_at',{count:'exact'})
+    .eq('organization_id',org).is('service_released_at',null)
+    .order('updated_at',{ascending:false}).order('id').limit(1);
+  if (error) throw error;
+  const latest = data[0];
+  return {count,stamp:[count,latest?.id,latest?.updated_at].join('/')};
+}
+
 export const loadInbox = async (org:string) => inboxSchema.parse(await libraryAction(org,'inbox'));
 
 const lower = (s:string) => s.trim().toLowerCase();
