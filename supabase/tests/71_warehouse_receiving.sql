@@ -96,6 +96,25 @@ select is(pg_temp.receive('read')->'lots'->1->>'proceeds',null,'return clears pr
 select public.adjust_inventory_quantity_once(:'org',gen_random_uuid(),(select id from public.inventory_items where sku='HOSE'),-4,'test consumption') is not null;
 select is(pg_temp.receive('read')->'lots'->1->'positions','{"B-01":16}'::jsonb,'shop issues reduce available position');
 select ok(pg_temp.rejected('reverse',jsonb_build_object('version',10,'id',:'dev','reason','test')),'no reversal after consumption');
+-- Reinspect returned units after the shop has consumed part of the original release.
+select jsonb_build_object('id',:'dev','version',10,'request',gen_random_uuid(),'qty',5,'tag','P03','reason','inspect return') as split_hold \gset
+select ok(pg_temp.rejected('split_hold',jsonb_set(:'split_hold','{qty}','6')),'issued stock is never eligible for a second release');
+select pg_temp.receive('split_hold',:'split_hold');
+select is(pg_temp.receive('split_hold',:'split_hold')->>'replayed','true','split replay does not create another lot');
+select is((select sum((v->>'qty')::int) from jsonb_array_elements(pg_temp.receive('read')->'lots') v where v->>'container'='C2'),25::bigint,'split preserves container quantity');
+select is(pg_temp.receive('read')#>>'{lots,1,original_qty}','25','original count stays on the receipt');
+select is(pg_temp.receive('read')#>>'{lots,1,positions,B-01}','16','split leaves existing positions unchanged');
+select is(pg_temp.receive('read')#>>'{lots,2,split_from}','P02','new tag links to source tag');
+select is(pg_temp.receive('read')#>>'{lots,2,label}','pending','new label required');
+select ok(pg_temp.rejected('split_hold',jsonb_build_object('id',:'dev','version',11,'qty',5,'tag','P04','reason','retry')),'no second split of the same units');
+select (:'split_hold'::jsonb->>'request') as child \gset
+select pg_temp.receive('receive',jsonb_build_object('version',1,'source','C2','id',:'child','tag','P03','bin','B-01','qty',5,
+  'unit','mm','reason','reinspected','item',(select id from public.inventory_items where sku='HOSE'),'data','{"condition":"serviceable"}'::jsonb));
+select pg_temp.receive('label',jsonb_build_object('version',2,'id',:'child','label','printed','copies',1));
+select pg_temp.receive('label',jsonb_build_object('version',3,'id',:'child','label','applied'));
+select pg_temp.receive('label',jsonb_build_object('version',4,'id',:'child','label','verified','copy',1,'scan',:'child','bin','B-01'));
+select pg_temp.receive('approve',jsonb_build_object('version',5,'id',:'child','decision','{"keep":"5","test":"passed","fit":"D5","reason":"usable"}'::jsonb));
+select is((select quantity_on_hand from public.inventory_items where sku='HOSE'),21,'release adds five held units without restoring four issued units');
 update public.inventory_items set default_unit_cost=18.40 where id=:'part';
 select is((public.inventory_window(:'org','{}',0,1)->>'priced')::int,1,'priced coverage includes rows beyond the page');
 select is((public.inventory_window(:'org','{}',0,1)->>'knownCost')::numeric,55.20,'known cost uses decimal dollars across all pages');

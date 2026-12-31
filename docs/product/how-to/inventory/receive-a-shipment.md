@@ -50,6 +50,12 @@ Use one receipt for a shipment and a separate lot for each container, condition,
 
 **5.** Select **Approve allocation**. Only shop quantities enter inventory. Under **Lots**, select **Move** to transfer all or part of a shop balance to another registered bin.
 
+## Reinspect held units after a partial release
+
+Open **Decisions** on the original lot. Reopen its container first if needed. Enter a new tag and reason, then select **Separate held units**. The original lot retains its shop, sale and scrap allocations, including anything already issued. The owner CSV links the tags and preserves the count before separation.
+
+Find the new tag in **Lots**. Recount the held units and record the new inspection result. Print and verify the new label and replace the original label on any remaining stock. Approve the new lot separately. If the entire lot is on hold, reverse the original decision for reinspection.
+
 ## Close the containers and hand off sales
 
 **1.** Under **Report**, check counted quantities by unit, unapproved lots, and missing prices. Download the owner CSV for one container or the whole receipt.

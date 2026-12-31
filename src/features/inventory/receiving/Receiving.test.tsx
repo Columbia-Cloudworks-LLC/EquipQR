@@ -209,6 +209,33 @@ describe('receiving screens', () => {
     fireEvent.click(screen.getByText('Save proposal'));
     expect(w.send).toHaveBeenCalledWith('propose', expect.objectContaining({ decision: l.proposal }));
   });
+  it('separates only the held balance after an issue', () => {
+    const w = setup();
+    const l = w.data.lots[0];
+    l.label = 'verified';
+    l.approved_at = '2026-12-30T00:00:00Z';
+    l.decision = { keep: '15', spares: '2', sell: '2', scrap: '1' };
+    l.sale_status = 'reserved';
+    l.positions = { 'A-02': 13 };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Review w={w} lot={l} choose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const split = screen.getByText('Separate held units');
+    expect(split).toBeDisabled();
+    change('Reinspection reason', 'Tested separately');
+    fireEvent.click(split);
+    expect(w.send).toHaveBeenCalledWith('split_hold', {
+      id: l.id,
+      version: 3,
+      qty: 4,
+      tag: 'H-TEST-1-3',
+      reason: 'Tested separately',
+    });
+  });
   it('blocks release until the tag has been verified', () => {
     const w = setup();
     render(

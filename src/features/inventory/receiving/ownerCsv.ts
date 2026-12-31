@@ -58,6 +58,9 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
       'Proposed sale',
       'Proposal action',
       'Proposed by',
+      'Separated from tag',
+      'Original count before separation',
+      'Original expected before separation',
     ],
     lots.map((l) => {
       const a = allocation(l);
@@ -122,6 +125,9 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
         l.proposal ? allocation(l, l.proposal).sell : '',
         l.proposal?.reason,
         l.proposed_by,
+        l.split_from,
+        l.original_qty,
+        l.original_expected,
       ].map((v) => String(v ?? ''));
     })
   );

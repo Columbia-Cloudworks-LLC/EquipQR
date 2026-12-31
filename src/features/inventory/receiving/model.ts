@@ -18,6 +18,9 @@ const lot = z.object({
   unit: z.string(),
   qty: z.number().nullable(),
   expected: z.number().nullish(),
+  split_from: z.string().nullish(),
+  original_qty: z.number().nullish(),
+  original_expected: z.number().nullish(),
   item: z.string().nullable(),
   version: z.number(),
   counted_by: z.string().nullable(),
@@ -84,6 +87,9 @@ export const units: Record<string, [string, number]> = {
   metres: ['mm', 1000],
   kilograms: ['g', 1000],
   litres: ['ml', 1000],
+  millimetres: ['mm', 1],
+  millilitres: ['ml', 1],
+  grams: ['g', 1],
 };
 export function count(value: string, pack: string, measure: string) {
   if (!value?.trim()) return null;

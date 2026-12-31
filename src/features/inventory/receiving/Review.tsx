@@ -186,6 +186,9 @@ export function Review({ w, lot, choose }: { w: Work; lot?: Lot; choose: (id: st
           ))}
         </select>
       </label>
+      {lot?.split_from && (
+        <p className="text-sm">Held units from {lot.split_from} · inspect before release</p>
+      )}
       {lot ? (
         <Decision key={lot.id + lot.version + (lot.balance_version || '')} w={w} l={lot} />
       ) : (
@@ -195,6 +198,44 @@ export function Review({ w, lot, choose }: { w: Work; lot?: Lot; choose: (id: st
         </p>
       )}
     </div>
+  );
+}
+
+function SeparateHold({ w, l, held }: { w: Work; l: Lot; held: number }) {
+  const [tag, setTag] = useState('H-' + l.tag.slice(0, 64) + '-' + l.version);
+  const [reason, setReason] = useState('');
+  if (held <= 0 || held === l.qty) return null;
+  if (w.job.closed.includes(l.container)) return <p>Reopen {l.container} to reinspect held stock.</p>;
+
+  return (
+    <section className="space-y-2 rounded-md border p-3">
+      <h3 className="font-medium">
+        Reinspect {held} {l.unit} on hold
+      </h3>
+      <p className="text-sm">
+        This gives held units their own tag. Stock already issued or reserved stays with {l.tag}. Recount the
+        new lot under Lots, then print and verify the updated labels before approval.
+      </p>
+      <div className={grid}>
+        <Field label="New hold tag" value={tag} onChange={setTag} />
+        <Field label="Reinspection reason" value={reason} onChange={setReason} />
+      </div>
+      <Button
+        variant="outline"
+        disabled={!tag.trim() || tag.trim().length > 80 || !reason.trim() || !w.online || w.busy}
+        onClick={() =>
+          void w.send('split_hold', {
+            id: l.id,
+            version: l.version,
+            qty: held,
+            tag: tag.trim().toUpperCase(),
+            reason: reason.trim(),
+          })
+        }
+      >
+        Separate held units
+      </Button>
+    </section>
   );
 }
 
@@ -393,6 +434,12 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
           <p>
             Approved {formatDateTime(l.approved_at)} · {l.sale_status}
           </p>
+          {l.original_qty != null && (
+            <p>
+              Original count before separation · {l.original_qty} {l.unit}
+            </p>
+          )}
+          <SeparateHold w={w} l={l} held={a.hold} />
           {!!a.sell && (
             <>
               <Button variant="outline" onClick={packet}>

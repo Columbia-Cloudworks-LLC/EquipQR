@@ -30,6 +30,7 @@ create table warehouse.lots (
  label text not null default 'pending' check(label in ('pending','printed','applied','verified','void')),
  copies int not null default 0, proposal jsonb, proposed_by uuid, decision jsonb, approved_by uuid, approved_at timestamptz,
  sale_status text not null default 'none', listing text, proceeds numeric(14,2),
+ split_from text, original_qty integer, original_expected integer,
  foreign key (organization_id,job) references warehouse.jobs(organization_id,id) on delete cascade,
  foreign key (organization_id,bin) references warehouse.bins,
  unique(job,tag)
@@ -132,7 +133,7 @@ returns jsonb language sql stable set search_path='' as $$
        'balance_qty',(select i.quantity_on_hand from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'balance_version',(select i.updated_at from public.inventory_items i where i.id=l.item and i.organization_id=org),
        'positions',coalesce((select jsonb_object_agg(p.bin,p.qty) from warehouse.positions p where p.lot=l.id),'{}'))
-     else to_jsonb(l)-array['decision','proposal','proposed_by','proceeds','listing','expected','stock_version'] end order by l.tag)
+     else to_jsonb(l)-array['decision','proposal','proposed_by','proceeds','listing','expected','original_expected','stock_version'] end order by l.tag)
      from warehouse.lots l where l.organization_id=org and l.job=target),'[]'),
   'events',case when manager then coalesce((select jsonb_agg(e order by occurred desc) from
     (select lot,actor,action,occurred,payload->>'reason' as reason, payload->>'qty' as qty,
@@ -231,6 +232,7 @@ declare
  l warehouse.lots;
  prior jsonb;
  old_event warehouse.events;
+ held integer;
  dest text:=upper(btrim(p->>'bin'));
  source text:=p->>'source';
  amount int:=(p->>'qty')::int;
@@ -343,6 +345,34 @@ begin
      if l.container=any(j.closed) or jsonb_typeof(p->'decision') is distinct from 'object' then raise exception 'Check the decision and container'; end if;
      l:=warehouse.release_stock(l,p->'decision',actor,request);
      update warehouse.lots set version=version+1,item=l.item,proposal=null,proposed_by=null,approved_by=actor,approved_at=l.approved_at,decision=l.decision,sale_status=l.sale_status where id=lid;
+   elsif op='split_hold' then
+     -- Split only the unallocated balance. Issued shop units stay allocated
+     -- to the original lot even after its current positions have decreased.
+     if l.approved_at is null or l.container=any(j.closed) or nullif(btrim(p->>'reason'),'') is null
+        or nullif(code,'') is null or nullif(l.data->>'serial','') is not null
+       then raise exception 'Reopen the container and provide a new tag and reason for an approved lot'; end if;
+     held:=l.qty-coalesce((l.decision->>'keep')::int,0)-coalesce((l.decision->>'planned')::int,0)
+       -coalesce((l.decision->>'spares')::int,0)-coalesce((l.decision->>'scrap')::int,0)
+       -case when l.sale_status in ('returned','cancelled') then 0 else coalesce((l.decision->>'sell')::int,0) end;
+     if held<=0 or held>=l.qty or amount is distinct from held then raise exception 'Check the remaining hold balance'; end if;
+     if exists(select from warehouse.lots where job=target and tag=code) then raise exception 'Choose an unused tag'; end if;
+     -- Reset package counts to stock units so a recount never restores the original pack size.
+     info:=l.data||jsonb_build_object('pack','1','measure',case l.unit when 'ea' then 'each' when 'in' then 'inches'
+        when 'mm' then 'millimetres' when 'g' then 'grams' else 'millilitres' end);
+     insert into warehouse.lots(id,organization_id,job,container,tag,bin,data,qty,unit,expected,item,
+        stock_version,counted_by,counted_at,split_from)
+       values(request,org,target,l.container,code,l.bin,
+         info||jsonb_build_object('condition','untested','quantity',held::text),held,l.unit,
+         case when l.expected is not null then least(held,l.expected) end,l.item,
+         (select updated_at from public.inventory_items where id=l.item and organization_id=org),
+         l.counted_by,l.counted_at,l.tag);
+     update warehouse.lots set version=version+1,qty=l.qty-held,
+       original_qty=coalesce(l.original_qty,l.qty),original_expected=case when l.original_qty is null then l.expected else l.original_expected end,
+       expected=case when l.expected is not null then greatest(l.expected-held,0) end,
+       data=info||jsonb_build_object('quantity',(l.qty-held)::text),
+       label=case when exists(select from warehouse.positions where lot=lid) or l.sale_status in ('reserved','listed','sold','picked')
+          then 'pending' else label end
+       where id=lid;
    elsif op='reverse' then
      if l.sale_status<>'none' and not public.is_org_admin(actor,org)
        then raise exception 'Owner or administrator approval required to reverse sale stock' using errcode='42501'; end if;
