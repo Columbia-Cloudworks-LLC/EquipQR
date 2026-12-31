@@ -43,6 +43,21 @@ it('keeps future matches in review until the admin explicitly enables automatic 
     p_action:'edit',p_params:expect.objectContaining({automatic:true,models:manual.models,attach:[],detach:[]}),
   })));
 });
+it('counts archived links and allows detaching without offering reattachment',async()=>{
+  const released = {id:'old',name:'Retired excavator',serial:'RET-1'};
+  rpc.mockResolvedValueOnce({data:{machines,documents:[{...manual,models:[],assignments:{old:false},released:[released]}]}});
+  open();
+  expect(await screen.findByText(/v1 · 1 machine/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Manage'));
+  expect(screen.queryByText('Delete unused manual')).not.toBeInTheDocument();
+  const archive=screen.getByLabelText(/Retired excavator/);
+  expect(archive).toBeChecked();
+  fireEvent.click(archive);
+  fireEvent.click(screen.getByText('Save for 0 machines'));
+  await waitFor(()=>expect(rpc).toHaveBeenCalledWith('equipment_manuals',expect.objectContaining({
+    p_action:'edit',p_params:expect.objectContaining({attach:[],detach:['old']}),
+  })));
+});
 it('preserves link mode and explains cancellation after the Google popup closes',async()=>{
   const picker = vi.mocked(chooseFiles);
   let cancel:()=>void = ()=>{};

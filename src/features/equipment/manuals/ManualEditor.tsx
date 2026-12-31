@@ -6,7 +6,7 @@ import { fingerprint } from '@/features/private-evidence/sources';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { toast } from 'sonner';
 import { MachinePicker } from './MachinePicker';
-import { assigned, distinctModels, modelKey, suggested, type Document, type Machine } from './libraryModel';
+import { assigned, attachmentCount, distinctModels, modelKey, suggested, type Document, type Machine } from './libraryModel';
 import { categories, downloadPdf, libraryAction, saveManual, validatePdf, type Category } from './manualFiles';
 
 export function CategorySelect({value, onChange}:{value:Category; onChange:(value:Category)=>void}) {
@@ -32,9 +32,11 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
   const [rulesOpen,setRulesOpen] = useState(doc.models.length>0);
   const [deleting,setDeleting] = useState(false);
   const [replacement,setReplacement] = useState<File>();
-  const original = machines.filter(m=>assigned(doc,m));
+  const original = attachmentCount(doc,machines);
+  const released = doc.released ?? [];
   const next = {...doc,models,automatic,assignments:{...doc.assignments,...changes}};
   const selected = machines.filter(m=>assigned(next,m)).map(m=>m.id);
+  const total = selected.length + released.filter(m=>!changes[m.id]).length;
   const pending = machines.filter(m=>suggested(next,m));
   const options = distinctModels([...machines,...doc.models]);
   const toggle = (ids:string[])=>{
@@ -88,9 +90,24 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
         onClick={()=>toggle([...selected,...pending.map(m=>m.id)])}>Select {pending.length} suggested matches</Button>}
     </details>
     <MachinePicker machines={machines} selected={selected} equipment={equipment} onChange={toggle} />
+    {!!released.length && <fieldset className="rounded-lg border p-3">
+      <legend className="px-1 font-medium">Released equipment</legend>
+      <p className="text-muted-foreground">Uncheck a record to detach this manual. You cannot reattach it after release.</p>
+      <div className="max-h-40 overflow-y-auto">
+        {released.map(m=><label key={m.id} className="flex items-center gap-2 py-2">
+          <input type="checkbox" checked={!changes[m.id]} onChange={e=>{
+            const updated={...changes};
+            if (e.target.checked) delete updated[m.id];
+            else updated[m.id]=true;
+            setChanges(updated);
+          }} />
+          <span className="min-w-0 break-words">{m.name} · {m.serial}</span>
+        </label>)}
+      </div>
+    </fieldset>}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span>{original.length} currently attached · {automatic ? 'Automatic matching' : 'Admin review'}</span>
-      <Button disabled={!name.trim()} onClick={()=>void save('edit')}>Save for {selected.length} {selected.length===1?'machine':'machines'}</Button>
+      <span>{original} currently attached · {automatic ? 'Automatic matching' : 'Admin review'}</span>
+      <Button disabled={!name.trim()} onClick={()=>void save('edit')}>Save for {total} {total===1?'machine':'machines'}</Button>
     </div>
     <details className="space-y-2 rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">Versions and source</summary>
@@ -102,9 +119,9 @@ export function ManualEditor({org,doc,machines,equipment,setBusy,close}:Props) {
       </div>)}
       <p>Publishing replaces the current {doc.versions.length ? 'PDF' : 'Drive link'} on all attached machines. Save other edits first.</p>
       <Input type="file" accept="application/pdf,.pdf" aria-label="New revision PDF" onChange={e=>setReplacement(e.target.files?.[0])} />
-      {replacement && <Button onClick={()=>void save('publish')}>Publish to {original.length} {original.length===1?'machine':'machines'}</Button>}
+      {replacement && <Button onClick={()=>void save('publish')}>Publish to {original} {original===1?'machine':'machines'}</Button>}
     </details>
-    {!original.length && !doc.automatic && <div className="flex flex-wrap gap-2">
+    {!original && !doc.automatic && <div className="flex flex-wrap gap-2">
       {deleting ? <>
         <Button variant="outline" onClick={()=>setDeleting(false)}>Cancel</Button>
         <Button variant="destructive" onClick={()=>void save('delete')}>Delete all versions permanently</Button>

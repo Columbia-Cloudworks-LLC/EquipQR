@@ -53,6 +53,8 @@ For admin review, use **Needs assignment review** in the library. Open **Manage*
 
 To skip a machine, detach its manual. This exclusion takes priority over automatic matches. Other machines keep their copies. To reverse an exclusion, attach the manual again.
 
+To remove a link from an archived record, open **Manage** and uncheck the record under **Released equipment**. Save the change. You cannot reattach a manual to a released record.
+
 ## Save a PDF for field work
 
 While online, open **Manuals and documents** on the machine and select **Save offline for 7 days**. Keep the equipment record available on the same device. Reconnect to check for revisions before use. Signing out removes saved manuals. Drive links require a connection.

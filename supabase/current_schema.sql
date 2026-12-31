@@ -3165,6 +3165,9 @@ declare
 begin
   if actor is null or p_org is null then raise exception 'Sign in required'; end if;
   if p_action='list' then
+    if not exists(select from public.equipment e where e.organization_id=p_org
+        and e.id=(p_params->>'equipment')::uuid and (admin or manual_library.crew(e))) then return '[]'; end if;
+    perform manual_library.register_legacy(p_org,(p_params->>'equipment')::uuid);
     return coalesce((select jsonb_agg(jsonb_build_object(
       'id',m.id,'name',m.title,'category',m.category,'version',m.current_version,
       'path',v.path,'size',coalesce(v.bytes,0),'driveId',case when v.path is null then m.drive_id end)
@@ -3176,6 +3179,7 @@ begin
   end if;
   if admin is not true then raise exception 'Shop administrator required' using errcode='42501'; end if;
   if p_action='catalog' then
+    perform manual_library.register_legacy(p_org,null);
     return jsonb_build_object(
       'machines',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,
         'serial',e.serial_number,'make',btrim(e.manufacturer),'model',btrim(e.model),
@@ -3187,6 +3191,9 @@ begin
         'versions',coalesce((select jsonb_agg(jsonb_build_object('version',v.version,'path',v.path,
           'size',v.bytes,'hash',v.sha256,'created',v.created_at) order by v.version desc)
           from manual_library.versions v where v.manual_id=m.id),'[]'),
+        'released',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'serial',e.serial_number)
+          order by e.name,e.id) from manual_library.assignments a join public.equipment e on e.id=a.equipment_id
+          where a.manual_id=m.id and not a.excluded and e.organization_id=p_org and e.service_released_at is not null),'[]'),
         'assignments',coalesce((select jsonb_object_agg(a.equipment_id,a.excluded)
           from manual_library.assignments a where a.manual_id=m.id),'{}')) order by m.title,m.id)
         from manual_library.documents m where m.organization_id=p_org),'[]'));
@@ -3306,6 +3313,42 @@ end $_$;
 
 
 ALTER FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "manual_library"."register_legacy"("shop" "uuid", "machine" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare f record; mid uuid;
+begin
+  for f in select e.organization_id org,e.id equipment,o.name,o.created_at,
+      coalesce((o.metadata->>'size')::bigint,0) bytes,
+      regexp_match(split_part(o.name,'/',3),'^[0-9a-f-]{36}--(manual|schematic|warranty|other)--([^/]+[.]pdf)$') parts
+    from storage.objects o join public.equipment e on e.id::text=split_part(o.name,'/',2)
+      and e.organization_id::text=split_part(o.name,'/',1)
+    where o.bucket_id='equipment-manuals'
+      and o.name like coalesce(shop::text||'/','')||coalesce(machine::text||'/','')||'%'
+      and (shop is null or e.organization_id=shop) and (machine is null or e.id=machine)
+      and not exists (select from manual_library.versions v where v.path=o.name)
+      and not exists (select from public.pending_file_removals r where r.bucket=o.bucket_id and r.path=o.name)
+  loop
+    if f.parts is null then continue; end if;
+    -- Recheck after waiting for another reader or a concurrent library deletion.
+    perform pg_advisory_xact_lock(hashtextextended('manuals/'||f.org,0));
+    if exists (select from manual_library.versions v where v.path=f.name)
+       or exists (select from public.pending_file_removals r where r.bucket='equipment-manuals' and r.path=f.name)
+       or not exists (select from storage.objects o where o.bucket_id='equipment-manuals' and o.name=f.name)
+    then continue; end if;
+    insert into manual_library.documents(organization_id,title,category,current_version)
+      values(f.org,f.parts[2],f.parts[1],1) returning id into mid;
+    insert into manual_library.versions(organization_id,manual_id,version,path,bytes,created_at)
+      values(f.org,mid,1,f.name,f.bytes,coalesce(f.created_at,now()));
+    insert into manual_library.assignments(organization_id,manual_id,equipment_id) values(f.org,mid,f.equipment);
+  end loop;
+end $_$;
+
+
+ALTER FUNCTION "manual_library"."register_legacy"("shop" "uuid", "machine" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "pgmq_public"."archive"("queue_name" "text", "message_id" bigint) RETURNS boolean
@@ -35977,6 +36020,10 @@ GRANT ALL ON FUNCTION "manual_library"."manage_equipment_manuals"("p_org" "uuid"
 
 REVOKE ALL ON FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "manual_library"."manual_file_access"("object_name" "text", "removing" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "manual_library"."register_legacy"("shop" "uuid", "machine" "uuid") FROM PUBLIC;
 
 
 

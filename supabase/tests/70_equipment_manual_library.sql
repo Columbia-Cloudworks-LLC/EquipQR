@@ -93,5 +93,29 @@ set local request.jwt.claim.sub = :'tech';
 select is((select count(*) from storage.objects where name=:'v2'),0::bigint,'detaching last accessible machine revokes read');
 reset role;
 select is((select count(*) from manual_library.assignments where manual_id=:'doc' and not excluded),200::bigint,'other links retained');
+-- Older open tabs still upload directly under the equipment id.
+select :'org'||'/'||:'other_machine'||'/'||gen_random_uuid()||'--manual--Late upload.pdf' as legacy,
+       :'org'||'/'||:'machine'||'/'||gen_random_uuid()||'--schematic--Field.pdf' as field \gset
+set local role authenticated;
+set local request.jwt.claim.sub = :'owner';
+insert into storage.objects(bucket_id,name,metadata) values
+  ('equipment-manuals',:'legacy','{"size":222}'),('equipment-manuals',:'field','{"size":333}');
+set local request.jwt.claim.sub = :'tech';
+select is(public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'machine'))->0->>'path',
+  :'field','assigned crew can see a late upload before the first admin visit');
+set local request.jwt.claim.sub = :'owner';
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),3,'catalog registers remaining old uploads');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),3,'legacy registration is idempotent');
+select public.equipment_manuals(:'org','list',jsonb_build_object('equipment',:'other_machine'))->0->>'id' as archived \gset
+select public.manage_service_tag(:'other_machine',:'org','release',null,now()-interval '1 week',true);
+select is((select d->'released'->0->>'id' from jsonb_array_elements(public.equipment_manuals(:'org','catalog')->'documents') d
+  where d->>'id'=:'archived'),:'other_machine','released attachments are visible to the admin');
+select throws_ok(format('select public.equipment_manuals(%L,''assign'',%L)',:'org',
+  jsonb_build_object('id',:'archived','attach',array[:'other_machine'])),'P0001',null,'released record cannot receive a new attachment');
+select public.equipment_manuals(:'org','assign',jsonb_build_object('id',:'archived','detach',array[:'other_machine']));
+select is(public.equipment_manuals(:'org','delete',jsonb_build_object('id',:'archived','revision',2)),
+  'true'::jsonb,'admin can detach and delete the last released assignment');
+select is(jsonb_array_length(public.equipment_manuals(:'org','catalog')->'documents'),2,'queued deletion cannot reappear on refresh');
+reset role;
 select * from finish();
 rollback;

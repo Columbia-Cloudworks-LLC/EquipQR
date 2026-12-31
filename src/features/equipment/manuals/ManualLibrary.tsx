@@ -10,7 +10,7 @@ import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { type Selection } from '@/features/private-evidence/intake';
 import { DriveFolder } from '@/features/private-evidence/DriveFolder';
 import { categories, libraryAction } from './manualFiles';
-import { assigned, loadCatalog, loadInbox, suggested, type Document } from './libraryModel';
+import { assigned, attachmentCount, loadCatalog, loadInbox, suggested, type Document } from './libraryModel';
 import { ManualEditor } from './ManualEditor';
 import { ImportManuals, type ImportDraft } from './ImportManuals';
 
@@ -87,7 +87,7 @@ export default function ManualLibrary({ org,equipment,onClose }:Props) {
                 const pending=machines.filter(m=>suggested(doc,m)).length;
                 if (review && !pending) return null;
                 const linked=unit && assigned(doc,unit);
-                const count=machines.filter(m=>assigned(doc,m)).length;
+                const count=attachmentCount(doc,machines);
                 return <div className="flex flex-wrap items-center gap-2 py-3" key={doc.id}>
                   <FileText className="size-5 text-muted-foreground" />
                   <div className="min-w-0 flex-1 basis-44 break-words">

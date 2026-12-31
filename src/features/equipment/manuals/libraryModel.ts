@@ -12,6 +12,7 @@ const version = z.object({
 const document = z.object({
   id:z.string(), name:z.string(), category:categorySchema, driveId:z.string().nullable(),
   revision:z.number(), versions:version.array(), models:model.array(), automatic:z.boolean(),
+  released:machine.pick({id:true,name:true,serial:true}).array().optional(),
   // false = directly attached, true = expressly excluded, absent = use rule.
   assignments:z.record(z.string(),z.boolean()),
 });
@@ -29,6 +30,8 @@ export const sameModel = (a:Model,b:Model) => modelKey(a) === modelKey(b);
 export const matches = (doc:Document,m:Machine) => doc.models.some(r => sameModel(r,m));
 export const assigned = (doc:Document,m:Machine) => Object.hasOwn(doc.assignments,m.id)
   ? !doc.assignments[m.id] : doc.automatic && matches(doc,m);
+export const attachmentCount = (doc:Document,machines:Machine[]) =>
+  machines.filter(m=>assigned(doc,m)).length + (doc.released?.length ?? 0);
 export const suggested = (doc:Document,m:Machine) =>
   !doc.automatic && !Object.hasOwn(doc.assignments,m.id) && matches(doc,m);
 

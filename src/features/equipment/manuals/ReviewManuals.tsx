@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { fromDrive } from '@/features/private-evidence/sources';
 import { driveUrl, type Selection } from '@/features/private-evidence/intake';
 import { Preview } from '@/features/private-evidence/Preview';
-import { assigned, sourceMatch, suggestMachines, unique, type ManualCatalog, type Document } from './libraryModel';
+import { assigned, attachmentCount, sourceMatch, suggestMachines, unique, type ManualCatalog, type Document } from './libraryModel';
 import { libraryAction, saveManual, validatePdf, type Category } from './manualFiles';
 import { CategorySelect } from './ManualEditor';
 import { MachinePicker } from './MachinePicker';
@@ -47,7 +47,7 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
   const update=(index:number,changes:Partial<Row>)=>setRows(prev=>prev.map((row,i)=>i===index?{...row,...changes}:row));
   const selection = rows.filter(row=>(single || row.checked) && valid(row));
   const total = unique(selection.flatMap(({publish,ids})=>publish ?
-    catalog.machines.filter(m=>assigned(publish,m)).map(m=>m.id) : ids)).length;
+    [...catalog.machines.filter(m=>assigned(publish,m)),...publish.released ?? []].map(m=>m.id) : ids)).length;
   const machinesLabel = (count:number) => count + (count===1?' machine':' machines');
   const saved = rows.filter(r=>r.saved).length;
   const manualFile = (input:Selection) => input.file ?? (input.item ? fromDrive(org,input.item,validatePdf) : undefined);
@@ -116,7 +116,7 @@ export function ReviewManuals({org,equipment,catalog,inputs,setInputs,setBusy,re
     {rows.slice(0,limit).map((row,i)=>{
       const {input,publish,duplicate}=row;
       const file=input.file || input.item;
-      const linked=publish ? catalog.machines.filter(m=>assigned(publish,m)).length : 0;
+      const linked=publish ? attachmentCount(publish,catalog.machines) : 0;
       return <section key={i} className="min-w-0 space-y-3 rounded-lg border p-3">
         <label className="flex items-start gap-2 break-all font-medium">
           {!single && <input type="checkbox" className="mt-1 shrink-0" checked={row.checked && valid(row)}
