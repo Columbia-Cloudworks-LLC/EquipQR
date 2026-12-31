@@ -8,6 +8,7 @@ import {
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: vi.fn(),
+    rpc: vi.fn(),
   },
 }));
 
@@ -56,39 +57,24 @@ function makeInventoryRow(index: number, overrides: Partial<InventoryRow> = {}):
 function createRangeMock(rows: InventoryRow[]) {
   const rangeCalls: Array<[number, number]> = [];
 
-  const mockQuery = {
-    select: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    or: vi.fn().mockReturnThis(),
-    ilike: vi.fn().mockReturnThis(),
-    order: vi.fn().mockReturnThis(),
-    range: vi.fn().mockImplementation((from: number, to: number) => {
-      rangeCalls.push([from, to]);
-      return Promise.resolve({
-        data: rows.slice(from, to + 1),
-        error: null,
-      });
-    }),
-  };
-
-  (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
-
+  const mockQuery = vi.fn().mockImplementation((_name: string, {p_skip, p_take}: {p_skip: number; p_take: number}) => {
+    rangeCalls.push([p_skip, p_skip + p_take - 1]);
+    return Promise.resolve({data: {rows: rows.slice(p_skip, p_skip + p_take), total: rows.length, counts: {}}, error: null});
+  });
+  vi.mocked(supabase.rpc).mockImplementation(mockQuery);
   return { mockQuery, rangeCalls };
 }
 
 describe('getInventoryItemById', () => {
   it('treats a missing item as empty while preserving organization scope and database errors', async () => {
-    const query = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn()
-        .mockResolvedValueOnce({ data: null, error: null })
-        .mockResolvedValueOnce({ data: null, error: new Error('Network') }),
-    };
-    vi.mocked(supabase.from).mockReturnValue(query as never);
+    const query = vi.fn()
+      .mockResolvedValueOnce({ data: {rows: [], total: 0, counts: {}}, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('Network') });
+    vi.mocked(supabase.rpc).mockImplementation(query);
     await expect(getInventoryItemById(organizationId, 'missing')).resolves.toBeNull();
-    expect(query.eq).toHaveBeenCalledWith('id', 'missing');
-    expect(query.eq).toHaveBeenCalledWith('organization_id', organizationId);
+    expect(query).toHaveBeenCalledWith('inventory_window', expect.objectContaining({
+      p_org: organizationId, p_filters: expect.objectContaining({itemId: 'missing'}), p_take: 1,
+    }));
     await expect(getInventoryItemById(organizationId, 'missing')).rejects.toThrow('Network');
   });
 });
@@ -140,10 +126,9 @@ describe('getInventoryItems list pagination', () => {
     const matches = await getInventoryItems(organizationId, { search: '1R0749', location: 'Warehouse A' });
 
     expect(matches.map(item => item.id)).toEqual(['item-0']);
-    expect(mockQuery.eq).toHaveBeenCalledWith('organization_id', organizationId);
-    expect(mockQuery.eq).toHaveBeenCalledWith('part_identifiers.organization_id', organizationId);
-    expect(mockQuery.eq).toHaveBeenCalledWith('location', 'Warehouse A');
-    expect(mockQuery.or).not.toHaveBeenCalled();
+    expect(mockQuery).toHaveBeenCalledWith('inventory_window', expect.objectContaining({
+      p_org: organizationId, p_filters: expect.objectContaining({location: 'Warehouse A', search: '1R0749'}),
+    }));
   });
 
   it('retains aliases in downloads and treats filter punctuation as plain text', async () => {
@@ -151,13 +136,13 @@ describe('getInventoryItems list pagination', () => {
     const { mockQuery } = createRangeMock([row, makeInventoryRow(1)]);
     const matches = await getInventoryItems(organizationId, { search: 'oe123' });
 
-    expect(mockQuery.select).toHaveBeenCalledWith('*,part_identifiers(norm_value)');
+    expect(mockQuery).toHaveBeenCalledWith('inventory_window', expect.objectContaining({ p_org: organizationId }));
     expect(matches.map(item => item.part_identifiers)).toEqual([row.part_identifiers]);
     expect(await getInventoryItems(organizationId, { search: '(heavy)' })).toHaveLength(1);
-    expect(mockQuery.or).not.toHaveBeenCalled();
+    expect(mockQuery).toHaveBeenCalledTimes(2);
   });
 
-  it('uses a stable id tiebreaker when sorting batched pages', async () => {
+  it('passes the requested sort order to the stable window query', async () => {
     const { mockQuery } = createRangeMock([makeInventoryRow(0)]);
 
     await getInventoryItems(organizationId, {
@@ -165,10 +150,17 @@ describe('getInventoryItems list pagination', () => {
       sortOrder: 'asc',
     });
 
-    expect(mockQuery.order).toHaveBeenCalledWith('name', { ascending: true });
-    expect(mockQuery.order).toHaveBeenCalledWith('id', { ascending: true });
+    expect(mockQuery).toHaveBeenCalledWith('inventory_window', expect.objectContaining({
+      p_filters: expect.objectContaining({sortBy: 'name', sortOrder: 'asc'}),
+    }));
   });
 
+  it('finds live destinations and ignores an emptied intake bin', async () => {
+    const row = {...makeInventoryRow(1, {location: 'Original', quantity_on_hand: 4}), shopBins: {'QA-B': 2, 'QA-A': 2}};
+    createRangeMock([row]);
+    expect(await getInventoryItems(organizationId, {search: 'QAB'})).toHaveLength(1);
+    expect(await getInventoryItems(organizationId, {search: 'Original'})).toHaveLength(0);
+  });
   it('applies lowStockOnly after all batches are combined', async () => {
     const rows = [
       makeInventoryRow(0, { quantity_on_hand: 50, low_stock_threshold: 10 }),

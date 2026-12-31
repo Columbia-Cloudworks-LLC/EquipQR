@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { Button } from '@/components/ui/button';
 import Page from '@/components/layout/Page';
 import { useBrowserOnline } from '@/components/bulk-edit/bulkEditPageImports';
@@ -31,6 +32,8 @@ function Workspace({ user, org }: { user: string; org: string }) {
   const jobId = params.get('job') || '';
   const current = params.get('lot');
   const [busy, setBusy] = useState(false);
+  const { formatTime } = useFormatTimestamp();
+  const [lastSave, setLastSave] = useState<{ job: string; time: Date }>();
   const [failure, setFailure] = useState('');
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -65,6 +68,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
     if (busy) return;
     setBusy(true);
     setFailure('');
+    setLastSave(undefined);
     try {
       await fn();
     } catch (e) {
@@ -80,7 +84,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
       if (!online) throw Error('Reconnect to save this change.');
       await command(org, jobId, action, payload);
       await refresh();
-      toast.success('Saved');
+      setLastSave({ job: jobId, time: new Date() });
     });
   };
   const sections = data?.manager
@@ -173,6 +177,9 @@ function Workspace({ user, org }: { user: string; org: string }) {
                 {data.lots.length} {data.lots.length === 1 ? 'lot' : 'lots'} ·{' '}
                 {data.lots.filter((l) => l.label === 'verified').length} verified · {data.devices.length}{' '}
                 active {data.devices.length === 1 ? 'device' : 'devices'}
+                <span role="status">
+                  {lastSave?.job === jobId ? ` · Saved at ${formatTime(lastSave.time)}` : ''}
+                </span>
               </p>
             )}
           </div>
@@ -284,10 +291,18 @@ function Setup({ w }: { w: Work }) {
           const lots = w.data.lots.filter((l) => l.container === source);
           return (
             <div key={source} className={row + ' justify-between'}>
-              {source} · {lots.filter((l) => l.approved_at).length}/{lots.length} approved
+              {source} · {lots.filter((l) => l.approved_at).length}/{lots.length} approved ·{' '}
+              {lots.filter((l) => l.label !== 'verified').length} need labels
               <Button
                 variant="outline"
-                disabled={w.busy || !w.online || (!closed && !!w.data.devices.length)}
+                disabled={
+                  w.busy ||
+                  !w.online ||
+                  (!closed &&
+                    (!!w.data.devices.length ||
+                      !lots.length ||
+                      lots.some((l) => !l.approved_at || l.label !== 'verified')))
+                }
                 onClick={() => void w.send(closed ? 'reopen' : 'close', { source })}
               >
                 {closed ? 'Reopen' : 'Close'} {source}
@@ -320,8 +335,8 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
                 {l.tag} · {l.data.name || 'Unidentified'}
               </strong>
               <p className="text-sm">
-                {l.container} / {l.data.tote} · {l.bin} · {l.qty ?? 'Uncounted'} {l.unit} · {l.data.condition}{' '}
-                · Label {l.label}
+                {l.container} / {l.data.tote} · Intake {l.bin} · {l.qty ?? 'Uncounted'} {l.unit} ·{' '}
+                {l.data.condition} · Label {l.label}
               </p>
             </div>
             <div className={row}>
@@ -341,7 +356,9 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
               <b>
                 {code} · {n} {l.unit}
               </b>
-              {move.id === l.id && move.source === code ? (
+              {w.job.closed.includes(l.container) ? (
+                <span>Reopen before moving</span>
+              ) : move.id === l.id && move.source === code && move.version === String(l.version) ? (
                 <>
                   <Field
                     label="Destination"
@@ -370,7 +387,9 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setMove({ source: code, id: l.id, qty: String(n) })}
+                  onClick={() =>
+                    setMove({ source: code, id: l.id, qty: String(n), version: String(l.version) })
+                  }
                 >
                   Move
                 </Button>

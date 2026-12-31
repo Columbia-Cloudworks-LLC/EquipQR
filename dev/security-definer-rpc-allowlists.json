@@ -142,6 +142,7 @@
     "update_work_order_note",
     "manage_equipment_manuals",
     "manage_private_drafts",
+    "pick_locations",
     "receiving_command",
     "manage_rental_returns",
     "service_lines",

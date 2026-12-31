@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { sellerArchive } from './seller';
 import { parseSheet } from './manifestCsv';
-import { ownerCsv } from './ownerCsv';
+import { ownerCsv, decisionSummary, closeout } from './ownerCsv';
 import {
   blankLine,
   count,
@@ -16,6 +16,8 @@ import {
   snapshot,
   type Lot,
 } from './model';
+import { prepareLabels, printTags } from './labelPlan';
+import { completeCosts, saleOptions, saleReadiness } from './model';
 import { tagPath, labelFile } from './printing';
 import { parseEquipQRTarget } from '@/utils/qr';
 
@@ -32,6 +34,8 @@ const lot: Lot = {
     photos: 'secret',
     supplier: 'private',
     name: 'Oil filter',
+    dimensions: '4 x 3 in',
+    weight: '1 lb',
   },
   qty: 24,
   expected: 25,
@@ -60,6 +64,8 @@ const plan = {
   variance: 'true',
   test: 'Pass',
   fit: '320',
+  fitConfirmed: 'true',
+  workOrder: 'linked',
   reason: 'Keep for service',
   comparison: 'Sold',
   asof: '2026-12-30',
@@ -127,10 +133,54 @@ describe('allocation, review and the owner report', () => {
     expect(validation({ ...lot, label: 'void' }, plan)).toMatch(/verify/);
     expect(validation({ ...lot, balance_version: 'new' }, plan)).toMatch(/movements/);
   });
+  it('requires explicit costs, a job and fit confirmation, and ranks better sale options', () => {
+    const d = { ...plan, comparisonLocal: '94', comparisonBundle: '70' };
+    expect(saleOptions(lot, d).map((o) => o.net)).toEqual([94, 76, 70]);
+    expect(completeCosts({ ...plan, fees: '0' })).toBe(true);
+    expect(validation(lot, { ...plan, shipping: '' })).toMatch(/confirmed no cost/);
+    expect(validation(lot, { ...plan, workOrder: '' })).toMatch(/open work order/);
+    expect(validation(lot, { ...plan, fitConfirmed: '' })).toMatch(/Confirm fit/);
+    expect(saleReadiness({ ...lot, data: {}, decision: plan }, 0)).toEqual([
+      'select a product photo',
+      'add dimensions',
+      'add weight',
+    ]);
+    const incomplete = { ...lot, decision: { ...plan, shipping: '' } };
+    expect(summarize([incomplete])).toMatchObject({ unknownNet: 1, net: 0 });
+  });
   it('flags negative amounts, projected losses and missing comparables', () => {
     expect(validation(lot, { ...plan, fees: '-1' })).toMatch(/nonnegative/);
     expect(validation(lot, { ...plan, price: '1' })).toMatch(/loss/);
     expect(validation(lot, { ...plan, comparison: '' })).toMatch(/comparable/);
+  });
+  it('includes finality, readable reviewers, sync status and the best alternative in both owner downloads', () => {
+    const ready = {
+      ...lot,
+      decision: { ...plan, comparisonLocal: '94' },
+      approved_at: '2026-12-31',
+      approved_by: 'user',
+      sale_status: 'reserved',
+    };
+    const snapshotData = snapshot.parse({
+      manager: true,
+      asOf: '2026-12-31T07:00:00Z',
+      jobs: [],
+      people: { user: 'Alex' },
+      devices: ['phone'],
+      bins: [],
+      events: [],
+      lots: [ready],
+    });
+    const job = { id: 'job', title: 'Receipts', containers: ['C1', 'C2'], counters: [], closed: ['C1'] };
+    const partial = closeout(job, snapshotData, true);
+    const csv = ownerCsv('Receipts', [ready], '2026-12-31', partial);
+    expect(csv).toContain('Preliminary');
+    expect(csv).toContain('Alex');
+    expect(csv).toContain('Local pickup 94.00');
+    expect(csv).not.toContain('secret');
+    expect(decisionSummary(job.title, [ready], partial)).toContain('Preliminary');
+    const final = closeout({ ...job, closed: ['C1', 'C2'] }, { ...snapshotData, devices: [] }, true);
+    expect(decisionSummary(job.title, [ready], final)).toContain('Final');
   });
   it('keeps unsold, sold, returned, and unapproved stock distinct by unit', () => {
     const ready = { ...lot, decision: plan, approved_at: '2026-12-31', sale_status: 'reserved' };
@@ -154,6 +204,10 @@ describe('allocation, review and the owner report', () => {
 
 it('separates public listing content, reviewed photos and private picking instructions', () => {
   const sold = { ...lot, decision: { ...plan, floor: '60' }, approved_at: '2026-12-31' };
+  expect(() => sellerArchive(sold, [])).toThrow(/photo/);
+  expect(() => sellerArchive({ ...sold, data: { ...sold.data, weight: '' } }, [new Uint8Array([1])])).toThrow(
+    /weight/
+  );
   const files = unzipSync(sellerArchive(sold, [new Uint8Array([42])]));
   expect(files['public/photo-1.jpg']).toEqual(new Uint8Array([42]));
   expect(strFromU8(files['internal/do-not-publish.csv'])).toContain('A-01');
@@ -164,6 +218,25 @@ it('separates public listing content, reviewed photos and private picking instru
 });
 
 describe('label printing', () => {
+  it('uses sequential, unique QR codes and per-pack units, including after reprints', () => {
+    const l = { ...lot, qty: 12, copies: 5, data: { ...lot.data, quantity: '2', pack: '6' } };
+    const tags = printTags('job', l, 'pack', prepareLabels(l, 'pack', 1));
+    expect(tags[0].lines).toContain('Pack 1 of 2 / 6 ea');
+    expect(tags[1].lines).toContain('Pack 2 of 2 / 6 ea');
+    expect(tags[0].url).toContain('copy=6');
+    expect(tags[1].url).toContain('copy=7');
+    const split = {
+      ...l,
+      destinations: [
+        { purpose: 'SHOP', qty: 4, bin: 'A' },
+        { purpose: 'SALE', qty: 8, bin: 'B' },
+      ],
+    };
+    expect(prepareLabels(split, 'pack', 1).issue).toMatch(/Split pack/);
+    expect(prepareLabels(split, 'piece', 1).count).toBe(12);
+    expect(prepareLabels(split, 'lot', 1).count).toBe(2);
+    expect(prepareLabels({ ...lot, unit: 'in' }, 'piece', 1).issue).toMatch(/Measured/);
+  });
   it('routes canonical receipt and bin codes, and rejects incomplete labels', () => {
     const job = '70000000-0000-0000-0000-000000000004';
     const path = tagPath(job, lot.id, 3);

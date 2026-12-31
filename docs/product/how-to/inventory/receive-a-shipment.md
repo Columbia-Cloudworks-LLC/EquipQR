@@ -1,7 +1,7 @@
 ---
 title: "Receive and label a shipment"
 description: "Count lots by container, verify their locations, and separate shop stock from parts for sale."
-lastReviewed: 2026-12-30
+lastReviewed: 2026-12-31
 personas: ["admin","owner","manager"]
 requirement: "Owners, admins, and Parts Managers can start receipts. Assigned members can count. Owners and admins approve sales."
 ---
@@ -22,7 +22,7 @@ Use one receipt for a shipment and a separate lot for each container, condition,
 
 **5.** For a packing list, open **Manifest**. Paste rows with column headings or open a CSV file. Map the container to **source** and supply a unique **tag** and registered **bin** for each row.
 
-**6.** Enter expected quantities in stock units. Leave the counted quantity blank for a blind count. Check potential matches before linking a part. Import the ready rows and correct any conflicts.
+**6.** Enter expected quantities in stock units. Leave the counted quantity blank for a blind count. Check potential matches before linking a part. Import the ready rows. An exact repeat skips the saved lot. For a changed tag, compare the old and new values. Keep the saved lot or apply the correction with a reason. Reverse an approved lot before changing its count.
 
 ## Count at the container
 
@@ -42,13 +42,17 @@ Use one receipt for a shipment and a separate lot for each container, condition,
 
 **1.** Under **Labels**, select the lots. Choose letter sheets or thermal labels and print the PDF at actual size. To mark the bins, select **Download bin labels**.
 
-**2.** Attach each tag and select **Applied**. Scan the lot and bin, then select **Verify** on the matching row. Replace earlier copies after a reprint.
+**2.** Choose **Per pack** for whole cartons. Check the sequence and quantity on each sticker. Print any excluded measured lengths or split packs separately with lot labels. Attach each sticker, select **Applied**, scan its QR code and bin, then select **Verify**. A reprint replaces all earlier stickers for the lot.
 
-**3.** Under **Decisions**, choose a lot, check the inspection and fit evidence, then enter separate quantities for general use, planned work, spares, sale, and scrap. Any remainder stays on hold.
+**3.** Under **Decisions**, choose a lot, check the inspection and fit evidence, then enter separate quantities for general use, planned work, spares, sale, and scrap. Any remainder stays on hold. Confirm fit or general shop use. Choose an open work order for planned repairs. For a sale, record a photo, dimensions and weight under **Count**. Enter each selling expense, using zero only for a confirmed zero cost. Compare the net offers.
 
 **4.** Select **Save proposal** for review. Reviewers must check count differences and any stock movements. Only an owner or admin can approve an allocation that includes a sale.
 
 **5.** Select **Approve allocation**. Only shop quantities enter inventory. Under **Lots**, select **Move** to transfer all or part of a shop balance to another registered bin.
+
+**6.** Print and verify replacement stickers after a release or transfer. Separate shop, sale, hold and scrap quantities. Search **Parts** by destination bin to check the new balance.
+
+**7.** Use **Issue to linked work order** for planned repairs. Planned units and critical spares stay out of available stock. To return all remaining reserved units to general use, record the reason and select **Release reservations**.
 
 ## Reinspect held units after a partial release
 
@@ -58,11 +62,11 @@ Find the new tag in **Lots**. Recount the held units and record the new inspecti
 
 ## Close the containers and hand off sales
 
-**1.** Under **Report**, check counted quantities by unit, unapproved lots, and missing prices. Download the owner CSV for one container or the whole receipt.
+**1.** Under **Report**, check counted quantities by unit, unapproved lots, and missing prices. Select **Download summary** for the owner or **Download owner CSV** for the individual decisions. Both exports stay preliminary until all devices finish, staff verify every sticker and approve each lot, and all containers close. Reconnect and download the final copy after sign-off.
 
 **2.** Under **Setup**, close each container once all devices have finished and every lot has approval and a verified tag.
 
-**3.** For approved sales, choose the product photos under **Decisions** and download the seller ZIP. Share only its public folder. Keep the picking slip and price floor internal.
+**3.** For approved sales, choose the product photos under **Decisions** and download the seller ZIP. Complete the photo selection, measurements, inspection and label checks before handing off the packet. Share only its public folder. Keep the picking slip and price floor internal.
 
 **4.** Publish the listing separately. Record its reference and update the sale through picking and shipment. Record actual net proceeds when sold. Canceled and returned allocations go back on hold.
 

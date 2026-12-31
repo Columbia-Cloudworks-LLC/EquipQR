@@ -1,8 +1,112 @@
 import { arrayToCsv } from '@/utils/exportUtils';
-import { allocation, variance, type Lot } from './model';
-export function ownerCsv(title: string, lots: Lot[], date: string) {
+import {
+  allocation,
+  variance,
+  completeCosts,
+  saleOptions,
+  summarize,
+  type Lot,
+  type Job,
+  type Snapshot,
+} from './model';
+export function closeout(job: Job, data: Snapshot, online: boolean) {
+  const open = job.containers.filter((c) => !job.closed.includes(c));
+  const unchecked = data.lots.filter((l) => !l.approved_at || l.label !== 'verified' || l.qty == null).length;
+  const final =
+    online && !!data.asOf && !open.length && !data.devices.length && !unchecked && !!data.lots.length;
+  return {
+    status: final ? 'Final' : 'Preliminary',
+    open,
+    devices: data.devices.length,
+    unchecked,
+    asOf: data.asOf ?? 'Unavailable',
+    people: data.people ?? {},
+    closed: job.closed,
+  };
+}
+type Status = ReturnType<typeof closeout>;
+export function person(status: Status | undefined, id?: string | null) {
+  return id ? status?.people[id] || 'Former or unknown member' : '';
+}
+export function decisionSummary(title: string, lots: Lot[], status: Status) {
+  const summary = summarize(lots);
+  const offers = lots.flatMap((l) => {
+    const d = l.decision;
+    if (!d || !allocation(l).sell || l.proceeds != null || !completeCosts(d)) return [];
+    const best = saleOptions(l, d)[0];
+    return best && best.net > allocation(l).net
+      ? [l.tag + ' · ' + best.channel + ' ' + best.net.toFixed(2)]
+      : [];
+  });
   return arrayToCsv(
     [
+      'Receipt',
+      'Report status',
+      'Snapshot time',
+      'Containers',
+      'Open containers',
+      'Active devices',
+      'Pending review or labels',
+      'Unit',
+      'Counted',
+      'Shop',
+      'Sale',
+      'Hold',
+      'Scrap',
+      'Avoided purchases',
+      'Missing replacement costs',
+      'Projected net',
+      'Incomplete estimates',
+      'Actual net',
+      'Higher net alternatives',
+      'Exceptions / next steps',
+    ],
+    [...summary.balances].map(([unit, b]) => {
+      const group = lots.filter((l) => l.unit === unit);
+      const t = summarize(group);
+      return [
+        title,
+        status.status,
+        status.asOf,
+        [...new Set(group.map((l) => l.container))].join(' / '),
+        status.open.join(' / '),
+        status.devices,
+        status.unchecked,
+        unit,
+        b.counted,
+        b.keep,
+        b.sell,
+        b.hold,
+        b.scrap,
+        t.avoided.toFixed(2),
+        t.unknownCost,
+        t.net.toFixed(2),
+        t.unknownNet,
+        t.actual.toFixed(2),
+        offers.filter((o) => group.some((l) => o.startsWith(l.tag + ' · '))).join(' / '),
+        group
+          .filter(
+            (l) => !l.approved_at || allocation(l).hold || l.label !== 'verified' || variance(l) !== 'Matched'
+          )
+          .map((l) =>
+            [l.tag, variance(l), l.decision?.reason || 'Review', l.decision?.owner || 'Unassigned'].join(
+              ' · '
+            )
+          )
+          .join(' / '),
+      ].map(String);
+    })
+  );
+}
+export function ownerCsv(title: string, lots: Lot[], date: string, status?: Status) {
+  return arrayToCsv(
+    [
+      'Report status',
+      'Snapshot time',
+      'Container status',
+      'Open containers',
+      'Active devices',
+      'Pending review or labels',
       'Report date',
       'Receipt',
       'Source',
@@ -32,6 +136,9 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
       'Sale channel',
       'Comparison',
       'Comparable date',
+      'Best net option',
+      'Current planned reservation',
+      'Current spare reservation',
       'Estimated net',
       'Actual net',
       'Sale status',
@@ -66,6 +173,12 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
       const a = allocation(l);
       const d = l.decision ?? {};
       return [
+        status?.status ?? 'Preliminary',
+        status?.asOf,
+        status?.closed.includes(l.container) ? 'Closed' : 'Open',
+        status?.open.join(' / '),
+        status?.devices,
+        status?.unchecked,
         date,
         title,
         l.container,
@@ -97,12 +210,15 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
         d.channel,
         d.comparison,
         d.asof,
-        a.sell && l.proceeds == null ? a.net.toFixed(2) : '',
+        a.sell && l.proceeds == null ? saleOptions(l).map((o) => o.channel + ' ' + o.net.toFixed(2))[0] : '',
+        l.reservation?.planned ?? 0,
+        l.reservation?.spares ?? 0,
+        a.sell && l.proceeds == null && completeCosts(d) ? a.net.toFixed(2) : '',
         l.proceeds,
         l.sale_status,
         l.listing,
-        l.counted_by,
-        l.approved_by,
+        person(status, l.counted_by),
+        person(status, l.approved_by),
         l.approved_at,
         l.label,
         l.data.manufacturer,
@@ -124,7 +240,7 @@ export function ownerCsv(title: string, lots: Lot[], date: string) {
         l.proposal ? allocation(l, l.proposal).keep : '',
         l.proposal ? allocation(l, l.proposal).sell : '',
         l.proposal?.reason,
-        l.proposed_by,
+        person(status, l.proposed_by),
         l.split_from,
         l.original_qty,
         l.original_expected,

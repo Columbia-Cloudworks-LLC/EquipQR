@@ -1,3 +1,4 @@
+import { inventoryLocation } from '../utils/inventorySearch';
 import React from 'react';
 import {
   MoreVertical,
@@ -92,10 +93,10 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
 
           <div className="col-start-1 col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-muted-foreground">
             <span className="shrink-0 text-muted-foreground">SKU: {item.sku || '—'}</span>
-            {item.location ? (
-              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${item.location}`}>
+            {inventoryLocation(item) ? (
+              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${inventoryLocation(item)}`}>
                 <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-                <span className="truncate">{item.location}</span>
+                <span className="break-words">{inventoryLocation(item)}</span>
               </span>
             ) : null}
             {groupCount > 0 && (

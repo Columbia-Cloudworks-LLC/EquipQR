@@ -148,14 +148,18 @@ export async function getReportRecordCount(
       }
 
       case 'inventory': {
-        let query = supabase
+        if (filters.location) {
+          const {data,error}=await supabase.rpc('inventory_window', {
+            p_org: organizationId, p_filters: {locationContains:filters.location}, p_skip: 0, p_take: 1,
+          });
+          if (error) throw error;
+          if (data && typeof data === 'object' && 'total' in data && typeof data.total === 'number') return data.total;
+          throw new Error('Incomplete inventory count');
+        }
+        const query = supabase
           .from('inventory_items')
           .select('id', { count: 'exact', head: true })
           .eq('organization_id', organizationId);
-
-        if (filters.location) {
-          query = query.ilike('location', `%${filters.location}%`);
-        }
 
         const { count, error } = await query;
         if (error) throw error;
