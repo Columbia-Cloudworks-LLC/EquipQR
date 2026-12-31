@@ -30,7 +30,7 @@ const InventoryItemTransactionsTab: React.FC<InventoryItemTransactionsTabProps> 
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <Badge variant="outline">{transaction.transaction_type}</Badge>
+                    <Badge variant="outline" className="capitalize">{transaction.transaction_type.replaceAll('_', ' ')}</Badge>
                     <span className="font-medium">
                       {transaction.change_amount > 0 ? '+' : ''}
                       {transaction.change_amount}

@@ -39,9 +39,9 @@ export function DsrQueueRail({ requests, selectedRequestId }: DsrQueueRailProps)
                 isSelected ? 'border-primary bg-primary/5' : 'border-transparent hover:bg-muted/50'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium truncate">{request.requester_email}</span>
-                {closed ? <Badge variant="outline">Closed</Badge> : <Badge variant={getBadgeVariant(request.sla_bucket)}>{(request.sla_bucket ?? 'timing unavailable').replaceAll('_', ' ')}</Badge>}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 wrap-anywhere text-sm font-medium">{request.requester_email}</span>
+                {closed ? <Badge className="shrink-0 whitespace-nowrap" variant="outline">Closed</Badge> : <Badge className="shrink-0 whitespace-nowrap" variant={getBadgeVariant(request.sla_bucket)}>{(request.sla_bucket ?? 'timing unavailable').replaceAll('_', ' ')}</Badge>}
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
                 <div>Type: {request.request_type.replaceAll('_', ' ')}</div>

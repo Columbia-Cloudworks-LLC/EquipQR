@@ -5,6 +5,14 @@ import EquipmentWorkOrdersTab from './EquipmentWorkOrdersTab';
 import * as useEquipmentModule from '@/features/equipment/hooks/useEquipment';
 import type { EquipmentWorkOrder } from '@/features/equipment/services/EquipmentService';
 
+const canCreateForTeam = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/hooks/useUnifiedPermissions', () => ({
+  useUnifiedPermissions: () => ({
+    workOrders: { canCreateForTeam },
+    equipment: { getPermissions: () => ({ canEdit: false }) },
+  }),
+}));
+
 // Mock hooks and components
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentWorkOrders: vi.fn()
@@ -161,11 +169,21 @@ describe('EquipmentWorkOrdersTab', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    canCreateForTeam.mockReturnValue(true);
     
     vi.mocked(useEquipmentModule.useEquipmentWorkOrders).mockReturnValue(createSuccessQuery(mockWorkOrders));
   });
 
   describe('Core Rendering', () => {
+    it('does not offer creation to viewers in either a populated or empty list', () => {
+      canCreateForTeam.mockReturnValue(false);
+      const { rerender } = render(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.queryByRole('button', { name: /create.*work order/i })).toBeNull();
+      vi.mocked(useEquipmentModule.useEquipmentWorkOrders).mockReturnValue(createSuccessQuery([]));
+      rerender(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.queryByRole('button', { name: /create.*work order/i })).toBeNull();
+    });
+
     it('distinguishes a failed history request from an empty machine', () => {
       const retry = vi.fn();
       vi.mocked(useEquipmentModule.useEquipmentWorkOrders, { partial: true })

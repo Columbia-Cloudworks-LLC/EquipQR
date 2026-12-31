@@ -42,6 +42,17 @@ function ShopSettings({ section }: { section: OrganizationSection }) {
     >
       {organization => {
         if (personal && owner) return <Navigate replace to={orgLinks.ownership} />;
+        if (personal && admin)
+          return (
+            <section className="settings-card space-y-3 p-5">
+              <h2 className="font-semibold">Organization administrator</h2>
+              <p className="text-sm text-muted-foreground">You can manage members and shop settings. Review roles in People & access.</p>
+              <Link to={orgLinks.members} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium underline">
+                People &amp; access <ArrowRight size={15} aria-hidden />
+              </Link>
+              <DangerZoneSection key={organization.id} organization={organization} currentUserRole="admin" admins={[]} />
+            </section>
+          );
         if (personal && !admin)
           return (
             <section className="settings-card space-y-3 p-5">

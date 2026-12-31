@@ -1,19 +1,21 @@
 import React from 'react';
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Wrench, Plus } from 'lucide-react';
+import { Wrench } from 'lucide-react';
 import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrderFilters';
 
 interface WorkOrdersEmptyStateProps {
   hasActiveFilters: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick?: () => void;
+  onClearFilters?: () => void;
+  canCreate?: boolean;
 }
 
 export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
   hasActiveFilters,
   activePresets,
-  onCreateClick
+  onClearFilters,
+  canCreate,
 }) => {
   const isMyWorkActive = activePresets.has('my-work');
 
@@ -27,14 +29,11 @@ export const WorkOrdersEmptyState: React.FC<WorkOrdersEmptyStateProps> = ({
             ? isMyWorkActive
               ? 'No work orders are currently assigned to you.'
               : 'No work orders match your current filters.'
-            : onCreateClick ? 'Get started by creating your first work order.'
+            : canCreate ? 'Create a work order to assign maintenance or repairs to your team.'
               : 'Work orders will appear here when your team creates them.'}
         </p>
-        {!hasActiveFilters && onCreateClick && (
-          <Button onClick={onCreateClick}>
-            <Plus className="h-4 w-4 mr-2" />
-            Create Work Order
-          </Button>
+        {hasActiveFilters && onClearFilters && (
+          <Button variant="outline" onClick={onClearFilters}>Clear filters</Button>
         )}
       </CardContent>
     </Card>

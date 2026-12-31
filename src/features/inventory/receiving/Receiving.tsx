@@ -130,8 +130,8 @@ function Workspace({ user, org }: { user: string; org: string }) {
       <div className="mx-auto max-w-6xl space-y-5">
         <div className={row + ' justify-between'}>
           <div>
-            <Link className="text-sm text-muted-foreground underline" to="/dashboard/inventory">
-              Inventory
+            <Link className="text-sm text-muted-foreground underline" to={data?.manager ? '/dashboard/inventory' : '/dashboard'}>
+              {data?.manager ? 'Inventory' : 'Home'}
             </Link>
             <h1 className="text-2xl font-bold">Receiving</h1>
           </div>
@@ -145,7 +145,6 @@ function Workspace({ user, org }: { user: string; org: string }) {
             )}
           </div>
         </div>
-        {data && <ReceiptGuide w={work} manager={data.manager} goto={goto} />}
         {active?.message && <p role="alert">{active.message}</p>}
         {query.isPending && <p role="status">Loading receipts…</p>}
         {query.isError && <p role="alert">{query.error.message}</p>}
@@ -232,6 +231,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
             </div>
           </section>
         )}
+        {data && (work || data.manager) && <ReceiptGuide currentStep={section} w={work} manager={data.manager} goto={goto} />}
         {work && (
           <>
             <nav aria-label="Receiving steps" className="flex flex-wrap gap-1 border-b pb-2">

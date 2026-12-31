@@ -13,7 +13,8 @@ interface WorkOrdersListProps {
   showCards?: boolean;
   hasActiveFilters: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick?: () => void;
+  onClearFilters?: () => void;
+  canCreate?: boolean;
   onShowQR?: (workOrder: WorkOrder) => void;
   canDelete?: boolean;
   onDeleteClick?: (workOrder: WorkOrder) => void;
@@ -24,7 +25,8 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
   showCards = false,
   hasActiveFilters,
   activePresets,
-  onCreateClick,
+  onClearFilters,
+  canCreate,
   onShowQR,
   canDelete = false,
   onDeleteClick,
@@ -41,7 +43,8 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
       <WorkOrdersEmptyState 
         hasActiveFilters={hasActiveFilters}
         activePresets={activePresets}
-        onCreateClick={onCreateClick}
+        onClearFilters={onClearFilters}
+        canCreate={canCreate}
       />
     );
   }

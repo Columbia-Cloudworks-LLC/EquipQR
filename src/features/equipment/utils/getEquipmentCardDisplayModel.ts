@@ -5,7 +5,6 @@ const EMPTY_READOUT = '—';
 
 export interface EquipmentCardDisplayModel {
   imageAlt: string;
-  imageFallbackSrc: string;
   statusLabel: string;
   statusClassName: string;
   /** Full sentence for list/mobile contexts */
@@ -102,7 +101,6 @@ export function getEquipmentCardDisplayModel(
 
   return {
     imageAlt: `${equipment.name} equipment`,
-    imageFallbackSrc: "/images/ui/placeholder.svg",
     statusLabel: statusInfo.label,
     statusClassName: getEquipmentStatusColor(equipment.status),
     lastMaintenanceText: lastMaintenanceDate ? `Last maintenance: ${lastMaintenanceDate}` : undefined,

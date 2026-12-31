@@ -156,6 +156,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error' | 'offline'>('saved');
   const [lastSaved, setLastSaved] = useState<Date>();
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const reviewStart = useRef<HTMLDivElement>(null);
   const [showSetAllOKDialog, setShowSetAllOKDialog] = useState(false);
   const [isSettingAllOK, setIsSettingAllOK] = useState(false);
   const [showRevertPMDialog, setShowRevertPMDialog] = useState(false);
@@ -810,7 +811,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
                 )}
               </div>
               <span className="text-sm text-muted-foreground">
-                Progress: {completedItems.length}/{totalItems} items completed
+                {completedItems.length} of {totalItems} answered
               </span>
             </div>
           </div>
@@ -828,7 +829,7 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
                     <Badge variant="outline" className="text-xs">Unsaved changes</Badge>
                   )}
                   <span className="text-sm text-muted-foreground">
-                    Progress: {completedItems.length}/{totalItems} items completed
+                    {completedItems.length} of {totalItems} answered
                   </span>
                   {!readOnly && (
                     <SaveStatus
@@ -844,6 +845,14 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
         )}
       </CardHeader>
       <CardContent className="space-y-4">
+        {!readOnly && pm.status !== 'completed' && pm.status !== 'cancelled' && completedItems.length === totalItems && (
+          <Button type="button" variant="outline" className="w-full" onClick={() => {
+            reviewStart.current?.focus({ preventScroll: true });
+            reviewStart.current?.scrollIntoView({ block: 'start' });
+          }}>
+            Review and complete PM
+          </Button>
+        )}
         <PMChecklistSections
           sections={sections}
           checklist={checklist}
@@ -860,25 +869,27 @@ const PMChecklistComponent: React.FC<PMChecklistComponentProps> = ({
           onCreateFollowUp={createFollowUp}
         />
 
-        <PMChecklistFooter
-          pmStatus={pm.status}
-          readOnly={readOnly}
-          isAdmin={isAdmin}
-          notes={notes}
-          unratedRequiredItems={unratedRequiredItems}
-          unsafeItems={unsafeItems}
-          isUpdating={isUpdating}
-          isReverting={isReverting}
-          isSettingAllOK={isSettingAllOK}
-          completedAt={pm.completed_at}
-          formattedCompletedAt={pm.completed_at ? formatDateTime(pm.completed_at) : undefined}
-          willReopenWorkOrder={willReopenWorkOrder}
-          onNotesChange={handleNotesChange}
-          onSaveChanges={saveChanges}
-          onCompletePM={completePM}
-          onShowSetAllOKDialog={() => setShowSetAllOKDialog(true)}
-          onShowRevertPMDialog={() => setShowRevertPMDialog(true)}
-        />
+        <div ref={reviewStart} tabIndex={-1} className="scroll-mt-20">
+          <PMChecklistFooter
+            pmStatus={pm.status}
+            readOnly={readOnly}
+            isAdmin={isAdmin}
+            notes={notes}
+            unratedRequiredItems={unratedRequiredItems}
+            unsafeItems={unsafeItems}
+            isUpdating={isUpdating}
+            isReverting={isReverting}
+            isSettingAllOK={isSettingAllOK}
+            completedAt={pm.completed_at}
+            formattedCompletedAt={pm.completed_at ? formatDateTime(pm.completed_at) : undefined}
+            willReopenWorkOrder={willReopenWorkOrder}
+            onNotesChange={handleNotesChange}
+            onSaveChanges={saveChanges}
+            onCompletePM={completePM}
+            onShowSetAllOKDialog={() => setShowSetAllOKDialog(true)}
+            onShowRevertPMDialog={() => setShowRevertPMDialog(true)}
+          />
+        </div>
 
         <PMChecklistDialogs
           showSetAllOKDialog={showSetAllOKDialog}

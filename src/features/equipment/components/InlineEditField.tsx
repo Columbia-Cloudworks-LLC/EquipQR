@@ -175,7 +175,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
       try {
         const date = new Date(displayValue);
         if (!isNaN(date.getTime())) {
-          return formatDate(date);
+          return formatDate(displayValue);
         }
       } catch (error) {
         logger.error('Error formatting date for display', error);
@@ -254,7 +254,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
         // eslint-disable-next-line jsx-a11y/no-static-element-interactions
         <div
           ref={pillsContainerRef}
-          className="min-w-0 max-w-full overflow-x-auto"
+          className="min-w-0 max-w-full"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();
@@ -268,6 +268,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           }}
         >
           <SegmentedPills
+            className="max-w-full flex-wrap"
             id={fieldId}
             ariaLabel={editLabel}
             value={editValue}
@@ -301,6 +302,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           ref={textInputRef}
           id={fieldId}
           type={type}
+          className={type === 'date' ? 'dark:[color-scheme:dark]' : undefined}
           inputMode={type === 'number' ? 'decimal' : undefined}
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}

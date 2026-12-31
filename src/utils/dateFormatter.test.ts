@@ -35,6 +35,12 @@ describe("dateFormatter", () => {
   });
 
   describe("formatDate", () => {
+    it("preserves calendar days and localizes timestamps at midnight UTC", () => {
+      expect(formatDate("2026-07-01", settingsNy)).toBe("07/01/2026");
+      expect(formatDate("2026-07-01", settingsSydney)).toBe("07/01/2026");
+      expect(formatDate("2026-07-01T00:00:00Z", settingsNy)).toBe("06/30/2026");
+    });
+
     it("renders different calendar dates for ET vs Sydney", () => {
       expect(formatDate(UTC_CROSS_CALENDAR, settingsNy)).toMatch(
         /12\/24\/2023/,

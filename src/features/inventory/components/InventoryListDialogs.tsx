@@ -40,6 +40,7 @@ export function InventoryListDialogs({
           onClose={onCloseQRCode}
           itemId={selectedQRCodeItem.id}
           itemName={selectedQRCodeItem.name}
+          sku={selectedQRCodeItem.sku}
         />
       )}
 

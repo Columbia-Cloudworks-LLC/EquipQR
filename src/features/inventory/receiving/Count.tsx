@@ -142,7 +142,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
       <section className={panel}>
         <div className={row + ' justify-between'}>
           <strong>
-            {active ? 'This device is counting' : 'Start a counting session'} · {pending.length} pending
+            {active ? 'This device is counting' : open.length ? 'Start a counting session' : 'Counting closed'} · {pending.length} pending
           </strong>
           <div className={row}>
             {pending.length > 0 && (
@@ -150,7 +150,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                 Sync counts
               </Button>
             )}
-            <Button
+            {(active || open.length > 0) && <Button
               variant="outline"
               disabled={w.busy || !ready || !w.online || (active && pending.length > 0)}
               onClick={() =>
@@ -163,10 +163,10 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
               }
             >
               {active ? 'Finish counting' : 'Start counting'}
-            </Button>
+            </Button>}
           </div>
         </div>
-        {!active && (
+        {!active && open.length > 0 && (
           <p className="text-sm text-muted-foreground">
             Start while online to reserve this device’s sign-off. Each counter must sync and finish before the
             container can close.

@@ -11,7 +11,6 @@ import WorkspaceOnboardingGuard from '@/components/auth/WorkspaceOnboardingGuard
 import ProductOnboardingGuard from '@/components/auth/ProductOnboardingGuard';
 import MFAEnforcementGuard from '@/components/auth/MFAEnforcementGuard';
 import IdleSessionTimeoutGuard from '@/components/auth/IdleSessionTimeoutGuard';
-import { GoogleReviewPrompt } from '@/features/reviews/components/GoogleReviewPrompt';
 import { BugReportProvider } from '@/features/tickets/context/BugReportContext';
 import { PendingSyncBanner } from '@/features/offline-queue/components/PendingSyncBanner';
 import { OfflineEquipmentDownload } from '@/features/offline-queue/components/OfflineEquipmentDownload';
@@ -150,7 +149,6 @@ export const DashboardRouteLayout = () => (
                         </Suspense>
                       ) : (
                         <>
-                          <GoogleReviewPrompt />
                           <DashboardChrome />
                           <Suspense fallback={null}><BottomNav /></Suspense>
                         </>

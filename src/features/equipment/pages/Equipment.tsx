@@ -115,6 +115,7 @@ const Equipment = () => {
   const mergedEquipment = useOfflineMergedEquipment(
     listError ? [] : paginatedEquipment, currentOrganization?.id, serverFilters, currentPage,
   );
+  const qrEquipment = equipment.find(eq => eq.id === showQRCode);
   const pendingCount = mergedEquipment.filter(row => row._isPendingSync).length;
 
   // Per-org column visibility for the dense table view (issue #633).
@@ -262,7 +263,7 @@ const Equipment = () => {
               {canImport && <Button variant="outline" onClick={() => setLibraryOpen(true)} aria-label="Manual library">
                 <BookOpen /><span className="hidden sm:inline">Manual library</span>
               </Button>}
-              {canCreate && (isMobile ? (
+              {canCreate && (mergedEquipment.length > 0 || hasActiveFilters) && (isMobile ? (
                 <Button data-equipment-list-chrome="" onClick={handleAddEquipment} aria-label="Add equipment">
                   <Plus aria-hidden /> Add equipment
                 </Button>
@@ -387,7 +388,8 @@ const Equipment = () => {
         equipmentId={showQRCode || ''}
         open={!!showQRCode}
         onClose={() => setShowQRCode(null)}
-        equipmentName={equipment.find(eq => eq.id === showQRCode)?.name}
+        equipmentName={qrEquipment?.name}
+        serialNumber={qrEquipment?.serial_number}
         organizationId={currentOrganization?.id}
       />
 

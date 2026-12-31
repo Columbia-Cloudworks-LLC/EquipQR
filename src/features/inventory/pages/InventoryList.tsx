@@ -357,6 +357,10 @@ const InventoryList = () => {
     onClear: () => setQuickFilters([]),
   };
 
+  const clearFilters = () => {
+    setFilters(prev => ({ ...prev, search: '', lowStockOnly: false, location: undefined }));
+    setQuickFilters([]);
+  };
   const hasActiveFilters =
     !!filters.search?.trim() || filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
 
@@ -457,7 +461,7 @@ const InventoryList = () => {
           description={`Manage inventory items for ${currentOrganization.name}`}
           actions={
             <InventoryListPageActions
-              canCreate={canCreate}
+              canCreate={canCreate && (hasActiveFilters || viewModels.length > 0 || hasReceiptMatches)}
               canManage={canManage}
               onOpenManagersSheet={() => setShowManagersSheet(true)}
               onAddItem={handleAddItem}
@@ -501,15 +505,7 @@ const InventoryList = () => {
           /> : undefined}
           quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
           onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-          onClearFilters={() => {
-            setFilters((prev) => ({
-              ...prev,
-              search: '',
-              lowStockOnly: false,
-              location: undefined,
-            }));
-            setQuickFilters([]);
-          }}
+          onClearFilters={clearFilters}
         />
 
         {isMobile && quickFilters.length > 0 && (
@@ -521,7 +517,7 @@ const InventoryList = () => {
             <CardContent className="py-12 text-center">
               <Package className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
               <h3 className="mb-2 text-lg font-semibold">
-                {hasReceiptMatches ? 'Matching lots in Receiving' : 'No inventory items'}
+                {hasReceiptMatches ? 'Matching lots in Receiving' : hasActiveFilters ? 'No matching parts' : 'No inventory items'}
               </h3>
               <p className="mb-4 text-muted-foreground">
                 {hasReceiptMatches
@@ -532,7 +528,8 @@ const InventoryList = () => {
                       ? 'Get started by adding your first inventory item.'
                       : 'A parts manager or administrator can add items to this inventory.'}
               </p>
-              {canCreate && !hasReceiptMatches && (
+              {hasActiveFilters && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
+              {canCreate && !hasReceiptMatches && !hasActiveFilters && (
                 <Button onClick={handleAddItem}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Item

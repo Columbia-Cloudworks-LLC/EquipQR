@@ -103,12 +103,12 @@ const TeamMembersList: React.FC<TeamMembersListProps> = ({ team }) => {
 
   return (
     <div className="space-y-4">
-      <Table>
+      <Table className="max-sm:[&_td]:px-1 max-sm:[&_th]:px-1">
         <TableHeader>
           <TableRow>
             <TableHead>Member</TableHead>
             <TableHead>Role</TableHead>
-            <TableHead>Email</TableHead>
+            <TableHead className="hidden lg:table-cell">Email</TableHead>
             {canManage && <TableHead className="text-right">Actions</TableHead>}
           </TableRow>
         </TableHeader>
@@ -117,7 +117,7 @@ const TeamMembersList: React.FC<TeamMembersListProps> = ({ team }) => {
             <TableRow key={member.id}>
               <TableCell>
                 <div className="flex items-center gap-3">
-                   <Avatar className="h-8 w-8">
+                   <Avatar className="hidden h-8 w-8 sm:flex">
                      {(member.profiles as { avatar_url?: string | null })?.avatar_url && (
                        <AvatarImage src={(member.profiles as { avatar_url?: string | null }).avatar_url!} alt={member.profiles?.name || 'User'} />
                      )}
@@ -126,7 +126,8 @@ const TeamMembersList: React.FC<TeamMembersListProps> = ({ team }) => {
                      </AvatarFallback>
                    </Avatar>
                    <div>
-                     <p className="font-medium">{member.profiles?.name || 'Unknown'}</p>
+                     <p className="font-medium wrap-anywhere">{member.profiles?.name || 'Unknown'}</p>
+                     <p className="text-xs text-muted-foreground wrap-anywhere lg:hidden">{member.profiles?.email}</p>
                    </div>
                 </div>
               </TableCell>
@@ -155,8 +156,8 @@ const TeamMembersList: React.FC<TeamMembersListProps> = ({ team }) => {
                   </Badge>
                 )}
               </TableCell>
-              <TableCell>
-                <span className="text-muted-foreground">{member.profiles?.email || 'No email'}</span>
+              <TableCell className="hidden lg:table-cell">
+                <span className="wrap-anywhere text-muted-foreground">{member.profiles?.email || 'No email'}</span>
               </TableCell>
               {canManage && (
                 <TableCell className="text-right">
@@ -171,6 +172,9 @@ const TeamMembersList: React.FC<TeamMembersListProps> = ({ team }) => {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <p className="max-w-56 wrap-anywhere border-b px-2 py-2 text-sm font-semibold">
+                        {member.profiles?.name || member.profiles?.email || 'Team member'}
+                      </p>
                       <DropdownMenuItem
                         onClick={() => handleChangeRole(member)}
                         className="flex items-center gap-2"

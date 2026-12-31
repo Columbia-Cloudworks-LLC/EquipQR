@@ -229,6 +229,7 @@ const AlternateGroupDetail: React.FC = () => {
       )}
 
       <AlternateGroupAddItemDialog
+        groupName={group.name}
         isMobile={isMobile}
         open={dialogs.showAddItemDialog}
         onOpenChange={(open) => (open ? dialogs.setShowAddItemDialog(true) : dialogs.closeAddItemDialog())}
@@ -246,6 +247,7 @@ const AlternateGroupDetail: React.FC = () => {
       />
 
       <AlternateGroupAddIdentifierDialog
+        groupName={group.name}
         isMobile={isMobile}
         open={dialogs.showAddIdentifierDialog}
         onOpenChange={(open) =>

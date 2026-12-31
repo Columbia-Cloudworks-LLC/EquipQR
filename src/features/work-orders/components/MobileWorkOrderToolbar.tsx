@@ -142,8 +142,8 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
                     value={filters.statusFilter}
                     onValueChange={(value) => onFilterChange('statusFilter', value)}
                     triggerId={mobileStatusFilterId}
-                    placeholder="All Status"
-                    allLabel="All Status"
+                    placeholder="All statuses"
+                    allLabel="All statuses"
                   />
                 </div>
 

@@ -106,21 +106,13 @@ const EquipmentPMInfo: React.FC<EquipmentPMInfoProps> = ({
           {pmConfigFields}
           <Separator />
           <p className="text-sm text-muted-foreground">
-            No PM records found.{' '}
-            {onCreateWorkOrder ? (
-              <Button
-                type="button"
-                variant="link"
-                className="h-auto p-0 text-sm font-normal text-primary"
-                onClick={onCreateWorkOrder}
-              >
-                Create a work order
-              </Button>
-            ) : (
-              'Create a work order'
-            )}{' '}
-            to start tracking.
+            No completed maintenance checklists yet. Check open work orders for work in progress.
           </p>
+          {onCreateWorkOrder && (
+            <Button type="button" variant="link" className="px-0" onClick={onCreateWorkOrder}>
+              Create a work order
+            </Button>
+          )}
         </CardContent>
       </Card>
     );

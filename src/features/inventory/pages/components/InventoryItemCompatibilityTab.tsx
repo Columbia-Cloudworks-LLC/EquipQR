@@ -98,7 +98,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
         <CardTitle>Compatibility Rules</CardTitle>
-        {canEdit && (
+        {canEdit && (rulesLoading || retryRules || compatibilityRules.length > 0) && (
           <Button onClick={onEditRules} disabled={rulesLoading || !!retryRules} size="sm">
             <Settings2 className="h-4 w-4 mr-2" />
             Edit Rules
@@ -243,7 +243,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
             Equipment manually linked to this part (independent of rules)
           </p>
         </div>
-        {canEdit && (
+        {canEdit && (linksLoading || retryLinks || compatibleEquipment.length > 0) && (
           <Button onClick={onOpenManageEquipment} disabled={linksLoading || !!retryLinks || unlinkEquipmentPending} size="sm">
             <Plus className="h-4 w-4 mr-2" />
             Manage
@@ -311,7 +311,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canEdit && (
+          {canEdit && groupedAlternates.length > 0 && (
             <>
               <Button
                 variant="outline"

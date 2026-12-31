@@ -138,31 +138,14 @@ function renderCard({ ref, message, onRetry, isRetrying }: CardProps): ReactNode
           </div>
           <CardTitle className="text-xl">Fleet Map Error</CardTitle>
           <CardDescription>
-            There was a problem loading the fleet map
+            Try loading the map again or find a machine in the equipment list.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-md">
-            <p className="text-sm text-destructive font-medium">Error Details:</p>
-            <p className="text-sm text-muted-foreground mt-1">{message}</p>
-          </div>
-
-          <div className="text-sm text-muted-foreground">
-            <p className="font-medium mb-2">Common causes:</p>
-            <ul className="space-y-1 list-disc list-inside">
-              <li>Missing Google Maps API key configuration</li>
-              <li>Google Cloud API key HTTP-referrer allowlist missing this URL</li>
-              <li>Edge function deployment issues</li>
-              <li>Network connectivity problems</li>
-              <li>Subscription or permissions issues</li>
-            </ul>
-          </div>
-
           <Button
             onClick={onRetry}
             disabled={isRetrying}
             className="w-full"
-            variant="outline"
           >
             {isRetrying ? (
               <>
@@ -176,6 +159,13 @@ function renderCard({ ref, message, onRetry, isRetrying }: CardProps): ReactNode
               </>
             )}
           </Button>
+          <Button asChild variant="outline" className="w-full">
+            <a href="/dashboard/equipment">Equipment list</a>
+          </Button>
+          <details className="text-sm text-muted-foreground">
+            <summary className="cursor-pointer">Technical details</summary>
+            <p className="mt-2 wrap-anywhere">{message}</p>
+          </details>
         </CardContent>
       </Card>
     </div>

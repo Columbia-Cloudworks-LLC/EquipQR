@@ -51,7 +51,7 @@ export function EquipmentCardWorkOrderMenu({
       ) : variant === 'mobile-bar' ? (
         <Button
           size="sm"
-          variant={isPmOverdue ? 'destructive' : 'default'}
+          variant="default"
           className="w-full min-w-0 min-h-[44px] gap-1 px-2 xs:gap-1.5 xs:px-3"
           aria-label="New work order"
           onClick={handleCreateWorkOrder}

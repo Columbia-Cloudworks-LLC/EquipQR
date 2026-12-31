@@ -96,15 +96,8 @@ const WorkOrderAssigneeDisplay: React.FC<WorkOrderAssigneeDisplayProps> = ({
           </div>
           <div className="flex-1">
             <div className="font-medium">{assignment.name}</div>
-            <div className="text-sm text-muted-foreground">
-              {assignment.type === 'user' && 'Individual assignee'}
-              {assignment.type === 'unassigned' && 'No one assigned'}
-            </div>
           </div>
-          <Badge className={assignment.color}>
-            {assignment.type === 'user' && 'Assigned'}
-            {assignment.type === 'unassigned' && 'Open'}
-          </Badge>
+          {assignment.type === 'user' && <Badge className={assignment.color}>Assigned</Badge>}
         </div>
 
         {/* Assignment timing info */}

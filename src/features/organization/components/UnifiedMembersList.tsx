@@ -289,14 +289,10 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
           </div>
         ) : (
           <TooltipProvider>
-            <UnifiedMembersDesktopTable
-              {...memberListProps}
-              {...permissionProps}
-            />
-            <UnifiedMembersMobileList
-              {...memberListProps}
-              {...permissionProps}
-            />
+            <div className="@container">
+              <UnifiedMembersDesktopTable {...memberListProps} {...permissionProps} />
+              <UnifiedMembersMobileList {...memberListProps} {...permissionProps} />
+            </div>
           </TooltipProvider>
         )}
 

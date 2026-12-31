@@ -303,6 +303,7 @@ const EquipmentScanner: React.FC = () => {
           )}
 
           <div
+            hidden={!showCameraPreview && !placeholderMessage}
             className="relative overflow-hidden rounded-lg border bg-black aspect-[4/3]"
             data-testid="scanner-video-container"
           >
@@ -377,7 +378,7 @@ const EquipmentScanner: React.FC = () => {
 
             <Button
               type="button"
-              variant="outline"
+              variant={phase === 'no-camera' || phase === 'error' ? 'default' : 'outline'}
               size="sm"
               disabled={isImageScanning}
               onClick={() => fileInputRef.current?.click()}
@@ -396,7 +397,7 @@ const EquipmentScanner: React.FC = () => {
             />
 
             {((phase === 'error' && scanSource === 'upload') || (phase === 'no-camera' && !errorMessage)) && (
-              <Button type="button" variant="default" size="sm" onClick={handleStartCameraScan}>
+              <Button type="button" variant="outline" size="sm" onClick={handleStartCameraScan}>
                 <Camera className="mr-2 h-4 w-4" aria-hidden />
                 {scanSource === 'upload' ? 'Use camera' : 'Retry camera'}
               </Button>

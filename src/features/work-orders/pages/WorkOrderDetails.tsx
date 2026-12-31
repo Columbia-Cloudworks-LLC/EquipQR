@@ -89,6 +89,7 @@ const WorkOrderDetails = () => {
     workOrderLoading,
     retryWorkOrder,
     pmLoading,
+    retryPM,
     pmError,
     permissionLevels,
     formMode,
@@ -703,6 +704,7 @@ const WorkOrderDetails = () => {
         equipmentId={selectedEquipmentId || workOrder.equipment_id}
         pmLoading={pmLoading}
         isUpdating={isUpdatingWorkOrder}
+        onRetry={retryPM}
         onSave={handleSavePMManagement}
       />
     </div>

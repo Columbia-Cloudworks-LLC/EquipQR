@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { orgLinks } from '@/components/settings/settingsRoutes';
 import { batchInProgress } from './model';
 import { Button } from '@/components/ui/button';
 import type { Desk, Slip } from './contract';
@@ -117,7 +119,12 @@ export function StackActions({ org, desk, update, refresh }: Props) {
       {batchInProgress(desk.sync) ? (
         <p role="status">QuickBooks is checking the shop’s invoices. This stack updates automatically.</p>
       ) : (
-        desk.sync?.issue && <p role="alert">{desk.sync.issue}</p>
+        desk.sync?.issue && (
+          <p role="alert">
+            {desk.sync.issue}{' '}
+            <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
+          </p>
+        )
       )}
       {!!proposals.length && (
         <details className="rounded-lg border bg-card p-3">

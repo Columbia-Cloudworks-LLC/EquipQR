@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Settings } from "lucide-react";
 import { Tables } from "@/integrations/supabase/types";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import InlineEditCustomAttributes from "./InlineEditCustomAttributes";
 import { useUpdateEquipment } from "@/features/equipment/hooks/useEquipment";
 import { useUnifiedPermissions } from "@/hooks/useUnifiedPermissions";
@@ -126,7 +126,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
     : null;
 
   const lastMaintenanceDisplay = equipment.last_maintenance
-    ? format(new Date(equipment.last_maintenance), 'PPP')
+    ? format(parseISO(equipment.last_maintenance), 'PPP')
     : '—';
 
   if (import.meta.env.DEV) {

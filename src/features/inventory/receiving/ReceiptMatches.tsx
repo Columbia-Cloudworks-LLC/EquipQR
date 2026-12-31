@@ -65,7 +65,7 @@ export function ReceiptMatches({
   heldOnly?: boolean;
 }) {
   if (result.isError)
-    return <p role="alert">Receipt search unavailable. Check Receiving before changing stock.</p>;
+    return <p role="alert">Receipt search unavailable. <a href="/dashboard/inventory/receiving" className="underline">Check Receiving</a> before changing stock.</p>;
   const direct = result.data?.filter((l) => l.direct !== false) ?? [];
   const holds = (result.data ?? []).filter(
     (l) => (heldOnly || l.related) && (l.qty == null || l.qty > l.shop + l.sale + l.scrap)

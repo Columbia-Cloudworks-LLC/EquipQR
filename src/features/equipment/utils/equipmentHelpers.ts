@@ -91,5 +91,5 @@ export const safeFormatDate = (value: string, settings: UserSettings): string | 
   if (Number.isNaN(date.getTime())) {
     return null;
   }
-  return formatDate(date, settings);
+  return formatDate(value, settings);
 };

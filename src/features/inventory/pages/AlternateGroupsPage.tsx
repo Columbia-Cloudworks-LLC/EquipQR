@@ -217,7 +217,7 @@ const AlternateGroupsPage: React.FC = () => {
           description="Check verification, replacement direction and equipment fit before substituting a part. Unverified groups are candidates only."
           hideDescriptionOnMobile
           actions={
-            canEdit && (
+            groups.length > 0 && canEdit && (
               <Button onClick={() => setShowCreateDialog(true)}>
                 <Plus className="h-4 w-4 mr-2" />
                 New Alternate Part Group
@@ -227,7 +227,7 @@ const AlternateGroupsPage: React.FC = () => {
         />
 
         {/* Toolbar */}
-        <AlternateGroupsToolbar
+        {groups.length > 0 && <AlternateGroupsToolbar
           search={search}
           onSearchChange={setSearch}
           statusFilter={statusFilter}
@@ -238,7 +238,7 @@ const AlternateGroupsPage: React.FC = () => {
           canEdit={canEdit}
           viewMode={effectiveViewMode}
           onViewModeChange={isMobile ? undefined : setViewMode}
-        />
+        />}
 
         {/* Groups List */}
         {isError ? <LoadError label="alternate groups" retry={refetch} /> : isLoading ? (

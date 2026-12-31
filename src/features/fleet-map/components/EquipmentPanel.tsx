@@ -116,6 +116,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
       className={`absolute top-0 left-0 h-full z-20 transition-transform duration-300 ease-in-out ${
         isOpen ? 'translate-x-0' : '-translate-x-full'
       }`}
+      inert={!isOpen}
       style={{ width: '380px', maxWidth: '90vw' }}
     >
       <div className="h-full bg-background/95 backdrop-blur-sm border-r shadow-xl flex flex-col">
@@ -126,7 +127,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
               <Forklift className="h-5 w-5 text-primary" />
               <h2 className="font-semibold text-sm">Fleet Equipment</h2>
             </div>
-            <Button variant="ghost" size="sm" onClick={onClose} className="h-7 w-7 p-0" aria-label="Close equipment panel">
+            <Button variant="ghost" size="sm" onClick={onClose} className="size-11 p-0 sm:size-8" aria-label="Close equipment panel">
               <X className="h-4 w-4" />
             </Button>
           </div>
@@ -223,10 +224,13 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold truncate">{equip.name}</p>
+                          <p className="text-sm font-semibold wrap-anywhere">{equip.name}</p>
                           <p className="text-xs text-muted-foreground truncate mt-0.5">
                             {equip.manufacturer} {equip.model}
                           </p>
+                          {equip.serial_number && (
+                            <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">S/N {equip.serial_number}</p>
+                          )}
                         </div>
                         <span
                           className={cn(
@@ -237,7 +241,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                           {badge.label}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2.5 mt-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2">
                         {equip.team_name && (
                           <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
                             <Users className="h-2.5 w-2.5 opacity-70" />
@@ -245,7 +249,7 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                           </span>
                         )}
                         {equip.formatted_address && (
-                          <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground truncate">
+                          <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground wrap-anywhere">
                             <MapPin className="h-2.5 w-2.5 flex-shrink-0 opacity-50" />
                             {equip.formatted_address}
                           </span>
@@ -271,10 +275,13 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                           key={equip.id}
                           className="rounded-lg py-3 px-3 border border-dashed border-muted-foreground/20 bg-muted/30"
                         >
-                          <p className="text-xs font-medium truncate">{equip.name}</p>
-                          <p className="text-[10px] text-muted-foreground truncate mt-0.5">
+                          <p className="text-sm font-medium wrap-anywhere">{equip.name}</p>
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">
                             {equip.manufacturer} {equip.model}
                           </p>
+                          {equip.serial_number && (
+                            <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">S/N {equip.serial_number}</p>
+                          )}
                           {equip.team_name && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground mt-1">
                               <Users className="h-2.5 w-2.5 opacity-70" />

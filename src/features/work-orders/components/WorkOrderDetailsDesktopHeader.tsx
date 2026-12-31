@@ -156,7 +156,7 @@ export const WorkOrderDetailsDesktopHeader: React.FC<WorkOrderDetailsDesktopHead
   const { exportAudience = 'none' } = permissionLevels;
   const canExport = exportAudience !== 'none';
   const showActionsMenu = canExport || showQuickBooks || canDelete;
-  const actionsMenuLabel = canExport ? 'Export' : 'Actions';
+  const actionsMenuLabel = canDelete || showQuickBooks ? 'Actions' : 'Export';
   const showGoogleDrive = isGoogleWorkspaceConnected && Boolean(googleDocsDestination);
   const showDeleteSeparator = canDelete && (canExport || showQuickBooks);
   const isExportBusy =
@@ -226,7 +226,7 @@ export const WorkOrderDetailsDesktopHeader: React.FC<WorkOrderDetailsDesktopHead
                 <DropdownMenu open={exportMenuOpen} onOpenChange={setExportMenuOpen}>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" aria-label={actionsMenuLabel}>
-                      {canExport ? (
+                      {actionsMenuLabel === 'Export' ? (
                         <>
                           <Download className="h-4 w-4 mr-2" />
                           Export

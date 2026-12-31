@@ -473,6 +473,19 @@ describe('InventoryItemDetail - Quantity Adjustment', () => {
     expect(screen.getByRole('heading', { name: /adjust quantity/i })).toBeInTheDocument();
   });
 
+  it('identifies the part and previews negative stock before submitting', async () => {
+    renderDetail();
+    fireEvent.click(screen.getByRole('button', { name: /adjust/i }));
+    expect(await screen.findByText(/Test Part · SKU TEST-001/)).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: /take more/i }));
+    const amount = screen.getByRole('spinbutton', { name: /take from inventory/i });
+    fireEvent.change(amount, { target: { value: '101' } });
+    expect(screen.getByText(/negative stock balance/)).toHaveTextContent('-1');
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(screen.queryByText(/negative stock balance/)).toBeNull();
+    expect(mockAdjustMutateAsync).not.toHaveBeenCalled();
+  });
+
   it('resets the adjustment reason when closing with the cancel button', async () => {
     renderDetail();
     expectItemHeading();
@@ -495,6 +508,15 @@ describe('InventoryItemDetail - Tab Navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setupMocks();
+  });
+
+  it('offers a single add action when no compatibility rules exist', async () => {
+    vi.mocked(useInventoryModule.useCompatibilityRulesForItem, { partial: true })
+      .mockReturnValue({ data: [], isLoading: false });
+    renderDetail();
+    await activateTab(/compatibility/i);
+    expect(screen.getByRole('button', { name: /add rules/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /edit rules/i })).toBeNull();
   });
 
   it('blocks replacement editors until their inputs are available', async () => {
@@ -632,6 +654,20 @@ describe('InventoryItemDetail - Equipment Links', () => {
       error: null,
       refetch: vi.fn(),
     } as unknown as ReturnType<typeof useInventoryModule.useEquipmentMatchingItemRules>);
+  });
+
+  it('keeps the compatible equipment count up to date when toggling a machine', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await activateTab(/compatibility/i);
+    await user.click(screen.getByRole('button', { name: /^manage$/i }));
+
+    const machine = await screen.findByRole('checkbox', { name: /Bulldozer 1/i });
+    expect(machine).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(machine);
+    expect(screen.getByText('0 selected')).toBeVisible();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
   });
 
   it('displays compatible equipment in Compatibility tab', async () => {

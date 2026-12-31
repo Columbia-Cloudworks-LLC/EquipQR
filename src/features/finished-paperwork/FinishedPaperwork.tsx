@@ -1,3 +1,4 @@
+import { useIsMobile } from '@/hooks/use-mobile';
 import { type ComponentProps, useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
@@ -71,6 +72,8 @@ function Stack({
   filters: ReturnType<typeof useStackFilters>;
 }) {
   const { search, setSearch, group, setGroup } = filters;
+  const mobile = useIsMobile();
+  const [expanded, setExpanded] = useState(false);
   const term = normalize(search);
   const filtered = !!term || group !== 'All';
   const matching = desk.slips.filter((s) => matchesSearch(s, term));
@@ -111,7 +114,18 @@ function Stack({
   const unverified = posted.length - verifiedCount - pending;
   return (
     <div className="space-y-4">
+      {mobile && (
+        <Button variant="outline" className="w-full justify-between" aria-expanded={expanded}
+          aria-controls="paperwork-totals" onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Hide totals' : 'Show totals'}
+          <span className="text-xs text-muted-foreground">
+            {visible.length} {visible.length === 1 ? 'paper' : 'papers'} · {posted.length} invoiced
+          </span>
+        </Button>
+      )}
       <section
+        id="paperwork-totals"
+        hidden={mobile && !expanded}
         aria-label="Paperwork totals"
         className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm lg:grid-cols-4"
       >
@@ -178,7 +192,14 @@ function Stack({
         )}
       </section>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1">
+        {mobile ? (
+          <select aria-label="Filter paperwork by status" className="h-11 w-full rounded-md border bg-background px-3 text-sm"
+            value={group} onChange={e => setGroup(e.target.value)}>
+            {Object.entries(groups).map(([key, rows]) => (
+              <option key={key} value={key}>{key} · {rows.length}</option>
+            ))}
+          </select>
+        ) : <div className="flex flex-wrap gap-1">
           {Object.entries(groups).map(([key, rows]) => (
             <Button
               key={key}
@@ -190,7 +211,7 @@ function Stack({
               {key} · {rows.length}
             </Button>
           ))}
-        </div>
+        </div>}
         <Input
           type="search"
           className="sm:max-w-xs"
@@ -200,6 +221,9 @@ function Stack({
           placeholder="Paper, customer, machine or PO"
         />
       </div>
+      {mobile && filtered && !expanded && (
+        <Button variant="outline" onClick={() => { setSearch(''); setGroup('All'); }}>Clear filters</Button>
+      )}
       <StackActions {...actions} desk={{ ...desk, slips: visible }} />
       {visible.length ? (
         <div className="divide-y rounded-xl border bg-card">

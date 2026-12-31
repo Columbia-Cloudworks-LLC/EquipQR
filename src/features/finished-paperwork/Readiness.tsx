@@ -288,6 +288,8 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
   const noRates = ['Labor', 'Travel', 'Mileage'].filter(
     (_, i) => ![draft.laborCents, draft.travelCents, draft.mileageCents][i],
   );
+  const firstCheck = !desk.sync?.lastCheck && !desk.sync?.lastAttempt
+    && (!desk.sync?.issue || desk.sync.issue === 'No invoice check has run for this shop yet.');
   const expired = desk.sync?.lastCheck && Date.now() - Date.parse(desk.sync.lastCheck) > 2 * 60 * 60 * 1000;
   const issues = [
     ...unlinked.map((t) => 'Link a payer for ' + t.name + '.'),
@@ -314,12 +316,12 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
         <p>
           {desk.sync?.lastCheck
             ? 'Last successful check · ' + formatDateTime(desk.sync.lastCheck, defaultUserSettings)
-            : 'No successful check recorded yet.'}
+            : firstCheck ? 'No invoice check has run yet.' : 'No successful check recorded yet.'}
         </p>
         {desk.sync?.lastAttempt && (
           <p>Last attempt · {formatDateTime(desk.sync.lastAttempt, defaultUserSettings)}</p>
         )}
-        {(desk.sync?.issue || expired) && (
+        {!firstCheck && (desk.sync?.issue || expired) && (
           <p className="font-medium text-destructive">
             {desk.sync?.issue || 'The last check was more than two hours ago. Check the sync schedule.'}
           </p>
@@ -331,11 +333,14 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
           {!team && <option value="">Choose a team</option>}
           {desk.teams.map((t) => (
             <option value={t.id} key={t.id}>
-              {t.name} · {t.payer || 'No payer linked'}
+              {t.name}
             </option>
           ))}
         </select>
       </label>
+      {team && <p className="text-sm text-muted-foreground wrap-anywhere">
+        {desk.teams.find((t) => t.id === team)?.payer || 'No payer linked'}
+      </p>}
       <TeamReport key={org + team} id={team} org={org} />
     </section>
   );

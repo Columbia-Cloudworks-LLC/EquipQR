@@ -59,10 +59,7 @@ const FleetMap: React.FC = () => {
 
   // Open panel by default on desktop once data is available
   useEffect(() => {
-    if (!isMobile && teamFleetData?.hasLocationData && !panelOpen) {
-      setPanelOpen(true);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    setPanelOpen(!isMobile && !!teamFleetData?.hasLocationData);
   }, [isMobile, teamFleetData?.hasLocationData]);
 
   // Get equipment locations for selected team
@@ -152,7 +149,7 @@ const FleetMap: React.FC = () => {
       return (
         <Page maxWidth="7xl" padding="responsive">
           <div className="space-y-4">
-            <PageHeader title="Fleet Map" description="Unable to load fleet map data" />
+            <PageHeader title="Fleet Map" />
             <FleetMapErrorBoundary error={errorMessage} onRetry={() => window.location.reload()} isRetrying={false} />
           </div>
         </Page>
@@ -181,7 +178,7 @@ const FleetMap: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-4">
-          <PageHeader title="Fleet Map" description={errorMessage} />
+          <PageHeader title="Fleet Map" />
           <FleetMapErrorBoundary error={errorMessage} onRetry={retryMapsKey} isRetrying={mapsKeyLoading} />
         </div>
       </Page>
@@ -218,9 +215,9 @@ const FleetMap: React.FC = () => {
   // Team scope is owned by the global TopBar `useSelectedTeam` — there is no
   // per-page team selector on this toolbar by design.
   return (
-    <div className="h-[calc(100dvh-9rem)] min-h-80 flex flex-col md:h-[calc(100dvh-4rem)]">
+    <div className="fleet-map-page h-[calc(100dvh-9rem)] min-h-80 flex flex-col md:h-[calc(100dvh-4rem)]">
       {/* Toolbar — left: panel toggle | right: status summary */}
-      <div className="flex items-center px-4 py-2 bg-background border-b shadow-sm z-10 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-y-1 px-3 py-2 bg-background border-b shadow-sm z-10 flex-shrink-0">
         <h1 className="mr-3 text-base font-semibold" data-route-heading="true" tabIndex={-1}>Fleet Map</h1>
         <div className="flex items-center gap-2">
           <Button
@@ -228,11 +225,11 @@ const FleetMap: React.FC = () => {
             size="sm"
             onClick={() => setPanelOpen(!panelOpen)}
             aria-expanded={panelOpen}
-            aria-label={panelOpen ? "Hide equipment panel" : "Show equipment panel"}
+            aria-label={panelOpen ? "Hide equipment list" : "Show equipment list"}
             className="gap-1.5 h-11 bg-background sm:h-8"
           >
             {panelOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{panelOpen ? 'Hide Panel' : 'Equipment'}</span>
+            <span>{panelOpen ? 'Hide list' : 'Show list'}</span>
           </Button>
           <div ref={setFitTarget} />
         </div>

@@ -21,7 +21,7 @@ import {
 } from '@/features/organization/utils/unifiedMemberPresentation';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 
-const thClass = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+const thClass = 'whitespace-nowrap text-xs font-semibold text-muted-foreground';
 
 export function UnifiedMembersDesktopTable({
   unifiedMembers,
@@ -56,18 +56,17 @@ export function UnifiedMembersDesktopTable({
   const showPartsConsumerColumn = canManagePartsConsumers;
 
   return (
-    <div className="hidden sm:block">
-      <Table>
+    <div className="hidden @min-[60rem]:block">
+      <Table className="[&_td]:px-2 [&_th]:px-2">
         <TableHeader>
           <TableRow>
             <TableHead className={thClass}>Member</TableHead>
-            <TableHead className={thClass}>Email</TableHead>
             <TableHead className={thClass}>Role</TableHead>
             <TableHead className={thClass}>Status</TableHead>
             {showQuickBooksColumn && (
               <TableHead className={thClass}>
                 <Tooltip>
-                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5 uppercase">
+                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5">
                     <QuickBooksMarkIcon />
                     QuickBooks
                   </TooltipTrigger>
@@ -80,7 +79,7 @@ export function UnifiedMembersDesktopTable({
             {showPartsManagerColumn && (
               <TableHead className={thClass}>
                 <Tooltip>
-                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5 uppercase">
+                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5">
                     <PartsManagerMarkIcon />
                     Parts Manager
                   </TooltipTrigger>
@@ -93,7 +92,7 @@ export function UnifiedMembersDesktopTable({
             {showPartsConsumerColumn && (
               <TableHead className={thClass}>
                 <Tooltip>
-                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5 uppercase">
+                  <TooltipTrigger className="cursor-help inline-flex items-center gap-1.5">
                     <PartsConsumerMarkIcon />
                     Parts Consumer
                   </TooltipTrigger>
@@ -112,8 +111,9 @@ export function UnifiedMembersDesktopTable({
               <TableCell className="py-3">
                 <div className="flex items-center gap-3">
                   <UnifiedMemberAvatar member={member} />
-                  <div>
+                  <div className="min-w-0 wrap-anywhere">
                     <div className="text-sm font-medium">{member.name}</div>
+                    <div className="text-xs text-muted-foreground">{member.email}</div>
                     {member.joinedDate && (
                       <div className="text-xs text-muted-foreground">
                         Joined {formatDate(member.joinedDate)}
@@ -127,7 +127,6 @@ export function UnifiedMembersDesktopTable({
                   </div>
                 </div>
               </TableCell>
-              <TableCell className="py-3 font-mono text-sm">{member.email}</TableCell>
               <TableCell className="py-3">
                 <UnifiedMemberRole member={member} canManageMembers={canManageMembers} onRoleChange={onRoleChange} />
               </TableCell>
@@ -135,7 +134,7 @@ export function UnifiedMembersDesktopTable({
                 {member.status === 'pending_gws' ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="capitalize cursor-help">
+                      <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="whitespace-nowrap capitalize cursor-help">
                         <div className="flex items-center gap-1">
                           {getStatusIcon(member.status)}
                           {getStatusLabel(member.status)}
@@ -147,16 +146,16 @@ export function UnifiedMembersDesktopTable({
                     </TooltipContent>
                   </Tooltip>
                 ) : (
-                  <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="capitalize">
+                  <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="whitespace-nowrap capitalize">
                     <div className="flex items-center gap-1">
                       {getStatusIcon(member.status)}
                       {getStatusLabel(member.status)}
                     </div>
                   </Badge>
                 )}
-            {canManageMembers && (
-              <InvitationDelivery member={member} onRetry={onResendInvitation} busy={resendPending} />
-            )}
+                {canManageMembers && (
+                  <InvitationDelivery member={member} onRetry={onResendInvitation} busy={resendPending} />
+                )}
               </TableCell>
               {showQuickBooksColumn && (
                 <TableCell className="py-3">

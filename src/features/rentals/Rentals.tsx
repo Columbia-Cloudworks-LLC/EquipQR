@@ -46,7 +46,7 @@ function Reserve({ org, user, equipment }: { org: string; user: string; equipmen
       !query.data.length ? <p>No matching equipment available. Check classification, open rentals and transfers.</p> :
       <div className="flex flex-wrap items-center gap-3">
         {equipment ? <strong>{unit?.name} · {unit?.serial}</strong> :
-          <select aria-label="Available equipment" className="h-10 w-full min-w-0 flex-1 rounded-md border bg-background px-2"
+          <select aria-label="Available equipment" className="h-11 w-full min-w-0 sm:flex-1 rounded-md border bg-background px-2"
             value={selected} onChange={e => setSelected(e.target.value)}>
             <option value="">Select a machine</option>
             {query.data.map(item => <option key={item.id} value={item.id}>
@@ -94,7 +94,7 @@ function Register({ org, user, equipment, rows }: { org: string; user: string; e
         <strong className="block text-xl tabular-nums">{(gross / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}</strong>
       </div>
     </section>
-    <Input aria-label="Search rentals" type="search" autoComplete="off" placeholder="Machine, serial, renter, agreement or call-off number"
+    <Input aria-label="Search rentals" type="search" autoComplete="off" placeholder="Machine, serial or renter"
       value={search} onChange={e => setSearch(e.target.value)} />
     <div className="flex flex-wrap gap-2">
       {Object.entries({ active: 'Active', overdue: 'Past due', ...stages, all: 'All' }).map(([key, name]) =>

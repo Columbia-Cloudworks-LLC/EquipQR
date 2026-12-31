@@ -5,6 +5,15 @@
   min-width: 0;
   background: hsl(var(--background));
 }
+/* The route announcer moves focus to a non-interactive heading on navigation. */
+.device-content h1[tabindex="-1"]:focus { outline: none; }
+/* Fit the map, controls and attribution in the space below the view tabs. */
+.device-content:has(> .fleet-map-page) {
+  display: flex;
+  flex-direction: column;
+}
+.device-content > .device-views { flex-shrink: 0; }
+.device-content > .fleet-map-page { height: auto; flex: 1; }
 .device-header {
   display: flex;
   align-items: center;

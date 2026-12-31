@@ -27,7 +27,10 @@ export const RouteAnnouncer: FC = () => {
       region.textContent = `Navigated to ${title || pathname}`;
       if (hash) return;
       const heading = document.querySelector<HTMLElement>('[data-route-heading="true"]');
-      (heading ?? document.getElementById('main-content'))?.focus({ preventScroll: true });
+      const main = document.getElementById('main-content');
+      const target = heading ?? main?.querySelector('h1');
+      if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+      (target ?? main)?.focus({ preventScroll: true });
     };
 
     const pending = document.querySelector('[data-route-loading]');

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
 import EquipmentCard from './EquipmentCard';
 import EquipmentEmptyState from './EquipmentEmptyState';
 import EquipmentTable from './EquipmentTable';
@@ -17,6 +18,7 @@ interface Equipment {
   location: string;
   last_maintenance?: string | null;
   image_url?: string | null;
+  team_id?: string | null;
   team_name?: string;
 }
 
@@ -56,6 +58,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   onSortChange,
   visibleColumns,
 }) => {
+  const { workOrders } = useUnifiedPermissions();
   if (equipment.length === 0) {
     return (
       <EquipmentEmptyState
@@ -75,6 +78,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
     return (
       <EquipmentTable
         equipment={equipment}
+        canCreateWorkOrder={workOrders.canCreateForTeam}
         onShowQRCode={onShowQRCode}
         pmStatuses={pmStatuses}
         sortConfig={sortConfig}
@@ -90,6 +94,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
         <div key={item.id} className="min-w-0 md:cv-auto-lg md:h-full">
           <EquipmentCard
             equipment={item}
+            canCreateWorkOrder={workOrders.canCreateForTeam(item.team_id)}
             onShowQRCode={onShowQRCode}
             viewMode="grid"
             pmStatus={pmStatuses?.get(item.id)}
