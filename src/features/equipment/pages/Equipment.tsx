@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus } from 'lucide-react';
+import { BookOpen, ChevronDown, Plus } from 'lucide-react';
 import type { EquipmentViewMode } from '@/features/equipment/components/EquipmentCard';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -27,6 +27,7 @@ import EquipmentLoadingState from '@/features/equipment/components/EquipmentLoad
 // `ImportCsvWizard` statically imports `papaparse` (~45 KB gzipped). Most
 // users on this page never open the importer, so lazy-load it to keep the
 // list page slim on Slow 4G.
+const ManualLibrary = lazy(() => import('@/features/equipment/manuals/ManualLibrary'));
 const ImportCsvWizard = lazy(() => import('@/features/equipment/components/ImportCsvWizard'));
 import EquipmentColumnPicker from '@/features/equipment/components/EquipmentColumnPicker';
 import EquipmentPaginationFooter from '@/features/equipment/components/EquipmentPaginationFooter';
@@ -69,6 +70,7 @@ const Equipment = () => {
   const [showForm, setShowForm] = useState<boolean>(false);
   const [editingEquipment, setEditingEquipment] = useState<EquipmentRecord | null>(null);
   const [showQRCode, setShowQRCode] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [showImportCsv, setShowImportCsv] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<EquipmentViewMode>(() => readEquipmentViewMode(isMobile));
   const viewModeRef = useRef(viewMode);
@@ -246,6 +248,9 @@ const Equipment = () => {
       <EquipmentListTransitionRoot
         className="space-y-4"
       >
+        {libraryOpen && canImport && <Suspense fallback={<p role="status">Opening manual library…</p>}>
+          <ManualLibrary key={currentOrganization.id} org={currentOrganization.id} onClose={() => setLibraryOpen(false)} />
+        </Suspense>}
         <div data-equipment-list-chrome="">
           <PageHeader 
             title="Equipment" 
@@ -253,7 +258,11 @@ const Equipment = () => {
             inlineActions
             hideDescriptionOnMobile
             actions={
-              canCreate && (isMobile ? (
+              <>
+              {canImport && <Button variant="outline" onClick={() => setLibraryOpen(true)} aria-label="Manual library">
+                <BookOpen /><span className="hidden sm:inline">Manual library</span>
+              </Button>}
+              {canCreate && (isMobile ? (
                 <Button data-equipment-list-chrome="" onClick={handleAddEquipment} aria-label="Add equipment">
                   <Plus aria-hidden /> Add equipment
                 </Button>
@@ -277,7 +286,8 @@ const Equipment = () => {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ))
+              ))}
+              </>
             }
           />
         </div>

@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
 import { downloadBlob } from '@/utils/exportUtils';
 import { validateStorageQuota } from '@/utils/storageQuota';
 
@@ -9,68 +11,63 @@ export const categories = {
   other: 'Reference',
 };
 export type Category = keyof typeof categories;
+export const categorySchema = z.enum(['manual','schematic','warranty','other']);
+export const manualSchema = z.object({
+  id: z.string(), name: z.string(), category: categorySchema, size: z.number(),
+  version: z.number(), path: z.string().nullable(), driveId: z.string().nullable(),
+});
+export type Manual = z.infer<typeof manualSchema>;
 const bucket = () => supabase.storage.from('equipment-manuals');
-const maxBytes = 25 * 1024 * 1024;
-const pageSize = 100;
+type Params = Record<string, Json | undefined>;
 
-export interface Manual {
-  path: string;
-  name: string;
-  category: string;
-  size: number;
-}
-
-function fileName(name: string) {
-  const base = name.replace(/\.pdf$/i, '').normalize('NFKD').replace(/\p{M}/gu, '')
-    .replace(/[^a-zA-Z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').slice(0, 96).replace(/^[ .]+|[ .]+$/g, '');
-  return (base || 'Document') + '.pdf';
-}
-
-export async function validatePdf(file: Blob) {
-  if (file.size > maxBytes) throw new Error('Choose a PDF up to 25 MB.');
-  if (await file.slice(0, 5).text() !== '%PDF-') throw new Error('Choose a valid PDF file.');
+export async function libraryAction(org: string, action: string, params: Params = {}) {
+  const { data, error } = await supabase.rpc('equipment_manuals', {
+    p_org: org, p_action: action, p_params: params,
+  });
+  if (error) throw new Error(error.code === 'P0001' ? error.message :
+    'Could not update or open the library. Check access and refresh.');
+  return data;
 }
 
 export async function listManuals(org: string, equipment: string) {
-  const folder = org + '/' + equipment;
-  const files: Manual[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await bucket().list(folder, { limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } });
-    if (error) throw error;
-    for (const object of data) {
-      const match = /^[\da-f-]{36}--(manual|schematic|warranty|other)--([^/]+\.pdf)$/.exec(object.name);
-      if (!match || !object.id) continue;
-      files.push({
-        path: folder + '/' + object.name,
-        name: match[2],
-        category: categories[match[1] as Category],
-        size: Number(object.metadata?.size ?? 0),
-      });
-    }
-    if (data.length < pageSize) return files.sort((a, b) => a.name.localeCompare(b.name));
-  }
+  return manualSchema.array().parse(await libraryAction(org,'list',{ equipment }));
 }
 
-export async function attachPdf(org: string, equipment: string, category: Category, file: File) {
+export async function validatePdf(file: Blob) {
+  if (file.size > 25 * 1024 * 1024) throw new Error('Choose a PDF up to 25 MB.');
+  if (await file.slice(0,5).text() !== '%PDF-') throw new Error('Choose a valid PDF file.');
+}
+
+export async function saveManual(org: string, params: Params, file?: File) {
+  const action = params.id ? 'publish' : 'create';
+  if (!file) return z.string().parse(await libraryAction(org,action,params));
   await validatePdf(file);
-  await validateStorageQuota(org, file.size);
-  const path = [org, equipment, [crypto.randomUUID(), category, fileName(file.name)].join('--')].join('/');
-  const { error } = await bucket().upload(path, file, { upsert: false, contentType: 'application/pdf' });
+  await validateStorageQuota(org,file.size);
+  const path = org + '/library/' + crypto.randomUUID() + '.pdf';
+  const { error } = await bucket().upload(path,file,{ upsert:false, contentType:'application/pdf' });
   if (error) throw new Error('Could not upload this PDF. Check your connection and access.');
-}
-
-export async function downloadPdf(file: Manual) {
-  // Resolve permissions on every download. Do not place links in the QR payload or offline cache.
-  const { data, error } = await bucket().download(file.path);
-  if (error) throw new Error('Could not download this PDF. It may have been removed.');
-  await validatePdf(data);
-  downloadBlob(data, file.name);
-}
-
-export async function removeManuals(files: Manual[]) {
-  for (let start = 0; start < files.length; start += pageSize) {
-    const paths = files.slice(start, start + pageSize).map(f => f.path);
-    const { data, error } = await bucket().remove(paths);
-    if (error || data.length !== paths.length) throw new Error('Could not remove all selected PDFs. Refresh and try again.');
+  try {
+    return z.string().parse(await libraryAction(org,action,{ ...params,path }));
+  } catch (err) {
+    // Storage refuses to remove any registered version, including when a
+    // successful publication lost its network response.
+    await bucket().remove([path]).catch(() => undefined);
+    throw err;
   }
+}
+
+export async function readPdf(path: string) {
+  const { data,error } = await bucket().download(path);
+  if (error) throw new Error('Could not download this PDF. Check that it is still attached.');
+  await validatePdf(data);
+  return data;
+}
+
+export async function downloadPdf(file: { path: string | null; name: string }, saved?: Blob) {
+  if (!file.path) throw new Error('Open this link in Drive.');
+  downloadBlob(saved ?? await readPdf(file.path),file.name.replace(/\.pdf$/i,'') + '.pdf');
+}
+
+export async function detach(org: string, equipment: string, id: string) {
+  await libraryAction(org,'assign',{ id,detach:[equipment] });
 }
