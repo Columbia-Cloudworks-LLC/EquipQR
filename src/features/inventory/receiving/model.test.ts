@@ -3,8 +3,8 @@ import { proposal, quotePlan, missingPacket } from './economics';
 import { replacementTags, printBatches, printRanges } from './labelPlan';
 import { describe, it, expect } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { listingCsv, sellerArchive } from './seller';
-import { parseSheet } from './manifestCsv';
+import { listingCsv, sellerArchive, usablePhoto } from './seller';
+import { parseSheet, reconcileIds } from './manifestCsv';
 import { sourceCsv, ownerCsv, decisionSummary, closeout } from './ownerCsv';
 import {
   blankLine,
@@ -187,6 +187,56 @@ describe('allocation, review and the owner report', () => {
     const final = closeout({ ...job, closed: ['C1', 'C2'] }, { ...snapshotData, devices: [] }, true);
     expect(decisionSummary(job.title, [ready], final)).toContain('Final');
   });
+  it('preserves identity when two rows swap and one tag changes', () => {
+    const before = [
+      ['C1', 'UNSENT'],
+      ['C1', 'TWO'],
+    ];
+    expect(
+      reconcileIds(
+        before,
+        [
+          ['C1', 'TWO'],
+          ['C1', 'FIXED'],
+        ],
+        ['a', 'b'],
+        1
+      )
+    ).toEqual(['b', 'a']);
+    const inserted = reconcileIds(before, [['C1', 'NEW'], ...before], ['a', 'b'], 1);
+    expect(inserted.slice(1)).toEqual(['a', 'b']);
+    expect(inserted.slice(1)).not.toContain(inserted[0]);
+  });
+  it('reports stock still on shelf and sale proceeds after a partial return', () => {
+    const shipped = {
+      ...lot,
+      decision: { keep: '6', sell: '12' },
+      qty: 18,
+      approved_at: 'today',
+      sale_status: 'shipped',
+      positions: { B2: 4 },
+      available: 3,
+      proceeds: 82.12,
+      returns: [
+        { receipt: 'R1', at: 'today', qty: 1, refund: 7, cost: 1.25, bin: 'A1', inspection: 'dented' },
+      ],
+    };
+    const totals = summarize([shipped]);
+    expect(totals.balances.get(shipped.unit)).toMatchObject({
+      available: 3,
+      issued: 2,
+      forSale: 0,
+      sell: 12,
+      shipped: 11,
+      returned: 1,
+    });
+    expect(totals.actual).toBe(73.87);
+    expect(ownerCsv('Sale', [shipped], 'today')).toContain('R1');
+    expect(usablePhoto(1, 1)).toBe(false);
+    expect(usablePhoto(640, 480)).toBe(true);
+    expect(usablePhoto(240, 500)).toBe(true);
+  });
+
   it('keeps unsold, sold, returned, and unapproved stock distinct by unit', () => {
     const ready = { ...lot, decision: plan, approved_at: '2026-12-31', sale_status: 'reserved' };
     const totals = summarize([
@@ -229,9 +279,13 @@ it('separates public listing content, reviewed photos and private picking instru
 
 it('requires buyer identity, keeps exceptions private and closes exports at shipment', () => {
   const sale = { ...lot, sale_status: 'reserved', approved_at: '2026-12-31', decision: plan };
-  expect(missingPacket(sale)).toHaveLength(2);
+  expect(missingPacket(sale)).toHaveLength(3);
+  expect(missingPacket(sale)).toContain('select a product photo');
   expect(() => listingCsv(sale)).toThrow(/brand/);
-  const checked = { ...sale, decision: { ...plan, unbranded: 'true', noMpnReason: 'internal review' } };
+  const checked = {
+    ...sale,
+    decision: { ...plan, checkedPhoto: 'secret', unbranded: 'true', noMpnReason: 'internal review' },
+  };
   expect(missingPacket(checked)).toEqual([]);
   expect(listingCsv(checked)).toContain('Unbranded');
   expect(listingCsv(checked)).toContain('Does not apply');

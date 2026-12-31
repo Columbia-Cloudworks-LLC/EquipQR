@@ -16,15 +16,17 @@ test.describe('bulk and parts @full', () => {
   test('part lookup page loads', async ({ gotoDashboard, page, assertHealthyShell }) => {
     await gotoDashboard('/part-lookup');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { level: 1, name: 'Part Lookup' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /^(Parts|Part Lookup)$/ })).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page.getByRole('tab', { name: 'By Part Number', selected: true })).toBeVisible();
+    await expect(page.getByLabel('Search by part number', { exact: true })).toBeVisible();
   });
 
   test('part lookup finds seeded CAT alternate group', async ({ gotoDashboard, page, assertHealthyShell }) => {
     await gotoDashboard('/part-lookup');
     await assertHealthyShell();
-    const search = page.getByPlaceholder(/part number|search/i).first();
+    const search = page.getByLabel('Search by part number', { exact: true });
     await search.fill('CAT-1R-0750');
     await search.press('Enter');
     // Seeded group (supabase/seeds/25_part_alternate_groups.sql) and one of its aftermarket members.
@@ -37,9 +39,10 @@ test.describe('bulk and parts @full', () => {
   test('alternate groups list loads', async ({ gotoDashboard, page, assertHealthyShell }) => {
     await gotoDashboard('/alternate-groups');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { level: 1, name: 'Alternate Part Groups' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: /^(Parts|Alternate Part Groups)$/ })).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page.getByLabel(/^Search alternate groups(?: or parts)?$/)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Air Filter - CAT 320 Series' })).toBeVisible();
   });
 });

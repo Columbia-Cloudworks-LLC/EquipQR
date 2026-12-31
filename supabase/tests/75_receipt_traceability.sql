@@ -46,7 +46,10 @@ select is((select l->>'label' from jsonb_array_elements(pg_temp.receive('read')-
 select pg_temp.receive('label','{"version":6,"label":"printed","copies":1,"groups":[{"purpose":"HOLD","bin":"A-02","qty":4}]}');
 select is((select free from warehouse.bin_balances(:'org') where part=:'part'),6::bigint,'hold reprint keeps all six placed units available');
 select ok(pg_temp.rejected('close','{"source":"C1"}'),'unplaced hold still prevents closing');
-select is(public.adjust_inventory_quantity_once(:'org',gen_random_uuid(),:'part',-4,'use shop units'),5,'a picker can consume verified stock while a hold is pending');
+select throws_ok(format('select public.adjust_inventory_quantity_once(%L,gen_random_uuid(),%L,-4,''unassigned pick'')',:'org',:'part'),'P0001',null,'manual issues must select the tracked source or opening balance');
+select pg_temp.receive('pick',jsonb_build_object('item',:'part','sources',jsonb_build_array(
+ jsonb_build_object('lot',null,'bin','Bin A-02','qty',3),jsonb_build_object('lot',:'lot','bin','B-01','qty',1))));
+select is((select quantity_on_hand from public.inventory_items where id=:'part'),5,'a picker can consume verified stock while a hold is pending');
 select is((select free from warehouse.bin_balances(:'org') where part=:'part'),5::bigint,'only live units stay available');
 
 select gen_random_uuid() as serial1,gen_random_uuid() as serial2 \gset
@@ -90,16 +93,18 @@ select ok(pg_temp.rejected('label',jsonb_build_object('id',:'large','version',5,
 -- Attribution must survive takeover, edits, a new row and sheet replacement.
 select gen_random_uuid() as rev, gen_random_uuid() as transfer_id, gen_random_uuid() as saved \gset
 select '{"text":"Sheet","sheetId":"one","mapping":{},"accepted":{},"posted":{},"reasons":{},"errors":[]}' as draft,
- '[{"row":2,"tag":"WAIT","state":"pending","source":"C1","reason":"Choose match","origin":"spoof"}]' as rows \gset
+ '[{"row":2,"rowId":"counter-line","tag":"WAIT","state":"pending","source":"C1","reason":"Choose match","origin":"spoof"}]' as rows \gset
 select set_config('request.jwt.claim.sub',:'c',true);
 select pg_temp.receive('manifest',jsonb_build_object('request',:'rev','draft',:'draft'::jsonb,'remaining',1,'outcomes',:'rows'::jsonb));
 select pg_temp.receive('read')#>>'{sheets,0,name}' as original \gset
 select set_config('request.jwt.claim.sub',:'m',true);
 select pg_temp.receive('handoff',jsonb_build_object('request',:'transfer_id','from',:'c','revision',:'rev','reason','shift change'));
 select pg_temp.receive('manifest',jsonb_build_object('request',:'saved','base',:'transfer_id','draft',:'draft'::jsonb,'remaining',2,
- 'outcomes',:'rows'::jsonb||'[{"row":3,"tag":"NEW","state":"pending","source":"C2","reason":"Check"}]'::jsonb));
+ 'outcomes',jsonb_set(jsonb_set(:'rows','{0,tag}','"CORRECTED"'),'{0,row}','4')||'[{"row":3,"tag":"NEW","state":"pending","source":"C2","reason":"Check"}]'::jsonb));
 select pg_temp.receive('read')#>'{sheets,0}' as sheet \gset
 select is(:'sheet'::jsonb#>>'{rows,0,origin}',:'original','previous row credited to original counter');
+select is(:'sheet'::jsonb#>>'{rows,0,originalTag}','WAIT','old tag survives correction and reorder');
+select is(:'sheet'::jsonb#>>'{rows,0,editor}',:'sheet'::jsonb->>'name','last editor recorded separately');
 select is(:'sheet'::jsonb#>>'{rows,1,origin}',:'sheet'::jsonb->>'name','new scan credited to current counter');
 select is(:'sheet'::jsonb->>'handoffReason','shift change','handoff reason is retained');
 select ok(:'sheet'::jsonb->>'handoffAt' is not null,'handoff time retained');

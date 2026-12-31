@@ -109,7 +109,7 @@ select ok(pg_temp.rejected('sale','{"version":16,"state":"listed","listing":"T-1
 -- Exercise the buyer-facing edits on a real verified sale without changing
 -- the physical markings or the versions used by the rest of this scenario.
 savepoint review_listing;
-select '{"sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}'::jsonb as listing \gset
+select '{"photoReviewed":"true","sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}'::jsonb as listing \gset
 select pg_temp.receive('packet','{"version":16,"dimensions":"1 x 2 x 3","weight":"4lb","listingBrand":"","listingMpn":""}');
 select pg_temp.rejected('sale',:'listing'::jsonb||'{"version":17}') as missing_brand \gset
 select pg_temp.receive('packet','{"version":17,"dimensions":"1 x 2 x 3","weight":"4lb","unbranded":"true"}');
@@ -129,7 +129,7 @@ select is(:'reviewed'::jsonb#>>'{decision,listingMpn}','OEM-098','listed identit
 select is(:'reviewed'::jsonb->>'sale_status','listed','identity edits leave the lot listed');
 select is(:'reviewed'::jsonb->>'listing','T-1','listing reference is retained');
 select is(:'reviewed'::jsonb#>>'{data,mpn}','QA-123','a buyer-facing exception preserves the physical MPN');
-select pg_temp.receive('sale','{"version":16,"sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}');
+select pg_temp.receive('sale','{"version":16,"photoReviewed":"true","sharedPhotos":"70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000002/one.png","state":"listed","listing":"T-1"}');
 select pg_temp.receive('sale','{"version":17,"state":"cancelled"}');
 select ok(pg_temp.rejected('sale','{"version":9,"state":"cancelled"}'),'already released');
 select set_config('request.jwt.claim.sub',:'c',true);
@@ -156,7 +156,7 @@ select is((select low_stock_threshold from public.inventory_items where sku='HOS
 select is((public.inventory_window(:'org','{"search":"123ab"}',0,10)->>'total')::int,1,'confirmed casting number finds the catalog item');
 select is((select count(*) from public.get_alternates_for_part_number(:'org','123AB')),1::bigint,'part lookup recognizes confirmed aliases');
 select pg_temp.verify_all(:'dev');
-select pg_temp.receive('sale',jsonb_build_object('version',10,'id',:'dev','state','listed','sharedPhotos','70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000001/two.png','listing','TEST-2'));
+select pg_temp.receive('sale',jsonb_build_object('version',10,'id',:'dev','state','listed','photoReviewed','true','sharedPhotos','70000000-0000-0000-0000-000000000003/70000000-0000-0000-0000-000000000004/70000000-0000-0000-0000-000000000001/two.png','listing','TEST-2'));
 select pg_temp.receive('sale',jsonb_build_object('version',11,'id',:'dev','state','sold','proceeds','10.05'));
 select is(pg_temp.receive('read')->'lots'->1->>'proceeds','10.05','actual proceeds recorded in dollars');
 select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','true','sold units still await picking');
@@ -164,18 +164,43 @@ savepoint sold_adjustment;
 select throws_ok(format('select public.adjust_inventory_quantity_once(%L,gen_random_uuid(),%L,5,''count'')',
   :'org',(select id from public.inventory_items where sku='HOSE')),'P0001',null,'sold units cannot be added back before shipment');
 rollback to sold_adjustment;
+savepoint before_pick;
 select pg_temp.receive('sale',jsonb_build_object('version',12,'id',:'dev','state','picked'));
 select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','true','picked units still await shipment');
 select pg_temp.receive('sale',jsonb_build_object('version',13,'id',:'dev','state','shipped'));
 select is(pg_temp.receive('find','{"numbers":["HOSE"]}')#>>'{0,restricted}','false','shipped units have left the warehouse');
-select pg_temp.receive('sale',jsonb_build_object('version',14,'id',:'dev','state','returned'));
-select is(pg_temp.receive('read')->'lots'->1->>'proceeds',null,'return clears proceeds');
+select ok(pg_temp.rejected('sale',jsonb_build_object('version',14,'id',:'dev','state','returned')),'one click may not erase a sale');
+select gen_random_uuid() as ret \gset
+select jsonb_build_object('version',14,'id',:'dev','request',:'ret','qty',1,'bin','A-02','inspection','cracked',
+ 'refund','2.50','cost','1.05','confirmed','yes') as returned \gset
+select ok(pg_temp.rejected('return',jsonb_set(:'returned','{qty}','6')),'return cannot exceed the shipment');
+select ok(pg_temp.rejected('return',jsonb_set(:'returned','{refund}','"-1"')),'negative refund blocked');
+select ok(pg_temp.rejected('return',:'returned'::jsonb-'confirmed'),'returns require explicit confirmation');
+select pg_temp.receive('return',:'returned');
+select is(pg_temp.receive('return',:'returned')->>'replayed','true','return is idempotent');
+select is(pg_temp.receive('read')#>>'{lots,1,returns,0,qty}','1','one returned unit recorded');
+select is(pg_temp.receive('read')#>>'{lots,1,proceeds}','10.05','original proceeds retained');
+select is(pg_temp.receive('read',jsonb_build_object('job',:'ret'))#>>'{lots,0,returnOf,tag}','P02','return links back to shipment');
+select is(pg_temp.receive('read',jsonb_build_object('job',:'ret'))#>>'{lots,0,label}','pending','return awaits verification');
+select is((select quantity_on_hand from public.inventory_items where sku='HOSE'),20,'return never releases stock implicitly');
+select ok(pg_temp.rejected('return',jsonb_build_object('version',15,'id',:'dev','qty',5,'bin','A-02','inspection','x',
+ 'refund','0','cost','0','confirmed','yes')),'cumulative returns are capped');
+select pg_temp.receive('return',jsonb_build_object('version',15,'id',:'dev','qty',4,'bin','A-02','inspection','remaining four',
+ 'refund','0','cost','0','confirmed','yes'));
+select is(jsonb_array_length(pg_temp.receive('read')#>'{lots,1,returns}'),2,'multiple partial returns keep both events');
+select is((select sum((r->>'qty')::integer) from jsonb_array_elements(pg_temp.receive('read')#>'{lots,1,returns}') r),
+  5::bigint,'all five units may be returned across separate receipts');
+select is(pg_temp.receive('read')#>>'{lots,1,proceeds}','10.05','full return preserves proceeds and refund history');
+-- A cancelled sale still uses the original hold path. Verify its split independently.
+rollback to before_pick;
+select pg_temp.receive('sale',jsonb_build_object('version',12,'id',:'dev','state','cancelled'));
+select is(pg_temp.receive('read')->'lots'->1->>'proceeds',null,'cancelled sale clears proceeds');
 select pg_temp.verify_all(:'dev');
 select public.adjust_inventory_quantity_once(:'org',gen_random_uuid(),(select id from public.inventory_items where sku='HOSE'),-4,'test consumption') is not null;
 select is(pg_temp.receive('read')->'lots'->1->'positions','{"B-01":16}'::jsonb,'shop issues reduce available position');
-select ok(pg_temp.rejected('reverse',jsonb_build_object('version',20,'id',:'dev','reason','test')),'no reversal after consumption');
--- Reinspect returned units after the shop has consumed part of the original release.
-select jsonb_build_object('id',:'dev','version',20,'request',gen_random_uuid(),'qty',5,'tag','P03','reason','inspect return') as split_hold \gset
+select ok(pg_temp.rejected('reverse',jsonb_build_object('version',18,'id',:'dev','reason','test')),'no reversal after consumption');
+-- Reinspect cancelled units after the shop has consumed part of the original release.
+select jsonb_build_object('id',:'dev','version',18,'request',gen_random_uuid(),'qty',5,'tag','P03','reason','inspect return') as split_hold \gset
 select ok(pg_temp.rejected('split_hold',jsonb_set(:'split_hold','{qty}','6')),'issued stock is never eligible for a second release');
 select pg_temp.receive('split_hold',:'split_hold');
 select is(pg_temp.receive('split_hold',:'split_hold')->>'replayed','true','split replay does not create another lot');
@@ -184,7 +209,7 @@ select is(pg_temp.receive('read')#>>'{lots,1,original_qty}','25','original count
 select is(pg_temp.receive('read')#>>'{lots,1,positions,B-01}','16','split leaves existing positions unchanged');
 select is(pg_temp.receive('read')#>>'{lots,2,split_from}','P02','new tag links to source tag');
 select is(pg_temp.receive('read')#>>'{lots,2,label}','pending','new label required');
-select ok(pg_temp.rejected('split_hold',jsonb_build_object('id',:'dev','version',21,'qty',5,'tag','P04','reason','retry')),'no second split of the same units');
+select ok(pg_temp.rejected('split_hold',jsonb_build_object('id',:'dev','version',19,'qty',5,'tag','P04','reason','retry')),'no second split of the same units');
 select (:'split_hold'::jsonb->>'request') as child \gset
 select pg_temp.receive('receive',jsonb_build_object('version',1,'source','C2','id',:'child','tag','P03','bin','B-01','qty',5,
   'unit','mm','reason','reinspected','item',(select id from public.inventory_items where sku='HOSE'),'data','{"condition":"serviceable"}'::jsonb));

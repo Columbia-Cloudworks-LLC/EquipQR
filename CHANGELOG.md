@@ -27,7 +27,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 - **Equipment manuals** — The Drive review count refreshes when another admin deletes a shop copy. The folder shows 1 PDF for a single file. When two admins approve the same Drive PDF, the manual keeps both equipment selections. The open library updates the machine count automatically.
 - **Inventory** — Review packing list corrections, verify each carton and find transferred parts in their current bins. Bulk edits and downloads keep your filters and reports preserve dollar amounts.
-- **Parts and receiving** — Catch duplicate serial numbers, find lots by tag, scan loose parts into supplier lists and replace damaged labels without blocking other bins. Track handoffs and closed sales in owner reports.
+- **Parts and receiving** — Scan loose parts into supplier lists and catch repeat scans and serial numbers. Pick from verified bins, review holds under alternate numbers and replace damaged labels without blocking other bins. Owner reports track handoffs, current stock and partial returns.
 - **Dashboard** — Keep totals, deadlines and maintenance alerts in sync with the selected team.
 - **Audit log** — Review and export changes for the selected dates, including note and image details.
 - **Paperwork** — Review travel, labor, purchase orders and warranty wording before importing a slip.

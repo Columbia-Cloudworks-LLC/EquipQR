@@ -16,6 +16,9 @@ const createdInventoryNames: string[] = [];
 let createdGroupName = '';
 let primaryInventorySku = '';
 
+// The owner fixture works in Apex, whose durable equipment seed includes Genie lifts.
+const compatibleMake = 'Genie';
+
 test.describe.serial('creation flows: inventory and alternate groups @full', () => {
   test('creates multiple inventory items with compatibility rules', async ({
     page,
@@ -40,7 +43,7 @@ test.describe.serial('creation flows: inventory and alternate groups @full', () 
         if (index === 0) {
           primaryInventorySku = item.sku;
           await addInventoryCompatibilityRule(dialog, page, {
-            manufacturer: 'Toyota',
+            manufacturer: compatibleMake,
             matchType: /Any Model/i,
           });
         }
@@ -140,7 +143,7 @@ test.describe.serial('creation flows: inventory and alternate groups @full', () 
   }) => {
     await gotoDashboard('/equipment');
     await assertHealthyShell();
-    await openFirstEquipmentDetailBySearch(page, 'Toyota');
+    await openFirstEquipmentDetailBySearch(page, compatibleMake);
 
     await test.step('Open compatible parts tab and verify created inventory item', async () => {
       await page.getByRole('tab', { name: /parts/i }).click();
