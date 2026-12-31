@@ -4,15 +4,15 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ChevronDown, ChevronRight, Forklift, Search } from 'lucide-react';
-import { InventoryEquipmentPickerRow } from '@/features/inventory/components/InventoryEquipmentPickerRow';
+import {
+  InventoryEquipmentPickerRow,
+  equipmentLabel,
+  equipmentMatches,
+  type InventoryEquipmentPickerItem,
+} from '@/features/inventory/components/InventoryEquipmentPickerRow';
 import { SelectedEquipmentBadgeList } from '@/components/common/SelectedEquipmentBadgeList';
 
-type EquipmentSummary = {
-  id: string;
-  name: string;
-  manufacturer?: string | null;
-  model?: string | null;
-};
+type EquipmentSummary = InventoryEquipmentPickerItem;
 
 type InventoryItemFormDirectLinksSectionProps = {
   allEquipment: EquipmentSummary[];
@@ -28,12 +28,7 @@ export function InventoryItemFormDirectLinksSection({
   const [directLinksOpen, setDirectLinksOpen] = useState(false);
   const [equipmentSearch, setEquipmentSearch] = useState('');
 
-  const filteredEquipment = allEquipment.filter(
-    eq =>
-      eq.name.toLowerCase().includes(equipmentSearch.toLowerCase()) ||
-      eq.manufacturer?.toLowerCase().includes(equipmentSearch.toLowerCase()) ||
-      eq.model?.toLowerCase().includes(equipmentSearch.toLowerCase()),
-  );
+  const filteredEquipment = allEquipment.filter((eq) => equipmentMatches(eq, equipmentSearch));
 
   return (
     <Collapsible open={directLinksOpen} onOpenChange={setDirectLinksOpen}>
@@ -92,7 +87,7 @@ export function InventoryItemFormDirectLinksSection({
             </div>
             <SelectedEquipmentBadgeList
               selectedEquipmentIds={selectedEquipmentIds}
-              allEquipment={allEquipment}
+              allEquipment={allEquipment.map(equipmentLabel)}
               onRemove={(id) => onEquipmentToggle(id, false)}
             />
           </CardContent>

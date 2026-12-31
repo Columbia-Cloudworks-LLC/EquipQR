@@ -21825,6 +21825,7 @@ declare
   org uuid;
   delta numeric;
 begin
+  if tg_op='UPDATE' and new.id is distinct from old.id then raise exception 'Cannot reassign a charge'; end if;
   if tg_op = 'UPDATE' and (new.work_order_id, new.inventory_item_id) is distinct from
      (old.work_order_id, old.inventory_item_id) then
     if pg_trigger_depth() > 1 and new.inventory_item_id is null then return new; end if;
@@ -21836,6 +21837,17 @@ begin
   if delta <> trunc(delta) then raise exception 'Parts require whole quantities'; end if;
   select organization_id into org from public.work_orders where id=old.work_order_id;
   if not found then return null; end if; -- Parent removal is not a part return.
+  if exists(select from warehouse.charge_allocations where cost=old.id) then
+    if delta<0 then raise exception 'Use Add from inventory to select sources for additional units'; end if;
+    -- A physical return has already reduced the private allocation in
+    -- this transaction and created its own unverified receipt.
+    if (select coalesce(sum(s.qty),0) from warehouse.charge_allocations a,
+         lateral jsonb_to_recordset(a.outstanding) s(qty int) where a.cost=old.id)=old.quantity-delta then
+      return null;
+    end if;
+    perform warehouse.reduce_charge(org,old,delta::int);
+    return null;
+  end if;
   perform public.adjust_inventory_quantity_once(org, gen_random_uuid(), old.inventory_item_id, delta::integer,
     case when tg_op='DELETE' then 'Restored from deleted work order cost'
       when delta>0 then 'Returned from work order cost quantity reduction'
@@ -23234,6 +23246,20 @@ CREATE OR REPLACE FUNCTION "repair_desk"."add_service_line"("p_organization_id" 
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+begin
+  return repair_desk.add_service_line(p_organization_id,p_cost_id,p_work_order_id,p_description,
+    p_quantity,p_unit_price_cents,p_item_id,null);
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid", "p_sources" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
 DECLARE
   actor uuid := auth.uid();
   job_status text;
@@ -23257,6 +23283,9 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(p_cost_id::text, 0));
   SELECT * INTO prior FROM public.work_order_costs WHERE id = p_cost_id;
   IF FOUND THEN
+    IF p_sources IS DISTINCT FROM (select submitted from warehouse.charge_allocations where cost=p_cost_id) THEN
+      RAISE EXCEPTION 'Charge id reused' USING ERRCODE = '22023';
+    END IF;
     IF ROW(prior.created_by, prior.work_order_id, prior.inventory_item_id, prior.description,
            prior.quantity, prior.unit_price_cents) IS DISTINCT FROM
        ROW(actor, p_work_order_id, p_item_id, p_description, p_quantity, case when office then p_unit_price_cents else prior.unit_price_cents end) THEN
@@ -23289,8 +23318,19 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.inventory_transactions WHERE id = p_cost_id) THEN
       RAISE EXCEPTION 'Previous charge changed. Check the work order before retrying.';
     END IF;
-    PERFORM public.adjust_inventory_quantity_once(p_organization_id, p_cost_id, p_item_id,
-      -p_quantity::integer, 'Used in work order ' || p_work_order_id, p_work_order_id);
+    IF p_sources IS NOT NULL THEN
+      IF (select sum(s.qty) from jsonb_to_recordset(p_sources) s(qty integer)) is distinct from p_quantity THEN
+        RAISE EXCEPTION 'The selected sources must cover the charge';
+      END IF;
+      perform pg_advisory_xact_lock(hashtextextended(p_organization_id::text,1902));
+      perform warehouse.post_pick(p_organization_id,jsonb_build_object('request',p_cost_id,'item',p_item_id,
+        'reason','Used in work order '||p_work_order_id,'sources',p_sources),p_work_order_id);
+    ELSE
+      PERFORM public.adjust_inventory_quantity_once(p_organization_id, p_cost_id, p_item_id,
+        -p_quantity::integer, 'Used in work order ' || p_work_order_id, p_work_order_id);
+    END IF;
+  ELSIF p_sources IS NOT NULL THEN
+    RAISE EXCEPTION 'Pick a part from inventory';
   END IF;
   INSERT INTO public.work_order_costs (
     id, created_by, work_order_id, description, quantity, unit_price_cents, inventory_item_id, original_quantity
@@ -23303,7 +23343,7 @@ END;
 $$;
 
 
-ALTER FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid", "p_sources" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") RETURNS "jsonb"
@@ -27316,7 +27356,7 @@ begin
  if remaining>0 then raise exception 'Reconcile missing reserved units'; end if;
  if r.spares=0 then delete from warehouse.reservations where lot=l.id;
  else update warehouse.reservations set planned=0,work_order=null where lot=l.id; end if;
- perform public.adjust_inventory_quantity_once(l.organization_id,request,l.item,-r.planned,'Issue reserved parts '||l.tag,r.work_order);
+ perform warehouse.post_adjustment(l.organization_id,request,l.item,-r.planned,'Issue reserved parts '||l.tag,r.work_order,true);
 end $$;
 
 
@@ -27606,13 +27646,15 @@ CREATE OR REPLACE FUNCTION "warehouse"."pick_sources"("org" "uuid", "part_id" "u
     SET "search_path" TO ''
     AS $$
  with source as (
-   select b.lot,b.bin,b.free,b.qty,l.job,l.tag,j.title,l.approved_at
+   select b.lot,b.bin,b.free,b.qty,l.job,l.tag,j.title,l.approved_at,
+     (select coalesce(jsonb_agg((s->>'copy')::int),'[]') from jsonb_array_elements(l.stickers) s
+      where s->>'purpose'='SHOP' and s->>'state'='verified' and s->>'bin'=b.bin) copies
    from warehouse.shop_positions(org,part_id) b join warehouse.lots l on l.id=b.lot join warehouse.jobs j on j.id=l.job
  ), choices as (
-   select lot,bin,free,job,tag,title,approved_at from source where free>0
+   select lot,bin,free,job,tag,title,approved_at,copies from source where free>0
    union all
    select null,coalesce(nullif(i.location,''),'Unassigned'),
-     i.quantity_on_hand-coalesce((select sum(qty) from source),0),null,'Opening balance',null,null
+     i.quantity_on_hand-coalesce((select sum(qty) from source),0),null,'Opening balance',null,null,'[]'::jsonb
    from public.inventory_items i where i.id=part_id and i.organization_id=org
  )
  select jsonb_build_object('unit',u.unit,'sku',i.sku,'bins',coalesce((
@@ -27628,65 +27670,11 @@ ALTER FUNCTION "warehouse"."pick_sources"("org" "uuid", "part_id" "uuid") OWNER 
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."pick_stock"("org" "uuid", "p" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql"
+    LANGUAGE "sql"
     SET "search_path" TO ''
-    AS $_$
-declare
- part_id uuid:=(p->>'item')::uuid;
- request uuid:=(p->>'request')::uuid;
- actor uuid:=auth.uid();
- selected jsonb:=p->'sources';
- options jsonb;
- line record;
- total int;
- note text;
- prior public.inventory_transactions;
-begin
- if public.can_manage_inventory(org,actor) is not true or request is null then
-   raise exception 'Inventory change not permitted' using errcode='42501';
- end if;
- if jsonb_typeof(selected) is distinct from 'array' or jsonb_array_length(selected) not between 1 and 250
-    or exists(select from jsonb_array_elements(selected) e
-       where nullif(e->>'bin','') is null or coalesce(e->>'qty','') !~ '^[1-9][0-9]*$')
-    or exists(select from jsonb_to_recordset(selected) s(lot uuid,bin text)
-       group by lot,bin having count(*)>1) then raise exception 'Check the pick quantities and bins'; end if;
- perform 1 from public.inventory_items where organization_id=org and id=part_id for update;
- if not found then raise exception 'Part unavailable'; end if;
- select sum(s.qty),concat_ws(' · ',nullif(trim(p->>'reason'),''),'Picked '||
-   string_agg(concat(s.bin,' / ',coalesce(l.tag,'Opening balance'),' × ',s.qty,' [',s.lot,']'),', ' order by s.lot,s.bin))
- into total,note from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int)
- left join warehouse.lots l on l.id=s.lot and l.item=part_id and l.organization_id=org;
- select * into prior from public.inventory_transactions where id=request;
- if found then
-   if (prior.organization_id,prior.user_id,prior.inventory_item_id,prior.change_amount,prior.notes,prior.work_order_id)
-      is distinct from (org,actor,part_id,-total,note,null::uuid) then raise exception 'Inventory request id reused'; end if;
-   return jsonb_build_object('replayed',true);
- end if;
- -- Recheck after locking. A reservation, transfer or replacement label
- -- may have changed since the picker opened the dialog.
- perform 1 from warehouse.lots l join warehouse.positions b on b.lot=l.id
-   where l.organization_id=org and l.item=part_id order by l.id,b.bin for update of l,b;
- options:=warehouse.pick_sources(org,part_id);
- if options->>'unit' is null then raise exception 'Choose a tracked part'; end if;
- for line in select s.*,c.free,c.job from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int)
-   left join jsonb_to_recordset(options->'sources') c(lot uuid,bin text,free int,job uuid)
-     on c.lot is not distinct from s.lot and c.bin=s.bin
- loop
-   if line.free is null or line.qty>line.free then raise exception 'Check available units at % and refresh the pick',line.bin; end if;
-   if line.lot is null then continue; end if;
-   delete from warehouse.positions where lot=line.lot and bin=line.bin and qty=line.qty;
-   if not found then
-     update warehouse.positions set qty=qty-line.qty where lot=line.lot and bin=line.bin;
-   end if;
-   insert into warehouse.events(id,job,lot,actor,action,payload)
-     values(gen_random_uuid(),line.job,line.lot,actor,'issue',
-       jsonb_build_object('request',request,'bin',line.bin,'qty',line.qty,'reason',p->>'reason'));
- end loop;
- -- Positions now reconcile to the new total. The stock trigger has no
- -- residual issue to allocate. All rows roll back together on failure.
- perform warehouse.post_adjustment(org,request,part_id,-total,note,null,true);
- return jsonb_build_object('saved',true);
-end $_$;
+    AS $$
+  select warehouse.post_pick(org,p,null)
+$$;
 
 
 ALTER FUNCTION "warehouse"."pick_stock"("org" "uuid", "p" "jsonb") OWNER TO "postgres";
@@ -27767,8 +27755,10 @@ BEGIN
 
   -- A receipt-tracked part must enter through Receiving. A stale client
   -- cannot silently issue another shelf when a pick has multiple sources.
-  IF NOT from_receipt AND p_work_order_id IS NULL
-     AND EXISTS (SELECT FROM warehouse.units u WHERE u.item=p_item_id) THEN
+  IF NOT from_receipt AND EXISTS (SELECT FROM warehouse.units u WHERE u.item=p_item_id) THEN
+    IF p_work_order_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Choose inventory sources on the work order before changing tracked stock';
+    END IF;
     IF p_delta>0 THEN RAISE EXCEPTION 'Receive found units into a bin and verify placement first'; END IF;
     IF (SELECT count(*) + CASE WHEN coalesce(sum(qty),0)<before_count THEN 1 ELSE 0 END
           FROM warehouse.shop_positions(p_organization_id,p_item_id))>1 THEN
@@ -27796,6 +27786,82 @@ $$;
 
 
 ALTER FUNCTION "warehouse"."post_adjustment"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid", "from_receipt" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "warehouse"."post_pick"("org" "uuid", "p" "jsonb", "work_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+ part_id uuid:=(p->>'item')::uuid;
+ request uuid:=(p->>'request')::uuid;
+ actor uuid:=auth.uid();
+ selected jsonb:=p->'sources';
+ options jsonb;
+ line record;
+ total int;
+ note text;
+ prior public.inventory_transactions;
+begin
+ if (work_id is null and public.can_manage_inventory(org,actor) is not true) or request is null then
+   raise exception 'Inventory change not permitted' using errcode='42501';
+ end if;
+ if jsonb_typeof(selected) is distinct from 'array' or jsonb_array_length(selected) not between 1 and 250
+    or exists(select from jsonb_array_elements(selected) e
+       where nullif(e->>'bin','') is null or coalesce(e->>'qty','') !~ '^[1-9][0-9]*$')
+    or exists(select from jsonb_to_recordset(selected) s(lot uuid,bin text)
+       group by lot,bin having count(*)>1) then raise exception 'Check the pick quantities and bins'; end if;
+ perform 1 from public.inventory_items where organization_id=org and id=part_id for update;
+ if not found then raise exception 'Part unavailable'; end if;
+ select sum(s.qty),concat_ws(' · ',nullif(trim(p->>'reason'),''),'Picked '||
+   string_agg(concat(s.bin,' / ',coalesce(l.tag,'Opening balance'),' × ',s.qty,' [',s.lot,']'),', ' order by s.lot,s.bin))
+ into total,note from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int)
+ left join warehouse.lots l on l.id=s.lot and l.item=part_id and l.organization_id=org;
+ select * into prior from public.inventory_transactions where id=request;
+ if found then
+   if (prior.organization_id,prior.user_id,prior.inventory_item_id,prior.change_amount,prior.notes,prior.work_order_id)
+      is distinct from (org,actor,part_id,-total,note,work_id) then raise exception 'Inventory request id reused'; end if;
+   return jsonb_build_object('replayed',true);
+ end if;
+ -- Recheck after locking. A reservation, transfer or replacement label
+ -- may have changed since the picker opened the dialog.
+ perform 1 from warehouse.lots l join warehouse.positions b on b.lot=l.id
+   where l.organization_id=org and l.item=part_id order by l.id,b.bin for update of l,b;
+ options:=warehouse.pick_sources(org,part_id);
+ if options->>'unit' is null then raise exception 'Choose a tracked part'; end if;
+ for line in select s.*,c.free,c.job,c.copies from jsonb_to_recordset(selected) s(lot uuid,bin text,qty int,copy int)
+   left join jsonb_to_recordset(options->'sources') c(lot uuid,bin text,free int,job uuid,copies jsonb)
+     on c.lot is not distinct from s.lot and c.bin=s.bin
+ loop
+   if line.free is null or line.qty>line.free then raise exception 'Check available units at % and refresh the pick',line.bin; end if;
+   if line.copy is not null and not (line.copies @> jsonb_build_array(line.copy)) then
+     raise exception 'Sticker replaced or not yet verified. Scan a current shop sticker.';
+   end if;
+   if line.lot is null then continue; end if;
+   delete from warehouse.positions where lot=line.lot and bin=line.bin and qty=line.qty;
+   if not found then
+     update warehouse.positions set qty=qty-line.qty where lot=line.lot and bin=line.bin;
+   end if;
+   insert into warehouse.events(id,job,lot,actor,action,payload)
+     values(gen_random_uuid(),line.job,line.lot,actor,'issue',
+       jsonb_build_object('request',request,'bin',line.bin,'qty',line.qty,'reason',p->>'reason'));
+ end loop;
+ -- Positions now reconcile to the new total. The stock trigger has no
+ -- residual issue to allocate. All rows roll back together on failure.
+ perform warehouse.post_adjustment(org,request,part_id,-total,note,work_id,true);
+ if work_id is not null then
+   insert into warehouse.charge_allocations(cost,submitted,outstanding)
+     select request,selected,jsonb_agg(jsonb_build_object('lot',s.lot,'bin',s.bin,'qty',s.qty,
+       'tag',coalesce(l.tag,'Opening balance'),'job',l.job) order by x.ord)
+     from jsonb_array_elements(selected) with ordinality x(v,ord)
+     cross join lateral jsonb_to_record(x.v) s(lot uuid,bin text,qty integer)
+     left join warehouse.lots l on l.id=s.lot and l.organization_id=org and l.item=part_id;
+ end if;
+ return jsonb_build_object('saved',true);
+end $_$;
+
+
+ALTER FUNCTION "warehouse"."post_pick"("org" "uuid", "p" "jsonb", "work_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."post_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb", "prior_approval" "uuid") RETURNS "jsonb"
@@ -28158,6 +28224,28 @@ declare
  outcome jsonb;
 begin
  if actor is null or public.is_organization_member(actor,org) is not true then raise exception 'Membership required' using errcode='42501'; end if;
+ -- A crew member can see verified sources for parts they can consume,
+ -- without granting them access to receipt decisions, prices or holds.
+ if op='work_sources' then
+   if public.can_access_inventory(org,actor) is not true then raise exception 'Inventory access required' using errcode='42501'; end if;
+   return warehouse.pick_sources(org,(p->>'item')::uuid)-'sku'||jsonb_build_object('bins','[]'::jsonb);
+ end if;
+ if op='work_pick' then
+   if p->'sources' is null then raise exception 'Select the source bin and lot'; end if;
+   perform repair_desk.add_service_line(org,(p->>'request')::uuid,(p->>'work')::uuid,
+     p->>'description',(p->>'qty')::numeric,(p->>'price')::int,(p->>'item')::uuid,p->'sources');
+   return jsonb_build_object('saved',true);
+ end if;
+ if op='work_allocations' then
+   if public.is_org_admin(actor,org) is not true or not exists (
+     select from public.work_orders w where w.id=(p->>'work')::uuid and w.organization_id=org
+       and public.can_access_work_order_costs(w.id,actor)) then raise exception 'Work order unavailable' using errcode='42501'; end if;
+   return jsonb_build_object('lines',coalesce((select jsonb_object_agg(a.cost,a.outstanding)
+     from public.work_order_costs c join warehouse.charge_allocations a on a.cost=c.id
+     where c.work_order_id=(p->>'work')::uuid),'{}'),
+     'bins',coalesce((select jsonb_agg(code order by code) from warehouse.bins where organization_id=org),'[]'));
+ end if;
+ if op='work_return' then return warehouse.return_charge(org,p); end if;
  -- Only the existing row handlers mutate stock. The same job lock, version,
  -- role, replay key and event history apply to every row, including retries.
  if op='batch' then
@@ -28210,6 +28298,96 @@ end $$;
 
 
 ALTER FUNCTION "warehouse"."record_review"() OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."work_order_costs" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "description" "text" NOT NULL,
+    "quantity" numeric(10,2) DEFAULT 1 NOT NULL,
+    "unit_price_cents" integer DEFAULT 0 NOT NULL,
+    "total_price_cents" integer GENERATED ALWAYS AS ("round"(("quantity" * ("unit_price_cents")::numeric))) STORED,
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "inventory_item_id" "uuid",
+    "original_quantity" numeric(10,2),
+    "created_by_name" "text",
+    CONSTRAINT "work_order_costs_quantity_check" CHECK (("quantity" > (0)::numeric)),
+    CONSTRAINT "work_order_costs_unit_price_cents_check" CHECK (("unit_price_cents" >= 0))
+);
+
+
+ALTER TABLE "public"."work_order_costs" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."work_order_costs"."inventory_item_id" IS 'References the source inventory item. NULL if cost was manually entered. Used to restore inventory when cost is deleted or quantity changes.';
+
+
+
+COMMENT ON COLUMN "public"."work_order_costs"."original_quantity" IS 'Original quantity when cost was created from inventory. Used to calculate inventory delta when quantity is modified.';
+
+
+
+COMMENT ON COLUMN "public"."work_order_costs"."created_by_name" IS 'Denormalized name of user who created cost entry. Populated when user leaves organization.';
+
+
+
+CREATE OR REPLACE FUNCTION "warehouse"."reduce_charge"("org" "uuid", "charge" "public"."work_order_costs", "amount" integer, "intake" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  a warehouse.charge_allocations;
+  src jsonb;
+  kept jsonb:='[]';
+  remaining integer:=amount;
+  portion integer;
+  request uuid:=coalesce(intake,gen_random_uuid());
+  note text:=case when intake is null then 'Corrected charge ' else 'Returned to receiving ' end||charge.id;
+begin
+  if amount<1 or amount>charge.quantity then raise exception 'Check the correction quantity'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(org::text,1902));
+  perform 1 from public.inventory_items where id=charge.inventory_item_id and organization_id=org for update;
+  if not found then raise exception 'Part unavailable'; end if;
+  select * into strict a from warehouse.charge_allocations where cost=charge.id for update;
+  if (select sum(qty) from jsonb_to_recordset(a.outstanding) s(qty int)) is distinct from charge.quantity then
+    raise exception 'Refresh the charge before correcting stock';
+  end if;
+  for src in select v from jsonb_array_elements(a.outstanding) with ordinality x(v,n) order by n desc loop
+    portion:=least(remaining,(src->>'qty')::int);
+    if portion>0 then
+      if src->>'lot' is not null then
+        perform 1 from warehouse.lots l where l.organization_id=org and l.item=charge.inventory_item_id
+          and l.id=(src->>'lot')::uuid and l.job=(src->>'job')::uuid for update;
+        if not found then raise exception 'Original lot unavailable. Reconcile in Receiving.'; end if;
+        if intake is null then
+          insert into warehouse.positions(lot,bin,qty) values((src->>'lot')::uuid,src->>'bin',portion)
+          on conflict(lot,bin) do update set qty=warehouse.positions.qty+excluded.qty;
+        end if;
+        insert into warehouse.events(id,job,lot,actor,action,payload)
+          values(gen_random_uuid(),(src->>'job')::uuid,(src->>'lot')::uuid,auth.uid(),
+            case when intake is null then 'correct_issue' else 'job_return' end,
+            jsonb_build_object('cost',charge.id,'request',request,'bin',src->>'bin','qty',portion));
+      elsif intake is null and (src->>'bin') is distinct from
+         (select coalesce(nullif(location,''),'Unassigned') from public.inventory_items where id=charge.inventory_item_id) then
+        raise exception 'Opening balance moved. Reconcile the bin before restoring stock.';
+      end if;
+      note:=note||format(' · %s / %s × %s',src->>'bin',src->>'tag',portion);
+      remaining:=remaining-portion;
+    end if;
+    if (src->>'qty')::int>portion then
+      kept:=jsonb_build_array(src||jsonb_build_object('qty',(src->>'qty')::int-portion))||kept;
+    end if;
+  end loop;
+  update warehouse.charge_allocations set outstanding=kept where cost=charge.id;
+  if intake is null then
+    perform warehouse.post_adjustment(org,request,charge.inventory_item_id,amount,note,charge.work_order_id,true);
+  end if;
+end $$;
+
+
+ALTER FUNCTION "warehouse"."reduce_charge"("org" "uuid", "charge" "public"."work_order_costs", "amount" integer, "intake" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."release_stock"("l" "warehouse"."lots", "d" "jsonb", "actor" "uuid", "request" "uuid") RETURNS "warehouse"."lots"
@@ -28338,6 +28516,51 @@ $$;
 
 
 ALTER FUNCTION "warehouse"."restricted"("l" "warehouse"."lots") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "warehouse"."return_charge"("org" "uuid", "p" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  ref uuid:=(p->>'request')::uuid;
+  charge public.work_order_costs;
+  stock public.inventory_items;
+  u text;
+  amount integer:=(p->>'qty')::integer;
+  prior warehouse.events;
+begin
+  if public.is_org_admin(auth.uid(),org) is not true or public.can_manage_inventory(org,auth.uid()) is not true
+     or ref is null then raise exception 'Office and receiving access required' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(ref::text,0));
+  select * into prior from warehouse.events where id=ref;
+  if found then
+    if (prior.actor,prior.job,prior.action,prior.payload) is distinct from (auth.uid(),ref,'work_return',p)
+       or not exists(select from warehouse.jobs where id=ref and organization_id=org)
+       then raise exception 'Request already used for different data'; end if;
+    return jsonb_build_object('replayed',true);
+  end if;
+  select c.* into charge from public.work_order_costs c
+    join public.work_orders w on w.id=c.work_order_id and w.organization_id=org
+    join warehouse.charge_allocations a on a.cost=c.id
+    where c.id=(p->>'cost')::uuid and c.work_order_id=(p->>'work')::uuid
+      and c.updated_at=(p->>'updated')::timestamptz and public.can_access_work_order_costs(w.id,auth.uid())
+      and w.status not in ('completed','cancelled') for update of c;
+  if not found then raise exception 'Charge changed or no longer editable. Refresh the order.' using errcode='PT409'; end if;
+  select * into strict stock from public.inventory_items where id=charge.inventory_item_id and organization_id=org;
+  select unit into strict u from warehouse.units where item=stock.id;
+  perform warehouse.reduce_charge(org,charge,amount,ref);
+  perform warehouse.open_intake(org,ref,'JOB',stock.id,u,amount,p->>'bin',p->>'reason',
+    jsonb_strip_nulls(jsonb_build_object('sku',stock.sku,'name',stock.name,
+      'workOrder',charge.work_order_id,'workCharge',charge.id)));
+  if amount=charge.quantity then delete from public.work_order_costs where id=charge.id;
+  else update public.work_order_costs set quantity=quantity-amount where id=charge.id; end if;
+  insert into warehouse.events(id,job,lot,actor,action,payload) values(ref,ref,ref,auth.uid(),'work_return',p);
+  return jsonb_build_object('saved',true);
+end $$;
+
+
+ALTER FUNCTION "warehouse"."return_charge"("org" "uuid", "p" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."review_group"() RETURNS "trigger"
@@ -28470,13 +28693,14 @@ CREATE OR REPLACE FUNCTION "warehouse"."snapshot"("org" "uuid", "target" "uuid",
   ),'[]') else '[]'::jsonb end,
   'lots',coalesce((select jsonb_agg(case when manager then to_jsonb(l)||jsonb_build_object(
        'available',coalesce(b.available,0),'awaitingLabels',coalesce(b.pending,0),
-       'returnOf',(select jsonb_build_object('job',e.job,'lot',e.lot,'tag',parent.tag)
-         from warehouse.events e join warehouse.lots parent on e.lot=parent.id
+       'returnOf',(select jsonb_build_object('job',e.job,'lot',e.lot,'tag',parent.tag,'title',pj.title)
+         from warehouse.events e join warehouse.lots parent on e.lot=parent.id join warehouse.jobs pj on pj.id=parent.job
          where e.action='return' and e.id=l.id and parent.organization_id=org),
-       'returns',coalesce((select jsonb_agg(jsonb_build_object('receipt',e.id,'at',e.occurred,
+       'returns',coalesce((select jsonb_agg(jsonb_build_object('receipt',e.id,'tag',child.tag,'title',cj.title,'at',e.occurred,
           'qty',(e.payload->>'qty')::int,'refund',(e.payload->>'refund')::numeric,
           'cost',(e.payload->>'cost')::numeric,'bin',e.payload->>'bin','inspection',e.payload->>'inspection') order by e.occurred)
-         from warehouse.events e where e.job=target and e.lot=l.id and e.action='return'),'[]'),
+         from warehouse.events e join warehouse.lots child on child.id=e.id and child.organization_id=org
+         join warehouse.jobs cj on cj.id=child.job where e.job=target and e.lot=l.id and e.action='return'),'[]'),
        'plannedReady',not exists(
          select from (
            select p.qty,warehouse.placed_units(l,p.bin,p.qty) placed,
@@ -30930,39 +31154,6 @@ COMMENT ON TABLE "public"."webhook_events" IS 'Idempotency gate for external web
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."work_order_costs" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "work_order_id" "uuid" NOT NULL,
-    "description" "text" NOT NULL,
-    "quantity" numeric(10,2) DEFAULT 1 NOT NULL,
-    "unit_price_cents" integer DEFAULT 0 NOT NULL,
-    "total_price_cents" integer GENERATED ALWAYS AS ("round"(("quantity" * ("unit_price_cents")::numeric))) STORED,
-    "created_by" "uuid" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "inventory_item_id" "uuid",
-    "original_quantity" numeric(10,2),
-    "created_by_name" "text",
-    CONSTRAINT "work_order_costs_quantity_check" CHECK (("quantity" > (0)::numeric)),
-    CONSTRAINT "work_order_costs_unit_price_cents_check" CHECK (("unit_price_cents" >= 0))
-);
-
-
-ALTER TABLE "public"."work_order_costs" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."work_order_costs"."inventory_item_id" IS 'References the source inventory item. NULL if cost was manually entered. Used to restore inventory when cost is deleted or quantity changes.';
-
-
-
-COMMENT ON COLUMN "public"."work_order_costs"."original_quantity" IS 'Original quantity when cost was created from inventory. Used to calculate inventory delta when quantity is modified.';
-
-
-
-COMMENT ON COLUMN "public"."work_order_costs"."created_by_name" IS 'Denormalized name of user who created cost entry. Populated when user leaves organization.';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."work_order_equipment" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "work_order_id" "uuid" NOT NULL,
@@ -31358,6 +31549,16 @@ CREATE TABLE IF NOT EXISTS "warehouse"."bins" (
 
 
 ALTER TABLE "warehouse"."bins" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "warehouse"."charge_allocations" (
+    "cost" "uuid" NOT NULL,
+    "submitted" "jsonb" NOT NULL,
+    "outstanding" "jsonb" NOT NULL
+);
+
+
+ALTER TABLE "warehouse"."charge_allocations" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "warehouse"."devices" (
@@ -32309,6 +32510,11 @@ ALTER TABLE ONLY "warehouse"."alternate_reviews"
 
 ALTER TABLE ONLY "warehouse"."bins"
     ADD CONSTRAINT "bins_pkey" PRIMARY KEY ("organization_id", "code");
+
+
+
+ALTER TABLE ONLY "warehouse"."charge_allocations"
+    ADD CONSTRAINT "charge_allocations_pkey" PRIMARY KEY ("cost");
 
 
 
@@ -35582,6 +35788,11 @@ ALTER TABLE ONLY "warehouse"."bins"
 
 
 
+ALTER TABLE ONLY "warehouse"."charge_allocations"
+    ADD CONSTRAINT "charge_allocations_cost_fkey" FOREIGN KEY ("cost") REFERENCES "public"."inventory_transactions"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "warehouse"."devices"
     ADD CONSTRAINT "devices_job_fkey" FOREIGN KEY ("job") REFERENCES "warehouse"."jobs"("id") ON DELETE CASCADE;
 
@@ -37399,6 +37610,9 @@ ALTER TABLE "warehouse"."alternate_reviews" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "warehouse"."bins" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "warehouse"."charge_allocations" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "warehouse"."devices" ENABLE ROW LEVEL SECURITY;
@@ -40405,6 +40619,10 @@ GRANT ALL ON FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."add_service_line"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid", "p_sources" "jsonb") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."billing_context"("org" "uuid", "job" "uuid") FROM PUBLIC;
 
 
@@ -40797,6 +41015,10 @@ REVOKE ALL ON FUNCTION "warehouse"."post_adjustment"("p_organization_id" "uuid",
 
 
 
+REVOKE ALL ON FUNCTION "warehouse"."post_pick"("org" "uuid", "p" "jsonb", "work_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "warehouse"."post_receipt"("org" "uuid", "op" "text", "p" "jsonb", "checked" "jsonb", "prior_approval" "uuid") FROM PUBLIC;
 
 
@@ -40814,6 +41036,16 @@ REVOKE ALL ON FUNCTION "warehouse"."record_review"() FROM PUBLIC;
 
 
 
+GRANT ALL ON TABLE "public"."work_order_costs" TO "anon";
+GRANT ALL ON TABLE "public"."work_order_costs" TO "authenticated";
+GRANT ALL ON TABLE "public"."work_order_costs" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "warehouse"."reduce_charge"("org" "uuid", "charge" "public"."work_order_costs", "amount" integer, "intake" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "warehouse"."release_stock"("l" "warehouse"."lots", "d" "jsonb", "actor" "uuid", "request" "uuid") FROM PUBLIC;
 
 
@@ -40823,6 +41055,10 @@ REVOKE ALL ON FUNCTION "warehouse"."require_new_review"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "warehouse"."restricted"("l" "warehouse"."lots") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "warehouse"."return_charge"("org" "uuid", "p" "jsonb") FROM PUBLIC;
 
 
 
@@ -41337,12 +41573,6 @@ GRANT ALL ON TABLE "public"."user_entitlements" TO "service_role";
 GRANT ALL ON TABLE "public"."webhook_events" TO "anon";
 GRANT ALL ON TABLE "public"."webhook_events" TO "authenticated";
 GRANT ALL ON TABLE "public"."webhook_events" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."work_order_costs" TO "anon";
-GRANT ALL ON TABLE "public"."work_order_costs" TO "authenticated";
-GRANT ALL ON TABLE "public"."work_order_costs" TO "service_role";
 
 
 

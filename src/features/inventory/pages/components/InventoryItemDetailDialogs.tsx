@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SelectedEquipmentBadgeList } from '@/components/common/SelectedEquipmentBadgeList';
-import { InventoryEquipmentPickerRow } from '@/features/inventory/components/InventoryEquipmentPickerRow';
+import { InventoryEquipmentPickerRow, equipmentLabel, equipmentMatches, type InventoryEquipmentPickerItem } from '@/features/inventory/components/InventoryEquipmentPickerRow';
 import InventoryQRCodeDisplay from '@/features/inventory/components/InventoryQRCodeDisplay';
 import { LoadError } from '@/components/common/LoadError';
 import { InventoryItemAdjustQuantityDialog } from '@/features/inventory/pages/components/InventoryItemAdjustQuantityDialog';
@@ -20,12 +20,7 @@ const CompatibilityRulesEditor = lazy(() =>
   })),
 );
 
-type EquipmentSummary = {
-  id: string;
-  name: string;
-  manufacturer?: string | null;
-  model?: string | null;
-};
+type EquipmentSummary = InventoryEquipmentPickerItem;
 
 type InventoryItemDetailDialogsProps = {
   item: InventoryItem;
@@ -46,6 +41,7 @@ type InventoryItemDetailDialogsProps = {
   setShowQRCode: (open: boolean) => void;
   adjustQuantity: {
     showAdjustDialog: boolean;
+    initial?: 'found'|'pick';
     handleAdjustOpenChange: (open: boolean) => void;
     showAddInput: boolean;
     showSubtractInput: boolean;
@@ -129,12 +125,7 @@ export function InventoryItemDetailDialogs({
   onDelete,
 }: InventoryItemDetailDialogsProps) {
   const outlineSecondaryClass = isMobile ? 'border-2 border-input bg-muted/25 hover:bg-muted/40' : '';
-  const filteredEquipment = allEquipment.filter(
-    (equipment) =>
-      equipment.name.toLowerCase().includes(equipmentDialog.equipmentSearch.toLowerCase()) ||
-      (equipment.manufacturer ?? '').toLowerCase().includes(equipmentDialog.equipmentSearch.toLowerCase()) ||
-      (equipment.model ?? '').toLowerCase().includes(equipmentDialog.equipmentSearch.toLowerCase()),
-  );
+  const filteredEquipment = allEquipment.filter(eq=>equipmentMatches(eq,equipmentDialog.equipmentSearch));
 
   return (
     <>
@@ -201,6 +192,7 @@ export function InventoryItemDetailDialogs({
         org={item.organization_id}
         itemId={itemId}
         isMobile={isMobile}
+        initial={adjustQuantity.initial}
         open={adjustQuantity.showAdjustDialog}
         onOpenChange={adjustQuantity.handleAdjustOpenChange}
         currentQuantity={item.quantity_on_hand}
@@ -261,7 +253,7 @@ export function InventoryItemDetailDialogs({
             </div>
             <SelectedEquipmentBadgeList
               selectedEquipmentIds={equipmentDialog.selectedEquipmentIds}
-              allEquipment={allEquipment}
+              allEquipment={allEquipment.map(equipmentLabel)}
               onRemove={(id) => equipmentDialog.handleEquipmentToggle(id, false)}
               removeControl="button"
             />

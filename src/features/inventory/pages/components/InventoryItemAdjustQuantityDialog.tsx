@@ -1,4 +1,5 @@
-import { StockAdjustment, usePickSources } from '../../receiving/StockAdjustment';
+import { usePickSources } from '../../receiving/SourcePicker';
+import { StockAdjustment } from '../../receiving/StockAdjustment';
 import { ReceiptMatches, useReceiptMatches } from '../../receiving/ReceiptMatches';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,6 +18,7 @@ type InventoryItemAdjustQuantityDialogProps = {
   currentQuantity: number;
   org?: string;
   itemId?: string;
+  initial?: 'found' | 'pick';
   showAddInput: boolean;
   showSubtractInput: boolean;
   adjustmentAmount: string;
@@ -40,6 +42,7 @@ export function InventoryItemAdjustQuantityDialog({
   currentQuantity,
   org,
   itemId,
+  initial,
   showAddInput,
   showSubtractInput,
   adjustmentAmount,
@@ -93,6 +96,7 @@ export function InventoryItemAdjustQuantityDialog({
           key={itemId}
           org={org}
           item={itemId}
+          initial={initial}
           data={stock.data}
           close={() => onOpenChange(false)}
         />

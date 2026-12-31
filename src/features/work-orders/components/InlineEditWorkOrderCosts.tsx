@@ -1,3 +1,5 @@
+import {useOrganization} from '@/contexts/OrganizationContext';
+import { ChargeSources, describeSources, useChargeAllocations } from './ChargeSources';
 import React, { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
@@ -117,6 +119,15 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
     addFilledCost,
   });
 
+  const org = useOrganization().currentOrganization?.id ?? '';
+  const hasSavedParts = costs.some(c => !!c.inventory_item_id && !('_isPendingSync' in c && c._isPendingSync));
+  const allocations = useChargeAllocations(org, workOrderId, isEditing && !hidePrices && hasSavedParts);
+  const deleting = costs.find(c => c.id === costToDelete?.id);
+  const unsynced = !!deleting && '_isPendingSync' in deleting && !!deleting._isPendingSync;
+  const sources = costToDelete && allocations.data?.lines[costToDelete.id];
+  const extraPick = editCosts.some(c =>
+    allocations.data?.lines[c.id] && c.quantity > (costs.find(row => row.id === c.id)?.quantity ?? 0)
+  );
   const formatCurrency = formatWorkOrderCostCurrency;
   const calculateSubtotal = () => calculateWorkOrderCostsSubtotal(costs);
 
@@ -332,7 +343,22 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
   const costsHasInlineError = costValidationPhase === 'dirty' && !validateCosts();
 
   return (
-    <div className="overflow-x-hidden">
+    <div className="overflow-x-hidden space-y-3">
+      {allocations.isError && (
+        <Button type="button" variant="outline" onClick={() => void allocations.refetch()}>
+          Retry loading stock sources
+        </Button>
+      )}
+      {allocations.data && (
+        <ChargeSources
+          org={org}
+          data={allocations.data}
+          costs={costs}
+          edits={editCosts}
+          canReturn={!isSaving && costValidationPhase === 'pristine'}
+        />
+      )}
+      {!editCosts.length && <p role="status">Save to remove the last charge, or cancel to keep it.</p>}
       {isMobile ? (
         <div className="space-y-4">
           <h4 className="text-base font-semibold leading-snug text-foreground">Edit cost lines</h4>
@@ -398,7 +424,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
               size="sm"
               className="min-h-11"
               onClick={() => void handleSave()}
-              disabled={isSaving}
+              disabled={isSaving || extraPick}
             >
               <Check className="mr-2 h-4 w-4 shrink-0" aria-hidden />
               Save
@@ -443,7 +469,7 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
                   Add from Inventory
                 </Button>
               )}
-              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSave()} disabled={isSaving}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSave()} disabled={isSaving || extraPick}>
                 <Check className="h-4 w-4 mr-1" aria-hidden />
                 Save
               </Button>
@@ -487,20 +513,27 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
       <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Restore Inventory?</AlertDialogTitle>
+            <AlertDialogTitle>{unsynced ? 'Cancel pending pick?' : 'Restore Inventory?'}</AlertDialogTitle>
             <AlertDialogDescription>
-              This cost item was added from inventory. Deleting it will restore{' '}
-              <strong>{costToDelete?.quantity ?? 0} unit(s)</strong> back to the inventory.
-              <br /><br />
-              Are you sure you want to delete this cost and restore the inventory?
+              Remove <strong>{deleting?.description ?? 'this inventory charge'}</strong>?
+              {sources && <span className="block">{describeSources(sources)}</span>}
+              <span className="block">
+                {unsynced ? 'Save to cancel this pending charge on this device.' : (
+                  <>Save to restore {deleting?.quantity ?? costToDelete?.quantity} unit(s) for an entry mistake.
+                  Receive physical returns separately for inspection.</>
+                )}
+              </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setCostToDelete(null)}>
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete}>
-              Delete & Restore Inventory
+            <AlertDialogAction
+              disabled={!unsynced && !!deleting && (allocations.isFetching || allocations.isError)}
+              onClick={confirmDelete}
+            >
+              {unsynced ? 'Remove pending charge' : 'Delete & Restore Inventory'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

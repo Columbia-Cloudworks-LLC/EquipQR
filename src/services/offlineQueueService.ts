@@ -1,3 +1,4 @@
+import type { PickSource } from '@/features/inventory/receiving/model';
 /**
  * Offline Queue Service
  *
@@ -412,6 +413,7 @@ export interface OfflineQueuePartUseItem extends OfflineQueueItemBase {
     /** May be an `offline-…` placeholder for a work order created offline. */
     workOrderId: string;
     itemId: string;
+    sources?: PickSource[];
     /** The part's name, used as the cost line's description. */
     description: string;
     quantity: number;

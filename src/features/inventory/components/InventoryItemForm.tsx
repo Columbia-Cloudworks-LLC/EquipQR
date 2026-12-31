@@ -159,7 +159,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         // Equipment links and compatibility rules that could not be loaded
         // (no connection) show as empty here. Leave them out so the save does
         // not replace the real ones with nothing.
-        const { compatibleEquipmentIds, compatibilityRules, ...otherFields } = data;
+        const { compatibleEquipmentIds, compatibilityRules, quantity_on_hand: _quantity, ...otherFields } = data;
         await updateMutation.mutateAsync({
           organizationId: currentOrganization.id,
           itemId: editingItem.id,
@@ -282,6 +282,17 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 pb-safe-bottom">
             <InventoryItemFormBasicFields form={form} editingItem={editingItem} />
+            {editingItem && (
+              <a
+                className="inline-block text-sm underline"
+                href={'/dashboard/inventory/' + editingItem.id + '?adjust=stock'}
+                onClick={e => {
+                  if (dirty && !window.confirm('Discard unsaved inventory changes?')) e.preventDefault();
+                }}
+              >
+                Adjust quantity or receive stock
+              </a>
+            )}
             {!editingItem && <ReceiptMatches result={lots} opening />}
             {lookup && lookup === mark && !editingItem && !!candidates.data?.rows.length && (
               <aside className="space-y-2 rounded-md border p-3 text-sm" role="status">

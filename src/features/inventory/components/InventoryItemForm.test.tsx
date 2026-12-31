@@ -296,9 +296,12 @@ describe('InventoryItemForm editing an item whose compatibility data could not b
     render(<InventoryItemForm open onClose={vi.fn()} editingItem={item} />);
     const save = await screen.findByRole('button', { name: /^update item$/i });
     await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByLabelText(/quantity on hand/i)).toHaveAttribute('readonly');
+    expect(screen.getByRole('link',{name:'Adjust quantity or receive stock'})).toHaveAttribute('href','/dashboard/inventory/item-1?adjust=stock');
     fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Air filter (cab)' } });
     fireEvent.click(save);
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].formData).not.toHaveProperty('quantity_on_hand');
     return mutateAsync.mock.calls[0][0].formData;
   }
 

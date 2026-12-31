@@ -60,7 +60,7 @@ export function ReceiveReturn({ w, l }: { w: Work; l: Lot }) {
             className="underline"
             to={'/dashboard/inventory/receiving?job=' + r.receipt + '&view=Decisions&lot=' + r.receipt}
           >
-            Open return · {r.qty} {l.unit} · {r.bin}
+            Open return · {r.qty} {l.unit} · {r.bin} · {r.title} / {r.tag ?? r.receipt}
           </Link>{' '}
           · {r.inspection} · Refund ${r.refund.toFixed(2)} · Additional costs ${r.cost.toFixed(2)}
         </p>

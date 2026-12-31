@@ -70,7 +70,12 @@ const operations = {
   inventory_delete: z.object({ itemId: id }),
   inventory_adjust: z.object({ itemId: id, delta: z.int().refine(n => n !== 0), reason: text,
     workOrderId: id.nullish(), requestId: id.optional(), lastMovementBeforeReplay: text.optional() }),
-  work_order_part_use: z.object({ ...charge, itemId: id, quantity: z.int().positive() }),
+  work_order_part_use: z.object({
+    ...charge, itemId: id, quantity: z.int().positive(),
+    sources: z.array(z.object({
+      lot: id.nullable(), bin: text.min(1), qty: z.int().positive(), copy: z.int().positive().optional(),
+    })).min(1).max(250).optional(),
+  }),
   work_order_labor: z.object(charge),
 } satisfies Record<OfflineQueueItemType, z.ZodType>;
 

@@ -1,3 +1,4 @@
+import { refreshStockViews } from '@/features/inventory/utils/refreshPartViews';
 
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +20,6 @@ import {
   queuedPartUseCosts,
 } from '@/features/offline-queue/utils/queuedPartUse';
 import type { WorkOrderCost } from '@/features/work-orders/types/workOrderCosts';
-import { inventory as inventoryQueryKeys } from '@/lib/queryKeys';
 
 export const useWorkOrderCosts = (workOrderId: string, enabled = true) => {
   // A work order created offline has no costs on the server yet, and its
@@ -126,12 +126,8 @@ export const useDeleteWorkOrderCostWithInventoryRestore = () => {
     },
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['work-order-costs'] });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.listPrefix(variables.organizationId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.metadata(variables.organizationId),
-      });
+      refreshStockViews(queryClient, variables.organizationId);
+      void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
       
       if (result.inventoryRestored) {
         toast.success(`Cost deleted. ${result.quantity} unit(s) restored to inventory.`);
@@ -141,7 +137,7 @@ export const useDeleteWorkOrderCostWithInventoryRestore = () => {
     },
     onError: (error) => {
       logger.error('Error deleting cost item with inventory restore', error);
-      toast.error('Failed to delete cost item');
+      toast.error(error.message || 'Failed to delete cost item');
     }
   });
 };
@@ -170,6 +166,9 @@ export const useUpdateWorkOrderCostWithInventory = () => {
       const queued = findQueued(costId);
       if (queued) {
         const quantity = updateData.quantity ?? queued.payload.quantity;
+        if (queued.type === 'work_order_part_use' && queued.payload.sources && quantity !== queued.payload.quantity) {
+          throw new Error('Remove the unsynced pick and select its sources again.');
+        }
         const changed = {
           description: updateData.description ?? queued.payload.description,
           quantity,
@@ -194,12 +193,8 @@ export const useUpdateWorkOrderCostWithInventory = () => {
     },
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['work-order-costs', result.cost.work_order_id] });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.listPrefix(variables.organizationId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.metadata(variables.organizationId),
-      });
+      refreshStockViews(queryClient, variables.organizationId);
+      void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
       
       if (result.inventoryAdjusted) {
         const action = result.delta > 0 ? 'restored to' : 'taken from';
@@ -210,7 +205,7 @@ export const useUpdateWorkOrderCostWithInventory = () => {
     },
     onError: (error) => {
       logger.error('Error updating cost item with inventory', error);
-      toast.error('Failed to update cost item');
+      toast.error(error.message || 'Failed to update cost item');
     }
   });
 };
