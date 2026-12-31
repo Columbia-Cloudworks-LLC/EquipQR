@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import BitArray from '@zxing/library/es2015/core/common/BitArray';
+import NotFoundException from '@zxing/library/es2015/core/NotFoundException';
+import { CompactUpcReader } from './compactUpc';
 import { createBarcodeReader } from './barcode';
 
 // Fixed bar patterns include the symbol guards and check digits. Keep leading
@@ -34,6 +37,15 @@ it.each([
     });
   }
   expect(scan(pixels, width, height)).toBe(expected);
+});
+
+it('rejects a truncated UPC-E row without a quiet zone', () => {
+  const bits = '0000000000101001110100100110111001001101101011110011001010101';
+  const row = new BitArray(bits.length);
+  [...bits].forEach((bit, index) => {
+    if (bit === '1') row.set(index);
+  });
+  expect(() => new CompactUpcReader().decodeRow(0, row)).toThrow(NotFoundException);
 });
 
 it('decodes an EquipQR lot label with the same camera reader', async () => {

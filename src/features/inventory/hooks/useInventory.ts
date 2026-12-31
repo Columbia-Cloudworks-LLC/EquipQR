@@ -1,3 +1,4 @@
+import { inventorySearch } from '../utils/inventorySearch';
 import { beginSubmission } from '@/utils/replayKey';
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -127,18 +128,10 @@ function isServerSortedField(field: string): field is ServerSortedField {
  * device to the saved copy (no connection).
  */
 export function filterInventoryOffline(items: readonly InventoryItem[], filters: InventoryFilters): InventoryItem[] {
-  const search = filters.search?.trim().toLowerCase();
+  const matches = inventorySearch(filters.search);
   const location = filters.location;
-  const has = (value: string | null | undefined, needle: string) =>
-    !!value && value.toLowerCase().includes(needle);
-
   const matching = items.filter((item) => {
-    const number = search?.replace(/[^a-z0-9]/g, '');
-    const matchesNumber = number && [item.sku, item.external_id].some(value =>
-      value?.toLowerCase().replace(/[^a-z0-9]/g, '').includes(number));
-    if (search && !matchesNumber && !has(item.location, search) && !has(item.name, search) && !has(item.sku, search) && !has(item.external_id, search)) {
-      return false;
-    }
+    if (!matches(item)) return false;
     if (location && item.location !== location) return false;
     if (filters.lowStockOnly && !item.isLowStock) return false;
     return true;
@@ -196,11 +189,14 @@ export const useInventoryItems = (
     placeholderData: (previous, query) =>
       query?.queryKey[1] === organizationId ? previous : undefined,
   });
+  // Pending edits can make previously hidden items match a search or bin.
+  // Cache the full scoped list once and filter after applying local changes.
+  const listFilters = hasQueuedInventory ? {} : filters;
   const query = useQuery({
-    queryKey: inventoryKeys.list(organizationId ?? '', filters),
+    queryKey: inventoryKeys.list(organizationId ?? '', listFilters),
     queryFn: async () => {
       if (!organizationId) return [];
-      return await getInventoryItems(organizationId, filters);
+      return await getInventoryItems(organizationId, listFilters);
     },
     enabled: !!organizationId && !page,
     staleTime,

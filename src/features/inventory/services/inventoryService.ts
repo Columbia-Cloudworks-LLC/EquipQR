@@ -1,5 +1,4 @@
 import { partActivity } from './partActivity';
-import { readPages } from '@/features/dashboard/utils/readPages';
 import { beginSubmission } from '@/utils/replayKey';
 import { filterValidCompatibilityRules, mapCompatibilityRulesToJsonb } from '@/services/compatibilityRulesJsonb';
 import { logger } from '@/utils/logger';
@@ -7,7 +6,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import type {
   InventoryItem,
-  InventoryItemRow,
   InventoryItemImage,
   InventoryTransaction,
   InventoryQuantityAdjustment,
@@ -50,6 +48,7 @@ import {
   displayUrlForStoredPrivateImage,
   batchResolveInventoryItemImageDisplayUrls,
 } from '@/services/imageUploadService';
+import { inventorySearch } from '../utils/inventorySearch';
 import { validateStorageQuota } from '@/utils/storageQuota';
 
 // ============================================
@@ -96,36 +95,9 @@ export async function inventoryWindow(org: string, filters: InventoryFilters,
   return result;
 }
 
-const selectInventoryItems = () => supabase.from('inventory_items').select('*');
+const selectInventoryItems = () => supabase.from('inventory_items').select('*,part_identifiers(norm_value)');
 
 type InventoryListQuery = ReturnType<typeof selectInventoryItems>;
-
-function sanitizeInventorySearchTerm(search: string): string {
-  return search.trim().replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-function applyInventoryListFilters(
-  query: InventoryListQuery,
-  organizationId: string,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  let nextQuery = query.eq('organization_id', organizationId);
-
-  if (filters.search) {
-    const searchTerm = sanitizeInventorySearchTerm(filters.search);
-    if (searchTerm) {
-      nextQuery = nextQuery.or(
-        `name.ilike.%${searchTerm}%,sku.ilike.%${searchTerm}%,external_id.ilike.%${searchTerm}%,location.ilike.%${searchTerm}%`,
-      );
-    }
-  }
-
-  if (filters.location) {
-    nextQuery = nextQuery.eq('location', filters.location);
-  }
-
-  return nextQuery;
-}
 
 function applyInventoryListSort(
   query: InventoryListQuery,
@@ -145,16 +117,18 @@ function createInventoryListQuery(
   organizationId: string,
   filters: InventoryFilters,
 ): InventoryListQuery {
-  const baseQuery = selectInventoryItems();
-  const filteredQuery = applyInventoryListFilters(baseQuery, organizationId, filters);
+  let filteredQuery = selectInventoryItems()
+    .eq('organization_id', organizationId)
+    .eq('part_identifiers.organization_id', organizationId);
+  if (filters.location) filteredQuery = filteredQuery.eq('location', filters.location);
   return applyInventoryListSort(filteredQuery, filters);
 }
 
 async function fetchInventoryItemRowsInBatches(
   organizationId: string,
   filters: InventoryFilters,
-): Promise<InventoryItemRow[]> {
-  const rows: InventoryItemRow[] = [];
+): Promise<InventoryItem[]> {
+  const rows: InventoryItem[] = [];
   let offset = 0;
 
   while (true) {
@@ -186,7 +160,7 @@ export const getInventoryItems = async (
     const data = await fetchInventoryItemRowsInBatches(organizationId, filters);
 
     // Calculate low stock status and apply low stock filter if needed
-    let items = data.map(item => ({
+    let items = data.filter(inventorySearch(filters.search)).map(item => ({
       ...item,
       isLowStock: item.low_stock_threshold > 0 && item.quantity_on_hand <= item.low_stock_threshold
     }));
