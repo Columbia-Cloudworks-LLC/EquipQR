@@ -145,7 +145,8 @@ SELECT ok(
 );
 
 -- ── Notifications carry the equipment team ──────────────────────────────────
--- Notifications are opt-in per team, so both technicians subscribe to their own team.
+-- Subscribe both technicians to their own team. Count the selected status
+-- separately from the direct assignment above.
 
 INSERT INTO public.notification_settings (user_id, organization_id, team_id, enabled, statuses)
 VALUES
@@ -161,6 +162,7 @@ SELECT is(
   (SELECT count(*) FROM public.notifications
    WHERE user_id = '33000000-0000-0000-0000-000000000004'::uuid
      AND data->>'work_order_id' = '33000000-dddd-0000-0000-000000000001'
+     AND type = 'work_order_in_progress'
      AND data->>'team_id' = '33000000-bbbb-0000-0000-00000000000b'),
   1::bigint,
   'team B technician is notified with the equipment team'

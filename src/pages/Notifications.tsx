@@ -13,7 +13,6 @@ import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { 
   useRealTimeNotifications, 
-  useNotificationSubscription,
   useMarkAllNotificationsAsRead
 } from '@/hooks/useNotificationSettings';
 import { useMarkNotificationAsRead, type Notification } from '@/features/work-orders/hooks/useWorkOrderData';
@@ -38,7 +37,8 @@ const Notifications: React.FC = () => {
   const [filterType, setFilterType] = useState<string>('all');
   const [filterRead, setFilterRead] = useState<string>('all');
 
-  // Set up real-time notifications
+  // Both dashboard layouts keep the bell mounted. Share its query without
+  // taking ownership of the same private channel when this page opens.
   const { data: notificationRows = [], isLoading, isError, refetch } = useRealTimeNotifications(organizationId || '');
   const notifications: Notification[] = notificationRows.map((row) => ({
     ...row,
@@ -46,9 +46,6 @@ const Notifications: React.FC = () => {
   }));
   const markAsReadMutation = useMarkNotificationAsRead();
   const markAllAsReadMutation = useMarkAllNotificationsAsRead();
-  
-  // Set up real-time subscription
-  useNotificationSubscription(organizationId || '');
 
   // Filter notifications based on search and filters
   const filteredNotifications = notifications.filter(notification => {

@@ -626,7 +626,9 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   hint={
                     isLogMode && !form.values.assigneeId
                       ? 'Choose who did the work. If unknown, keep this form open and ask your team. Closing it discards these entries.'
-                      : undefined
+                      : !isEditMode && !isLogMode
+                        ? 'Taking a call? Confirm the machine, job site and problem. Assign the person heading out and have them open the job before you hang up.'
+                        : undefined
                   }
                   labelAction={
                     isRapidEntry ? (

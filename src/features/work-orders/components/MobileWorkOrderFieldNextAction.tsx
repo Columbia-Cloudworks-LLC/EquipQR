@@ -244,7 +244,7 @@ export const MobileWorkOrderFieldNextAction: React.FC<MobileWorkOrderFieldNextAc
 
         {hasActions && !permissions.canWork && canCapture ? (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-muted-foreground">View-only — capture only</p>
+            <p className="text-sm font-medium text-muted-foreground">Add details here. The shop updates the job status.</p>
             {noteAndPhotoRow}
           </div>
         ) : null}

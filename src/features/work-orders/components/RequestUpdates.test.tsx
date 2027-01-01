@@ -1,0 +1,97 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createWorkOrderFixture } from '../utils/createWorkOrderFixture';
+import RequestUpdates from './RequestUpdates';
+
+const { read, write, eq } = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), eq: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: {
+    from: () => ({ select: () => ({ eq }) }),
+    rpc: write,
+  },
+}));
+vi.mock('@/hooks/useFormatTimestamp', () => ({
+  useFormatTimestamp: () => ({ timeZone: 'America/Chicago', formatDateTime: (s: string) => s }),
+}));
+
+const order = createWorkOrderFixture({ title: '[PM request] 500 hours', due_date: '2032-04-16' });
+function show(staff: boolean, userId: string, locked = false, status: typeof order.status = 'submitted') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <RequestUpdates order={{ ...order, status }} userId={userId} staff={staff} locked={locked} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  eq.mockImplementation(() => ({ eq, order: read }));
+  read.mockResolvedValue({ data: [], error: null });
+  write.mockResolvedValue({ data: true, error: null });
+});
+
+it('displays a received PM and no appointment for a deadline alone', async () => {
+  show(false, order.created_by);
+  expect(screen.getByText('Request received')).toBeVisible();
+  expect(screen.getByText(/still needs to choose a checklist/i)).toBeVisible();
+  expect(screen.queryByText(/Work scheduled for/i)).toBeNull();
+  expect(screen.queryByText('Post shop update')).toBeNull();
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  expect(eq).toHaveBeenCalledWith('organization_id', order.organization_id);
+  expect(eq).toHaveBeenCalledWith('work_order_id', order.id);
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('acknowledges an actual staff view once and skips self-views and locked work', async () => {
+  const author = show(true, order.created_by, false, 'accepted');
+  const closed = show(true, 'staff', true, 'assigned');
+  show(true, 'staff', false, 'assigned');
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'viewed', p_work_order_id: order.id, p_organization_id: order.organization_id,
+  }));
+  expect(closed.container).not.toHaveTextContent('Post shop update');
+  expect(author.container).toHaveTextContent('Post shop update');
+});
+
+it('records a submitted request opening but requires acceptance before scheduling or sharing parts updates', async () => {
+  show(true, 'staff');
+  expect(screen.getByText(/Accept or assign this request before sharing/i)).toBeVisible();
+  expect(screen.queryByText('Post shop update')).toBeNull();
+  await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'viewed', p_work_order_id: order.id,
+  })), { timeout: 2500 });
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it('requires a future visit time and persists the displayed time zone', async () => {
+  show(true, order.created_by, false, 'accepted');
+  fireEvent.click(screen.getByText('Post shop update'));
+  fireEvent.click(screen.getByText('Work scheduled'));
+  const submit = screen.getByText('Share update');
+  expect(submit).toBeDisabled();
+  const date = screen.getByLabelText(/Scheduled start/);
+  fireEvent.change(date, { target: { value: '2000-04-16T08:30' } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(date, { target: { value: '2032-04-16T08:30' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'scheduled', p_scheduled_for: '2032-04-16T13:30:00.000Z',
+  })));
+});
+
+it('keeps part orders and waiting distinct and never confirms a failed update', async () => {
+  write.mockResolvedValue({ error: new Error('Unavailable') });
+  show(true, order.created_by, false, 'assigned');
+  fireEvent.click(screen.getByText('Post shop update'));
+  expect(screen.getByText('Part ordered')).toBeVisible();
+  fireEvent.click(screen.getByText('Waiting for a part'));
+  fireEvent.click(screen.getByText('Share update'));
+  expect(await screen.findByText(/could not be confirmed/)).toBeVisible();
+  expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'waiting_for_part', p_scheduled_for: undefined,
+  }));
+  expect(screen.getByText('Request received')).toBeVisible();
+});

@@ -5012,6 +5012,41 @@ export type Database = {
           },
         ]
       }
+      work_order_milestones: {
+        Row: {
+          created_at: string
+          id: string
+          milestone: string
+          organization_id: string
+          scheduled_for: string | null
+          work_order_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          milestone: string
+          organization_id: string
+          scheduled_for?: string | null
+          work_order_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          milestone?: string
+          organization_id?: string
+          scheduled_for?: string | null
+          work_order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_order_milestones_work_order_id_organization_id_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       work_order_notes: {
         Row: {
           author_id: string | null
@@ -7358,6 +7393,15 @@ export type Database = {
           p_work_order_id: string
         }
         Returns: string
+      }
+      record_work_order_milestone: {
+        Args: {
+          p_milestone: string
+          p_organization_id: string
+          p_scheduled_for?: string
+          p_work_order_id: string
+        }
+        Returns: boolean
       }
       reflect_invoice: {
         Args: {

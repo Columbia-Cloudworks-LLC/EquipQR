@@ -17,7 +17,6 @@ vi.mock('@/hooks/useNotificationSettings', () => ({
     data: [],
     isLoading: false
   })),
-  useNotificationSubscription: vi.fn(),
   useMarkAllNotificationsAsRead: vi.fn(() => ({
     mutateAsync: markVisible
   }))

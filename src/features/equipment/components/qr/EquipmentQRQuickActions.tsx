@@ -229,11 +229,15 @@ export default function EquipmentQRQuickActions({
                 setSuccessMessage(
                   workOrder
                     ? {
-                        message: `Work order "${workOrder.title}" was created.`,
+                        message: requesting
+                          ? `Request received for "${workOrder.title}". Open the work order to follow shop updates.`
+                          : `Work order "${workOrder.title}" was created.`,
                         workOrderId: workOrder.id,
                       }
                     : {
-                        message: `Work order "${title}" saved on this device. It will sync when you are back online.`,
+                        message: requesting
+                          ? `"${title}" saved on this device. The shop will receive it after it syncs. Reconnect to finish sending.`
+                          : `Work order "${title}" saved on this device. It will sync when you are back online.`,
                       },
                 );
               }}
