@@ -21,3 +21,9 @@ Use **Work Orders** to check the workload. A deadline and a visit can have diffe
 **3.** Enter the agreed start in the displayed time zone. Select **Share update**. Check Request updates and leave the deadline unchanged unless the completion target also changed.
 
 The job now shows the visit separately from its deadline. Check earlier times in [request updates](./track-a-service-request).
+
+## Confirm the start
+
+To see visits assigned to you across your teams, open **Assigned to you** on **Calendar** or **Agenda**. To share a new agreed time, open the job. Moving a deadline leaves the visit unchanged.
+
+At the agreed time, [check any visit with no recorded start](./confirm-starts) in **Review planning**.

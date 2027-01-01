@@ -42,6 +42,7 @@ vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
 
 const row = {
   id: 'order', title: 'Oil leak', equipment_name: 'Loader', assignee_id: null,
+  start_check_count: 2, start_check_at: null, in_shop_since: null,
   scheduled_for: null, in_shop: false, visit_passed: false, created_date: '2027-01-01T02:00:00Z', has_pm: false,
 };
 
@@ -61,13 +62,40 @@ beforeEach(() => {
 
 it('loads an exact total and deterministic later page for the whole shop', async () => {
   const { result } = fixture(2);
-  await waitFor(() => expect(result.current.data).toEqual({ rows: [row], total: 6 }));
+  await waitFor(() => expect(result.current.data).toEqual({ rows: [{ ...row, assignee_name: null }], total: 6, starts: 2 }));
   expect(from).toHaveBeenCalledWith('work_orders_needing_planning');
   expect(query.select).toHaveBeenCalledWith(expect.any(String), { count: 'exact' });
   expect(query.eq).toHaveBeenCalledWith('organization_id', 'shop');
   expect(query.in).not.toHaveBeenCalled();
-  expect(query.order.mock.calls).toEqual([['created_date', { ascending: true }], ['id', { ascending: true }]]);
+  expect(query.order.mock.calls).toEqual([
+    ['start_check_at', { ascending: true, nullsFirst: false }],
+    ['created_date', { ascending: true }], ['id', { ascending: true }],
+  ]);
+  expect(query.select).toHaveBeenCalledWith(expect.stringContaining('assignee:profiles!work_orders_assignee_id_fkey(name)'),
+    { count: 'exact' });
   expect(query.range).toHaveBeenCalledWith(5, 9);
+});
+
+it('retains missed visits if the old view is still deployed', async () => {
+  const visit = '2026-12-22T12:00:00Z';
+  query.range.mockResolvedValueOnce({ error: { code: '42703', message: 'column start_check_at does not exist' } })
+    .mockResolvedValueOnce({ count: 1, data: [{
+      ...row, visit_passed: true, scheduled_for: visit, assignee_id: 'tech', assignee: { name: 'Taylor' },
+      start_check_at: undefined, start_check_count: undefined, in_shop_since: undefined,
+    }] });
+  const { result } = fixture();
+  await waitFor(() => expect(result.current.data?.total).toBe(1));
+  expect(result.current.data?.starts).toBeNull();
+  expect(result.current.data?.rows[0]).toMatchObject({ start_check_at: visit, assignee_name: 'Taylor' });
+  expect(query.eq).toHaveBeenCalledTimes(2);
+  expect(query.order).toHaveBeenCalledWith('visit_passed', { ascending: false });
+});
+
+it.each([null, -1, 7])('rejects an inconsistent due count %s', async starts => {
+  query.range.mockResolvedValue({ data: [{ ...row, start_check_count: starts }], count: 6 });
+  const { result } = fixture();
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.data).toBeUndefined();
 });
 
 it('only includes current manager memberships and drops the visible rows on role loss', async () => {
@@ -99,9 +127,9 @@ it.each([{ online: false }, { current: 'different' }, { id: 'new' }, { loading: 
 
 it('recovers the new total when the final row on a later page gets assigned or booked', async () => {
   query.range.mockResolvedValueOnce({ error: { code: 'PGRST103' } })
-    .mockResolvedValueOnce({ data: [row], count: 1 });
+    .mockResolvedValueOnce({ data: [{ ...row, start_check_count: 1 }], count: 1 });
   const { result } = fixture(2);
-  await waitFor(() => expect(result.current.data).toEqual({ rows: [], total: 1 }));
+  await waitFor(() => expect(result.current.data).toEqual({ rows: [], total: 1, starts: 1 }));
   expect(query.range.mock.calls).toEqual([[5, 9], [0, 4]]);
 });
 
@@ -123,5 +151,5 @@ it('joins the dashboard clock and refreshes with paged work after staff actions'
   expect(isDashboardQuery(workOrders.pagedList('shop'), 'shop')).toBe(false);
   query.range.mockResolvedValue({ data: [], count: 0 });
   await act(() => client.invalidateQueries({ queryKey: workOrders.pagedList('shop') }));
-  await waitFor(() => expect(result.current.data).toEqual({ rows: [], total: 0 }));
+  await waitFor(() => expect(result.current.data).toEqual({ rows: [], total: 0, starts: 0 }));
 });

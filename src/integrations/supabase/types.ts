@@ -5800,8 +5800,11 @@ export type Database = {
           has_pm: boolean | null
           id: string | null
           in_shop: boolean | null
+          in_shop_since: string | null
           organization_id: string | null
           scheduled_for: string | null
+          start_check_at: string | null
+          start_check_count: number | null
           team_id: string | null
           title: string | null
           visit_passed: boolean | null

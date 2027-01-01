@@ -62,7 +62,7 @@ describe('WorkOrderAgenda', () => {
     expect(screen.getByText('Fix AC')).toBeInTheDocument();
     expect(screen.getByText(`Due Formatted: ${new Date(2026, 0, 1, 12).getTime()}`)).toBeInTheDocument();
     expect(screen.getByText('Paint Wall')).toBeInTheDocument();
-    expect(screen.getByText('Unscheduled')).toBeInTheDocument();
+    expect(screen.getByText('No deadline')).toBeInTheDocument();
   });
 
   it('calls onDateChange with calendarDayInTimeZone on Today click', () => {

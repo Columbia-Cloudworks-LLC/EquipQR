@@ -15,6 +15,7 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
   useFormatTimestamp: () => ({ timeZone: 'America/Chicago', formatDateTime: (s: string) => s }),
 }));
 
+const sortByDate = vi.fn();
 const order = createWorkOrderFixture({ title: '[PM request] 500 hours', due_date: '2032-04-16' });
 function show(staff: boolean, userId: string, locked = false, status: typeof order.status = 'submitted') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -28,7 +29,8 @@ function show(staff: boolean, userId: string, locked = false, status: typeof ord
 
 beforeEach(() => {
   vi.clearAllMocks();
-  eq.mockImplementation(() => ({ eq, order: read }));
+  eq.mockImplementation(() => ({ eq, order: sortByDate }));
+  sortByDate.mockImplementation(() => ({ order: read }));
   read.mockResolvedValue({ data: [], error: null });
   write.mockResolvedValue({ data: true, error: null });
 });
@@ -42,6 +44,8 @@ it('displays a received PM and no appointment for a deadline alone', async () =>
   await waitFor(() => expect(read).toHaveBeenCalled());
   expect(eq).toHaveBeenCalledWith('organization_id', order.organization_id);
   expect(eq).toHaveBeenCalledWith('work_order_id', order.id);
+  expect(sortByDate).toHaveBeenCalledWith('created_at', { ascending: false });
+  expect(read).toHaveBeenCalledWith('id', { ascending: false });
   expect(write).not.toHaveBeenCalled();
 });
 
@@ -72,6 +76,8 @@ it('requires a future visit time and persists the displayed time zone', async ()
   const { client } = show(true, order.created_by, false, 'accepted');
   const planning = ['work-orders', order.organization_id, 'paged', 'planning', 'dispatcher', true, [], 2];
   client.setQueryData(planning, 1);
+  const calendar = ['team-based-work-orders', order.organization_id, 'tech'];
+  client.setQueryData(calendar, 1);
   fireEvent.click(screen.getByText('Post shop update'));
   fireEvent.click(screen.getByText('Work scheduled'));
   const submit = screen.getByText('Share update');
@@ -85,6 +91,7 @@ it('requires a future visit time and persists the displayed time zone', async ()
     p_milestone: 'scheduled', p_scheduled_for: '2032-04-16T13:30:00.000Z',
   })));
   await waitFor(() => expect(client.getQueryState(planning)?.isInvalidated).toBe(true));
+  expect(client.getQueryState(calendar)?.isInvalidated).toBe(true);
 });
 
 it('keeps part orders and waiting distinct and never confirms a failed update', async () => {
@@ -105,6 +112,8 @@ it('shares an in-shop decision without inventing a visit and refreshes planning'
   const { client } = show(true, order.created_by, false, 'assigned');
   const planning = ['work-orders', order.organization_id, 'paged', 'planning', 'dispatcher', true, [], 2];
   client.setQueryData(planning, 1);
+  const calendar = ['team-based-work-orders', order.organization_id, 'tech'];
+  client.setQueryData(calendar, 1);
   fireEvent.click(screen.getByText('Post shop update'));
   fireEvent.click(screen.getByText('In-shop work'));
   expect(screen.getByText(/replaces any planned visit/)).toBeVisible();
@@ -114,6 +123,7 @@ it('shares an in-shop decision without inventing a visit and refreshes planning'
     p_milestone: 'in_shop', p_scheduled_for: undefined,
   })));
   await waitFor(() => expect(client.getQueryState(planning)?.isInvalidated).toBe(true));
+  expect(client.getQueryState(calendar)?.isInvalidated).toBe(true);
 });
 
 const ordered = { id: 'ordered', milestone: 'part_ordered', scheduled_for: null, created_at: '2032-02-01T00:00:00Z' };
@@ -147,4 +157,57 @@ it('shows the requestor a receipt without shop-only controls or changes to the h
   expect(await screen.findByText('Parts received')).toBeVisible();
   expect(screen.queryByText('Post shop update')).toBeNull();
   expect(write).not.toHaveBeenCalled();
+});
+
+const firstVisit = {
+  id: '00000000-0000-0000-0000-000000000004', milestone: 'scheduled',
+  created_at: '2032-03-10T11:00:00Z', scheduled_for: '2032-04-10T11:30:00Z',
+};
+const rebook = { ...firstVisit, id: '00000000-0000-0000-0000-000000000005', scheduled_for: '2032-04-16T15:30:00Z' };
+
+it('keeps the latest confirmed visit above newer parts updates and preserves the equal-time ID order', async () => {
+  read.mockResolvedValue({ data: [
+    { ...ordered, created_at: '2032-03-11T01:00:00Z' }, rebook, firstVisit,
+  ], error: null });
+  show(true, order.created_by, false, 'assigned');
+  expect(await screen.findByText('Current visit')).toBeVisible();
+  expect(screen.getByText(rebook.scheduled_for)).toBeVisible();
+  expect(screen.getByText('Part ordered')).toBeVisible();
+  expect(screen.queryByText('No start recorded')).toBeNull();
+  const events = screen.getAllByRole('listitem', { hidden: true });
+  expect(events[0]).toHaveTextContent(rebook.scheduled_for);
+  expect(events[1]).toHaveTextContent(firstVisit.scheduled_for);
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('reads past a full page of parts history to find the current visit', async () => {
+  const range = vi.fn().mockResolvedValue({ data: [rebook], error: null });
+  read.mockReturnValueOnce({ data: [{ ...ordered, created_at: '2032-03-12T11:00:00Z' }], error: null, count: 2, range });
+  show(false, order.created_by, false, 'assigned');
+  expect(await screen.findByText(rebook.scheduled_for)).toBeVisible();
+  expect(range).toHaveBeenCalledWith(1, 1);
+  expect(screen.getByText('Part ordered')).toBeVisible();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('replaces the earlier visit with the latest in-shop plan and keeps the old booking in history', async () => {
+  read.mockResolvedValue({ data: [
+    { ...rebook, milestone: 'in_shop', scheduled_for: null }, firstVisit,
+  ], error: null });
+  show(true, order.created_by, false, 'assigned');
+  expect(await screen.findByText('In-shop work · No visit needed')).toBeVisible();
+  expect(screen.queryByText('Current visit')).toBeNull();
+  expect(screen.getByText('Work scheduled for ' + firstVisit.scheduled_for)).not.toBeVisible();
+  expect(screen.getByText('Post shop update')).toBeEnabled();
+});
+
+it('only flags a passed visit while still awaiting a start', async () => {
+  const past = { ...firstVisit, created_at: '2025-01-01T10:00:00Z', scheduled_for: '2025-01-02T10:00:00Z' };
+  read.mockResolvedValue({ data: [past], error: null });
+  const view = show(true, order.created_by, false, 'accepted');
+  expect(await screen.findByText('No start recorded')).toBeVisible();
+  view.unmount();
+  show(true, order.created_by, false, 'in_progress');
+  expect(await screen.findByText('Current visit')).toBeVisible();
+  expect(screen.queryByText('No start recorded')).toBeNull();
 });

@@ -6,6 +6,7 @@
  */
 
 import { Tables } from '@/integrations/supabase/types';
+import type { WorkPlan } from '../utils/workPlan';
 import type { EffectiveLocation } from '@/utils/effectiveLocation';
 
 // ============================================
@@ -125,6 +126,7 @@ export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded'
   invoiceDueDate?: string | null;
   invoiceLastSyncedAt?: string | null;
   // Computed fields from joins (camelCase for React conventions)
+  visitPlan?: WorkPlan;
   assigneeName?: string;
   teamId?: string;
   teamName?: string;
