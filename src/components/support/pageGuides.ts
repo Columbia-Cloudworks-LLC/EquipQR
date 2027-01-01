@@ -176,13 +176,15 @@ const sections = new Map<string, Guide>([
 ]);
 
 const calendar = guide('Managers can set a deadline here. Share the agreed visit time on the work order.',
-  tasks.plan, tasks.assign, tasks.track);
+  tasks.plan, tasks.review, tasks.planning, tasks.assign, tasks.track);
 const receiptReview = guide('Reviewers can check counts, labels and stock decisions before closing a receipt.',
   tasks.verifyStock, tasks.receiving);
 
 export function guideForSection(path: string, hash: string, search: string) {
-  const view = new URLSearchParams(search).get('view');
-  if (path === '/work-orders' && view === 'calendar') return calendar;
+  const params = new URLSearchParams(search);
+  const view = params.get('view');
+  // Work Orders always shows overdue jobs in the list, even with a calendar URL.
+  if (path === '/work-orders' && view === 'calendar' && params.get('date') !== 'overdue') return calendar;
   if (path === '/inventory/receiving' && view && ['Decisions', 'Report', 'Labels'].includes(view)) return receiptReview;
 
   const base = path === '/organization/settings' ? '/organization' : path;
