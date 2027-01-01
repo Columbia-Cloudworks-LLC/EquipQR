@@ -45,6 +45,7 @@ const FleetMap: React.FC = () => {
   const [source, setSource] = useState<FleetMapSource | 'all'>('all');
   const [fitTarget, setFitTarget] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [focusEquipmentId, setFocusEquipmentId] = useState<string | null>(null);
 
   // Translate the global selection into the sentinel the existing service
@@ -263,7 +264,7 @@ const FleetMap: React.FC = () => {
           source={source}
           unlocatedEquipment={unlocatedEquipment}
           totalEquipmentCount={totalEquipmentCount}
-          selectedEquipmentId={focusEquipmentId}
+          selectedEquipmentId={selectedEquipmentId}
           onEquipmentSelect={handleEquipmentSelect}
         />
 
@@ -293,7 +294,7 @@ const FleetMap: React.FC = () => {
                 } }}
                 teamHQLocations={teamHQLocations}
                 focusEquipmentId={focusEquipmentId}
-                onMarkerClick={(id) => setFocusEquipmentId(id)}
+                onEquipmentSelectionChange={setSelectedEquipmentId}
               />
             </FleetMapErrorBoundary>
           ) : (

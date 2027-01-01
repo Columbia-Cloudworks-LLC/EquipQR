@@ -64,7 +64,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-name"
-                  confirmChanges
                   editAriaLabel="Edit name"
                   value={item.name || ''}
                   onSave={(value) => onFieldUpdate('name', value)}
@@ -79,7 +78,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-description"
-                  confirmChanges
                   editAriaLabel="Edit description"
                   value={item.description || ''}
                   onSave={(value) => onFieldUpdate('description', value)}
@@ -95,7 +93,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-sku"
-                  confirmChanges
                   editAriaLabel="Edit SKU"
                   value={item.sku || ''}
                   onSave={(value) => onFieldUpdate('sku', value)}
@@ -110,7 +107,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-external-id"
-                  confirmChanges
                   editAriaLabel="Edit external id"
                   value={item.external_id || ''}
                   onSave={(value) => onFieldUpdate('external_id', value)}
@@ -128,7 +124,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-location"
-                  confirmChanges
                   editAriaLabel="Edit location name"
                   value={item.location || ''}
                   onSave={(value) => onFieldUpdate('location', value)}
@@ -177,7 +172,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-low-stock"
-                  confirmChanges
                   value={String(item.low_stock_threshold)}
                   onSave={(value) => onNumericFieldUpdate('low_stock_threshold', value)}
                   canEdit={canEdit}
@@ -193,7 +187,6 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               <div className="mt-0.5">
                 <InlineEditField
                   fieldId="part-unit-cost"
-                  confirmChanges
                   value={item.default_unit_cost != null ? String(item.default_unit_cost) : ''}
                   onSave={(value) => onNumericFieldUpdate('default_unit_cost', value)}
                   canEdit={canEdit}

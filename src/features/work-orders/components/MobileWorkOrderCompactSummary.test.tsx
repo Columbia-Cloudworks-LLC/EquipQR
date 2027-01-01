@@ -141,8 +141,9 @@ describe('MobileWorkOrderCompactSummary', () => {
     await user.click(screen.getByRole('button', { name: 'Edit due date' }));
     const dateInput = screen.getByDisplayValue('2026-06-23');
     fireEvent.change(dateInput, { target: { value: '2026-06-25' } });
-    // Inline fields save on Enter (or blur); there is no separate Save button.
-    fireEvent.keyDown(dateInput, { key: 'Enter' });
+    fireEvent.blur(dateInput);
+    expect(savePatch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(savePatch).toHaveBeenCalled());
 
     expect(savePatch).toHaveBeenCalledWith(expect.objectContaining({

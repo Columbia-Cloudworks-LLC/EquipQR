@@ -219,7 +219,7 @@ interface MapViewProps {
   mapsLoadError?: Error;
   /** When set, the map centers on this equipment and opens its info window */
   focusEquipmentId?: string | null;
-  onMarkerClick?: (id: string) => void;
+  onEquipmentSelectionChange?: (id: string | null) => void;
   sourceControl?: { value: SourceType | 'all'; onChange: (value: SourceType | 'all') => void };
 }
 
@@ -417,6 +417,58 @@ function groupPlaces(equipment: EquipmentLocation[], teams: TeamHQLocation[]): M
   return [...groups.values()];
 }
 
+function SharedLocationList({ places, title, onSelect }: {
+  places: Place[];
+  title: string;
+  onSelect: (place: Place) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+
+  // Maps sizes its own scrolling container. Check the last row after layout,
+  // including when the map pans or a narrow phone wraps a long name.
+  useEffect(() => {
+    const last = list.current?.lastElementChild;
+    if (!last || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setMoreBelow(entry.intersectionRatio < 0.99);
+    }, { threshold: 0.99 });
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, [places]);
+
+  return (
+    <>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        {moreBelow && <span className="text-xs text-muted-foreground">Scroll ↓</span>}
+      </div>
+      <ul ref={list} className="divide-y">
+        {places.map(place => (
+          <li key={placeKey(place)}>
+            <button
+              type="button"
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              onClick={() => onSelect(place)}
+            >
+              <span className="min-w-0 wrap-anywhere">
+                <span className="block text-sm font-semibold">{place.location.name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {place.kind === 'hq' ? 'Team HQ' : [
+                    place.location.serial_number && `S/N ${place.location.serial_number}`,
+                    place.location.team_name,
+                  ].filter(Boolean).join(' · ') || 'Equipment'}
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function FleetMarker({
   group, selection, onSelect, onClose, sourceColors, teamHQColor,
 }: {
@@ -459,34 +511,10 @@ function FleetMarker({
         )}
       </AdvancedMarker>
       {marker && (showList || selected) && (
-        <InfoWindow anchor={marker} onClose={onClose} className="w-80 max-w-full">
+        <InfoWindow key={selection} anchor={marker} onClose={onClose} className="w-80 max-w-full">
           <div className="min-w-0 px-2 pb-2">
             {showList ? (
-              <>
-                <h3 className="mb-2 text-base font-semibold text-foreground">{title}</h3>
-                <ul className="divide-y">
-                  {places.map(place => (
-                    <li key={placeKey(place)}>
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md p-2 text-left text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        onClick={() => onSelect(place)}
-                      >
-                        <span className="min-w-0 wrap-anywhere">
-                          <span className="block text-sm font-semibold">{place.location.name}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {place.kind === 'hq' ? 'Team HQ' : [
-                              place.location.serial_number && `S/N ${place.location.serial_number}`,
-                              place.location.team_name,
-                            ].filter(Boolean).join(' · ') || 'Equipment'}
-                          </span>
-                        </span>
-                        <ChevronRight className="size-4 shrink-0" aria-hidden />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
+              <SharedLocationList places={places} title={title} onSelect={onSelect} />
             ) : selected && (
               <>
                 {shared && (
@@ -517,13 +545,13 @@ const MapContent: React.FC<{
   filteredLocations: EquipmentLocation[];
   teamHQLocations: TeamHQLocation[];
   focusEquipmentId?: string | null;
-  onMarkerClick?: (id: string) => void;
+  onEquipmentSelectionChange?: (id: string | null) => void;
   sourceControl?: MapViewProps['sourceControl'];
 }> = ({
   filteredLocations,
   teamHQLocations,
   focusEquipmentId,
-  onMarkerClick,
+  onEquipmentSelectionChange,
   fitControl,
   sourceControl,
 }) => {
@@ -668,7 +696,13 @@ const MapContent: React.FC<{
     lastFitSignature.current = markerSignature;
   }, [map, markerSignature, visibleLocations, teamHQLocations, fitAllMarkers]);
 
-  // Auto-focus on a specific equipment when focusEquipmentId changes
+  // Highlight the selected machine in the list without treating a marker tap
+  // as a new request to center the camera. Maps positions its own popup.
+  useEffect(() => {
+    onEquipmentSelectionChange?.(selection?.startsWith('equipment:') ? selection.slice('equipment:'.length) : null);
+  }, [selection, onEquipmentSelectionChange]);
+
+  // Only an explicit request from the equipment list moves the camera.
   useEffect(() => {
     if (!focusEquipmentId || !map) return;
     const target = filteredLocations.find((l) => l.id === focusEquipmentId);
@@ -695,10 +729,7 @@ const MapContent: React.FC<{
           selection={selection}
           sourceColors={sourceColors}
           teamHQColor={teamHQColor}
-          onSelect={place => {
-            setSelection(place ? placeKey(place) : group.key);
-            if (place?.kind === 'equipment') onMarkerClick?.(place.location.id);
-          }}
+          onSelect={place => setSelection(place ? placeKey(place) : group.key)}
           onClose={() => setSelection(current => current === selection ? null : current)}
         />
       ))}
@@ -781,7 +812,7 @@ export const MapView: React.FC<MapViewProps> = ({
   filteredLocations,
   teamHQLocations = [],
   focusEquipmentId,
-  onMarkerClick,
+  onEquipmentSelectionChange,
   fitControl,
   sourceControl,
 }) => {
@@ -889,7 +920,7 @@ export const MapView: React.FC<MapViewProps> = ({
             sourceControl={sourceControl}
             teamHQLocations={teamHQLocations}
             focusEquipmentId={focusEquipmentId}
-            onMarkerClick={onMarkerClick}
+            onEquipmentSelectionChange={onEquipmentSelectionChange}
           />
         </Map>
       </APIProvider>

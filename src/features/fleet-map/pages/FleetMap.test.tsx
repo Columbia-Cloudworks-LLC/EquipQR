@@ -33,10 +33,11 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
     filteredLocations: EquipmentLocation[];
     sourceControl: { onChange: (source: string) => void };
     teamHQLocations?: TeamHQLocation[];
-    onMarkerClick?: (id: string) => void;
+    focusEquipmentId?: string | null;
+    onEquipmentSelectionChange?: (id: string | null) => void;
   }
 
-  const MapView = ({ sourceControl, filteredLocations, teamHQLocations = [], onMarkerClick }: MockMapViewProps) => {
+  const MapView = ({ sourceControl, filteredLocations, teamHQLocations = [], focusEquipmentId, onEquipmentSelectionChange }: MockMapViewProps) => {
     const [selectedEquipmentId, setSelectedEquipmentId] = React.useState<string | null>(null);
     const [selectedHQId, setSelectedHQId] = React.useState<string | null>(null);
 
@@ -51,7 +52,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
     const selectedHQ = teamHQLocations.find((hq) => hq.id === selectedHQId) ?? null;
 
     return (
-      <div data-testid="map-view">
+      <div data-testid="map-view" data-focus-request={focusEquipmentId}>
         <button onClick={() => sourceControl.onChange('scan')}>Scan only</button>
         {filteredLocations.map((location) => (
           <button
@@ -60,7 +61,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
             onClick={() => {
               setSelectedHQId(null);
               setSelectedEquipmentId(location.id);
-              onMarkerClick?.(location.id);
+              onEquipmentSelectionChange?.(location.id);
             }}
           >
             {location.name}
@@ -72,6 +73,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
             type="button"
             onClick={() => {
               setSelectedEquipmentId(null);
+              onEquipmentSelectionChange?.(null);
               setSelectedHQId(hq.id);
             }}
           >
@@ -287,6 +289,7 @@ describe('FleetMap page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Portable Generator' }));
     expect(screen.getByTestId('equipment-popup')).toBeInTheDocument();
+    expect(screen.getByTestId('map-view')).not.toHaveAttribute('data-focus-request');
     expect(screen.getByRole('heading', { name: 'Portable Generator' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument();
     expect(mapViewMountSpy).toHaveBeenCalledTimes(1);

@@ -23,7 +23,7 @@ describe('InlineEditField', () => {
   describe('Confirmed inventory edits', () => {
     it.each([false, true])('keeps focus changes local and supports discard on mobile=%s', (mobile) => {
       mockUseIsMobile.mockReturnValue(mobile);
-      render(<InlineEditField value="86" type="number" onSave={mockOnSave} canEdit confirmChanges />);
+      render(<InlineEditField value="86" type="number" onSave={mockOnSave} canEdit />);
       fireEvent.click(screen.getByText('86'));
       const input = screen.getByRole('spinbutton');
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -38,7 +38,7 @@ describe('InlineEditField', () => {
     it('saves a draft once by explicit button or Enter, and cancels on Escape', async () => {
       const Field = () => {
         const [value, setValue] = React.useState('2');
-        return <InlineEditField value={value} type="number" canEdit confirmChanges onSave={async (next) => {
+        return <InlineEditField value={value} type="number" canEdit onSave={async (next) => {
           await mockOnSave(next);
           setValue(next);
         }} />;
@@ -64,6 +64,22 @@ describe('InlineEditField', () => {
       expect(mockOnSave).toHaveBeenCalledTimes(2);
       expect(mockOnSave).toHaveBeenLastCalledWith('4');
     });
+  });
+
+  it.each([
+    ['date', '2027-01-01', '2027-01-02'],
+    ['textarea', 'Old notes', 'New notes'],
+  ] as const)('keeps a %s edit local through blur and cancel', (type, value, draft) => {
+    render(<InlineEditField value={value} type={type} onSave={mockOnSave} canEdit />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const input = screen.getByDisplayValue(value);
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.blur(input);
+    expect(input).toHaveValue(draft);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByDisplayValue(value)).toBeVisible();
   });
 
   describe('Display Mode', () => {
@@ -144,13 +160,13 @@ describe('InlineEditField', () => {
       expect(screen.queryByDisplayValue('Test Value')).not.toBeInTheDocument();
     });
 
-    it('has no save or cancel buttons in edit mode', () => {
+    it('offers cancel and keeps save unavailable until the user edits', () => {
       render(<InlineEditField value="Test Value" onSave={mockOnSave} canEdit={true} />);
 
       fireEvent.click(screen.getByRole('button', { name: /edit/i }));
 
-      expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     });
 
     it('updates value when input changes', () => {
@@ -167,7 +183,7 @@ describe('InlineEditField', () => {
   });
 
   describe('Save Functionality', () => {
-    it('saves when the field loses focus', async () => {
+    it('keeps the text draft after blur until the user saves', async () => {
       render(<InlineEditField value="Test Value" onSave={mockOnSave} canEdit={true} />);
       
       const editButton = screen.getByRole('button', { name: /edit/i });
@@ -176,7 +192,10 @@ describe('InlineEditField', () => {
       const input = screen.getByDisplayValue('Test Value');
       fireEvent.change(input, { target: { value: 'New Value' } });
       fireEvent.blur(input);
-      
+      expect(mockOnSave).not.toHaveBeenCalled();
+      expect(input).toHaveValue('New Value');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
       await waitFor(() => {
         expect(mockOnSave).toHaveBeenCalledWith('New Value');
       });
@@ -220,7 +239,7 @@ describe('InlineEditField', () => {
       const editButton = screen.getByRole('button', { name: /edit/i });
       fireEvent.click(editButton);
       
-      fireEvent.blur(screen.getByDisplayValue('Test Value'));
+      fireEvent.keyDown(screen.getByDisplayValue('Test Value'), { key: 'Enter' });
       
       await waitFor(() => {
         expect(screen.queryByDisplayValue('Test Value')).not.toBeInTheDocument();

@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+vi.mock('@/lib/flags', () => ({ DEVICE_NAVIGATION_ENABLED: true }));
+
 vi.mock('@/routes/lazyDashboardPages', () => {
   const stub = (label: string) => () => <div>{label}</div>;
 
@@ -68,7 +70,7 @@ describe('dashboardRouteElements', () => {
         <Routes><Route path="/dashboard/*" element={<DashboardRoutesHarness />} /></Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: 'Return to dashboard' })).toHaveAttribute('href', '/dashboard');
+    expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/dashboard');
   });
 
   it('opens acquisitions and sales inside the dashboard', () => {

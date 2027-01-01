@@ -23,8 +23,9 @@ function nextCivilDay(day: CalendarDay): CalendarDay {
 
 function eventClassNames(item: CalendarItem): string[] {
   const classes = ['eq-cal-event', ...getWorkOrderStatusColor(item.status).split(/\s+/).filter(Boolean)];
-  if (item.placement.kind === 'unscheduled') classes.push('eq-cal-unscheduled', 'opacity-60');
-  if (item.status === 'cancelled') classes.push('eq-cal-cancelled', 'opacity-60');
+  // Preserve the status colors' contrast. The title marks unscheduled work.
+  if (item.placement.kind === 'unscheduled') classes.push('eq-cal-unscheduled');
+  if (item.status === 'cancelled') classes.push('eq-cal-cancelled');
   if (item.overdue) classes.push('eq-cal-overdue');
   if (item.editability.kind !== 'editable') classes.push('eq-cal-readonly', 'cursor-not-allowed');
   return classes;

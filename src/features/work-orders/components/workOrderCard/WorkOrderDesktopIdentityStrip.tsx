@@ -27,7 +27,6 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
   const canViewCosts = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const showDescription = workOrder.description && workOrder.description !== workOrder.title;
   const model = additionalEquipmentModel(workOrder.equipmentName, workOrder.equipmentModel);
-  const equipmentLine = [model, machineHours].filter(Boolean).join(' \u2022 ');
 
   return (
     <div className="flex flex-wrap items-start gap-3">
@@ -51,7 +50,12 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         {workOrder.equipmentName && (
           <p className="text-sm text-muted-foreground mt-1">
             {workOrder.equipmentName}
-            {equipmentLine && <span className="ml-1.5 text-xs">{equipmentLine}</span>}
+            {model && <span className="ml-1.5 text-xs">{model}</span>}
+            {machineHours && (
+              <span className="ml-1.5 inline-block whitespace-nowrap text-xs">
+                <span aria-hidden="true">• </span>{machineHours}
+              </span>
+            )}
           </p>
         )}
       </div>
