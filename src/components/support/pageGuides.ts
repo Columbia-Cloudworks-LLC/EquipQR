@@ -9,6 +9,7 @@ const tasks = {
   alerts: ['account/manage-notifications', 'Manage notifications'],
   security: ['account/set-up-two-factor-authentication', 'Protect your sign-in'],
   shop: ['administration/change-organization-settings', 'Change shop settings'],
+  ownership: ['administration/transfer-ownership', 'Transfer shop ownership'],
   supportAccess: ['administration/grant-equipqr-support-access', 'Grant temporary support access'],
   checkIn: ['administration/set-up-operator-daily-check-ins', 'Set up daily check-ins'],
   forms: ['administration/set-up-quick-forms', 'Set up a QR form'],
@@ -163,9 +164,9 @@ const sections = new Map<string, Guide>([
   ['/settings#privacy', guide('Review the personal information you share with the shop.', tasks.account, tasks.privacy)],
   ['/organization#inventory', guide('Shop admins can set the default location for parts without their own address.', tasks.shop, tasks.storage)],
   ['/organization#support', guide('Owners can grant the EquipQR team temporary access to help with an issue.', tasks.supportAccess)],
-  ['/organization#access', guide('Check which team you belong to and what you can do in this shop.', tasks.join, tasks.teams)],
+  ['/organization#access', guide('Check which team you belong to and what you can do in this shop.', tasks.join, tasks.teams, tasks.ownership)],
   ['/organization#data', guide('Shop admins can review records and manage requests about personal data.', tasks.process, tasks.privacy)],
-  ['/organization#ownership', guide('Owners can review who will control the shop before transferring it.', tasks.shop)],
+  ['/organization#ownership', guide('Owners can review who will control the shop before transferring it.', tasks.ownership, tasks.shop)],
 ]);
 
 const calendar = guide('Managers can set a deadline here. Share the agreed visit time on the work order.',

@@ -13,6 +13,12 @@ it('resolves every clip to its on-demand video and keeps a selected clip inside 
     .toBe('how-track-a-service-request');
 });
 
+it('starts with a complete lesson before offering a shorter device example', () => {
+  const article = 'field-work/update-work-order-status';
+  expect(findWorkflowVideo(article, 'Mobile', null)?.id).toBe('how-update-work-order-status-complete');
+  expect(findWorkflowVideo(article, 'Mobile', 'close')?.id).toBe('close');
+});
+
 it('opens a job tutorial from a deep link, with controls and a readable transcript', () => {
   const { container } = render(
     <MemoryRouter initialEntries={['/support?guide=work-orders%2Ftrack-a-service-request']}>

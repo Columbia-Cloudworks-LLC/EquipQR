@@ -136,6 +136,23 @@
       "Confirm the saved summary. Check the work order status separately."
     ]
   },
+  "how-update-work-order-status-complete": {
+    "title": "Move a work order from request to completion",
+    "device": "All devices",
+    "seconds": 71,
+    "article": "field-work/update-work-order-status",
+    "steps": [
+      "Managers, open a Submitted job in Work Orders. Check the machine, photos and description before choosing Accept.",
+      "Under Assign To, choose the technician. Select Accept & Assign. Check that Assigned and the technician’s name appear.",
+      "Technicians, open your assignment. On phones, tap the status. Select Start Work and look for In Progress.",
+      "If a missing part stops work, choose Put on Hold. Confirm the status changes to On Hold.",
+      "To tell the requestor, select Post shop update, choose Waiting for a part and select Share update.",
+      "Once the part arrives and work can restart, select Resume. Check that the status returns to In Progress.",
+      "If the job includes preventive maintenance, finish the checklist and select Complete PM before closing the job.",
+      "Select Complete or Complete work order. Check hours, costs, notes and photos. Choose Go Back for corrections.",
+      "Select Mark as Complete once. Check for Completed on the same job after it syncs."
+    ]
+  },
   "close": {
     "title": "Complete a work order",
     "device": "Mobile",
@@ -228,6 +245,18 @@
       "Use the role next to a name to change access on this team."
     ]
   },
+  "how-use-team-views-complete": {
+    "title": "Find a team’s machines and jobs",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "teams/use-team-views",
+    "steps": [
+      "Open Teams and select the crew that services the machine. Check the team name before looking for a job.",
+      "Use Internal Team for members, Department for maintenance or Customer for service history. Switching views rearranges the page.",
+      "In Recent Work Orders, open a job or select View all work orders. In Recent Equipment, choose View all equipment to find the machine.",
+      "To change the starting view for everyone, an owner or admin can choose Set as team default. Look for Team default view saved."
+    ]
+  },
   "address-desktop": {
     "title": "Set a team address",
     "device": "Desktop",
@@ -250,27 +279,17 @@
       "Check the location and choose Save Changes when ready."
     ]
   },
-  "location-desktop": {
-    "title": "Equipment location",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-use-fleet-map-complete": {
+    "title": "Find a machine on the fleet map",
+    "device": "All devices",
+    "seconds": 51,
     "article": "equipment/use-fleet-map",
     "steps": [
-      "Open Location source on the equipment record.",
-      "Choose Team location to use the assigned team’s address.",
-      "For a machine-specific location, choose Set equipment address instead."
-    ]
-  },
-  "location-mobile": {
-    "title": "Equipment location",
-    "device": "Mobile",
-    "seconds": 21,
-    "article": "equipment/use-fleet-map",
-    "steps": [
-      "Expand Location & map below the machine summary.",
-      "Open Location source on the equipment record.",
-      "Choose Team location to use the assigned team’s address.",
-      "For a machine-specific location, choose Set equipment address instead."
+      "Open Fleet Map. Check the team at the top. Under Location Source, select All sources to show every pin for that team.",
+      "Choose Show list if needed. Type the serial number in Search this list. Select the matching machine to open its pin.",
+      "Check the serial and source. Team location can point to the shop. QR Scan GPS shows a past scan. Confirm the site before dispatch.",
+      "If a pin is missing, check Unlocated. Find the machine in Equipment and ask someone with edit access to set its address.",
+      "On the correct pin, select Details to review service history. Use Directions only after checking that the pin matches the job site."
     ]
   },
   "qrprint-desktop": {
@@ -295,26 +314,19 @@
       "Choose Download and print the saved code on your label stock."
     ]
   },
-  "qty-desktop": {
-    "title": "Adjust stock",
-    "device": "Desktop",
-    "seconds": 18,
+  "how-adjust-inventory-quantity-complete": {
+    "title": "Correct a stock count",
+    "device": "All devices",
+    "seconds": 56,
     "article": "inventory/adjust-inventory-quantity",
     "steps": [
-      "Open the part and choose the quantity adjustment at the top.",
-      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
-      "For a delivery of several units, choose Add More and enter the amount received."
-    ]
-  },
-  "qty-mobile": {
-    "title": "Adjust stock",
-    "device": "Mobile",
-    "seconds": 18,
-    "article": "inventory/adjust-inventory-quantity",
-    "steps": [
-      "Open the part and choose the quantity adjustment at the top.",
-      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
-      "For a delivery of several units, choose Add More and enter the amount received."
+      "In Inventory, open the item. Match its part number to the label and recount the shelf.",
+      "Select Adjust Quantity or Adjust Qty on a phone. Compare Current quantity with the shelf count.",
+      "If you see Pick stock, stop here. Check bins, lots and holds in Receiving before changing counts.",
+      "If you see Add and Take options, enter a Reason first. Add 1 and Take 1 save immediately.",
+      "Choose Take More, enter 2 and select Take. For extra units, choose Add More and confirm with Add.",
+      "Open Transaction History or History on a phone. Verify the new count, person, time and reason.",
+      "Took one too many? Explain the mistake, select Add 1 and verify both entries in History."
     ]
   },
   "storage-desktop": {
@@ -339,26 +351,17 @@
       "After selecting a location, save it to override the shop default for this part."
     ]
   },
-  "defaults-desktop": {
-    "title": "Default parts location",
-    "device": "Desktop",
-    "seconds": 14,
+  "how-change-organization-settings-complete": {
+    "title": "Change the shop name, color and stock location",
+    "device": "All devices",
+    "seconds": 45,
     "article": "administration/change-organization-settings",
     "steps": [
-      "In Organization settings, name the default storage site.",
-      "Search for the site address or use your location while at the site.",
-      "Save the default for parts without a storage address of their own."
-    ]
-  },
-  "defaults-mobile": {
-    "title": "Default parts location",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "administration/change-organization-settings",
-    "steps": [
-      "In Organization settings, name the default storage site.",
-      "Search for the site address or use your location while at the site.",
-      "Save the default for parts without a storage address of their own."
+      "Open Settings. Under Organization, choose Overview. Check the shop name and your role before changing settings for everyone.",
+      "Select Edit profile. Update Organization Name and select Save Changes. Look for Organization settings updated. Logo changes apply immediately.",
+      "Return to Overview. Under Shop defaults choose Sidebar color. Pick a color and select Save Changes. Members can set their own color.",
+      "In Overview choose Inventory location. Name the site, select the correct address and choose Save default location.",
+      "Look for Inventory default location saved. Check the name, color and location on Overview. Parts with their own storage address keep it."
     ]
   },
   "costs-desktop": {
@@ -427,116 +430,80 @@
       "If QuickBooks needs setup, ask an owner to check Integrations first."
     ]
   },
-  "packet-desktop": {
-    "title": "Export a report packet",
-    "device": "Desktop",
-    "seconds": 19,
+  "how-read-reports-complete": {
+    "title": "Download a work order packet or CSV report",
+    "device": "All devices",
+    "seconds": 71,
     "article": "work-orders/read-reports",
     "steps": [
-      "Open the worksheet selector to review what goes into the packet.",
-      "Select the worksheets you need. Check the count before exporting.",
-      "Close the worksheet list to return to the packet.",
-      "Use the packet export button to download the selected reports."
+      "Open Reports and check the shop name. Owners and admins see Fleet Export Console.",
+      "If you see Work Order Exports, select fields on Work Order Summary and follow the CSV steps.",
+      "For packets, set From and Through using UTC creation dates. Shorten the range above 5,000 work orders.",
+      "On Internal Work Order Packet, open Worksheets to export. Keep Labor Detail, Materials & Costs and Timeline.",
+      "Close the selector. Confirm 3 of 6 selected. Select Export Packet or Export on a phone.",
+      "Wait for Export Complete. Open the workbook and check the sheets and work orders before sharing internal costs.",
+      "For a CSV, choose your report. Fleet Asset Register lists machines. Parts Inventory Snapshot lists stock.",
+      "Open Fields to export. Choose columns for your report. Check the record count and select Export.",
+      "Wait for Export Complete. Check your CSV file for the expected columns and rows before sharing."
     ]
   },
-  "packet-mobile": {
-    "title": "Export a report packet",
-    "device": "Mobile",
-    "seconds": 19,
-    "article": "work-orders/read-reports",
-    "steps": [
-      "Open the worksheet selector to review what goes into the packet.",
-      "Select the worksheets you need. Check the count before exporting.",
-      "Close the worksheet list to return to the packet.",
-      "Use the packet export button to download the selected reports."
-    ]
-  },
-  "account-desktop": {
-    "title": "Check invoice setup",
-    "device": "Desktop",
-    "seconds": 15,
+  "how-map-teams-to-quickbooks-customers-complete": {
+    "title": "Map a team to a QuickBooks customer",
+    "device": "All devices",
+    "seconds": 49,
     "article": "integrations/map-teams-to-quickbooks-customers",
     "steps": [
-      "Open Teams and check the team that services this customer’s machines.",
-      "Review the export status. This example still needs a QuickBooks connection.",
-      "Use Link existing account if the customer already has a shop account."
+      "Check QuickBooks shows Connected in Integrations. Open Teams and select the customer team you bill.",
+      "Find Customer account, then QuickBooks invoice export. If the right account already shows Linked for invoice export, stop here.",
+      "If the mapped customer exists in EquipQR, select Link existing account and choose it. Otherwise select Import from QuickBooks.",
+      "Search QuickBooks by name. Select the correct billing customer and choose Import & link.",
+      "For an existing account, Change QB customer and Update link can affect every listed team. Review all names before confirming.",
+      "Reopen the team. Check the billing name, QB ID and Linked for invoice export badge before exporting."
     ]
   },
-  "account-mobile": {
-    "title": "Check invoice setup",
-    "device": "Mobile",
-    "seconds": 15,
-    "article": "integrations/map-teams-to-quickbooks-customers",
-    "steps": [
-      "Open Teams and check the team that services this customer’s machines.",
-      "Review the export status. This example still needs a QuickBooks connection.",
-      "Use Link existing account if the customer already has a shop account."
-    ]
-  },
-  "connect-desktop": {
-    "title": "Check integrations",
-    "device": "Desktop",
-    "seconds": 17,
+  "how-connect-quickbooks-complete": {
+    "title": "Connect QuickBooks Online",
+    "device": "All devices",
+    "seconds": 46,
     "article": "integrations/connect-quickbooks",
     "steps": [
-      "Check the QuickBooks Online status before trying to export an invoice.",
-      "Check Google Workspace separately for member imports and Drive setup.",
-      "Connect Google Workspace before choosing a Drive folder for shop files."
+      "Choose the right shop. You also need permission to connect its company in QuickBooks Online.",
+      "Under Manage, open Integrations. Find QuickBooks Online and select Connect. If missing, check access and availability.",
+      "Sign in at Intuit. Select the billing company, review the requested access and approve only if correct.",
+      "Back in EquipQR, check the shop and company under Review company. If wrong, select Choose another company.",
+      "The person who started must select Use this company before the deadline. Switching companies can clear customer links.",
+      "Reopen Integrations. Check the company and Connected badge. Map customer teams before exporting any invoices."
     ]
   },
-  "connect-mobile": {
-    "title": "Check integrations",
-    "device": "Mobile",
-    "seconds": 17,
-    "article": "integrations/connect-quickbooks",
-    "steps": [
-      "Check the QuickBooks Online status before trying to export an invoice.",
-      "Check Google Workspace separately for member imports and Drive setup.",
-      "Connect Google Workspace before choosing a Drive folder for shop files."
-    ]
-  },
-  "forms-desktop": {
-    "title": "Start a quick form",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-set-up-quick-forms-complete": {
+    "title": "Set up a Quick Form and check replies",
+    "device": "All devices",
+    "seconds": 59,
     "article": "administration/set-up-quick-forms",
     "steps": [
-      "Open Quick Forms and choose New Quick Form.",
-      "Give the form a name that people will recognize when they scan the code.",
-      "Add a field for each answer you need to collect."
+      "Under Shop Tools, open Quick Forms and select New Quick Form. Anyone with its link can respond.",
+      "Enter a Form name and optional instructions. Add a field for each answer you need.",
+      "Enter the Field label, choose a Type and turn on Required for answers you need. Select Create form.",
+      "Find the new form marked Active. Open QR link. If none exists, choose Generate QR link, then Generate link.",
+      "Download the QR code. Scan it to check the form name and question before posting it at the dock.",
+      "After someone submits, open Ledger. Choose the form and date range, then open the response to check the answer.",
+      "Check the recorded value. To keep all matching replies, choose Export and a format, then open the downloaded file."
     ]
   },
-  "forms-mobile": {
-    "title": "Start a quick form",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "administration/set-up-quick-forms",
-    "steps": [
-      "Open Quick Forms and choose New Quick Form.",
-      "Give the form a name that people will recognize when they scan the code.",
-      "Add a field for each answer you need to collect."
-    ]
-  },
-  "ledger-desktop": {
-    "title": "Review daily check-ins",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-set-up-operator-daily-check-ins-complete": {
+    "title": "Set up Daily Operator Check-Ins",
+    "device": "All devices",
+    "seconds": 66,
     "article": "administration/set-up-operator-daily-check-ins",
     "steps": [
-      "Use Templates to review the checklists available for your machines.",
-      "Switch to Daily Ledger to review operator submissions.",
-      "Check the filters and matching records before exporting."
-    ]
-  },
-  "ledger-mobile": {
-    "title": "Review daily check-ins",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "administration/set-up-operator-daily-check-ins",
-    "steps": [
-      "Use Templates to review the checklists available for your machines.",
-      "Switch to Daily Ledger to review operator submissions.",
-      "Check the filters and matching records before exporting."
+      "Check the truck is in Equipment. Under Shop Tools, open Daily Check-Ins and select Templates.",
+      "Expand Starter Template Catalog. On Odometer Log choose Clone template. Find the copy under Your Templates.",
+      "Choose Edit. Rename the copy Fleet Mileage. Check that Your name and Odometer reading are required, then Save.",
+      "Find Fleet Mileage under Your Templates. Select Assign to equipment, choose Truck 12 and confirm with Assign checklist.",
+      "Open Truck 12 in Equipment. Under Daily Operator Check-In, confirm Fleet Mileage is listed and select View QR code.",
+      "Choose the daily check-in for Fleet Mileage. Print and scan the code. Check the truck and template before posting.",
+      "After the operator submits, open Daily Check-Ins, then Daily Ledger. Filter by template, date and equipment.",
+      "Verify the operator and reading. Select Export, choose PDF or Excel workbook, then Download report and check the file."
     ]
   },
   "how-submit-request-as-requestor": {
@@ -1144,6 +1111,21 @@
       "Record actual parts and labor separately. Compare the final bill with the signed scope. Resolve differences or revise the estimate before closing.",
       "Select Track core and enter the vendor, amount and deadline for the returnable part. Choose Save core. Mark it pulled at removal and returned after shipment.",
       "Open Core returns and check overdue items. Select Record credit when the vendor credits the shop. The closed entry stays on the ticket."
+    ]
+  },
+  "how-transfer-ownership": {
+    "title": "Transfer shop ownership to an admin",
+    "device": "All devices",
+    "seconds": 69,
+    "article": "administration/transfer-ownership",
+    "steps": [
+      "In Settings, check the shop under Organization. The owner opens People & access and confirms the recipient is an active admin.",
+      "The owner opens Ownership and selects Transfer. Under Transfer to, check the admin’s name and email. Add a reason if helpful.",
+      "Check the box to acknowledge that ownership changes when the admin accepts. Select Send Transfer Request. Look for Transfer Request Sent.",
+      "The owner keeps control until acceptance. To stop a pending request, select Cancel transfer, then Confirm cancellation.",
+      "The admin opens Settings, then My access under Organization. Check the shop and sender. Within seven days, choose Accept Ownership or Decline.",
+      "If you accept, keep the former owner as an admin, change them to a member or remove their access. Select Accept & Become Owner.",
+      "Look for Ownership Accepted. After the page refreshes, open People & access. Verify the new owner and the former owner’s access."
     ]
   }
 }

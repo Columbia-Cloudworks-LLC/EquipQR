@@ -1,4 +1,5 @@
-import { tutorialMedia } from './dev/tutorial-media';
+import { localAssetRoute } from './dev/local-asset-route';
+import { GET as tutorialMedia } from './api/tutorial-media';
 import { documentOcrAssets } from './dev/document-ocr-assets';
 import { defineConfig, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
@@ -126,7 +127,7 @@ export default defineConfig(({ mode, command }) => ({
       },
     },
     documentOcrAssets(),
-    tutorialMedia(),
+    localAssetRoute('/tutorial-media', tutorialMedia),
     mode === 'development' && httpLogger(),
     react(),
     marketingPrerenderPlugin(),

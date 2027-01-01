@@ -13,6 +13,7 @@ This category contains the following guides:
 
 - [Review a QR access request](./review-qr-access)
 - [Change organization settings](./change-organization-settings): set the name, time zone, branding, and inventory default location.
+- [Transfer shop ownership](./transfer-ownership) to another admin and check both roles after acceptance.
 - [Track private documents](./track-private-documents) to request files, review originals, and record which version supported a job.
 - [Set up Quick Forms](./set-up-quick-forms): build a public form, share the form with a QR code, and export the submissions.
 - [Grant EquipQR Support access](./grant-equipqr-support-access): let EquipQR Support into your organization for a limited time.

@@ -12,6 +12,8 @@ personas: ["technician","manager"]
 
 A work order's status tells everyone what is happening in the shop. EquipQR shows action buttons only for the valid next statuses, so you cannot skip a status by accident.
 
+<GuidePlayer guide="how-update-work-order-status-complete" />
+
 ## Before you begin
 
 Your role decides which statuses you can set:

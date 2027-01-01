@@ -50,7 +50,7 @@ export default function WorkflowVideos() {
                 <Button key={g.id} size="sm" className="h-auto min-h-10 whitespace-normal"
                   aria-pressed={g.id === current.id} variant={g.id === current.id ? 'default' : 'outline'}
                   onClick={() => choose(g)}>
-                  {choices.filter(item => item.device === g.device).length > 1 ? g.title : g.device}
+                  {choices.some(item => item.title !== g.title) ? g.title + ' · ' + g.device : g.device}
                 </Button>
               ))}
             </div>

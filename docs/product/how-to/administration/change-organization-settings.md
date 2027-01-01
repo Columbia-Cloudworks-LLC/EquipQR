@@ -1,73 +1,53 @@
 ---
 title: "Change organization settings"
-description: "Set the organization name, branding, and inventory default location as an Owner or Admin."
-lastReviewed: 2026-12-16
+description: "Edit the shop name and logo, set the sidebar color, choose the default stock address and manage shop files."
 personas: ["admin","owner"]
 ---
 
 # Change organization settings
 
-**For:** Admin, Owner  
-**Last reviewed:** 2026-12-16
+**For** Shop owners and admins
 
-Organization settings apply to every member of your organization. The **Organization** page holds the settings in tabs, including **Settings**, **Members**, **Teams**, and **Integrations**.
+Open **Settings**. Under **Organization**, choose **Overview**. Check the shop name and your role. These settings apply to the selected shop.
 
-## Change the general settings
+<GuidePlayer guide="how-change-organization-settings-complete" />
 
-To change the name or branding, complete the following steps:
+## Change the name or logo
 
-1. From the sidebar or the mobile **Menu**, under **Manage**, select **Organization**.
-2. Select the **Settings** tab.
-3. In **Basic Information**, edit **Organization Name**, upload a logo, or choose a **Default sidebar color**.
-4. Save your changes.
+Select **Edit profile**. Edit **Organization Name** and choose **Save Changes**. Check for **Organization settings updated**. Changes to **Organization Logo** take effect immediately.
 
-Members can override the sidebar color in **Settings** under **Personalization**. Each member also sets their own time zone there.
+## Choose a sidebar color
+
+In **Overview**, under **Shop defaults**, choose **Sidebar color**. Pick the default color and select **Save Changes**. Members can choose their own color under **My account** in **Profile & display**.
+
+## Set the default stock location
+
+**1.** In **Overview** under **Shop defaults**, choose **Inventory location**.
+
+**2.** Give the site a **Default Location Name**, such as Main parts room. Search for the address and select the correct result.
+
+**3.** Select **Save default location**. Look for **Inventory default location saved** and check the site on **Overview**.
+
+Parts with a storage address of their own keep it. See [Manage inventory storage locations](../inventory/manage-storage-locations).
 
 ## Import a CSV file
 
-Open **Organization** > **Settings** > **Shop data**. Owners and admins can import records.
+Open **Data & privacy**. Under **Shop data**, select **Customers**, **Parts** or **Equipment**. For equipment, select **Import equipment** to open the import wizard.
 
-Choose **Customers**, **Parts** or **Equipment**. Equipment opens the existing import wizard.
+For customers or parts, select **Download CSV template**. Include a name for each row. Use up to 500 rows and 2 MB per file. Choose the file, review the sample and check for ignored columns and errors. Fix any errors before selecting the file again.
 
-For customers or parts, download the CSV template. Include a name for each row. Use up to 500 rows and 2 MB per file.
-
-Choose your file. Review the sample, ignored columns and errors. If you see errors, fix the file and select it again.
-
-Select **Import customers** or **Import parts**. Check the number of new records and skipped duplicates.
-
-Customers match by name or email. Parts match by SKU or external ID. If both are blank, parts match by name. Imports skip matches and leave existing records unchanged. Positive starting quantities create an inventory transaction.
+Select **Import customers** or **Import parts**. Check the counts for new records and skipped duplicates. Customers match by name or email. Parts match by SKU or external ID. If both are blank, parts match by name. Imports skip matches and leave existing records unchanged. Positive starting quantities create inventory transactions.
 
 ## Download shop records
 
-Only the owner can export the whole shop. In **Shop data**, choose **JSON** or **CSV**, then select **Export all shop data**. The CSV download is a ZIP file with a manifest and a file for each section. JSON keeps the records and counts together in one file.
+Only the owner can export the whole shop. Under **Shop data**, choose **JSON** or **CSV** and select **Export shop data**. Check for **Shop export ready**. CSV creates a ZIP archive. JSON keeps records and counts together.
 
-The files include contacts, equipment, work orders, inventory, charges, estimates, checklists and forms. They exclude private notes, uploaded files, scan logs and credentials. Keep your download in a secure location. The export reads each section in turn, so changes during the download may appear in some sections.
-
-## Set the inventory default location
-
-The inventory default location is the storage address that every inventory part inherits. A part stops inheriting the default once you save a part-specific override.
-
-To set the default, complete the following steps:
-
-1. On the **Settings** tab, scroll to **Inventory Default Location**.
-2. Set the address in one of the following ways:
-
-   - Search for the place by name.
-   - Adjust the map pin.
-   - Capture your live GPS position.
-
-3. Choose **Save default location**.
-
-<GuidePlayer guide="defaults-desktop" mobile="defaults-mobile" />
-
-## Find the integrations
-
-To connect QuickBooks Online or Google Workspace, select the **Integrations** tab. Each integration has its own connect button and status indicator.
+The files include contacts, equipment, work orders, inventory, charges, estimates, checklists and forms. They exclude private notes, uploaded files, scan logs and credentials. Keep the download in a secure location. The export reads each section in turn, so changes during the download can affect the results.
 
 ## Related pages
 
-The following pages cover the settings that this page points to:
+[Connect QuickBooks Online](../integrations/connect-quickbooks)
 
-- [Manage inventory storage locations](../inventory/manage-storage-locations): how a part inherits or overrides the default address.
-- [Connect QuickBooks](../integrations/connect-quickbooks): authorize invoice export.
-- [Connect Google Workspace](../integrations/connect-google-workspace): bring your directory into EquipQR.
+[Connect Google Workspace](../integrations/connect-google-workspace)
+
+[Transfer shop ownership](./transfer-ownership)

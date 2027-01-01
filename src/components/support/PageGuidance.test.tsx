@@ -52,6 +52,8 @@ describe('page guidance', () => {
     ['/dashboard/inventory/bulk', 'Edit several parts', 'inventory/bulk-edit-inventory'],
     ['/dashboard/inventory/123', 'Correct a stock count', 'inventory/adjust-inventory-quantity'],
     ['/dashboard/settings#notifications', 'Manage notifications', 'account/manage-notifications'],
+    ['/dashboard/organization/settings#ownership', 'Transfer shop ownership', 'administration/transfer-ownership'],
+    ['/dashboard/organization/settings#access', 'Transfer shop ownership', 'administration/transfer-ownership'],
     ['/dashboard/organization/settings#support', 'Grant temporary support access', 'administration/grant-equipqr-support-access'],
   ])('opens only the relevant article from %s without copying record data', (path, label, article) => {
     const nav = openGuides(path);

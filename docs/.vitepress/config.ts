@@ -113,6 +113,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     articles: [
       { text: "Review a QR access request", link: "review-qr-access" },
       { text: "Change organization settings", link: "change-organization-settings" },
+      { text: "Transfer shop ownership", link: "transfer-ownership" },
       { text: "Set up daily operator check-ins", link: "set-up-operator-daily-check-ins" },
       { text: "Set up Quick Forms", link: "set-up-quick-forms" },
       { text: "Track private documents", link: "track-private-documents" },

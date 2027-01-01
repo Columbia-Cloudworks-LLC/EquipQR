@@ -1,42 +1,35 @@
 ---
-title: "Use the fleet map"
-description: "Open the fleet map, filter by location source, and open an equipment record from a pin."
-lastReviewed: 2026-12-16
-personas: ["manager","admin","owner"]
+title: "Find a machine on the fleet map"
+description: "Search by serial number, read the location source and confirm the job site before dispatch."
+personas: ["all"]
 ---
 
-# Use the fleet map
+# Find a machine on the fleet map
 
-**For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-12-16
+**For** Dispatchers and field crews
 
-The fleet map shows every piece of equipment that has a location. The map helps you dispatch technicians and see which machines sit at one job site.
+The fleet map shows a recorded location for each machine with an address or coordinates. Check the source before sending someone to a site. A pin can point to the team’s shop or an earlier scan.
 
-## Find equipment on the map
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
-To find a machine and open its record, complete the following steps:
+## Find the machine
 
-1. From the sidebar or the mobile **Menu**, select **Fleet Map**. The map loads a pin for every piece of equipment with a location.
-2. To filter the pins, use the **Location Source** legend and menu. You can filter by effective location, team headquarters, equipment address, or last scan GPS position. The equipment detail page offers the same menu.
-3. Zoom in on a grouped pin. EquipQR groups nearby machines into one cluster, and a cluster splits into single pins as you zoom.
-4. Select a pin. The popup shows the equipment name, the status, and a shortcut to the detail page.
-5. To start a work order or check the maintenance history, follow the shortcut to the detail page.
+**1.** Open **Fleet Map** and check the team at the top. Select **All sources** under **Location Source** to show all available pins for that team.
 
-## Add a missing machine to the map
+**2.** Choose **Show list** if needed. Enter the serial number in **Search this list**. You can also search by name, model, manufacturer or team.
 
-A machine without a location does not appear on the map. To add the machine, complete the following steps:
+**3.** Select the matching machine to open its pin. Check the serial number again. **Team location** can point to the shop. **Assigned Address** is a saved address. **QR Scan GPS** shows the location recorded at a scan.
 
-1. Open the equipment record.
-2. Find the location card.
-3. Set an assigned address, or capture live GPS coordinates.
+**4.** Select **Details** to open the machine record and review service history. Choose **Directions** only after confirming the job site matches the pin.
 
-On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
+## Find a missing pin
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+Clear your search, check the selected team and choose **All sources**. Expand **Unlocated** in the list. A machine without a location needs an address or coordinates before it appears on the map.
+
+Open the machine in **Equipment**. On a phone, expand **Location & map**. If you have permission to edit it, choose the correct team location or set an equipment address. Reopen the map to check the pin.
 
 ## Related pages
 
-The following pages cover equipment records and locations:
+[Add a piece of equipment](./add-equipment)
 
-- [Add a piece of equipment](./add-equipment): create a record and set its location.
-- [Location sources and maps](../../concepts/location-sources-and-maps): how EquipQR picks the effective pin.
+[Location sources and maps](../../concepts/location-sources-and-maps)
