@@ -4,7 +4,7 @@ import { PartsDesk } from '../commercial/PartsDesk';
 import { WorkOrderAgenda } from '@/features/work-orders/calendar/WorkOrderAgenda';
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Inbox, Plus, ShieldCheck, Users } from 'lucide-react';
+import { Plus, ShieldCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedWorkOrders, useTeamBasedAccess } from '@/features/teams/hooks/useTeamBasedWorkOrders';
@@ -22,6 +22,7 @@ import Page from '@/components/layout/Page';
 import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
 import WorkOrderForm from '@/features/work-orders/components/WorkOrderForm';
+import { SubmittedRequestsNotice } from '../components/SubmittedRequestsNotice';
 import { AutoAssignmentBanner } from '@/features/work-orders/components/AutoAssignmentBanner';
 import { WorkOrderFilters } from '@/features/work-orders/components/WorkOrderFilters';
 import { WorkOrdersList } from '@/features/work-orders/components/WorkOrdersList';
@@ -90,6 +91,7 @@ const WorkOrders = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initializedFromUrl = useRef(false);
+  const pendingUrlSort = useRef<string | null>(null);
   const { selectedTeamId, setSelectedTeamId } = useSelectedTeam();
   const focusReview = useRef(false);
   const results = useRef<HTMLElement>(null);
@@ -115,6 +117,7 @@ const WorkOrders = () => {
     retryList,
     hasActiveFilters,
     submittedSummary,
+    submittedAcrossTeams,
     reviewSubmitted,
     assignmentBatch,
     assignmentFailed,
@@ -259,11 +262,12 @@ const WorkOrders = () => {
       }
     }
     if (sort) {
-      const [field, direction] = sort.split(':');
+      const [field, direction, extra] = sort.split(':');
       const isValidField = VALID_SORT_FIELDS.includes(field as SortField);
       const isValidDirection = VALID_SORT_DIRECTIONS.includes(direction as SortDirection);
 
-      if (isValidField && isValidDirection) {
+      if (extra === undefined && isValidField && isValidDirection) {
+        pendingUrlSort.current = sort;
         updateSort(field as SortField, direction as SortDirection);
         didApply = true;
       }
@@ -279,6 +283,10 @@ const WorkOrders = () => {
     const nextSortParam = `${sortField}:${sortDirection}`;
     const currentSortParam = searchParams.get('sort') ?? defaultSortParam;
 
+    // On entry the filters still hold their default sort. Wait for the URL
+    // sort to take effect before allowing local changes to rewrite that link.
+    if (currentSortParam === pendingUrlSort.current && currentSortParam !== nextSortParam) return;
+    pendingUrlSort.current = null;
     if (currentSortParam === nextSortParam) {
       return;
     }
@@ -425,20 +433,22 @@ const WorkOrders = () => {
     setSearchParams(next, { replace: true });
   };
 
-  const handleReview = () => {
+  const handleReview = (allTeams = false) => {
     initializedFromUrl.current = true;
     focusReview.current = true;
-    // Override the saved calendar only for this review. Keep the team picker intact.
+    // Override the saved calendar only for this review.
     const next = serializeChromeParams(chrome, { surface: 'list', selectedWorkOrderId: null }, searchParams);
     next.delete('date');
     next.set('view', 'list');
     next.set('status', 'submitted');
     next.set('review', 'submitted');
     next.set('sort', 'created:asc');
-    if (next.has('team')) next.set('team', selectedTeamId ?? 'all');
+    if (allTeams) next.set('team', 'all');
+    else if (next.has('team')) next.set('team', selectedTeamId ?? 'all');
     // Commit the router and filters together so the sort effect cannot
     // write the old calendar or status back over the new list URL.
     React.startTransition(() => {
+      if (allTeams) setSelectedTeamId(null);
       reviewSubmitted();
       setShowMobileFilters(false);
       setSearchParams(next, { replace: true });
@@ -481,24 +491,23 @@ const WorkOrders = () => {
         {canDeleteWorkOrders && currentOrganization && <DraftInbox key={'draft-inbox-' + currentOrganization.id} org={currentOrganization.id} />}
 
         {submittedSummary && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 text-sm">
-            <Inbox aria-hidden className="size-5 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1 basis-44">
-              <p role="status" className="font-semibold">
-                {submittedSummary.counts
-                  ? <>{submittedSummary.counts.total} submitted {submittedSummary.counts.total === 1 ? 'request' : 'requests'}
-                    {!!submittedSummary.counts.pm && <span> · {submittedSummary.counts.pm} PM</span>}</>
-                  : 'Could not count submitted requests.'}
-              </p>
-              <p className="text-xs text-muted-foreground" id="submitted-scope">
-                {submissionScope} · {showingSubmitted ? 'Oldest first' : 'Review clears list filters and shows oldest first.'}
-              </p>
-            </div>
-            <Button type="button" variant="outline" className="min-h-11" aria-describedby="submitted-scope"
-              onClick={showingSubmitted ? resetListFilters : handleReview}>
-              {showingSubmitted ? 'Clear review' : 'Review submitted'}
-            </Button>
-          </div>
+          <SubmittedRequestsNotice
+            summary={submittedSummary}
+            description={submissionScope + (showingSubmitted ? ' · Oldest first' : ' · Review clears list filters and shows oldest first.')}
+            action={showingSubmitted ? 'Clear review' : 'Review submitted'}
+            onReview={showingSubmitted ? resetListFilters : () => handleReview()}
+          />
+        )}
+
+        {submittedAcrossTeams && (
+          <SubmittedRequestsNotice
+            summary={submittedAcrossTeams}
+            heading={submittedAcrossTeams.managedTeamsOnly ? 'Teams you manage' : 'All teams, including equipment without a team'}
+            description={(submittedAcrossTeams.outside === undefined ? '' : submittedAcrossTeams.outside + ' outside this selection. ') +
+              'Switch to All teams and clear list filters to review oldest first.'}
+            action={submittedAcrossTeams.managedTeamsOnly ? 'Review managed teams' : 'Review all teams'}
+            onReview={() => handleReview(true)}
+          />
         )}
 
         {assignmentFailed && (

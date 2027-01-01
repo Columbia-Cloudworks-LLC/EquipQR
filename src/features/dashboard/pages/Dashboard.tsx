@@ -6,6 +6,8 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
+import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
 import { useSession } from '@/hooks/useSession';
 import { formatStatus, isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
@@ -44,6 +46,8 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWorkOrderPermissionLevels';
+import { useSubmittedRequests } from '@/features/work-orders/hooks/useSubmittedRequests';
+import { SubmittedRequestsNotice } from '@/features/work-orders/components/SubmittedRequestsNotice';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import MobileDashboardHero from '@/features/dashboard/components/MobileDashboardHero';
 import { useCanViewWorkOrderCosts } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
@@ -64,7 +68,7 @@ const Dashboard = () => {
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
   const { toast } = useToast();
   const organizationId = currentOrganization?.id;
-  const { hasTeamAccess, isLoading: accessLoading } = useTeamBasedDashboardAccess();
+  const { hasTeamAccess, userTeamIds, isLoading: accessLoading } = useTeamBasedDashboardAccess();
   const { selectedTeamId } = useSelectedTeam();
   const { isManager, isTechnician: technicianOnAnyTeam } = useWorkOrderPermissionLevels();
   const { teamMemberships, error: membershipError } = useTeamMembership();
@@ -72,6 +76,20 @@ const Dashboard = () => {
   const selectedRole = teamMemberships.find(team => team.team_id === selectedTeamId)?.role;
   const isTechnician = selectedTeamId ? selectedRole === 'technician' : technicianOnAnyTeam;
   const canViewWorkOrderCosts = useCanViewWorkOrderCosts();
+
+  // Keep the dispatch inbox independent of the current team and the short priority list.
+  const { context: dispatcher } = useUnifiedPermissions();
+  const online = useBrowserOnline();
+  const accessReady = organizationId && !orgLoading && !accessLoading && hasTeamAccess && !membershipError;
+  const { summary: submitted, refetch: refreshSubmitted } = useSubmittedRequests({
+    organization: currentOrganization,
+    user: accessReady && dispatcher?.userId === user?.id ? dispatcher : null,
+    userTeamIds,
+    selectedTeamId: null,
+  }, online);
+  const submittedScope = submitted?.managedTeamsOnly
+    ? 'Teams you manage.'
+    : 'All teams, including equipment without a team.';
 
   const {
     activeWidgets,
@@ -229,11 +247,11 @@ const Dashboard = () => {
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      await refreshDashboard();
+      await Promise.all([refreshDashboard(), refreshSubmitted?.({ cancelRefetch: false })]);
     } finally {
       setIsRefreshing(false);
     }
-  }, [refreshDashboard]);
+  }, [refreshDashboard, refreshSubmitted]);
 
   const handleReorderSave = useCallback(
     (newOrder: string[]) => {
@@ -355,6 +373,16 @@ const Dashboard = () => {
             {toolbar}
           </div>
 
+          {submitted && (
+            <section aria-label="Submitted requests">
+              <SubmittedRequestsNotice
+                summary={submitted}
+                description={submittedScope + (selectedTeamId ? ' Review switches the team filter to All teams.' : '')}
+                action="Review oldest first"
+                to="/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc"
+              />
+            </section>
+          )}
           {alerts}
           {user?.id && <InvitationInbox userId={user.id} />}
           {showFirstJob && (

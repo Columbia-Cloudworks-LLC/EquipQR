@@ -24,7 +24,7 @@ import {
   getUnassignedSubmittedBatch,
 } from '@/features/work-orders/services/workOrderListService'
 import type { UserContext } from '@/types/permissions'
-import { useSubmittedRequests } from './useSubmittedRequests'
+import { useSubmittedReviewQueues } from './useSubmittedRequests'
 import { useWorkOrderList } from '@/features/work-orders/hooks/useWorkOrderList'
 import { useApplyQueuedWorkOrderChanges } from '@/features/offline-queue/hooks/useQueuedWorkOrderChanges'
 import {
@@ -219,7 +219,7 @@ export function useWorkOrderFiltering(dispatcher: UserContext | null = null, rev
   const currentPage = list.page
   const rbacReady = !teamAccessLoading && Boolean(organizationId)
 
-  const submitted = useSubmittedRequests({
+  const submitted = useSubmittedReviewQueues({
     organization: currentOrganization,
     user: rbacReady && dispatcher?.userId === user?.id ? dispatcher : null,
     userTeamIds,
@@ -486,6 +486,7 @@ export function useWorkOrderFiltering(dispatcher: UserContext | null = null, rev
     isLoading: offlineList ? false : !rbacReady || (listQuery.isLoading && !loadingSearch),
     hasActiveFilters,
     submittedSummary: submitted.summary,
+    submittedAcrossTeams: submitted.acrossTeams,
     reviewSubmitted,
     assignmentBatch: canBatchAssign && !unassignedQuery.isError ? unassignedQuery.data : undefined,
     assignmentFailed: canBatchAssign && unassignedQuery.isError,

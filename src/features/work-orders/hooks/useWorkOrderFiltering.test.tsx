@@ -6,6 +6,7 @@ import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context'
 
 const selectedTeam = vi.hoisted(() => ({
   selectedTeamId: null as string | null,
+  userRole: 'owner' as 'owner' | 'member',
 }))
 
 vi.mock('@/features/work-orders/hooks/useWorkOrderList', () => ({
@@ -23,7 +24,7 @@ vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner', userStatus: 'active' } }),
+  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: selectedTeam.userRole, userStatus: 'active' } }),
 }))
 
 vi.mock('@/contexts/useUser', () => ({
@@ -40,8 +41,8 @@ vi.mock('@/hooks/useSelectedTeam', () => ({
 
 vi.mock('@/features/teams/hooks/useTeamBasedWorkOrders', () => ({
   useTeamBasedAccess: () => ({
-    userTeamIds: ['team-1'],
-    isManager: true,
+    userTeamIds: ['team-1', 'field'],
+    isManager: selectedTeam.userRole === 'owner',
     isLoading: false,
   }),
 }))
@@ -84,6 +85,7 @@ describe('useWorkOrderFiltering', () => {
   beforeEach(() => {
     savedMode.active = false
     selectedTeam.selectedTeamId = null
+    selectedTeam.userRole = 'owner'
     ;(useWorkOrderList as Mock).mockReturnValue({
       data: { data: [], count: 0 },
       isLoading: false,
@@ -132,6 +134,35 @@ describe('useWorkOrderFiltering', () => {
     savedMode.active = true
     rerender(true)
     expect(result.current.submittedSummary).toBeUndefined()
+  })
+
+  it('keeps ordinary browsing on the selected field team and reviews only managed teams after switching', async () => {
+    selectedTeam.userRole = 'member'
+    selectedTeam.selectedTeamId = 'field'
+    const actor: Parameters<typeof useWorkOrderFiltering>[0] = {
+      organizationId: 'org-1', userId: 'user-1', userRole: 'member',
+      teamMemberships: [{ teamId: 'team-1', role: 'manager' }, { teamId: 'field', role: 'technician' }],
+    }
+    const { result, rerender } = renderHook((review: boolean) => useWorkOrderFiltering(actor, review), {
+      wrapper, initialProps: false,
+    })
+    await waitFor(() => expect(result.current.submittedAcrossTeams?.counts).toEqual({ total: 29, pm: 3 }))
+    expect(result.current.submittedSummary).toBeUndefined()
+    expect(useWorkOrderList).toHaveBeenLastCalledWith(expect.objectContaining({
+      team: { kind: 'team', teamId: 'field' }, access: { kind: 'teams', teamIds: ['team-1', 'field'] },
+    }), expect.anything(), { enabled: true })
+
+    act(() => result.current.updateFilter('searchQuery', 'no match'))
+    act(() => result.current.toggleQuickFilter('overdue'))
+    selectedTeam.selectedTeamId = null
+    act(() => result.current.reviewSubmitted())
+    rerender(true)
+    expect(result.current.submittedSummary?.counts?.total).toBe(29)
+    expect(result.current.submittedAcrossTeams).toBeUndefined()
+    expect(useWorkOrderList).toHaveBeenLastCalledWith(expect.objectContaining({
+      submittedReview: true, status: 'submitted', team: { kind: 'all' }, access: { kind: 'teams', teamIds: ['team-1'] },
+      search: undefined, dueDate: { kind: 'all' },
+    }), expect.objectContaining({ page: 1, sortField: 'created', sortDirection: 'asc' }), { enabled: true })
   })
 
   it('resets to page 1 when a filter changes', () => {
