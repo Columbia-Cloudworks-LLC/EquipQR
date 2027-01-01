@@ -60,19 +60,20 @@ describe('public repair walkthrough QR assets', () => {
 });
 
 describe('prerenderMarketingHtmlTemplate', () => {
-  it('compacts repeated head markup without touching scripts, styles or body whitespace', () => {
+  it('removes metadata indentation but preserves comments, scripts, styles and body whitespace', () => {
     const data = '<script type="application/ld+json">\n  {"name":"A  B <!-- keep -->"}\n</script>';
+    const comment = '<!-- build\n  note -->';
     const css = '<style>\n  body { color: red; }\n</style>';
     const preload = '<link rel="modulepreload" crossorigin href="/assets/shared.js">';
     const body = '<!-- keep body -->\n    <noscript>Sign in  here</noscript>';
     const template = MINIMAL_DIST_TEMPLATE
-      .replace('</head>', '<!-- build\n  note -->\n    ' + preload + '\n    ' + css + '\n    ' + data + '\n  </head>')
+      .replace('</head>', comment + '\n    ' + preload + '\n    ' + css + '\n    ' + data + '\n  </head>')
       .replace('<body>', '<body>\n    ' + body);
 
     const html = prerenderMarketingHtmlTemplate(template, requireMarketingRoute('/faq'));
 
-    expect(html).not.toContain('<!-- build');
-    expect(html).toContain(preload + css + data + '</head>');
+    expect(html).toContain(comment + preload);
+    expect(html).toContain(css + '\n    ' + data + '\n  </head>');
     expect(html).toContain('<body>\n    ' + body);
   });
 

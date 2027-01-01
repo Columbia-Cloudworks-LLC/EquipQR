@@ -200,10 +200,10 @@ export function prerenderMarketingHtmlTemplate(template: string, route: Marketin
   const inner = `\n${buildMainHtml(route).trim()}\n    `;
   out = out.replace(rootRe, `<div id="root">${inner}</div>`);
 
-  // Vite repeats the indented preload list on every marketing page. Strip
-  // only head formatting and ordinary comments, keeping raw text byte-for-byte.
+  // Remove only the indentation before repeated metadata and Vite preload
+  // tags. Preserve raw text even if it contains tag-like strings.
   return out.replace(/<head>[\s\S]*?<\/head>/i, (head) => head.replace(
-    /<(script|style|title)\b[\s\S]*?<\/\1>|<!--\s[\s\S]*?-->|\r?\n\s*(?=<)/gi,
+    /<(script|style|title)\b[\s\S]*?<\/\1>|(?<=>)\r?\n[ \t]+(?=<(?:link|meta)\b)/gi,
     (part, rawTag) => rawTag ? part : '',
   ));
 }
