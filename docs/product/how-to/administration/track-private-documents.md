@@ -45,7 +45,7 @@ For a fresh scan, open **Drive inbox**. Automatic checks run about every 15 minu
 
 Select **Track a missing document**. Choose who or what the file belongs to, a type and a short title. Describe what the reviewer should check. Leave out account numbers.
 
-Choose a responsible person and a due date. Select **Create record**. The record shows **Missing** until someone adds the original. EquipQR sends no message to the customer.
+If you run the shop alone, EquipQR selects you as the responsible person. Otherwise, choose a reviewer. Set a due date. Select **Create record**. The record shows **Missing** until someone adds the original. EquipQR sends no message to the customer.
 
 ## Review an original
 
@@ -77,13 +77,13 @@ If the file itself fails review, select **Revoke verification** and record why. 
 
 ## Follow up with the office
 
-To find missing files, pending reviews, expired coverage, and rejected or revoked versions, open **Needs action**. To narrow the list, select **Assigned to me**.
+To find missing files, pending reviews, expired coverage, and rejected or revoked versions, open **Needs action**. If you run the shop alone, select **Review later** on the document. Set **Needed by** and select **Save for later**. To find your own reviews in a shared shop, select **Assigned to me**.
 
 **Upcoming** shows reviews and expirations within 30 days and coverage that starts later.
 
-On a document that belongs to a work order or machine, select **Request office review**. People with access to that record see a request to contact the office. The reason and file stay private. Select **Clear team notice** when you finish.
+If you share the shop with others, open a document for a work order or machine and select **Request office review**. People with access to that record see a request to contact the office. The reason and file stay private. Select **Clear team notice** when you finish.
 
-A notice leaves work and billing available. To resolve approval or billing issues, use the existing work order and invoice checks.
+Verification leaves an existing notice open. An open equipment notice can delay a rental or sale. A notice leaves work and billing available. To resolve approval or billing issues, use the existing work order and invoice checks.
 
 To remove a record from the active queue, select **Archive**. The archive retains its files, links, and history.
 

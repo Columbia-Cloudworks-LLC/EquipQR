@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { type ComponentProps, useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -338,7 +339,7 @@ function Stack({
   );
 }
 
-function Workspace({ org, user }: { org: string; user: string }) {
+function Workspace({ org, user, solo }: { solo: boolean; org: string; user: string }) {
   const filters = useStackFilters();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -478,6 +479,8 @@ function Workspace({ org, user }: { org: string; user: string }) {
       <div data-clarity-mask="true" className="min-w-0">
         {desk.admin && (setup || !enabled) ? (
           <Setup
+            solo={solo}
+            user={user}
             org={org}
             desk={desk}
             onSaved={() => {
@@ -526,7 +529,7 @@ export default function FinishedPaperwork() {
     );
   }
   return currentOrganization && currentUser && access.data ? (
-    <Workspace key={currentOrganization.id + currentUser.id} org={currentOrganization.id} user={currentUser.id} />
+    <Workspace solo={isSingleUserShop(currentOrganization)} key={currentOrganization.id + currentUser.id} org={currentOrganization.id} user={currentUser.id} />
   ) : (
     <Page>
       <p role="status">Loading your account…</p>

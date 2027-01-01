@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { invalidateWorkOrderLists } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -64,7 +65,7 @@ export const useCreateWorkOrder = (options?: {
 
       // Auto-assign logic for single-user organizations
       let assigneeId = data.assigneeId;
-      if (!assigneeId && currentOrganization.memberCount === 1) {
+      if (!assigneeId && isSingleUserShop(currentOrganization)) {
         assigneeId = user.id;
       }
 

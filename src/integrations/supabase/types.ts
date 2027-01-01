@@ -5798,6 +5798,7 @@ export type Database = {
           equipment_name: string | null
           has_pm: boolean | null
           id: string | null
+          in_shop: boolean | null
           organization_id: string | null
           scheduled_for: string | null
           team_id: string | null

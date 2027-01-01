@@ -137,6 +137,18 @@ describe('useWorkOrderSubmission', () => {
       expect(mocks.navigate).not.toHaveBeenCalled();
     });
 
+    it.each(['unknown', 'named'] as const)('records a %s performer without an account or fake assignment', async performerMode => {
+      const { result } = renderHook(() => useWorkOrderSubmission({ onSuccess: vi.fn() }));
+      await act(async () => {
+        await result.current.submitForm(loggedForm({ assigneeId: null, performerMode, performerName: ' Lee ' }));
+      });
+      expect(mocks.historicalMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+        reportedPerformer: performerMode === 'named' ? 'Lee' : 'Unknown',
+        assigneeId: undefined,
+        timelineEvents: undefined,
+      }));
+    });
+
     it('records the actual performer on the work order and its assignment event', async () => {
       const { result } = renderHook(() => useWorkOrderSubmission({ onSuccess: vi.fn() }));
 

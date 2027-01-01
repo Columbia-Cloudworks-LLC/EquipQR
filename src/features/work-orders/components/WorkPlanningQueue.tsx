@@ -32,7 +32,7 @@ function PlanningJobs({ rows, page }: { rows: PlanningRow[]; page: number }) {
                 <div id={label + '-reasons'} className="flex flex-wrap gap-1 text-xs font-medium">
                   {job.has_pm && <abbr title="Preventive maintenance" aria-label="preventive maintenance" className="rounded bg-primary/10 px-2 py-1 no-underline">PM</abbr>}
                   {!job.assignee_id && <span className="rounded bg-muted px-2 py-1">Needs assignee</span>}
-                  {!job.scheduled_for
+                  {job.in_shop ? <span className="rounded bg-muted px-2 py-1">In-shop work</span> : !job.scheduled_for
                     ? <span className="rounded bg-muted px-2 py-1">Needs visit</span>
                     : job.visit_passed && <span className="rounded bg-muted px-2 py-1">Visit time passed</span>}
                 </div>
@@ -56,7 +56,7 @@ export function WorkPlanningQueue({ onDashboard = false }: { onDashboard?: boole
       navigation={navigation}
       query={query}
       headline={total === 1 ? '1 job needs planning' : total + ' jobs need planning'}
-      description="Assign a technician or confirm a visit. Check past visits."
+      description="Check assignments and past visits. For work at the shop, share an In-shop work update."
       instructions="Oldest first. Open a job and use browser Back to return. Your filters stay in place."
     >
       {query.data && <PlanningJobs rows={query.data.rows} page={navigation.page} />}

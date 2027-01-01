@@ -197,6 +197,8 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   const errors: string[] = [];
   const team = desk.teams.find((t) => t.id === p.teamId);
   const equipment = desk.equipment.find((e) => e.id === p.equipmentId && e.teamId === p.teamId);
+  if (p.performerName !== undefined && !p.performerName.trim())
+    errors.push('Enter the name from the paper or choose Unknown.');
   if (!p.reference.trim()) errors.push('Enter the paper number.');
   if (findDuplicate(desk.slips, slip.id, p.reference, p.workOrderId))
     errors.push('Open the existing paper or check the reference.');
@@ -241,7 +243,8 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
     );
   }
   if ((!stockOnly && p.disposition === 'invoice' && !p.customer.trim()) || !team)
-    errors.push('Copy the customer and select their team.');
+    errors.push(p.disposition === 'invoice' && !stockOnly
+      ? 'Copy the customer and select their team.' : 'Select the team that keeps this machine.');
   if (!equipment && !p.newEquipment) errors.push('Match the machine or add it to this team.');
   if (p.newEquipment && !slip.workOrderId) {
     if (!desk.admin && !desk.grant?.createEquipment) errors.push('Permission to add equipment is required.');
@@ -350,7 +353,8 @@ export function readiness(slip: Slip, desk: Desk, stockOnly = false) {
   if (!desk.admin && !desk.grant?.invoice) errors.push('Invoice permission is required.');
   if (team && !team.payer) errors.push('This team needs a verified QuickBooks customer.');
   if (team?.payer && p.customer.trim() && !verifiedPayer(desk, p)) {
-    errors.push('The billing customer needs an approved name or alias. Set this aside for the shop owner.');
+    errors.push(desk.admin ? 'Verify the billing name or alias in Shop setup.'
+      : 'The billing customer needs an approved name or alias. Set this aside for the shop owner.');
   }
   if (
     p.lines.some(

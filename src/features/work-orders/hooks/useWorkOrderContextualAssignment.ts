@@ -33,7 +33,7 @@ export interface AssignmentWorkOrderContext {
 
 export function useWorkOrderContextualAssignment(workOrder?: AssignmentWorkOrderContext) {
   const { data, isLoading, error } = useQuery({
-    queryKey: ['workOrderContextualAssignment', workOrder?.id, workOrder?.equipment_id || workOrder?.equipmentId],
+    queryKey: ['workOrderContextualAssignment', workOrder?.organization_id || workOrder?.organizationId, workOrder?.id, workOrder?.equipment_id || workOrder?.equipmentId],
     queryFn: async (): Promise<ContextualAssignmentResult> => {
       // Handle both snake_case and camelCase field names
       const equipmentId = workOrder?.equipment_id || workOrder?.equipmentId;

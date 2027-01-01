@@ -105,18 +105,25 @@ export function Source({ desk, paper, patch, frozen, duplicate }: IntakeProps & 
       <div className="grid gap-3 sm:grid-cols-2">
         <Choice
           title="Performed by"
-          value={paper.performerId ?? ''}
+          value={paper.performerName !== undefined ? 'written' : paper.performerId ?? ''}
           disabled={frozen}
-          onChange={(e) => patch({ performerId: e.target.value || undefined })}
+          onChange={(e) => patch(e.target.value === 'written'
+            ? { performerId: undefined, performerName: '' }
+            : { performerId: e.target.value || undefined, performerName: undefined })}
           hint="Leave unknown if the paper doesn’t say. No inspection results are assumed."
         >
           <option value="">Unknown</option>
+          <option value="written">Enter a name from the paper</option>
           {desk.members.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>
           ))}
         </Choice>
+        {paper.performerName !== undefined && (
+          <Field title="Name on the service record" value={paper.performerName} disabled={frozen}
+            maxLength={100} onChange={e => patch({ performerName: e.target.value })} />
+        )}
         <Field
           title="Meter at service"
           hint={source.hour_meter && 'On paper · ' + source.hour_meter}
@@ -228,14 +235,16 @@ export function Match(props: IntakeProps & { reconfirm?: () => void; payerConfir
           patch({ teamId: e.target.value || undefined, ...clear });
         }}
         hint={
-          team
-            ? team.payer
-              ? 'Bill to ' + team.payer
-              : 'No QuickBooks payer linked. You can save and set aside.'
-            : 'You can save unmatched paperwork.'
+          paper.disposition !== 'invoice'
+            ? 'Choose the team that keeps the machine. You can record this visit without QuickBooks.'
+            : team
+              ? team.payer
+                ? 'Bill to ' + team.payer
+                : 'No QuickBooks payer linked. You can save and set aside.'
+              : 'You can save unmatched paperwork.'
         }
       >
-        <option value="">Choose a team and billing customer</option>
+        <option value="">{paper.disposition === 'invoice' ? 'Choose a team and billing customer' : 'Choose a team'}</option>
         {desk.teams.map((t) => (
           <option
             key={t.id}
@@ -281,8 +290,8 @@ export function Match(props: IntakeProps & { reconfirm?: () => void; payerConfir
         approved.length !== 1 &&
         !verifiedPayer(desk, paper) && (
           <p className="text-sm">
-            No unique approved name for “{paper.customer}”. Keep the original name and set aside for the shop owner
-            to verify the payer.
+            No unique approved name for “{paper.customer}”. Keep the original name and {desk.admin
+              ? 'verify the payer in Shop setup.' : 'set aside for the shop owner to verify the payer.'}
           </p>
         )}
       {team && selected && (

@@ -4,6 +4,7 @@
  * This component displays organization members and invitations in a unified view.
  */
 
+import { Link } from 'react-router-dom';
 import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -83,6 +84,7 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
 
   const canManageMembers = currentUserRole === 'owner' || currentUserRole === 'admin';
   const isOwner = currentUserRole === 'owner';
+  const activeMembers = members.filter(member => member.status === 'active');
   const canManagePartsManagers = canManageMembers;
   const canManagePartsConsumers = canManageMembers;
   const quickBooksEnabled = isQuickBooksEnabled();
@@ -260,6 +262,18 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
             </div>
           )}
         </div>
+        {canInviteMembers && isOwner && activeMembers.length === 1 && (
+          <p className="text-sm text-muted-foreground">
+            You can run the shop yourself. To add someone, choose Invite Member and enter their email.
+            Google Workspace import is optional. Joining leaves existing assignments unchanged.
+          </p>
+        )}
+        {canInviteMembers && isOwner && activeMembers.length === 2 && activeMembers.some(m => m.role === 'member') && (
+          <p className="text-sm text-muted-foreground">
+            To assign jobs, open <Link className="underline" to="/dashboard/teams">Teams</Link> and
+            add your new member to the machine’s team as a technician or manager.
+          </p>
+        )}
       </CardHeader>
       <CardContent className="px-3 sm:px-6">
         {unifiedMembers.length === 0 ? (

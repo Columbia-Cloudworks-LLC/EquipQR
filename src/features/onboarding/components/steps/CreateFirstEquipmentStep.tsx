@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -112,7 +113,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
         onCreateModeChange={setCreatingTeam}
         disabled={isSubmitting}
         requireTeam
-        showBillingCallout
+        showBillingCallout={!isSingleUserShop(currentOrganization)}
         id="onboarding-equipment-team"
       />
       {errors.team_id && <p className="text-sm text-destructive">{errors.team_id}</p>}
@@ -181,7 +182,9 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-sm text-sm text-muted-foreground">
-          {creatingTeam ? 'Create and select the team or cancel before continuing.' : 'You can change the team above without losing these details.'}
+          {creatingTeam ? 'Create and select the team or cancel before continuing.'
+            : isSingleUserShop(currentOrganization) ? 'Keep your own equipment in My shop or choose a customer team for billing.'
+            : 'You can change the team above without losing these details.'}
         </p>
         {saveFailed && isOnline && (
           <p role="alert" className="text-sm text-destructive">

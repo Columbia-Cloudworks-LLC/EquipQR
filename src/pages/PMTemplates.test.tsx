@@ -499,7 +499,7 @@ describe('PMTemplates Page', () => {
         </TestProviders>
       );
 
-      expect(screen.getByText(/Custom PM templates require user licenses/)).toBeInTheDocument();
+      expect(screen.getByText(/Custom PM templates are unavailable for this account/)).toBeInTheDocument();
     });
 
     it('displays template card with correct data', () => {

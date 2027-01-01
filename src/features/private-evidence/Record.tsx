@@ -34,12 +34,13 @@ const hints = {
   archive: 'Remove this record from the active queue. You can still retrieve its files and review history.',
   link: 'Confirm this file covers the record on the date of use. The link keeps this exact version through renewals.',
   assign: 'Choose an active reviewer to follow up. Only owners can review finished paperwork.',
-  flag: 'People with access to this record will see “Office review requested.” The document and reason stay private. This notice does not block work.',
+  flag: 'People with access to this record will see “Office review requested.” The document and reason stay private. An open equipment notice can hold up a rental or sale.',
   withdraw: 'Keep the history and remove this use from the record. Other uses and the file verification stay intact.',
   clear: 'Record why the office no longer needs follow-up on this document.',
 };
 
 interface Props {
+  self?: string;
   org: string;
   id: string;
   context?: Context;
@@ -58,6 +59,7 @@ function Action({ op, doc, driveTitle, close, ...props }: Props & {
   const [error, setError] = useState('');
   const [date, setDate] = useState(props.today);
   const { type, version, revision, use } = op;
+  const reviewLater = props.self && type === 'assign';
   const target = props.context && ['equipment', 'ticket', 'paper'].includes(props.context.subject) ? props.context : undefined;
   const [customTitle, setCustomTitle] = useState(doc.title);
   const [follow, setFollow] = useState(!!doc.followDriveTitle);
@@ -94,8 +96,10 @@ function Action({ op, doc, driveTitle, close, ...props }: Props & {
     <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
       <DialogContent data-clarity-mask="true" className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{titles[type]}{version && ' · v' + version.version}</DialogTitle>
-          <DialogDescription>{hints[type]}</DialogDescription>
+          <DialogTitle>{reviewLater ? 'Review later' : titles[type]}{version && ' · v' + version.version}</DialogTitle>
+          <DialogDescription>{reviewLater
+            ? 'Assign this document to yourself. Set a needed-by date for follow-up in Private documents.'
+            : hints[type]}</DialogDescription>
         </DialogHeader>
         <form autoComplete="off" onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
           <fieldset className="min-w-0 space-y-4" disabled={busy}>
@@ -117,7 +121,7 @@ function Action({ op, doc, driveTitle, close, ...props }: Props & {
                 </p>
               </>
             ) : type === 'assign' ?
-              <Reviewer people={doc.subject === 'paper' ? props.people.filter(person => person.owner) : props.people} initial={doc.assignedTo} due={doc.neededBy} /> : (
+              <Reviewer self={props.self} people={doc.subject === 'paper' ? props.people.filter(person => person.owner) : props.people} initial={doc.assignedTo} due={doc.neededBy} /> : (
               <>
                 {use && <p className="break-words text-sm">v{use.version} · {subjects[use.target]} · {use.name} · {use.usedOn}</p>}
                 {type === 'link' && (
@@ -142,7 +146,7 @@ function Action({ op, doc, driveTitle, close, ...props }: Props & {
               <Button variant="outline" type="button" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={!!invalid || stale}
                 variant={['reject', 'archive', 'revoke', 'withdraw'].includes(type) ? 'destructive' : 'default'}>
-                {busy ? 'Saving…' : type === 'rename' ? 'Save title' : titles[type]}
+                {busy ? 'Saving…' : type === 'rename' ? 'Save title' : reviewLater ? 'Save for later' : titles[type]}
               </Button>
             </div>
           </fieldset>
@@ -207,14 +211,14 @@ export function RecordView(props: Props) {
               action={doc.version ? 'Add renewal' : doc.driveId ? 'Add a private copy' : 'Upload first file'} />
             {doc.driveFolder && doc.driveId && doc.followDriveTitle !== undefined &&
               <Button variant="outline" onClick={() => open('rename')}>Edit title</Button>}
-            <Button variant="outline" onClick={() => open('assign')}>Reassign or change due date</Button>
-            {['equipment', 'ticket'].includes(doc.subject) &&
+            <Button variant="outline" onClick={() => open('assign')}>{props.self ? 'Review later' : 'Reassign or change due date'}</Button>
+            {(!props.self || doc.flagged) && ['equipment', 'ticket'].includes(doc.subject) &&
               <Button variant="outline" onClick={() => open(doc.flagged ? 'clear' : 'flag')}><Flag />
                 {doc.flagged ? 'Clear team notice' : 'Request office review'}</Button>}
             {!doc.flagged && <Button variant="ghost" onClick={() => open('archive')}><Archive />Archive</Button>}
           </div>
         )}
-        {doc.flagged && <p className="font-medium">The team can see a generic office review notice until you clear it here.</p>}
+        {doc.flagged && <p className="font-medium">Verification leaves the notice active. Clear it here after review. An open equipment notice can hold up a rental or sale.</p>}
       </header>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section className={panel} aria-label="File versions">

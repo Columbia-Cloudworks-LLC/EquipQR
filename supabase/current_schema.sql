@@ -8058,6 +8058,7 @@ DECLARE
   default_checklist jsonb;
   v_timeline_events jsonb;
   v_replace_result jsonb;
+  v_performer text;
 BEGIN
   IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
     RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
@@ -8072,6 +8073,32 @@ BEGIN
       p_assignee_id
     )
   );
+
+  -- A single service record can name a person without giving them an account.
+  -- Never fabricate the intermediate assignment or credit the recording user.
+  IF v_timeline_events->0 ? 'reported_performer' THEN
+    v_performer := btrim(v_timeline_events->0->>'reported_performer');
+    IF jsonb_typeof(v_timeline_events->0->'reported_performer') IS DISTINCT FROM 'string'
+       OR length(v_performer) NOT BETWEEN 1 AND 100 OR v_performer ~ '[[:cntrl:]]'
+       OR jsonb_array_length(v_timeline_events) <> 1
+       OR v_timeline_events->0->>'new_status' IS DISTINCT FROM 'completed'
+       OR v_timeline_events->0->>'old_status' IS NOT NULL
+       OR v_timeline_events->0->>'assignee_id' IS NOT NULL
+       OR p_status IS DISTINCT FROM 'completed' OR p_assignee_id IS NOT NULL
+       OR p_completed_date IS NULL OR NOT isfinite(p_completed_date)
+       OR p_historical_start_date IS DISTINCT FROM p_completed_date
+       OR (p_has_pm AND (p_pm_status IS DISTINCT FROM 'completed'
+           OR p_pm_completion_date IS DISTINCT FROM p_completed_date
+           OR coalesce(jsonb_array_length(p_pm_checklist_data), 0) = 0)) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Invalid reported service record');
+    END IF;
+    PERFORM 1 FROM public.equipment e
+     WHERE e.id = p_equipment_id AND e.organization_id = p_organization_id
+       AND service_passport.is_live_equipment(e.id) FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Equipment unavailable');
+    END IF;
+  END IF;
 
   INSERT INTO public.work_orders (
     organization_id,
@@ -8156,7 +8183,7 @@ BEGIN
       p_organization_id,
       p_pm_status,
       CASE WHEN p_pm_status = 'completed' THEN COALESCE(p_pm_completion_date, p_completed_date) ELSE NULL END,
-      CASE WHEN p_pm_status = 'completed' THEN auth.uid() ELSE NULL END,
+      CASE WHEN p_pm_status = 'completed' AND v_performer IS NULL THEN auth.uid() ELSE NULL END,
       p_pm_notes,
       default_checklist,
       true,
@@ -8166,15 +8193,31 @@ BEGIN
     ) RETURNING id INTO pm_id;
   END IF;
 
-  v_replace_result := public.replace_historical_work_order_timeline(
-    work_order_id,
-    p_organization_id,
-    v_timeline_events,
-    true
-  );
+  IF v_performer IS NOT NULL THEN
+    INSERT INTO public.work_order_status_history (
+      work_order_id, new_status, changed_by, changed_at, reason, metadata, is_historical_creation
+    ) VALUES (
+      work_order_id, 'completed', auth.uid(), p_completed_date, 'Service recorded',
+      jsonb_build_object('reported_performer', v_performer), true
+    );
+    IF p_has_pm THEN
+      UPDATE public.equipment e
+         SET last_maintenance = p_completed_date::date,
+             last_maintenance_work_order_id = work_order_id
+       WHERE e.id = p_equipment_id AND e.organization_id = p_organization_id
+         AND (e.last_maintenance IS NULL OR p_completed_date::date > e.last_maintenance);
+    END IF;
+  ELSE
+    v_replace_result := public.replace_historical_work_order_timeline(
+      work_order_id,
+      p_organization_id,
+      v_timeline_events,
+      true
+    );
 
-  IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Failed to initialize historical timeline: %', COALESCE(v_replace_result ->> 'error', 'unknown error');
+    IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Failed to initialize historical timeline: %', COALESCE(v_replace_result ->> 'error', 'unknown error');
+    END IF;
   END IF;
 
   result := jsonb_build_object(
@@ -24114,6 +24157,7 @@ CREATE OR REPLACE FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "acto
       case milestone
         when 'viewed' then 'viewed by the shop'
         when 'scheduled' then 'scheduled'
+        when 'in_shop' then '· In-shop work'
         when 'part_ordered' then '· Part ordered'
         when 'waiting_for_part' then '· Waiting for a part'
         when 'parts_received' then '· Parts received'
@@ -24735,6 +24779,10 @@ declare
 begin
   if s.state is distinct from (case when stock_only then 'held' else 'draft' end)
       or not repair_desk.can_read_paper(s,actor,rights) then raise exception 'Reload the paper and check its status.'; end if;
+  if doc ? 'performerName' and (nullif(btrim(doc->>'performerName'),'') is null
+      or nullif(doc->>'performerId','') is not null) then
+    raise exception 'Enter the name from the paper or choose Unknown.';
+  end if;
   total:=repair_desk.paper_total(s,config,rights,stock_only);
   if job is not null then
     select w.equipment_id into machine from public.work_orders w
@@ -24766,8 +24814,9 @@ begin
       'completed',actor,nullif(doc->>'performerId','')::uuid,true,dated,dated,meter,true,false,false)
     returning id into job;
     insert into public.work_order_equipment(work_order_id,equipment_id,is_primary) values(job,machine,true);
-    insert into public.work_order_status_history(work_order_id,new_status,changed_by,changed_at,reason,is_historical_creation)
-    values(job,'completed',actor,dated,'Completion reported on paper '||(doc->>'reference'),true);
+    insert into public.work_order_status_history(work_order_id,new_status,changed_by,changed_at,reason,is_historical_creation,metadata)
+    values(job,'completed',actor,dated,'Completion reported on paper '||(doc->>'reference'),true,
+      case when doc ? 'performerName' then jsonb_build_object('reported_performer', btrim(doc->>'performerName')) else '{}'::jsonb end);
   elsif s.job_id is null then
     update public.work_orders set quickbooks_sync_excluded=true where id=job;
   end if;
@@ -24896,7 +24945,7 @@ begin
     raise exception 'Work order unavailable' using errcode = '42501';
   end if;
 
-  if p_milestone is null or p_milestone not in ('viewed','scheduled','part_ordered','waiting_for_part','parts_received')
+  if p_milestone is null or p_milestone not in ('viewed','scheduled','in_shop','part_ordered','waiting_for_part','parts_received')
     or (p_milestone = 'scheduled') <> (p_scheduled_for is not null)
     or not isfinite(p_scheduled_for) or p_scheduled_for <= clock_timestamp() then
     raise exception 'Invalid work order update' using errcode = '22023';
@@ -24911,6 +24960,7 @@ begin
   select m.* into previous from public.work_order_milestones m
   where m.organization_id = p_organization_id and m.work_order_id = p_work_order_id
     and (m.milestone = p_milestone or
+      (m.milestone in ('scheduled','in_shop') and p_milestone in ('scheduled','in_shop')) or
       (m.milestone in ('part_ordered','waiting_for_part','parts_received') and p_milestone in ('part_ordered','waiting_for_part','parts_received')))
   order by m.created_at desc,m.id desc limit 1;
   if previous.milestone = p_milestone and previous.scheduled_for is not distinct from p_scheduled_for then
@@ -25096,13 +25146,15 @@ begin
   -- Drafts accept blank values but never an incompatible shape. A malformed
   -- draft must not prevent everyone on that team from loading their desk.
   if exists(select from unnest(array['reference','customer','equipment','serial','serviceDate','author','notes',
-      'teamId','equipmentId','workOrderId','performerId','po','related','invoiceDate','dueDate','reviewNote','newVisitReason','matchEvidence']) k
+      'teamId','equipmentId','workOrderId','performerId','performerName','po','related','invoiceDate','dueDate','reviewNote','newVisitReason','matchEvidence']) k
       where doc ? k and jsonb_typeof(doc->k)<>'string')
     or exists(select from unnest(array['approvedCents','ceilingCents']) k
       where doc ? k and (jsonb_typeof(doc->k)<>'number' or doc->>k !~ '^-?[0-9]{1,10}$'))
     or (doc ? 'ceilingIncludesTax' and jsonb_typeof(doc->'ceilingIncludesTax')<>'boolean')
     or (doc ? 'taxTreatment' and coalesce(doc->>'taxTreatment','') not in ('taxable','exempt'))
     or exists(select from unnest(array['source','holdDetails']) k where doc ? k and jsonb_typeof(doc->k)<>'object')
+    or (doc ? 'performerName' and (length(doc->>'performerName') > 100
+        or doc->>'performerName' ~ '[[:cntrl:]]' or nullif(doc->>'performerId','') is not null))
     or (doc ? 'meter' and jsonb_typeof(doc->'meter')<>'number')
     or (doc ? 'approximate' and jsonb_typeof(doc->'approximate')<>'boolean')
     or (doc ? 'newEquipment' and exists(select from unnest(array['name','serial','manufacturer','model','location']) k
@@ -31476,7 +31528,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_order_milestones" (
     "scheduled_for" timestamp with time zone,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
     CONSTRAINT "work_order_milestones_check" CHECK ((("milestone" = 'scheduled'::"text") = ("scheduled_for" IS NOT NULL))),
-    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"]))),
+    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'in_shop'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"]))),
     CONSTRAINT "work_order_milestones_scheduled_for_check" CHECK ("isfinite"("scheduled_for"))
 );
 
@@ -31642,16 +31694,18 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_planning" WITH ("security_i
     COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
     "w"."created_date",
     ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
-    "e"."team_id"
+    "e"."team_id",
+    COALESCE(("visit"."milestone" = 'in_shop'::"text"), false) AS "in_shop"
    FROM ((("public"."work_orders" "w"
      JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
      CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
-     LEFT JOIN LATERAL ( SELECT "m"."scheduled_for"
+     LEFT JOIN LATERAL ( SELECT "m"."scheduled_for",
+            "m"."milestone"
            FROM "public"."work_order_milestones" "m"
-          WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = 'scheduled'::"text"))
+          WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = ANY (ARRAY['scheduled'::"text", 'in_shop'::"text"])))
           ORDER BY "m"."created_at" DESC, "m"."id" DESC
          LIMIT 1) "visit" ON (true))
-  WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical") AND (("w"."assignee_id" IS NULL) OR ("visit"."scheduled_for" IS NULL) OR ("visit"."scheduled_for" <= "now"())))
+  WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical") AND (("w"."assignee_id" IS NULL) OR (("visit"."milestone" IS DISTINCT FROM 'in_shop'::"text") AND (("visit"."scheduled_for" IS NULL) OR ("visit"."scheduled_for" <= "now"())))))
   ORDER BY "w"."created_date", "w"."id";
 
 

@@ -101,6 +101,21 @@ it('keeps part orders and waiting distinct and never confirms a failed update', 
   expect(screen.getByText('Request received')).toBeVisible();
 });
 
+it('shares an in-shop decision without inventing a visit and refreshes planning', async () => {
+  const { client } = show(true, order.created_by, false, 'assigned');
+  const planning = ['work-orders', order.organization_id, 'paged', 'planning', 'dispatcher', true, [], 2];
+  client.setQueryData(planning, 1);
+  fireEvent.click(screen.getByText('Post shop update'));
+  fireEvent.click(screen.getByText('In-shop work'));
+  expect(screen.getByText(/replaces any planned visit/)).toBeVisible();
+  expect(screen.queryByLabelText(/Scheduled start/)).toBeNull();
+  fireEvent.click(screen.getByText('Share update'));
+  await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'in_shop', p_scheduled_for: undefined,
+  })));
+  await waitFor(() => expect(client.getQueryState(planning)?.isInvalidated).toBe(true));
+});
+
 const ordered = { id: 'ordered', milestone: 'part_ordered', scheduled_for: null, created_at: '2032-02-01T00:00:00Z' };
 const received = { ...ordered, id: 'received', milestone: 'parts_received', created_at: '2032-02-08T00:00:00Z' };
 

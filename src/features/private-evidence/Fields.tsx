@@ -11,15 +11,23 @@ export const label = 'block min-w-0 space-y-1.5 text-sm font-medium';
 export const pair = 'grid min-w-0 gap-3 sm:grid-cols-2';
 export const panel = 'min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5';
 
-export function Reviewer({ people, initial, due }: { people: Choice[]; initial?: string; due?: string | null }) {
+export function Reviewer({ people, initial, due, self }: { self?: string; people: Choice[]; initial?: string; due?: string | null }) {
   return (
     <div className={pair}>
-      <label className={label}><span>Responsible person</span>
-        <select className={control} name="assignedTo" required defaultValue={initial ?? ''}>
-          <option value="" disabled>Choose a reviewer</option>
-          {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
+      {self && people.some(person => person.id === self) ? (
+        <div className={label}>
+          <span>Responsible person</span>
+          <span>You · Shop owner</span>
+          <input type="hidden" name="assignedTo" value={self} />
+        </div>
+      ) : (
+        <label className={label}><span>Responsible person</span>
+          <select className={control} name="assignedTo" required defaultValue={initial ?? ''}>
+            <option value="" disabled>Choose a reviewer</option>
+            {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
       <label htmlFor="private-neededBy" className={label}><span>Needed by</span>
         <Input type="date" id="private-neededBy" name="neededBy" defaultValue={due ?? ''} />
       </label>
@@ -71,7 +79,8 @@ export function RecordPicker({ org, owner, usage = false, onSubject }: {
   );
 }
 
-export function CreateDocument({ org, owner, people, user, context, recordName, cancel, save, busy }: {
+export function CreateDocument({ org, owner, people, user, context, recordName, cancel, save, busy, self }: {
+  self?: string;
   org: string; owner: boolean; people: Choice[]; user?: string; context?: Context; recordName: string | null;
   cancel: () => void; save: (fields: Record<string, string>) => void; busy: boolean;
 }) {
@@ -102,7 +111,7 @@ export function CreateDocument({ org, owner, people, user, context, recordName, 
         <label htmlFor="private-purpose" className={label}><span>Purpose and covered use</span>
           <Textarea id="private-purpose" name="purpose" maxLength={600} placeholder="What should the reviewer check? Leave out account numbers." />
         </label>
-        <Reviewer key={subject === 'paper' ? 'owner' : 'all'}
+        <Reviewer self={self} key={subject === 'paper' ? 'owner' : 'all'}
           people={subject === 'paper' ? people.filter(person => person.owner) : people} initial={user} />
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={cancel}>Cancel</Button>

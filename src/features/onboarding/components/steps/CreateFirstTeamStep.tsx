@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -29,10 +30,14 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
   const [nameError, setNameError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [customize, setCustomize] = useState(false);
+  const quickSetup = isSingleUserShop(currentOrganization) && !customize;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || !currentOrganization?.id || !user?.id) return;
-    const error = validateTeamCreateFields(fields);
+    const input = quickSetup ? { ...emptyTeamCreateFieldsValue(), name: 'My shop' } : fields;
+    const error = validateTeamCreateFields(input);
     if (error) {
       if (error.field === 'name') setNameError(error.message);
       else toast({ title: error.message, variant: 'destructive' });
@@ -42,8 +47,8 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
     setIsSubmitting(true);
     try {
       const team = await createTeamWithCreator.mutateAsync({
-        teamData: buildTeamCreatePayload(currentOrganization.id, fields),
-        ...(fields.showNewAccount && { newCustomerName: fields.newAccountName.trim() }),
+        teamData: buildTeamCreatePayload(currentOrganization.id, input),
+        ...(input.showNewAccount && { newCustomerName: input.newAccountName.trim() }),
         creatorId: user.id,
       });
 
@@ -70,6 +75,26 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
 
   if (!currentOrganization?.id) {
     return null;
+  }
+
+  if (quickSetup) {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-5" data-testid="onboarding-step-create-team">
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold">Start with My shop</h2>
+          <p>Keep your equipment and work orders together in a team called My shop.
+            You can run it yourself and invite people by email later.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Setting up…' : 'Continue with My shop'}
+          </Button>
+          <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => setCustomize(true)}>
+            Choose a different name or customer
+          </Button>
+        </div>
+      </form>
+    );
   }
 
   return (

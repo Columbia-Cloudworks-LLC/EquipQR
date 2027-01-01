@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hashKey, useQuery } from '@tanstack/react-query'
 import { useOrganization } from '@/contexts/OrganizationContext'
@@ -270,7 +271,7 @@ export function useWorkOrderFiltering(dispatcher: UserContext | null = null, rev
   })
 
   const canBatchAssign = isOnline && rbacReady && contract?.access.kind === 'org_admin' &&
-    currentOrganization?.memberCount === 1 && !currentOrganization.isSupportAccess
+    isSingleUserShop(currentOrganization)
   const unassignedQuery = useQuery({
     queryKey: contract
       ? [...workOrders.pagedList(contract.organizationId), 'unassigned-batch', contract.access]

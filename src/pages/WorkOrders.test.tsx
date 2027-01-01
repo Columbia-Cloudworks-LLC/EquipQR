@@ -326,7 +326,7 @@ describe('WorkOrders Page', () => {
     vi.mocked(useWorkPlanningQueue).mockReturnValue({
       data: { total: 1, rows: [{
         id: 'job', title: 'Hydraulic leak', equipment_name: 'Loader', has_pm: false, created_date: '2026-01-01T00:00:00Z',
-        assignee_id: null, scheduled_for: null, visit_passed: false,
+        assignee_id: null, scheduled_for: null, in_shop: false, visit_passed: false,
       }] },
       managedTeamsOnly: true, isError: false, isPending: false, refetch: vi.fn(),
     });

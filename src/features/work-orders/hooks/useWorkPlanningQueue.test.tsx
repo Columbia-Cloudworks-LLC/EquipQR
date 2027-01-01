@@ -42,7 +42,7 @@ vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
 
 const row = {
   id: 'order', title: 'Oil leak', equipment_name: 'Loader', assignee_id: null,
-  scheduled_for: null, visit_passed: false, created_date: '2027-01-01T02:00:00Z', has_pm: false,
+  scheduled_for: null, in_shop: false, visit_passed: false, created_date: '2027-01-01T02:00:00Z', has_pm: false,
 };
 
 function fixture(page = 1) {
