@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 Active Owners and Admins can open **Acquisitions & sales**. The purchase, costs, buyer details, and original files stay private.
 
+<GuidePlayer guide="how-acquire-and-sell-equipment" />
+
 ## Start a purchase
 
 For a new machine, choose **New purchase**. Enter a name and select **Save purchase draft**. You can collect documents before the machine arrives. The draft stays outside the fleet.

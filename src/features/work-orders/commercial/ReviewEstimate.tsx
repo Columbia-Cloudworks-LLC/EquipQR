@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CheckCircle2, FileText, Printer } from 'lucide-react';
 import { PageSEO } from '@/components/seo/PageSEO';
@@ -79,6 +80,14 @@ function EstimateReview({ estimateToken }: { estimateToken: string }) {
                   <QuoteStatus estimate={estimate} />
                 </div>
                 <h1 className="break-words text-2xl font-semibold">{estimate.shop}</h1>
+                {estimate.state === 'pending' && (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      The person authorizing this repair can review the price and sign to approve or decline the work.
+                    </p>
+                    <VideoGuideLink article="work-orders/respond-to-an-estimate">Watch how to respond</VideoGuideLink>
+                  </>
+                )}
               </header>
               <QuoteDetails estimate={estimate} />
               {estimate.state === 'pending' ? (

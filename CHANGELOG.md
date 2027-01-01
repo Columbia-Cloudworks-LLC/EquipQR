@@ -53,7 +53,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 - **Private issue reports** — Report a problem from your current screen, review optional evidence, and follow replies in Support.
 
-- **Help Center walkthroughs** — Switch between desktop and phone instructions for invitations, parts, checklists, exports, and other shop tasks.
+- **Help Center walkthroughs** — Find videos on the page where you work. Search Support for captioned walkthroughs and illustrated steps for service requests, dispatch, parts and other shop tasks.
 - **Preview help** — The preview app now opens the matching preview guides.
 - **Help Center** — Watch desktop and mobile walkthroughs or follow annotated screenshots for common shop and field tasks.
 - **QR access** — Owners and admins can approve or decline verified requests from a machine or the Members page. Approval grants the requested Viewer or Requestor role on the assigned team.

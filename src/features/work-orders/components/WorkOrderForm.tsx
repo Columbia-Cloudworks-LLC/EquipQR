@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
@@ -519,6 +520,17 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   <p className="text-sm text-destructive">{form.errors.title}</p>
                 )}
               </div>
+
+              {!isEditMode && isOnline && (
+                isLogMode ? (
+                  <VideoGuideLink article="work-orders/log-finished-paperwork">Watch how to enter a finished visit</VideoGuideLink>
+                ) : (
+                  <div className="flex flex-wrap gap-x-4">
+                    <VideoGuideLink article="field-work/create-work-order-from-equipment">Start a job</VideoGuideLink>
+                    <VideoGuideLink article="work-orders/take-a-service-call">Take a service call</VideoGuideLink>
+                  </div>
+                )
+              )}
 
               {isMobile && machineFields}
 

@@ -35,7 +35,7 @@ The source menu offers **Effective location**, **Team location**, **Equipment lo
 
 On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
 ## How a saved address changes the result
 

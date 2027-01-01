@@ -1,56 +1,45 @@
 ---
-title: "Choose a dedicated team view"
-description: "Present a team's page as an internal group, a department, or a customer account, and set the default view for everyone."
-lastReviewed: 2026-12-16
-personas: ["manager","admin","owner"]
-requirement: "Anyone can switch views for their session. Team Managers, Admins, and Owners can set the team default."
+title: "Find a team’s machines and jobs"
+description: "Open recent work and equipment, switch the team view and save a shared default."
+personas: ["all"]
 ---
 
-# Choose a dedicated team view
+# Find a team’s machines and jobs
 
-**For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-12-16
+**For** Team members, owners and admins
 
-::: info Requires
-Anyone can switch views for one session. Team Managers, Admins, and Owners can set the team default.
-:::
+Open **Teams** and select the crew that services the machine. Check the team name at the top of the page. The three views show the same records in a different order.
 
-A team can represent a group of experts, a whole department, or an external customer whose equipment your organization services. A dedicated view puts the metrics and shortcuts for that kind of team first. The view never changes the team's data.
+<GuidePlayer guide="how-use-team-views-complete" />
 
-## Switch the view
+## Find a job or machine
 
-To switch the view for your session, open the team's details page and use the view switcher at the top. The switcher offers the following views:
+**1.** Choose **Internal Team** to see the crew, **Department** to check the maintenance schedule or **Customer** to review the linked account and service history.
 
-| View | What the view puts first |
-| --- | --- |
-| **Internal Team** | Members and collaboration: the member list, activity, and recent work. |
-| **Department** | Metrics: fleet counts, maintenance posture, the PM schedule, and workload. |
-| **Customer** | The external account: customer account details, contacts, and the QuickBooks mapping, followed by service history. |
+**2.** Under **Recent Work Orders**, open the job. To find an older job, choose **View all work orders** when the list has entries.
+
+**3.** Under **Recent Equipment**, open a machine and check the serial number. Choose **View all equipment** for the full list for this team.
 
 ## Set the team default
 
-To set the view that everyone in the organization sees first, complete the following steps:
+Anyone with access to the team can switch views. The change affects your screen.
 
-1. Switch to the view that fits the team.
-2. Select **Set as team default**.
+An owner or admin can select a different view and choose **Set as team default** to change the starting view for everyone. Check for **Team default view saved**. The button appears only when the selected view differs from the saved default.
 
-Only Team Managers, Admins, and Owners see the **Set as team default** button.
+## Link a customer
 
-## Link a customer for the Customer view
-
-The **Customer** view needs a linked customer account. When the team has none, the view prompts you to link one. To link a customer, select **Edit Team**, and choose the customer account.
-
-A linked customer adds the account card, the external contacts, and the invoicing mapping to the view.
+In **Customer**, check the account attached to this team. An owner or admin can link an existing account. For invoicing, see [Map teams to QuickBooks customers](../integrations/map-teams-to-quickbooks-customers).
 
 ## Check the team location
 
-Choose **Edit team** and scroll to **Location**. Select the address and choose **Save Changes**. Changing the team view alone leaves the address in place.
+Owners and admins can choose **Edit team** and scroll to **Location**. Select the address and choose **Save Changes**. Changing the team view leaves the address in place.
 
 <GuidePlayer guide="address-desktop" mobile="address-mobile" />
 
 ## Related pages
 
-The following pages cover team roles and a worked example:
+[Add or remove a member](./add-team-member)
 
-- [Team role matrix](../../reference/team-role-matrix): what each team role can do.
-- [Example organization: Apex Repair Services](../../concepts/example-organization): how a service provider maps customers to teams.
+[Team role matrix](../../reference/team-role-matrix)
+
+[Example organization](../../concepts/example-organization)

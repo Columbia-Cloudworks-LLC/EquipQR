@@ -1,52 +1,43 @@
 ---
-title: "Add or remove team members"
-description: "Bring existing organization members into a team, pick the right team role, and remove members who move on."
-lastReviewed: 2026-12-16
+title: "Add a team member, change a role or remove access"
+description: "Give an existing shop member access to a team, check their role and remove them from the crew when needed."
 personas: ["manager","admin","owner"]
-requirement: "Organization Owners and Admins can manage any team. Team Managers can manage their own team."
 ---
 
-# Add or remove team members
+# Add a team member, change a role or remove access
 
-**For:** Manager, Admin, Owner  
-**Last reviewed:** 2026-12-16
+Owners and admins can manage any team in the shop. Team managers can manage their own crew. The person must already belong to the organization. For a new hire, [invite them to the shop](../get-started/invite-team-members) first.
 
-::: info Requires
-Organization Owners and Admins can manage any team. Team Managers can manage their own team.
-:::
-
-Team membership gives a person access to the team's equipment. The person must already belong to your organization. To invite a new person, see [Invite your team](../get-started/invite-team-members).
+<GuidePlayer guide="how-add-team-member-complete" />
 
 ## Add a member
 
-To add an organization member to a team, complete the following steps:
+**1.** Open **Teams** from the sidebar or phone **Menu** and select the team.
 
-1. From the sidebar or the mobile **Menu**, select **Teams**, and open the team.
-2. Select **Add Member**. The picker lists every organization member who is not on the team yet.
-3. Select the person.
-4. Choose the team role:
+**2.** Under **Team Members**, select **Add Member**. Under **Select User**, check the name and email. An existing team member already appears on the roster.
 
-   - For your own staff, choose **Manager** or **Technician**.
-   - For a customer, choose **Requestor** or **Viewer**.
+**3.** Choose a **Team Role** that matches the person’s responsibilities.
 
-5. Save.
+**4.** Select **Add Member**. Check for **Team member added successfully**. Verify the name and role on the team. Ask the person to open the right machine.
 
-The new member sees the team's equipment right away and can perform the actions that the role allows.
+## Choose a team role
 
-<GuidePlayer guide="roles-desktop" mobile="roles-mobile" />
+Choose **Manager** for someone who assigns work and manages the team. Choose **Technician** for someone who updates jobs and records maintenance.
+
+Choose **Requestor** for someone who submits work requests. Choose **Viewer** for someone who only needs to see jobs and equipment.
+
+## Change a role
+
+Open the gear beside the person’s name. Choose **Change Role**, select the **New Team Role** and choose **Update Role**. Look for **Team member role updated successfully** and check the role in the roster.
 
 ## Remove a member
 
-To remove a member from a team, complete the following steps:
-
-1. On the team page, find the **Members** list.
-2. Open the member's row, and select **Remove**.
-
-The person loses access to the team's equipment right away. The person stays in the organization.
+Open the gear beside the name and select **Remove from Team**. Check the team and person in the confirmation. Select **Remove from Team** again. Look for **Team member removed successfully**. The person stays in the organization and keeps any access granted separately.
 
 ## Related pages
 
-The following pages cover roles and invitations:
+[Team role matrix](../../reference/team-role-matrix)
 
-- [Team role matrix](../../reference/team-role-matrix): what each team role can do.
-- [Invite your team](../get-started/invite-team-members): bring a new person into your organization.
+[Invite your team](../get-started/invite-team-members)
+
+[Find a team’s machines and jobs](./use-team-views)

@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 **Rentals & returns** shows past-due machines, pickups, and returns that still need inspection. Active Owners and Admins can open the files. On a team machine, crew members can see a rental hold without seeing the renter, prices, or documents.
 
+<GuidePlayer guide="how-rent-and-return-equipment" />
+
 ## Reserve a machine
 
 Check the equipment record. Choose an active shop machine with an equipment class and a use of **Rental fleet** or **Rental and resale**.

@@ -17,6 +17,8 @@ Must be Owner, Admin, or an assigned Parts Manager.
 
 The bulk inventory grid changes many existing parts in one pass.
 
+<GuidePlayer guide="how-bulk-edit-inventory" />
+
 ## Edit items in the grid
 
 To change several inventory records at once, complete the following steps:

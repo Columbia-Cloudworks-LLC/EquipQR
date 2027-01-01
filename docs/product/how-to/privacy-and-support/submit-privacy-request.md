@@ -12,6 +12,8 @@ personas: ["all"]
 
 EquipQR accepts privacy requests through a dedicated form. Anyone can submit a request, with or without an EquipQR account.
 
+<GuidePlayer guide="how-submit-privacy-request" />
+
 ## Submit the request
 
 To submit a privacy request, complete the following steps:

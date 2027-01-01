@@ -12,6 +12,8 @@ personas: ["requestor"]
 
 Add a public note to an open work order to share a purchase order number, approval, or other documentation with the team.
 
+<GuidePlayer guide="how-add-follow-up-notes-as-requestor" />
+
 ## Before you begin
 
 The following limits apply to Requestor notes:

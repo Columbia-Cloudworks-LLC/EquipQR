@@ -1,67 +1,37 @@
 ---
-title: "Invite your team"
-description: "Send organization invitations so new people can sign in, then add each person to the teams whose equipment they service."
-lastReviewed: 2026-12-16
+title: "Invite a teammate and confirm access"
+description: "Send an invitation, check delivery, then give your teammate access to the right machines."
 personas: ["admin","owner"]
-requirement: "Organization Owner or Admin."
 ---
 
-# Invite your team
+# Invite a teammate and confirm access
 
-**For:** Admin, Owner  
-**Last reviewed:** 2026-12-16
+Owners and admins invite people to the shop. After the person accepts, add them to the team that services their machines.
 
-::: info Requires
-Organization Owner or Admin.
-:::
-
-To bring a teammate into EquipQR, you complete two stages. First, you invite the person to your **organization**. Then, you add the person to a **team**. A member sees no equipment until that member belongs to a team.
+<GuidePlayer guide="how-invite-team-members-complete" />
 
 ## Send the invitation
 
-To invite a person to your organization, complete the following steps:
+**1.** Open **Settings** from the sidebar or the phone **Menu**. Under **Organization**, check the shop and choose **People & access**.
 
-1. From the sidebar or the mobile **Menu**, select **Organization**.
-2. Select the **Members** tab.
-3. Select **Invite Member**.
-4. Enter the person's work email address, and check the spelling. Personal inboxes often reject invitation emails.
-5. Choose the organization role:
+**2.** Select **Invite Member**. Enter the **Email Address** the person uses to sign in.
 
-   - **Admin**: manages members, teams, equipment, and integrations across the whole organization.
-   - **Member**: a staff account that gets its access from the teams that the account joins.
+**3.** Set **Role** to **Member** for most staff. Choose **Admin** only for someone who needs to manage the whole organization.
 
-6. Select **Send Invitation**. The **Members** list shows the pending invitation.
+**4.** Check the email address and choose **Send Invitation**. Look for **Invitation sent to the email provider** and check the entry under **Team roster**.
 
-<GuidePlayer guide="invite-desktop" mobile="invite-mobile" />
+## Check delivery
+
+**Email accepted by provider** means the email service accepted the message. The person still needs to join. For **Email failed** or **Email unconfirmed**, check the address and select **Retry email**.
+
+Ask your teammate to check their spam folder if the message does not arrive. They should [accept the invitation](../account/accept-an-invitation) with the invited address within seven days.
 
 ## Add the person to a team
 
-To give the new member access to equipment, complete the following steps:
-
-1. From the sidebar or the mobile **Menu**, select **Teams**.
-2. Open the team that services the equipment this person works on.
-3. Select **Add Member**.
-4. Choose the team role that matches the person's responsibilities: **Manager**, **Technician**, **Requestor**, or **Viewer**.
-
-<GuidePlayer guide="roles-desktop" mobile="roles-mobile" />
-
-## Tell your teammate what to expect
-
-Share the following invitation details with your teammate:
-
-| Detail | Value |
-| --- | --- |
-| Sender | `EquipQR <invite@equipqr.app>` |
-| Subject | "You're invited to join [Your Organization] on EquipQR" |
-| Link expiry | 7 days after EquipQR sends the invitation |
-
-::: tip Check spam first
-When the invitation does not arrive within 10 minutes, ask your teammate to check the spam folder before you resend the invitation.
-:::
+When the teammate has joined the shop, open **Teams** and select the crew. Choose **Add Member**, select the person, choose their team role and select **Add Member**. Check the saved role and ask the teammate to open the correct machine.
 
 ## Related pages
 
-The following pages cover roles and team membership:
+[Add or remove team members](../teams/add-team-member)
 
-- [Role overview](../../concepts/role-overview): the two role tiers and what each role can do.
-- [Add or remove team members](../teams/add-team-member): manage who belongs to a team.
+[Role overview](../../concepts/role-overview)

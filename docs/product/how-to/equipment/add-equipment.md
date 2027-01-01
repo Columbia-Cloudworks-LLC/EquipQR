@@ -17,6 +17,8 @@ Owners and Admins can add any equipment. Managers and Technicians can add equipm
 
 An equipment record holds a machine's identity, team, status, and location. The team assignment decides who can see the machine, edit the record, and run work orders against the machine.
 
+<GuidePlayer guide="how-add-equipment" />
+
 ## Create the record
 
 To add one piece of equipment, complete the following steps:
@@ -51,7 +53,7 @@ To set where the equipment appears on the map, use the location card on the equi
 
 On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
 ## Start a new shop
 

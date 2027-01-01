@@ -16,7 +16,7 @@ In this tutorial, you open each area of EquipQR once, on desktop and on a phone.
 
 Sign in to [EquipQR](https://equipqr.app) on a desktop or tablet browser. Keep your phone nearby for the mobile part of the tour.
 
-<GuidePlayer guide="welcome-desktop" mobile="welcome-mobile" />
+<GuidePlayer guide="how-navigate-the-dashboard-complete" />
 
 ## Tour the sidebar on desktop
 

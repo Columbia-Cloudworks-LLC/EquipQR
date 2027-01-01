@@ -13,6 +13,9 @@ To scan equipment, run work orders, and document a job from your phone, follow t
 
 This category contains the following guides:
 
+- [Request access from a QR tag](./request-qr-access)
+- [Fill out a QR form](./submit-a-quick-form)
+- [Submit a daily operator check-in](./submit-an-operator-check-in)
 - [Scan an equipment QR code from your phone](./scan-equipment-qr): open an equipment record with your phone's camera.
 - [Create a work order from equipment](./create-work-order-from-equipment): start a job that EquipQR links to the correct machine and team.
 - [Update work order status](./update-work-order-status): move a job from **Submitted** to **Completed**.

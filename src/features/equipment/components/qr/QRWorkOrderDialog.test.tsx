@@ -271,4 +271,21 @@ describe('QRWorkOrderDialog', () => {
       );
     });
   });
+
+  it('offers service and maintenance tutorials without sharing the scanned machine', () => {
+    render(
+      <QRWorkOrderDialog
+        open
+        intent="request"
+        onOpenChange={vi.fn()}
+        equipment={equipment}
+        permissionContext={permissionContext}
+        onCreated={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('link', { name: /service request video/i }))
+      .toHaveAttribute('href', '/support?guide=work-orders%2Fsubmit-request-as-requestor');
+    expect(screen.getByRole('link', { name: /maintenance request video/i }))
+      .toHaveAttribute('href', '/support?guide=work-orders%2Frequest-preventive-maintenance');
+  });
 });

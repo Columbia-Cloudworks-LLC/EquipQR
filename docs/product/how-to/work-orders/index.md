@@ -11,6 +11,13 @@ To triage, assign, and manage work orders across your teams, follow the guides i
 
 This category contains the following guides:
 
+- [Take a service call before dispatch](./take-a-service-call)
+- [Track a service request and parts](./track-a-service-request)
+- [Log finished paperwork](./log-finished-paperwork)
+- [Respond to a repair estimate](./respond-to-an-estimate)
+- [Plan a visit and set the deadline](./plan-a-visit)
+- [Request and review preventive maintenance](./request-preventive-maintenance)
+- [Tell a requestor about a parts delay](./wait-for-parts)
 - [Log labor on a work order](./log-labor)
 - [Triage submitted work requests](./triage-submitted-requests): review, accept or cancel, schedule, and assign incoming requests.
 - [Assign a work order](./assign-work-order): give a job to a technician.

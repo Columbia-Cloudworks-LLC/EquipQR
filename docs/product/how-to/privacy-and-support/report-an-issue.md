@@ -16,6 +16,8 @@ You report an issue on the signed-in [EquipQR support page](https://equipqr.app/
 
 A report creates a ticket that the EquipQR team sees right away. EquipQR attaches anonymized session diagnostics to the ticket, so the team can reproduce most problems without logs from you.
 
+<GuidePlayer guide="how-report-an-issue" />
+
 ## Send the report
 
 To report an issue, complete the following steps:

@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -269,6 +270,8 @@ function OperatorForm({ token }: { token: string }) {
       <div>
         <h1 className="text-2xl font-semibold">{templateName}</h1>
         <p className="text-sm text-muted-foreground mt-1">Daily operator check-in</p>
+        <p className="text-sm mt-2">Operators can send the shop a record of today’s inspection.</p>
+        <VideoGuideLink article="field-work/submit-an-operator-check-in">Watch how to check in</VideoGuideLink>
         <p className="text-sm mt-2">
           <ExternalLink href={OPERATOR_DAILY_CHECK_INS_DOCS_URL}>
             What is a daily operator check-in?

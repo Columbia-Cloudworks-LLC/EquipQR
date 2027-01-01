@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 Use **Private documents** for titles, payoff letters, insurance policies, certificates, and signed work approvals. Only active Owners and Admins can open the register. Only Owners can open documents and links for finished paperwork. Linking a customer document to finished paperwork keeps the customer original available to Admins.
 
+<GuidePlayer guide="how-track-private-documents" />
+
 ## Add files you have
 
 Open **Private documents** and select **Add documents**. **Save private copies** keeps originals for review. Upload up to 25 PDFs, JPEGs or PNGs at a time. Each file can be up to 10 MB. If your shop offers **Google Drive**, select it and choose files from your Google account.

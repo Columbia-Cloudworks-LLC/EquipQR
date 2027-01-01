@@ -12,6 +12,8 @@ personas: ["manager","technician","admin","owner"]
 
 The display image is the thumbnail for a machine on the **Equipment** list and on the fleet map. You pick the image from the photos that people uploaded through work orders and equipment notes.
 
+<GuidePlayer guide="how-set-equipment-display-image" />
+
 ## Choose the image
 
 To set the display image, complete the following steps:

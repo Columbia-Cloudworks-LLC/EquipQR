@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { PublicDocument } from '@/components/legal/PublicDocument';
 import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -143,6 +144,7 @@ export default function PrivacyRequest() {
             Request a copy, correction or deletion of personal information, opt out of sale or sharing,
             or limit the use of sensitive information. You can submit without signing in.
           </p>
+          <VideoGuideLink article="privacy-and-support/submit-privacy-request">Watch how to send a request</VideoGuideLink>
         </div>
       </div>
 

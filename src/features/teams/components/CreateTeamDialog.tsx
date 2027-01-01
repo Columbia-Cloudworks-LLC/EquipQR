@@ -1,4 +1,5 @@
 
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import React, { useState, useCallback } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,7 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
           <DialogDescription>
             Create a new team to organize your maintenance work and assign team members.
           </DialogDescription>
+          <VideoGuideLink article="teams/create-team">Watch how to create a team</VideoGuideLink>
         </DialogHeader>
         
         <form onSubmit={handleSubmit} className="space-y-4">

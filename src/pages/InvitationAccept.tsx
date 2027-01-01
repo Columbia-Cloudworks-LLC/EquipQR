@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -323,6 +324,7 @@ function Invitation({ token }: { token: string | undefined }) {
             <p className="text-muted-foreground mb-4">
               {error || 'Invitation not found. Check that you’re using the invited email address. If the link expired or was already used, ask the shop for a new one.'}
             </p>
+            <VideoGuideLink article="account/accept-an-invitation">Watch how to join a shop</VideoGuideLink>
             {user && (
               <Button className="mb-3 w-full" disabled={action !== null} onClick={switchAccounts}>
                 {action === 'switch' ? 'Signing out…' : 'Sign out and switch accounts'}
@@ -345,6 +347,7 @@ function Invitation({ token }: { token: string | undefined }) {
         <CardHeader className="text-center">
           <Building2 className="h-12 w-12 text-primary mx-auto mb-4" />
           <CardTitle as="h1" className="text-2xl">Organization Invitation</CardTitle>
+          <VideoGuideLink article="account/accept-an-invitation" className="justify-center">Watch how to join a shop</VideoGuideLink>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="text-center">

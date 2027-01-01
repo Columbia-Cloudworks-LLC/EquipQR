@@ -17,6 +17,8 @@ Must be Organization Owner or Admin.
 
 By default, only Owners and Admins can see or edit inventory. The **Parts Access** panel grants inventory access to other members without admin privileges.
 
+<GuidePlayer guide="how-set-up-parts-access" />
+
 ## Before you begin
 
 Decide which level of access each member needs:

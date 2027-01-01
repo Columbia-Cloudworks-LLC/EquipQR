@@ -12,6 +12,8 @@ personas: ["all"]
 
 The status page reports uptime and incidents from a monitor outside EquipQR. Check the status page first when something looks broken.
 
+<GuidePlayer guide="how-check-system-status" />
+
 ## Check the status
 
 To check whether EquipQR has an incident, complete the following steps:

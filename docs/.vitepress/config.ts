@@ -11,12 +11,16 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
   {
     id: "get-started",
     label: "Get started",
-    articles: [{ text: "Invite your team", link: "invite-team-members" }],
+    articles: [
+      { text: "Create an account and organization", link: "create-account-and-organization" },
+      { text: "Invite your team", link: "invite-team-members" },
+    ],
   },
   {
     id: "account",
     label: "Your account",
     articles: [
+      { text: "Reset your EquipQR password", link: "reset-password" },
       { text: "Accept an invitation", link: "accept-an-invitation" },
       { text: "Change your personal settings", link: "change-personal-settings" },
       { text: "Manage notifications", link: "manage-notifications" },
@@ -28,6 +32,9 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "field-work",
     label: "Technician field work",
     articles: [
+      { text: "Request access from a QR tag", link: "request-qr-access" },
+      { text: "Fill out a QR form", link: "submit-a-quick-form" },
+      { text: "Submit a daily operator check-in", link: "submit-an-operator-check-in" },
       { text: "Scan equipment QR", link: "scan-equipment-qr" },
       { text: "Create work order from equipment", link: "create-work-order-from-equipment" },
       { text: "Update work order status", link: "update-work-order-status" },
@@ -42,6 +49,13 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "work-orders",
     label: "Work orders",
     articles: [
+      { text: "Take a service call before dispatch", link: "take-a-service-call" },
+      { text: "Track a service request and parts", link: "track-a-service-request" },
+      { text: "Log finished paperwork", link: "log-finished-paperwork" },
+      { text: "Respond to a repair estimate", link: "respond-to-an-estimate" },
+      { text: "Plan a visit and set the deadline", link: "plan-a-visit" },
+      { text: "Request and review preventive maintenance", link: "request-preventive-maintenance" },
+      { text: "Tell a requestor about a parts delay", link: "wait-for-parts" },
       { text: "Log labor on a work order", link: "log-labor" },
       { text: "Manage PM template on a work order", link: "manage-pm-template-on-work-order" },
       { text: "Triage submitted requests", link: "triage-submitted-requests" },
@@ -56,6 +70,10 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "equipment",
     label: "Equipment and QR codes",
     articles: [
+      { text: "Claim a tag and continue service history", link: "claim-tag-and-continue-history" },
+      { text: "Build a preventive maintenance checklist", link: "create-pm-template" },
+      { text: "Review a changed equipment manual", link: "review-manual-updates" },
+      { text: "Review a service passport before release", link: "release-a-service-passport" },
       { text: "Set up automatic PM drafts", link: "automatic-pm-drafts" },
       { text: "Attach a PDF to equipment", link: "attach-equipment-documents" },
       { text: "Add an equipment note", link: "add-equipment-notes" },
@@ -76,6 +94,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "inventory",
     label: "Inventory and parts",
     articles: [
+      { text: "Recount and verify a received lot", link: "check-a-receipt" },
       { text: "Find parts to reorder", link: "find-parts-to-reorder" },
       { text: "Add inventory item", link: "add-inventory-item" },
       { text: "Manage storage locations", link: "manage-storage-locations" },
@@ -90,6 +109,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "teams",
     label: "Teams and roles",
     articles: [
+      { text: "Create a team", link: "create-team" },
       { text: "Add team members", link: "add-team-member" },
       { text: "Use dedicated team views", link: "use-team-views" },
     ],
@@ -98,7 +118,11 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
     id: "administration",
     label: "Administration",
     articles: [
+      { text: "Export shop data", link: "export-shop-data" },
+      { text: "Import a CSV file into your shop", link: "import-csv" },
+      { text: "Review a QR access request", link: "review-qr-access" },
       { text: "Change organization settings", link: "change-organization-settings" },
+      { text: "Transfer shop ownership", link: "transfer-ownership" },
       { text: "Set up daily operator check-ins", link: "set-up-operator-daily-check-ins" },
       { text: "Set up Quick Forms", link: "set-up-quick-forms" },
       { text: "Track private documents", link: "track-private-documents" },

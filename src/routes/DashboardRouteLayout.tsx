@@ -20,6 +20,7 @@ import LegalFooter from '@/components/layout/LegalFooter';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AppSidebar, TopBar, BottomNav } from '@/routes/lazyDashboardPages';
 import { OptionalOfflineQueueProvider } from '@/routes/OptionalOfflineQueueProvider';
+import { PageGuidance } from '@/components/support/PageGuidance';
 import { dashboardRouteElements } from '@/routes/DashboardRoutes';
 import GlobalWorkOrderLauncher from '@/features/work-orders/launcher/GlobalWorkOrderLauncher';
 
@@ -70,6 +71,7 @@ function DashboardNotices() {
 function DashboardContent() {
   return (
     <Suspense fallback={<PageSkeleton />}>
+      <PageGuidance />
       <Routes>{dashboardRouteElements}</Routes>
     </Suspense>
   );

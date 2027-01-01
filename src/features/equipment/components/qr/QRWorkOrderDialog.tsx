@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -264,6 +265,13 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
               required
             />
           </div>
+
+          {intent === 'request' && (
+            <div className="flex flex-wrap gap-x-4">
+              <VideoGuideLink article="work-orders/submit-request-as-requestor">Service request video</VideoGuideLink>
+              <VideoGuideLink article="work-orders/request-preventive-maintenance">Maintenance request video</VideoGuideLink>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">

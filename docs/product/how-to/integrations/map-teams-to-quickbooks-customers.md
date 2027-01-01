@@ -21,9 +21,9 @@ EquipQR represents an external customer that you service as a team of the **Cust
 Map every active customer team before you start exporting. EquipQR blocks an export from a team without a mapping.
 :::
 
-The example shows an unlinked team. If the team has no customer account, use **Link existing account** to select the shop customer first. A QuickBooks connection is also required for invoice export.
+Start with a connected QuickBooks company and the name of the customer you bill.
 
-<GuidePlayer guide="account-desktop" mobile="account-mobile" />
+<GuidePlayer guide="how-map-teams-to-quickbooks-customers-complete" />
 
 ## Link a team to a QuickBooks customer
 
@@ -32,10 +32,11 @@ To link a customer team, complete the following steps:
 1. From the sidebar or the mobile **Menu**, select **Teams**. A linked team shows a green **QuickBooks synced** badge in the list.
 2. Open the team for your customer.
 3. Find the **Customer account** card on the team page. The card holds the billing and service identity for the team. QuickBooks sync lives on this card and not in **Edit Team**.
-4. Under **QuickBooks invoice export**, select **Link different account** or **Change QB customer**. A searchable picker lists the live customers from QuickBooks.
-5. Select the customer that this team bills to.
+4. Under **QuickBooks invoice export**, check for **Linked for invoice export**. If the correct customer is already linked, keep the current link.
+5. For a customer already mapped in EquipQR, select **Link existing account** and choose the account. For a new customer, choose **Import from QuickBooks**, search by name and select **Import & link**.
+6. To correct an existing link, select **Change QB customer**. Review the teams that share this account before choosing **Update link**.
 
-The card shows a green **Linked for invoice export** badge with the QuickBooks customer ID and the last sync date.
+Reopen the team. Check the billing name and QuickBooks ID. The card shows a green **Linked for invoice export** badge with the QuickBooks customer ID and the last sync date.
 
 ## Refresh or remove a link
 

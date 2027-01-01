@@ -58,18 +58,6 @@
       "The schedule is active. Use Pause drafts if you need to suspend it."
     ]
   },
-  "manual": {
-    "title": "Attach a PDF to equipment",
-    "device": "Desktop",
-    "seconds": 24,
-    "article": "equipment/attach-equipment-documents",
-    "steps": [
-      "On the equipment record, open Manuals and documents.",
-      "Choose a PDF and check that the document type matches the file.",
-      "Check the filename and select Attach PDF.",
-      "The file now appears in the list. Use the download button to retrieve a copy."
-    ]
-  },
   "submit-pm": {
     "title": "Turn a PM draft into a work order",
     "device": "Desktop",
@@ -148,6 +136,23 @@
       "Confirm the saved summary. Check the work order status separately."
     ]
   },
+  "how-update-work-order-status-complete": {
+    "title": "Move a work order from request to completion",
+    "device": "All devices",
+    "seconds": 71,
+    "article": "field-work/update-work-order-status",
+    "steps": [
+      "Managers, open a Submitted job in Work Orders. Check the machine, photos and description before choosing Accept.",
+      "Under Assign To, choose the technician. Select Accept & Assign. Check that Assigned and the technician’s name appear.",
+      "Technicians, open your assignment. On phones, tap the status. Select Start Work and look for In Progress.",
+      "If a missing part stops work, choose Put on Hold. Confirm the status changes to On Hold.",
+      "To tell the requestor, select Post shop update, choose Waiting for a part and select Share update.",
+      "Once the part arrives and work can restart, select Resume. Check that the status returns to In Progress.",
+      "If the job includes preventive maintenance, finish the checklist and select Complete PM before closing the job.",
+      "Select Complete or Complete work order. Check hours, costs, notes and photos. Choose Go Back for corrections.",
+      "Select Mark as Complete once. Check for Completed on the same job after it syncs."
+    ]
+  },
   "close": {
     "title": "Complete a work order",
     "device": "Mobile",
@@ -171,73 +176,16 @@
       "Check the equipment name and serial number before choosing a quick action."
     ]
   },
-  "welcome-desktop": {
-    "title": "Navigate the dashboard",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "get-started/",
+  "how-use-team-views-complete": {
+    "title": "Find a team’s machines and jobs",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "teams/use-team-views",
     "steps": [
-      "Use Dashboard settings to choose the information you see here.",
-      "Open Work Orders to find and update jobs.",
-      "Owners and admins can open Organization to manage people and shop settings."
-    ]
-  },
-  "welcome-mobile": {
-    "title": "Navigate the dashboard",
-    "device": "Mobile",
-    "seconds": 20,
-    "article": "get-started/",
-    "steps": [
-      "Use Dashboard settings to choose the information you see here.",
-      "Tap Menu for the full list of pages available to your role.",
-      "Open Work Orders to find and update jobs.",
-      "Owners and admins can open Organization to manage people and shop settings."
-    ]
-  },
-  "invite-desktop": {
-    "title": "Invite a member",
-    "device": "Desktop",
-    "seconds": 19,
-    "article": "get-started/invite-team-members",
-    "steps": [
-      "On the Members tab, choose Invite Member.",
-      "Enter the email address your teammate will use to sign in.",
-      "Check the organization role. Leave Member selected for a technician.",
-      "Verify the email and role before choosing Send Invitation."
-    ]
-  },
-  "invite-mobile": {
-    "title": "Invite a member",
-    "device": "Mobile",
-    "seconds": 19,
-    "article": "get-started/invite-team-members",
-    "steps": [
-      "On the Members tab, choose Invite Member.",
-      "Enter the email address your teammate will use to sign in.",
-      "Check the organization role. Leave Member selected for a technician.",
-      "Verify the email and role before choosing Send Invitation."
-    ]
-  },
-  "roles-desktop": {
-    "title": "Review team access",
-    "device": "Desktop",
-    "seconds": 14,
-    "article": "teams/add-team-member",
-    "steps": [
-      "Check the team name and view before reviewing membership.",
-      "Use Add Member for someone who already belongs to your organization.",
-      "Use the role next to a name to change access on this team."
-    ]
-  },
-  "roles-mobile": {
-    "title": "Review team access",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "teams/add-team-member",
-    "steps": [
-      "Check the team name and view before reviewing membership.",
-      "Use Add Member for someone who already belongs to your organization.",
-      "Use the role next to a name to change access on this team."
+      "Open Teams and select the crew that services the machine. Check the team name before looking for a job.",
+      "Use Internal Team for members, Department for maintenance or Customer for service history. Switching views rearranges the page.",
+      "In Recent Work Orders, open a job or select View all work orders. In Recent Equipment, choose View all equipment to find the machine.",
+      "To change the starting view for everyone, an owner or admin can choose Set as team default. Look for Team default view saved."
     ]
   },
   "address-desktop": {
@@ -262,27 +210,17 @@
       "Check the location and choose Save Changes when ready."
     ]
   },
-  "location-desktop": {
-    "title": "Equipment location",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-use-fleet-map-complete": {
+    "title": "Find a machine on the fleet map",
+    "device": "All devices",
+    "seconds": 51,
     "article": "equipment/use-fleet-map",
     "steps": [
-      "Open Location source on the equipment record.",
-      "Choose Team location to use the assigned team’s address.",
-      "For a machine-specific location, choose Set equipment address instead."
-    ]
-  },
-  "location-mobile": {
-    "title": "Equipment location",
-    "device": "Mobile",
-    "seconds": 21,
-    "article": "equipment/use-fleet-map",
-    "steps": [
-      "Expand Location & map below the machine summary.",
-      "Open Location source on the equipment record.",
-      "Choose Team location to use the assigned team’s address.",
-      "For a machine-specific location, choose Set equipment address instead."
+      "Open Fleet Map. Check the team at the top. Under Location Source, select All sources to show every pin for that team.",
+      "Choose Show list if needed. Type the serial number in Search this list. Select the matching machine to open its pin.",
+      "Check the serial and source. Team location can point to the shop. QR Scan GPS shows a past scan. Confirm the site before dispatch.",
+      "If a pin is missing, check Unlocated. Find the machine in Equipment and ask someone with edit access to set its address.",
+      "On the correct pin, select Details to review service history. Use Directions only after checking that the pin matches the job site."
     ]
   },
   "qrprint-desktop": {
@@ -293,7 +231,7 @@
     "steps": [
       "Open the QR code from the machine header.",
       "Open How to use if you need instructions for this code.",
-      "Choose Download and print the saved code on your label stock."
+      "Select Download, choose PNG or JPG and print the saved code. Scan it to verify the machine before attaching the label."
     ]
   },
   "qrprint-mobile": {
@@ -304,117 +242,35 @@
     "steps": [
       "Open the QR code from the machine header.",
       "Open How to use if you need instructions for this code.",
-      "Choose Download and print the saved code on your label stock."
+      "Select Download, choose PNG or JPG and print the saved code. Scan it to verify the machine before attaching the label."
     ]
   },
-  "qty-desktop": {
-    "title": "Adjust stock",
-    "device": "Desktop",
-    "seconds": 18,
+  "how-adjust-inventory-quantity-complete": {
+    "title": "Correct a stock count",
+    "device": "All devices",
+    "seconds": 56,
     "article": "inventory/adjust-inventory-quantity",
     "steps": [
-      "Open the part and choose the quantity adjustment at the top.",
-      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
-      "For a delivery of several units, choose Add More and enter the amount received."
+      "In Inventory, open the item. Match its part number to the label and recount the shelf.",
+      "Select Adjust Quantity or Adjust Qty on a phone. Compare Current quantity with the shelf count.",
+      "If you see Pick stock, stop here. Check bins, lots and holds in Receiving before changing counts.",
+      "If you see Add and Take options, enter a Reason first. Add 1 and Take 1 save immediately.",
+      "Choose Take More, enter 2 and select Take. For extra units, choose Add More and confirm with Add.",
+      "Open Transaction History or History on a phone. Verify the new count, person, time and reason.",
+      "Took one too many? Explain the mistake, select Add 1 and verify both entries in History."
     ]
   },
-  "qty-mobile": {
-    "title": "Adjust stock",
-    "device": "Mobile",
-    "seconds": 18,
-    "article": "inventory/adjust-inventory-quantity",
-    "steps": [
-      "Open the part and choose the quantity adjustment at the top.",
-      "Use Take 1 to remove one unit. For a job, record usage on the work order instead.",
-      "For a delivery of several units, choose Add More and enter the amount received."
-    ]
-  },
-  "storage-desktop": {
-    "title": "Set part storage",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "inventory/manage-storage-locations",
-    "steps": [
-      "Open the part and choose Set storage address on Overview.",
-      "Search for an address or use your location if you are at the storage site.",
-      "After selecting a location, save it to override the shop default for this part."
-    ]
-  },
-  "storage-mobile": {
-    "title": "Set part storage",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "inventory/manage-storage-locations",
-    "steps": [
-      "Open the part and choose Set storage address on Overview.",
-      "Search for an address or use your location if you are at the storage site.",
-      "After selecting a location, save it to override the shop default for this part."
-    ]
-  },
-  "defaults-desktop": {
-    "title": "Default parts location",
-    "device": "Desktop",
-    "seconds": 14,
+  "how-change-organization-settings-complete": {
+    "title": "Change the shop name, color and stock location",
+    "device": "All devices",
+    "seconds": 45,
     "article": "administration/change-organization-settings",
     "steps": [
-      "In Organization settings, name the default storage site.",
-      "Search for the site address or use your location while at the site.",
-      "Save the default for parts without a storage address of their own."
-    ]
-  },
-  "defaults-mobile": {
-    "title": "Default parts location",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "administration/change-organization-settings",
-    "steps": [
-      "In Organization settings, name the default storage site.",
-      "Search for the site address or use your location while at the site.",
-      "Save the default for parts without a storage address of their own."
-    ]
-  },
-  "costs-desktop": {
-    "title": "Add parts to a job",
-    "device": "Desktop",
-    "seconds": 17,
-    "article": "field-work/consume-inventory-on-work-order",
-    "steps": [
-      "Under Parts & labor, choose Add Cost Item.",
-      "Choose Add from Inventory to use a stocked part.",
-      "Search for the part. Check the match and quantity before adding it."
-    ]
-  },
-  "costs-mobile": {
-    "title": "Add parts to a job",
-    "device": "Mobile",
-    "seconds": 17,
-    "article": "field-work/consume-inventory-on-work-order",
-    "steps": [
-      "In Itemized Costs, tap Add cost.",
-      "Choose Add from Inventory to use a stocked part.",
-      "Search for the part. Check the match and quantity before adding it."
-    ]
-  },
-  "attach-desktop": {
-    "title": "Attach a PM checklist",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "work-orders/manage-pm-template-on-work-order",
-    "steps": [
-      "On an open job without a checklist, choose Add PM Checklist.",
-      "Choose the checklist for this job. None leaves it without a template.",
-      "Review your selection, then choose Save PM Changes to attach it."
-    ]
-  },
-  "attach-mobile": {
-    "title": "Attach a PM checklist",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "work-orders/manage-pm-template-on-work-order",
-    "steps": [
-      "On an open job without a checklist, choose Add PM Checklist.",
-      "Choose the checklist for this job. None leaves it without a template.",
-      "Review your selection, then choose Save PM Changes to attach it."
+      "Open Settings. Under Organization, choose Overview. Check the shop name and your role before changing settings for everyone.",
+      "Select Edit profile. Update Organization Name and select Save Changes. Look for Organization settings updated. Logo changes apply immediately.",
+      "Return to Overview. Under Shop defaults choose Sidebar color. Pick a color and select Save Changes. Members can set their own color.",
+      "In Overview choose Inventory location. Name the site, select the correct address and choose Save default location.",
+      "Look for Inventory default location saved. Check the name, color and location on Overview. Parts with their own storage address keep it."
     ]
   },
   "export-desktop": {
@@ -425,7 +281,7 @@
     "steps": [
       "Open Export on the completed work order.",
       "Open Download to see the available file formats.",
-      "Choose PDF for a downloadable copy of the job."
+      "Choose PDF, check the work order details in the dialog and select Download PDF. Open the saved file and check the machine and job."
     ]
   },
   "export-mobile": {
@@ -436,141 +292,883 @@
     "steps": [
       "Open Actions on the completed work order.",
       "Choose PDF for a downloadable copy of the job.",
-      "If QuickBooks needs setup, ask an owner to check Integrations first."
+      "Choose PDF, check the work order details in the dialog and select Download PDF. Open the saved file and check the machine and job."
     ]
   },
-  "packet-desktop": {
-    "title": "Export a report packet",
-    "device": "Desktop",
-    "seconds": 19,
+  "how-read-reports-complete": {
+    "title": "Download a work order packet or CSV report",
+    "device": "All devices",
+    "seconds": 71,
     "article": "work-orders/read-reports",
     "steps": [
-      "Open the worksheet selector to review what goes into the packet.",
-      "Select the worksheets you need. Check the count before exporting.",
-      "Close the worksheet list to return to the packet.",
-      "Use the packet export button to download the selected reports."
+      "Open Reports and check the shop name. Owners and admins see Fleet Export Console.",
+      "If you see Work Order Exports, select fields on Work Order Summary and follow the CSV steps.",
+      "For packets, set From and Through using UTC creation dates. Shorten the range above 5,000 work orders.",
+      "On Internal Work Order Packet, open Worksheets to export. Keep Labor Detail, Materials & Costs and Timeline.",
+      "Close the selector. Confirm 3 of 6 selected. Select Export Packet or Export on a phone.",
+      "Wait for Export Complete. Open the workbook and check the sheets and work orders before sharing internal costs.",
+      "For a CSV, choose your report. Fleet Asset Register lists machines. Parts Inventory Snapshot lists stock.",
+      "Open Fields to export. Choose columns for your report. Check the record count and select Export.",
+      "Wait for Export Complete. Check your CSV file for the expected columns and rows before sharing."
     ]
   },
-  "packet-mobile": {
-    "title": "Export a report packet",
-    "device": "Mobile",
-    "seconds": 19,
-    "article": "work-orders/read-reports",
-    "steps": [
-      "Open the worksheet selector to review what goes into the packet.",
-      "Select the worksheets you need. Check the count before exporting.",
-      "Close the worksheet list to return to the packet.",
-      "Use the packet export button to download the selected reports."
-    ]
-  },
-  "account-desktop": {
-    "title": "Check invoice setup",
-    "device": "Desktop",
-    "seconds": 15,
+  "how-map-teams-to-quickbooks-customers-complete": {
+    "title": "Map a team to a QuickBooks customer",
+    "device": "All devices",
+    "seconds": 49,
     "article": "integrations/map-teams-to-quickbooks-customers",
     "steps": [
-      "Open Teams and check the team that services this customer’s machines.",
-      "Review the export status. This example still needs a QuickBooks connection.",
-      "Use Link existing account if the customer already has a shop account."
+      "Check QuickBooks shows Connected in Integrations. Open Teams and select the customer team you bill.",
+      "Find Customer account, then QuickBooks invoice export. If the right account already shows Linked for invoice export, stop here.",
+      "If the mapped customer exists in EquipQR, select Link existing account and choose it. Otherwise select Import from QuickBooks.",
+      "Search QuickBooks by name. Select the correct billing customer and choose Import & link.",
+      "For an existing account, Change QB customer and Update link can affect every listed team. Review all names before confirming.",
+      "Reopen the team. Check the billing name, QB ID and Linked for invoice export badge before exporting."
     ]
   },
-  "account-mobile": {
-    "title": "Check invoice setup",
-    "device": "Mobile",
-    "seconds": 15,
-    "article": "integrations/map-teams-to-quickbooks-customers",
-    "steps": [
-      "Open Teams and check the team that services this customer’s machines.",
-      "Review the export status. This example still needs a QuickBooks connection.",
-      "Use Link existing account if the customer already has a shop account."
-    ]
-  },
-  "connect-desktop": {
-    "title": "Check integrations",
-    "device": "Desktop",
-    "seconds": 17,
+  "how-connect-quickbooks-complete": {
+    "title": "Connect QuickBooks Online",
+    "device": "All devices",
+    "seconds": 46,
     "article": "integrations/connect-quickbooks",
     "steps": [
-      "Check the QuickBooks Online status before trying to export an invoice.",
-      "Check Google Workspace separately for member imports and Drive setup.",
-      "Connect Google Workspace before choosing a Drive folder for shop files."
+      "Choose the right shop. You also need permission to connect its company in QuickBooks Online.",
+      "Under Manage, open Integrations. Find QuickBooks Online and select Connect. If missing, check access and availability.",
+      "Sign in at Intuit. Select the billing company, review the requested access and approve only if correct.",
+      "Back in EquipQR, check the shop and company under Review company. If wrong, select Choose another company.",
+      "The person who started must select Use this company before the deadline. Switching companies can clear customer links.",
+      "Reopen Integrations. Check the company and Connected badge. Map customer teams before exporting any invoices."
     ]
   },
-  "connect-mobile": {
-    "title": "Check integrations",
-    "device": "Mobile",
-    "seconds": 17,
-    "article": "integrations/connect-quickbooks",
-    "steps": [
-      "Check the QuickBooks Online status before trying to export an invoice.",
-      "Check Google Workspace separately for member imports and Drive setup.",
-      "Connect Google Workspace before choosing a Drive folder for shop files."
-    ]
-  },
-  "forms-desktop": {
-    "title": "Start a quick form",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-set-up-quick-forms-complete": {
+    "title": "Set up a Quick Form and check replies",
+    "device": "All devices",
+    "seconds": 59,
     "article": "administration/set-up-quick-forms",
     "steps": [
-      "Open Quick Forms and choose New Quick Form.",
-      "Give the form a name that people will recognize when they scan the code.",
-      "Add a field for each answer you need to collect."
+      "Under Shop Tools, open Quick Forms and select New Quick Form. Anyone with its link can respond.",
+      "Enter a Form name and optional instructions. Add a field for each answer you need.",
+      "Enter the Field label, choose a Type and turn on Required for answers you need. Select Create form.",
+      "Find the new form marked Active. Open QR link. If none exists, choose Generate QR link, then Generate link.",
+      "Download the QR code. Scan it to check the form name and question before posting it at the dock.",
+      "After someone submits, open Ledger. Choose the form and date range, then open the response to check the answer.",
+      "Check the recorded value. To keep all matching replies, choose Export and a format, then open the downloaded file."
     ]
   },
-  "forms-mobile": {
-    "title": "Start a quick form",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "administration/set-up-quick-forms",
-    "steps": [
-      "Open Quick Forms and choose New Quick Form.",
-      "Give the form a name that people will recognize when they scan the code.",
-      "Add a field for each answer you need to collect."
-    ]
-  },
-  "ledger-desktop": {
-    "title": "Review daily check-ins",
-    "device": "Desktop",
-    "seconds": 16,
+  "how-set-up-operator-daily-check-ins-complete": {
+    "title": "Set up Daily Operator Check-Ins",
+    "device": "All devices",
+    "seconds": 66,
     "article": "administration/set-up-operator-daily-check-ins",
     "steps": [
-      "Use Templates to review the checklists available for your machines.",
-      "Switch to Daily Ledger to review operator submissions.",
-      "Check the filters and matching records before exporting."
+      "Check the truck is in Equipment. Under Shop Tools, open Daily Check-Ins and select Templates.",
+      "Expand Starter Template Catalog. On Odometer Log choose Clone template. Find the copy under Your Templates.",
+      "Choose Edit. Rename the copy Fleet Mileage. Check that Your name and Odometer reading are required, then Save.",
+      "Find Fleet Mileage under Your Templates. Select Assign to equipment, choose Truck 12 and confirm with Assign checklist.",
+      "Open Truck 12 in Equipment. Under Daily Operator Check-In, confirm Fleet Mileage is listed and select View QR code.",
+      "Choose the daily check-in for Fleet Mileage. Print and scan the code. Check the truck and template before posting.",
+      "After the operator submits, open Daily Check-Ins, then Daily Ledger. Filter by template, date and equipment.",
+      "Verify the operator and reading. Select Export, choose PDF or Excel workbook, then Download report and check the file."
     ]
   },
-  "ledger-mobile": {
-    "title": "Review daily check-ins",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "administration/set-up-operator-daily-check-ins",
+  "how-submit-request-as-requestor": {
+    "title": "Request service or preventive maintenance",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "work-orders/submit-request-as-requestor",
     "steps": [
-      "Use Templates to review the checklists available for your machines.",
-      "Switch to Daily Ledger to review operator submissions.",
-      "Check the filters and matching records before exporting."
+      "Scan the machine label and check the unit number. Select Request service on the correct machine.",
+      "For preventive maintenance, select Request preventive maintenance (PM). Give the current meter reading. The shop chooses the checklist.",
+      "Describe the problem and location. Add useful photos. A requested deadline does not book a visit. Call the shop for urgent help.",
+      "Look for Request received and open the job. If the screen says saved on this device, reconnect and confirm the job has synced before relying on it."
     ]
   },
-  "settings-desktop": {
-    "title": "Personal settings",
-    "device": "Desktop",
-    "seconds": 14,
+  "how-triage-submitted-requests": {
+    "title": "Review a new service request",
+    "device": "All devices",
+    "seconds": 41,
+    "article": "work-orders/triage-submitted-requests",
+    "steps": [
+      "At shift change, open Work Orders and filter by Submitted. Include all teams you cover, even if nobody saw an overnight alert.",
+      "Confirm the machine, location, service need and photos. Opening a job records a shop view. The request still needs a decision.",
+      "To take the job, select Accept. Assign a technician if you know who will go. For a PM request, add the right checklist before work starts.",
+      "Under Request updates, select Post shop update, then Work scheduled. Enter the agreed start in the displayed time zone and share the update."
+    ]
+  },
+  "how-assign-work-order": {
+    "title": "Assign a job to one person",
+    "device": "All devices",
+    "seconds": 29,
+    "article": "work-orders/assign-work-order",
+    "steps": [
+      "Open Work Orders. Check the machine and job description, especially if the same machine has more than one open request.",
+      "Open Edit assignment or the pencil beside Assigned to. Select the person heading out. Check their team if the name is missing.",
+      "Read the saved name and status. Ask the assignee to open the work order and confirm the job site before leaving."
+    ]
+  },
+  "how-take-a-service-call": {
+    "title": "Take a service call before dispatch",
+    "device": "All devices",
+    "seconds": 45,
+    "article": "work-orders/take-a-service-call",
+    "steps": [
+      "Repeat the unit number and job site. Find the machine and check open jobs for the same problem before you create a new one.",
+      "Open a new work order for that machine. Use a short title. Put the site, symptoms and access instructions in the description.",
+      "Select the owner as Assignee if the owner is heading out. Only set Complete by for a real deadline. Save the job using your own office account.",
+      "Ask the owner to open the assigned work order while still on the call. Confirm machine, location and problem. Check the saved assignment if the bell is silent."
+    ]
+  },
+  "how-track-a-service-request": {
+    "title": "Track a service request and parts",
+    "device": "All devices",
+    "seconds": 44,
+    "article": "work-orders/track-a-service-request",
+    "steps": [
+      "Open the job from its receipt or notification. Request received means the server has the job. Submitted means the shop still needs to decide.",
+      "Opened by the shop records a staff view. Look for Accepted or an assignment separately. Expand Earlier updates for the history.",
+      "Look for Work scheduled and check the time zone. The shop posts the agreed start using Post shop update. A deadline alone gives no appointment.",
+      "The shop posts Part ordered after ordering. Waiting for a part means work depends on delivery. For a missing update, add a note or call the shop."
+    ]
+  },
+  "how-log-finished-paperwork": {
+    "title": "Log finished paperwork",
+    "device": "All devices",
+    "seconds": 39,
+    "article": "work-orders/log-finished-paperwork",
+    "steps": [
+      "Open Finished Paperwork. Check the stack for a matching slip first. Select Enter finished paperwork for a new visit.",
+      "Copy the source details and match the payer, machine and existing job. Check the serial number before accepting a match.",
+      "Check the hours, parts, taxes and approval against the paper. If an amount is missing, use Set aside for review and say what needs checking.",
+      "Check the save status and return to the stack. Review any holds with the owner. Saving the paper does not send an invoice."
+    ]
+  },
+  "how-create-pm-template": {
+    "title": "Build a preventive maintenance checklist",
+    "device": "All devices",
+    "seconds": 28,
+    "article": "equipment/create-pm-template",
+    "steps": [
+      "In PM Templates select New Template, or clone a similar checklist. Custom templates require eligible shop access.",
+      "Name the template for the service interval. Group related checks in sections and put one observable task in each item.",
+      "Select Create Template for a new checklist. Use Save Template after editing a shop copy. Check the saved list before assigning it to equipment."
+    ]
+  },
+  "how-submit-a-quick-form": {
+    "title": "Fill out a QR form",
+    "device": "All devices",
+    "seconds": 27,
+    "article": "field-work/submit-a-quick-form",
+    "steps": [
+      "Scan the code or open the shared link. Check the organization and form title before entering any details.",
+      "Fill in the required fields, review the answers and complete the verification if prompted. Check any highlighted field before submitting.",
+      "Look for Submission received and the saved time. The link accepts one entry every ten minutes. Avoid sending the same report again."
+    ]
+  },
+  "how-submit-an-operator-check-in": {
+    "title": "Submit a daily operator check-in",
+    "device": "All devices",
+    "seconds": 28,
+    "article": "field-work/submit-an-operator-check-in",
+    "steps": [
+      "Scan the daily check-in QR code. Confirm the equipment and checklist name. If you see Check-in already recorded, ask your supervisor before repeating the inspection.",
+      "Complete each required item using your own observations. Fix any missing answers and check the reading before you submit.",
+      "Look for Check-in complete and the saved time. The next check-in period begins at midnight UTC."
+    ]
+  },
+  "how-respond-to-an-estimate": {
+    "title": "Respond to a repair estimate",
+    "device": "All devices",
+    "seconds": 30,
+    "article": "work-orders/respond-to-an-estimate",
+    "steps": [
+      "Open the link from the shop. Confirm the machine, work, quantities and prices. Keep the link private. Anyone with the link can respond.",
+      "Ask the shop to revise unclear items before signing. If the link has expired or the work changed, request a new estimate.",
+      "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
+    ]
+  },
+  "how-plan-a-visit": {
+    "title": "Plan a visit and set the deadline",
+    "device": "All devices",
+    "seconds": 32,
+    "article": "work-orders/plan-a-visit",
+    "steps": [
+      "Open Work Orders. Check Calendar on desktop or Agenda on your phone. Review due dates and ask the technician when the visit can start.",
+      "Agree on the visit. Accept or assign the submitted job first. On the job, select Post shop update and choose Work scheduled.",
+      "Enter the agreed start in the displayed time zone. Select Share update. Check Request updates and leave the deadline unchanged unless the completion target also changed."
+    ]
+  },
+  "how-request-preventive-maintenance": {
+    "title": "Request and review preventive maintenance",
+    "device": "All devices",
+    "seconds": 43,
+    "article": "work-orders/request-preventive-maintenance",
+    "steps": [
+      "Scan the machine label. Select Request service and check Request preventive maintenance (PM). Put the meter reading and service interval in the description.",
+      "Open Work Orders and look for the PM request. Check open jobs and automatic drafts for the machine. A draft still needs review.",
+      "Accept the job and choose the technician. Use Add PM checklist on the work order. Confirm the machine and service interval before saving.",
+      "For a confirmed visit, use Post shop update and Work scheduled. Check the posted time with the requestor. Follow up in the Submitted queue if nobody has taken the job."
+    ]
+  },
+  "how-wait-for-parts": {
+    "title": "Tell a requestor about a parts delay",
+    "device": "All devices",
+    "seconds": 32,
+    "article": "work-orders/wait-for-parts",
+    "steps": [
+      "Accept or assign the job. Once the supplier confirms, select Post shop update on the job. Choose Part ordered, then Share update.",
+      "If delivery blocks work, share Waiting for a part. Change the job to On Hold separately when appropriate. An update alone does not change status.",
+      "Add a customer-visible note with confirmed details when the part arrives. Resume work when ready. If a new visit is agreed, post the scheduled start."
+    ]
+  },
+  "how-review-qr-access": {
+    "title": "Review a QR access request",
+    "device": "All devices",
+    "seconds": 31,
+    "article": "administration/review-qr-access",
+    "steps": [
+      "Open QR access requests in Members or on the machine. Check the verified address, machine and requested role with a known contact.",
+      "Verify the assigned team and what the role allows on that team. Stop if the requester, machine or team does not match.",
+      "Choose Approve access only after you confirm the person belongs on the team. Otherwise choose Decline and confirm the decision. Review the membership afterward."
+    ]
+  },
+  "how-check-a-receipt": {
+    "title": "Recount and verify a received lot",
+    "device": "All devices",
+    "seconds": 40,
+    "article": "inventory/check-a-receipt",
+    "steps": [
+      "Open the receipt online and start counting. Under Lots choose Identify / recount. Match the carton and part number before counting.",
+      "Enter the actual quantity, bin and condition. Photograph defects. Keep questionable units separate and on hold for review.",
+      "Print the labels, attach each sticker and select Applied. Scan its code and bin, then select Verify. A reprint replaces earlier stickers for the lot.",
+      "Under Decisions check quantities and evidence. Leave damaged stock on hold. After an approved transfer, replace and verify labels and check Parts by bin."
+    ]
+  },
+  "how-review-manual-updates": {
+    "title": "Review a changed equipment manual",
+    "device": "All devices",
+    "seconds": 30,
+    "article": "equipment/review-manual-updates",
+    "steps": [
+      "In Equipment open Manual library and then Drive folder. Scan the connected folder. A scan finds changes and leaves publication to the shop.",
+      "Open the changed PDF and compare the cover, revision date and affected serial numbers. Use Manage and Versions and source for earlier copies.",
+      "Publish only after checking the machines that use the manual. Reopen a covered machine and confirm the new revision in Manuals and documents."
+    ]
+  },
+  "how-release-a-service-passport": {
+    "title": "Review a service passport before release",
+    "device": "All devices",
+    "seconds": 39,
+    "article": "equipment/release-a-service-passport",
+    "steps": [
+      "Open Service passport on the equipment. Check the serial number and customer authorization before planning any release.",
+      "Select Preview buyer history. Review service dates, hours, maintenance and parts. The person using a released tag needs the last four serial characters.",
+      "Choose a future time to schedule a release. Confirm authority before saving. Cancel a scheduled release before that time if the sale changes.",
+      "After release, the history chapter is permanent and the machine becomes inactive. Another shop can claim the tag. Keep the private archive for your records."
+    ]
+  },
+  "how-manage-notifications": {
+    "title": "Choose work order alerts",
+    "device": "All devices",
+    "seconds": 34,
     "article": "account/manage-notifications",
     "steps": [
-      "Under Profile, check the name shown to your teammates.",
-      "Open Notifications to choose which work order updates you receive.",
-      "Review each alert and turn on the updates you need."
+      "Open Settings and choose Notifications. Standard alerts cover your requests, jobs assigned to you and new submissions for owners, admins and team managers.",
+      "Select Customize alerts for your team. Keep Submitted for new jobs and Shop updates on my requests for views, visits and parts. Saved choices replace standard alerts.",
+      "Online jobs enter the queue when saved. The bell does not guarantee an email, text or phone alert. Check Submitted at shift change and call for urgent work."
     ]
   },
-  "settings-mobile": {
-    "title": "Personal settings",
-    "device": "Mobile",
-    "seconds": 15,
-    "article": "account/manage-notifications",
+  "how-attach-equipment-documents": {
+    "title": "Attach a PDF to equipment",
+    "device": "All devices",
+    "seconds": 42,
+    "article": "equipment/attach-equipment-documents",
     "steps": [
-      "Under Profile, check the name shown to your teammates.",
-      "Open Notifications to choose which work order updates you receive.",
-      "Review each alert and turn on the updates you need."
+      "In Equipment, check the unit and serial. Under Details open Manuals and documents and select Attach or manage manuals.",
+      "For a matching manual in Library select Attach here. Otherwise choose Add manuals and Save shop copies. Select the PDF on your device or in Drive.",
+      "Check the document type and equipment selection. Remove machines that the manual excludes. Select Attach for one file or Save selection for a batch.",
+      "Return to the machine and open the manual. Check the revision on the cover so the crew can identify the right copy in the field."
+    ]
+  },
+  "how-accept-an-invitation": {
+    "title": "Accept an invitation",
+    "device": "All devices",
+    "seconds": 34,
+    "article": "account/accept-an-invitation",
+    "steps": [
+      "Look for the invitation from EquipQR. Ask your admin for a new link if more than seven days have passed.",
+      "Sign in or create your account with the email address that received the invitation.",
+      "Check the organization and the person who invited you. Select Accept Invitation to join the shop.",
+      "Switch to your new organization. If the equipment list is empty, ask the manager to add you to the right team."
+    ]
+  },
+  "how-change-personal-settings": {
+    "title": "Change your personal settings",
+    "device": "All devices",
+    "seconds": 33,
+    "article": "account/change-personal-settings",
+    "steps": [
+      "Select your avatar and open Settings. Choose Profile & display to change how your own account looks.",
+      "Enter the name your team recognizes. Save the change and check the name beside your avatar.",
+      "Choose a time zone and date format. Check that a deadline appears on the day you expect.",
+      "Open Personal privacy. Choose whether to hide your email from other members. Owners and admins still see your address."
+    ]
+  },
+  "how-delete-your-account": {
+    "title": "Delete your account",
+    "device": "All devices",
+    "seconds": 39,
+    "article": "account/delete-your-account",
+    "steps": [
+      "Check which records the shop keeps. Deleting your account removes your sign-in and profile. The shop keeps work history.",
+      "Transfer ownership if you are the only owner of a shop with data or other members. Wait for pending transfers to finish.",
+      "In Settings, open Profile & display and select Delete account. Resolve blockers or request manual review. Use Retry preview if the check fails.",
+      "Verify your account email and type DELETE MY ACCOUNT. Select Delete my account only when certain. You cannot undo the deletion."
+    ]
+  },
+  "how-set-up-two-factor-authentication": {
+    "title": "Set up two-factor authentication",
+    "device": "All devices",
+    "seconds": 31,
+    "article": "account/set-up-two-factor-authentication",
+    "steps": [
+      "Install an authenticator app on your phone. Open Settings and choose Sign-in & security.",
+      "Select Set Up Two-Factor Authentication. Scan the displayed QR code with your authenticator. Keep the setup code private.",
+      "Enter the current six-digit code from the app. If the code expires, use the next one.",
+      "Look for confirmation that two-factor authentication is on. Keep the app available for your next sign-in."
+    ]
+  },
+  "how-grant-equipqr-support-access": {
+    "title": "Grant and revoke support access",
+    "device": "All devices",
+    "seconds": 32,
+    "article": "administration/grant-equipqr-support-access",
+    "steps": [
+      "Open Organization settings and choose Support access. Review the scope. Support can view and edit shop records during the grant.",
+      "Choose the shortest duration that covers the investigation. Select Grant access when you are ready.",
+      "Read the expiration time on the card. To allow more time, choose Extend for and then Extend access.",
+      "Select Revoke on the banner or card when support finishes. Otherwise the grant ends at the displayed time."
+    ]
+  },
+  "how-track-private-documents": {
+    "title": "Track a private document",
+    "device": "All devices",
+    "seconds": 46,
+    "article": "administration/track-private-documents",
+    "steps": [
+      "In Private documents, choose Track a missing document. Select the record, document type, responsible person and due date.",
+      "Select Add documents and Save private copies. Choose the original file. Check the match and enter only the dates you know.",
+      "Open Preview. Check the names, dates and covered use against the original. Record what you checked. Reject incorrect versions.",
+      "On the related record, open View private documents. Select Link beside the verified version. Check the date of use and reference.",
+      "Check Linked here for the supporting version. When a new policy arrives, choose Add renewal and review the replacement."
+    ]
+  },
+  "how-acquire-and-sell-equipment": {
+    "title": "Acquire and sell equipment",
+    "device": "All devices",
+    "seconds": 56,
+    "article": "equipment/acquire-and-sell-equipment",
+    "steps": [
+      "In Acquisitions & sales, select New purchase. Enter the machine name. The draft stays outside your fleet.",
+      "Record seller, costs, arrival, serial and meter condition. Verify the purchase document, plate photo and lien search in Private documents.",
+      "Choose the verified documents. Review the amounts and complete the checklist. Select Receive into stock to lock the purchase details.",
+      "Select Add cost for each repair expense. Use the work order as a reference. Check the total investment before starting a sale.",
+      "Finish open rentals. Select Start sale and enter the buyer, payment and handoff. Verify the signed agreement and resolve lender and work-order checks.",
+      "Confirm Complete sale at handoff. The tag stays unchanged. To share service history, preview the entries and confirm buyer permission before release."
+    ]
+  },
+  "how-add-equipment": {
+    "title": "Add a piece of equipment",
+    "device": "All devices",
+    "seconds": 43,
+    "article": "equipment/add-equipment",
+    "steps": [
+      "Open Equipment and choose Add Equipment. Select Add Single Equipment if a menu opens.",
+      "Enter a recognizable name, make and model. Copy the serial number directly from the machine plate.",
+      "Select the team that services this machine. Set the initial status. Technicians and managers can add machines to their own teams.",
+      "Check ownership and equipment class. Choose Unconfirmed if ownership is unclear. Review the details and save.",
+      "Open the new equipment record and check the assigned address on the location card. Expand Location & map on a phone."
+    ]
+  },
+  "how-apply-pm-template-to-equipment": {
+    "title": "Apply a PM template to equipment",
+    "device": "All devices",
+    "seconds": 33,
+    "article": "equipment/apply-pm-template-to-equipment",
+    "steps": [
+      "Open PM Templates under Shop Tools. Select the team whose machines need the same preventive maintenance checklist.",
+      "Choose Apply to Equipment. If the template already applies to machines, open Assigned Equipment to see the current defaults.",
+      "Search for each unit and check its box. Review the full selection before applying the template.",
+      "Reopen Assigned Equipment. Check the Current default labels. The checklist appears as the default for new work orders."
+    ]
+  },
+  "how-bulk-edit-equipment": {
+    "title": "Bulk edit equipment",
+    "device": "All devices",
+    "seconds": 33,
+    "article": "equipment/bulk-edit-equipment",
+    "steps": [
+      "On a computer, open Equipment and choose Add Equipment, then Bulk Edit (Grid). Use the grid to change existing records.",
+      "Search and sort the list. Verify serial numbers and select only the rows that need changes.",
+      "Select each location cell and enter the new bay. Your changes stay in this browser until you commit.",
+      "Select Commit in the toolbar. Correct any validation errors. Confirm both records show the new location after saving."
+    ]
+  },
+  "how-deliver-and-transport-equipment": {
+    "title": "Deliver and transport equipment",
+    "device": "All devices",
+    "seconds": 58,
+    "article": "equipment/deliver-and-transport-equipment",
+    "steps": [
+      "Open Delivery & transport from the sale, purchase or rental. Choose New trip. Check the machine, trip type and load before booking.",
+      "Enter both addresses, site contact, pickup time and deadline. Add driver, vehicle, ticket, dimensions, weight and route details. Save the changes.",
+      "Use Private documents to verify the ticket, load photo and required permits. Return to the trip, select the versions and finish all checks.",
+      "Select Release load when the driver takes custody. For a rental delivery this also records dispatch. Report exceptions if a problem develops.",
+      "Select Record arrival at the destination, even if paperwork is missing. Check the receiver, serial number, attachments and condition.",
+      "Verify the arrival photo and signed receipt. Resolve exceptions. Review actual freight, charge details and evidence before selecting Close trip."
+    ]
+  },
+  "how-rent-and-return-equipment": {
+    "title": "Rent and return equipment",
+    "device": "All devices",
+    "seconds": 72,
+    "article": "equipment/rent-and-return-equipment",
+    "steps": [
+      "In Rentals & returns, choose New rental. Select an available shop machine classified for rental. Reserve it while you prepare the handoff.",
+      "Enter the renter, jobsite, terms and expected return. Save the condition, hours, fuel and attachment IDs. Check agreement and coverage in Private documents.",
+      "Link the verified documents. Add front, rear and attachment photos. Choose Verify and use for each image. Complete the checklist before a counter handoff.",
+      "When the renter calls, choose Record call-off. Enter who called and the collection site. The first call-off, pickup or yard receipt sets the billing cutoff.",
+      "Choose Record pickup when the driver collects the unit. Select Receive at yard on arrival. Skip pickup for a direct drop-off.",
+      "Match the photos, meter readings, fuel and attachment IDs. Record defects, signatures and discrepancies. Save the inspection and resolve open repairs.",
+      "Enter final amounts, deposit decision and settlement reference. Confirm cleaning and readiness. Review the checklist and select Complete return. Handle invoicing separately."
+    ]
+  },
+  "how-set-equipment-display-image": {
+    "title": "Set the equipment display image",
+    "device": "All devices",
+    "seconds": 27,
+    "article": "equipment/set-equipment-display-image",
+    "steps": [
+      "Open the equipment record and select Images. Check the unit name and serial before choosing a photo.",
+      "Find a well-lit photo showing the whole machine. Keep damage close-ups with the work order for repair reference.",
+      "Select the display image control on your chosen photo. Look for the Display badge, then check the thumbnail in Equipment and on the fleet map."
+    ]
+  },
+  "how-track-equipment-financing-and-liens": {
+    "title": "Track equipment financing and liens",
+    "device": "All devices",
+    "seconds": 59,
+    "article": "equipment/track-equipment-financing-and-liens",
+    "steps": [
+      "Open Financing & liens. Search by serial, lender or reference. For a financed purchase, open the existing loan and select Review terms.",
+      "Confirm debtor, agreement, claim scope and rental conditions. For another agreement choose New loan or lien. Save each claim under its own reference.",
+      "Verify the agreement, filing and permission in Private documents. Return to financing, select Link evidence and choose the purpose and verified version.",
+      "Enter the date, unique reference and principal reduction. Enter interest separately. Check the remaining principal before saving.",
+      "Verify the payoff letter. Record its amount and dates. After payment, verify the confirmation, match the amount and select Record payoff.",
+      "Verify the written release for this serial. Select Record release, enter the date and reference, then link the verified version. Check every lender before resale."
+    ]
+  },
+  "how-use-mobile-quick-actions": {
+    "title": "Use mobile quick actions",
+    "device": "All devices",
+    "seconds": 39,
+    "article": "field-work/use-mobile-quick-actions",
+    "steps": [
+      "Open the equipment record. Tap Start Work Order to open a job for this unit. For a quick observation, tap Note.",
+      "Tap the QR icon in the equipment header or open the three dots beside Note and choose Equipment QR code.",
+      "Open the work order. Use Add note, Photo or Parts below the title to record your work. Check the status before choosing the next action.",
+      "Tap Actions in the work order header. Under Download, choose Field Worksheet. Check the unit name before sharing the document."
+    ]
+  },
+  "how-work-without-a-signal": {
+    "title": "Work without a signal",
+    "device": "All devices",
+    "seconds": 53,
+    "article": "field-work/work-without-a-signal",
+    "steps": [
+      "Sign in before leaving the shop. Open Equipment and Work Orders. Wait for both lists to load. Keep the same device and browser signed in.",
+      "Open EquipQR or scan the machine tag. Check the last saved time on the offline banner. Open the saved job or create one from equipment.",
+      "Update the status and add notes and photos. Complete any maintenance checklist. Enter parts, labor hours and rate before closing the job.",
+      "Keep EquipQR open on a stable connection. Check for pending or failed changes. Reopen the job and compare parts with inventory history.",
+      "Keep browser data if a change needs review. Check the job and stock history before entering anything again. Use the same account and browser."
+    ]
+  },
+  "how-connect-google-workspace": {
+    "title": "Connect Google Workspace",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "integrations/connect-google-workspace",
+    "steps": [
+      "Confirm you own or administer the shop and have Google Workspace super admin access. Open Integrations and find Google Workspace.",
+      "Sign in to Google with the Workspace administrator account. Review the identity and read-only directory request before approving.",
+      "Select Sync Directory on Integrations or during onboarding. Choose only the people you want to import into the shop.",
+      "If the card says Permissions needed, directory sync can still work. Select Finish authorization to review Drive, Docs and Sheets access for exports."
+    ]
+  },
+  "how-export-work-order-to-quickbooks": {
+    "title": "Export a work order to QuickBooks",
+    "device": "All devices",
+    "seconds": 56,
+    "article": "integrations/export-work-order-to-quickbooks",
+    "steps": [
+      "Confirm QuickBooks is connected, the work order is Completed and its equipment team links to a QuickBooks customer. Check your export access.",
+      "Open Export, then QuickBooks and Create New Invoice. On a phone, open Actions and look under QuickBooks.",
+      "Enter the service date for each line. Check the invoice date, terms and payment deadline. The job deadline stays separate.",
+      "Check charges and confirm the subtotal exceeds zero. To keep the dates without exporting, choose Save dates. Confirm export only when ready.",
+      "Check the invoice badge and balance. Choose Open Invoice to review charges, dates and payment options in QuickBooks before sending.",
+      "After a change, choose Update Invoice. Review the linked lines and dates. Reload if the invoice or work order changed during review."
+    ]
+  },
+  "how-add-inventory-item": {
+    "title": "Add an inventory item",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "inventory/add-inventory-item",
+    "steps": [
+      "Open Inventory and choose Add Item, then Add one part. On a phone, tap Add item.",
+      "Enter a descriptive name and your internal part number in SKU. Enter the manufacturer barcode under External ID for scanning.",
+      "Count what is on hand. Set the low-stock threshold and enter your default unit cost. Add a location name and save.",
+      "Open the saved item, select the QR icon and print a label. Attach it to the correct bin. Scan the code to verify the part."
+    ]
+  },
+  "how-bulk-edit-inventory": {
+    "title": "Bulk edit inventory",
+    "device": "All devices",
+    "seconds": 40,
+    "article": "inventory/bulk-edit-inventory",
+    "steps": [
+      "On desktop, filter Inventory to the location you need. Open Add Item and choose Bulk edit existing items. Check the count before editing.",
+      "Select the affected rows. Double-click a cell and enter its new value. To set the same threshold on both parts, apply the edit to the selection.",
+      "Review unsaved changes and select Commit. A quantity sets the shelf total. For a delivery, open Receiving to add stock instead.",
+      "Compare old and new values for each bin. Select Confirm changes. If any rows fail, correct only those rows."
+    ]
+  },
+  "how-receive-a-shipment": {
+    "title": "Receive and label a shipment",
+    "device": "All devices",
+    "seconds": 84,
+    "article": "inventory/receive-a-shipment",
+    "steps": [
+      "Open Inventory, then Receiving. Choose New receipt. Name the shipment, enter the container codes separated by commas and select Create receipt.",
+      "Register staging and storage bins in Setup. Assign counters and share the crew link with them. Use a separate lot for each container or condition.",
+      "Open the receipt online and choose Start counting. Scan or type the barcode. For a manifest line, open Lots and choose Identify / recount.",
+      "Record condition, bin and quantity. Two packs of twelve make twenty-four pieces. Save the lot. Sync any offline counts and finish on each device.",
+      "Under Labels, print at actual size. Attach each label and select Applied. Scan its QR code and the bin, then select Verify.",
+      "Open Decisions and check condition and fit. Separate shop use from planned work, spares, sale and scrap. Link planned units to the open job.",
+      "Review count differences and stock movements before approval. Sales need an owner or admin. Move shop units to registered bins and verify replacement stickers.",
+      "Finish every device count. Verify tags and approvals. Close each container under Setup. Reconnect and download the final report after sign-off."
+    ]
+  },
+  "how-set-up-alternate-part-groups": {
+    "title": "Create an alternate part group",
+    "device": "All devices",
+    "seconds": 41,
+    "article": "inventory/set-up-alternate-part-groups",
+    "steps": [
+      "Open Part Alternates and choose New Alternate Part Group. Name the group for the part and machine. Keep the status Unverified for now.",
+      "Select the candidate inventory items. Choose Set primary on your preferred item. Select Review, check both parts and choose Create Group.",
+      "Open the saved group and choose Add Part Number. Enter the manufacturer and cross-reference numbers. Look up each number to confirm the match.",
+      "Check fit, replacement direction and manufacturer evidence for at least two parts. Edit the group, add Verification Notes and evidence, then choose Verified and save."
+    ]
+  },
+  "how-set-up-parts-access": {
+    "title": "Delegate inventory with Parts Access",
+    "device": "All devices",
+    "seconds": 37,
+    "article": "inventory/set-up-parts-access",
+    "steps": [
+      "Open Inventory and choose Parts Access beside Add Item. On a phone, find Update parts access at the bottom of the inventory list.",
+      "Choose Parts Consumer for viewing and lookup. Use Parts Manager for someone who needs to create, adjust or delete inventory.",
+      "Choose Add under the correct grant. Search for the member, check your selection and confirm. The change applies immediately.",
+      "Find the member under Parts Access, select the trash icon and confirm. Check any remaining grants on the Members page."
+    ]
+  },
+  "how-check-system-status": {
+    "title": "Check system status",
+    "device": "All devices",
+    "seconds": 29,
+    "article": "privacy-and-support/check-system-status",
+    "steps": [
+      "Visit status.equipqr.app in a browser when EquipQR seems unavailable. You can check the service without signing in.",
+      "Check the current color. Green means monitored services respond normally. For yellow or red, open the active incident to see which services it affects.",
+      "Select Subscribe on the status page for email updates when incidents open or close. Check the incident record for the latest details."
+    ]
+  },
+  "how-process-privacy-requests": {
+    "title": "Process a privacy request",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "privacy-and-support/process-privacy-requests",
+    "steps": [
+      "Check the selected organization. Open Privacy requests in shop settings or choose DSR Cockpit in the desktop Legal menu. Select the case.",
+      "Confirm the person owns the data. Choose the verification method you used and select Verify & Start Processing.",
+      "Follow the checklist. Review the case timeline and notices. If you need more time, enter a reason before choosing Extend Deadline.",
+      "Check the correction and finish the checklist. Select Complete and confirm. For a denial, document the reason before choosing Deny Request."
+    ]
+  },
+  "how-report-an-issue": {
+    "title": "Report a bug or issue",
+    "device": "All devices",
+    "seconds": 27,
+    "article": "privacy-and-support/report-an-issue",
+    "steps": [
+      "Open Support & tickets and choose Report an Issue. Use a short title that identifies the affected feature.",
+      "Enter the steps to reproduce the issue. Explain what you expected and what appeared. Leave private information out of the report.",
+      "Review the description and select Submit Report. Look for confirmation. Find your ticket in My Reported Issues to read replies."
+    ]
+  },
+  "how-submit-privacy-request": {
+    "title": "Submit a privacy request",
+    "device": "All devices",
+    "seconds": 42,
+    "article": "privacy-and-support/submit-privacy-request",
+    "steps": [
+      "Use Do Not Sell or Share in the footer to open the privacy request form. Enter your full name and the email for your reply.",
+      "Choose the type of request. Add details to help the reviewer find the right information. Include only what the reviewer needs.",
+      "If signed in, check which shop the form shows. Share with its owners and admins only if intended. Leave the box clear for EquipQR alone.",
+      "Complete verification if prompted. Choose Retry verification if needed. Select Submit Request and keep the reference from the confirmation page for follow-up."
+    ]
+  },
+  "how-track-reported-issues": {
+    "title": "Track your reported issues",
+    "device": "All devices",
+    "seconds": 28,
+    "article": "privacy-and-support/track-reported-issues",
+    "steps": [
+      "Select Support & tickets in your profile menu. Scroll to My Reported Issues and find the report by its title.",
+      "Expand the ticket. Check your description, diagnostics and team replies. Read the status badge to see whether work has started.",
+      "Look for a Closed badge when the team finishes. Review the latest reply and repeat your original steps to check the result."
+    ]
+  },
+  "how-use-audit-log": {
+    "title": "Use the audit log",
+    "device": "All devices",
+    "seconds": 40,
+    "article": "privacy-and-support/use-audit-log",
+    "steps": [
+      "Open Organization and choose Audit log. Search for a person or record. Narrow the date range if the default thirty days includes too many events.",
+      "Choose a timeline bar to narrow the interval. The bars use universal time. The date picker follows your local time zone.",
+      "Select a row to check the affected record, time and person. Choose Filter by this person for related events.",
+      "Choose CSV or JSON for filtered events. For selected events, check at least two rows on one page. Keep exported audit information private."
+    ]
+  },
+  "how-add-follow-up-notes-as-requestor": {
+    "title": "Add a follow-up note to your request",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "work-orders/add-follow-up-notes-as-requestor",
+    "steps": [
+      "Open Work Orders and select the job you requested. For a completed or cancelled job, ask an owner or admin about reopening it.",
+      "Open the notes section and choose Add Note if needed. Enter the new information, such as a purchase order reference. Requestor notes are public.",
+      "Attach a photo if it helps explain the update. Review it for private information before saving the note.",
+      "Reopen the notes and check the reference and photo. The shop can read the update on the original work order."
+    ]
+  },
+  "how-estimate-a-repair": {
+    "title": "Estimate a repair and track core credits",
+    "device": "All devices",
+    "seconds": 73,
+    "article": "work-orders/estimate-a-repair",
+    "steps": [
+      "In Work Orders, choose Parts pricing and add markup tiers. Test the boundary cost before saving. New inventory charges use these prices.",
+      "Open an active job. Under Itemized Costs choose New estimate. Describe the repair and add parts and labor. Review each description and price.",
+      "Confirm the review, select Create approval link and copy it before closing. Send it only to the authorized customer. Anyone with the link can respond once.",
+      "Ask the customer to approve or decline, enter their full name, confirm and sign. Expand the estimate to verify the decision, name, time and scope.",
+      "Record actual parts and labor separately. Compare the final bill with the signed scope. Resolve differences or revise the estimate before closing.",
+      "Select Track core and enter the vendor, amount and deadline for the returnable part. Choose Save core. Mark it pulled at removal and returned after shipment.",
+      "Open Core returns and check overdue items. Select Record credit when the vendor credits the shop. The closed entry stays on the ticket."
+    ]
+  },
+  "how-transfer-ownership": {
+    "title": "Transfer shop ownership to an admin",
+    "device": "All devices",
+    "seconds": 69,
+    "article": "administration/transfer-ownership",
+    "steps": [
+      "In Settings, check the shop under Organization. The owner opens People & access and confirms the recipient is an active admin.",
+      "The owner opens Ownership and selects Transfer. Under Transfer to, check the admin’s name and email. Add a reason if helpful.",
+      "Check the box to acknowledge that ownership changes when the admin accepts. Select Send Transfer Request. Look for Transfer Request Sent.",
+      "The owner keeps control until acceptance. To stop a pending request, select Cancel transfer, then Confirm cancellation.",
+      "The admin opens Settings, then My access under Organization. Check the shop and sender. Within seven days, choose Accept Ownership or Decline.",
+      "If you accept, keep the former owner as an admin, change them to a member or remove their access. Select Accept & Become Owner.",
+      "Look for Ownership Accepted. After the page refreshes, open People & access. Verify the new owner and the former owner’s access."
+    ]
+  },
+  "how-create-team": {
+    "title": "Create a team",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "teams/create-team",
+    "steps": [
+      "Open Teams in the correct shop. Search for the group first to avoid a duplicate.",
+      "Select Create Team. Enter a name the crew recognizes. Add a description if similar teams exist.",
+      "For your own crew, leave Customer Account at None. For customer work, choose the matching account.",
+      "Add a location if needed. Review the name and account, then select Create Team.",
+      "Look for Team created successfully. Open the team in Teams and check the details before adding members."
+    ]
+  },
+  "how-create-account-and-organization": {
+    "title": "Create an account and organization",
+    "device": "All devices",
+    "seconds": 49,
+    "article": "get-started/create-account-and-organization",
+    "steps": [
+      "On the sign-in page, choose Create an account. If joining another shop, use its invitation instead.",
+      "Enter Organization Name. Review the Terms of Service and Privacy Policy. Check the agreement if you accept.",
+      "Choose Sign up with email. Enter your full name and an email address you can open.",
+      "Choose a new password that meets the rules. Confirm it, complete any verification check and select Create Account & Organization.",
+      "If you see Check your email, open the verification link in your inbox, then return to sign in.",
+      "Look for your organization on the dashboard. Check the shop name before adding equipment or inviting anyone."
+    ]
+  },
+  "how-reset-password": {
+    "title": "Reset your EquipQR password",
+    "device": "All devices",
+    "seconds": 41,
+    "article": "account/reset-password",
+    "steps": [
+      "Open the sign-in page. Below Password, select Forgot your password? Use an email inbox you can access.",
+      "Enter the email you use for EquipQR. Complete any verification check and select Send reset link.",
+      "At Check your email, open the reset message. Check spam too. If the link expired, request another.",
+      "Enter a new password that meets the rules. Enter it again under Confirm new password and select Update password.",
+      "Look for Password updated. Choose Back to sign in and use the new password to open your shop."
+    ]
+  },
+  "how-import-csv": {
+    "title": "Import a CSV file into your shop",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "administration/import-csv",
+    "steps": [
+      "Open Data & privacy in shop settings. Under Shop data, find Import CSV and choose the record type.",
+      "For customers or parts, select Download CSV template. Keep the headings. Give each row a name.",
+      "Save a UTF-8 CSV file with 1 to 500 data rows, under 2 MB. Choose the file.",
+      "Check ignored columns and sample rows. Fix any errors, choose the file again, then select Import customers or Import parts.",
+      "Compare the imported and skipped counts with your file. Customer matches by name or email count as duplicates.",
+      "For machines, choose Equipment and Import equipment. Upload the CSV file. Match columns for manufacturer, model and serial.",
+      "Select Preview Import. Check matches and errors before Start Import. Check the processed count and download any errors."
+    ]
+  },
+  "how-export-shop-data": {
+    "title": "Export shop data",
+    "device": "All devices",
+    "seconds": 50,
+    "article": "administration/export-shop-data",
+    "steps": [
+      "Check the shop name. Bring each phone online and finish syncing before you download the shop records.",
+      "Open Data & privacy. Under Shop data, find Owner export. Only a shop owner can download these records.",
+      "Choose CSV for a ZIP archive with separate tables. Choose JSON for one file with all included sections.",
+      "Select Export shop data. Wait for Shop export ready, then save the download where only authorized people have access.",
+      "Open manifest.json inside the ZIP or counts in the JSON file. Compare totals with shop records, including released machines.",
+      "Keep the export private. Save needed uploads separately. The export excludes media, private notes, scan logs and credentials."
+    ]
+  },
+  "how-request-qr-access": {
+    "title": "Request access from a QR tag",
+    "device": "All devices",
+    "seconds": 49,
+    "article": "field-work/request-qr-access",
+    "steps": [
+      "Scan the machine tag and open its link. If you see Private service records, choose Request access.",
+      "Sign in or create an account. Verify your email if prompted. Scan again if the tag page does not reopen.",
+      "Choose View service records for reading. To report issues too, choose View records and request service.",
+      "Check your choice and select Request access. The shop receives your verified email and the tag you scanned.",
+      "Look for Request sent. A shop administrator reviews access. Contact the shop if you need an urgent answer.",
+      "After approval, scan again. Check the machine and your available actions. Requestors can open Request service."
+    ]
+  },
+  "how-claim-tag-and-continue-history": {
+    "title": "Claim a tag and continue service history",
+    "device": "All devices",
+    "seconds": 52,
+    "article": "equipment/claim-tag-and-continue-history",
+    "steps": [
+      "Confirm the previous shop released the tag and your shop now handles service. Scan the sticker on the machine.",
+      "Read the last four letters or digits on the serial plate. Enter them in Service passport and select View service history.",
+      "Check the released records. Under Taking over service, sign in or register if prompted. Verify the serial again if asked.",
+      "Under New servicing organization, choose the shop responsible for future work. Check the shop and serial ending together.",
+      "Read the responsibility statement. If correct, check the box and select Claim tag and continue history.",
+      "Check the equipment record that opens in your shop. Earlier history stays read-only. New service records start private."
+    ]
+  },
+  "how-manage-pm-template-on-work-order-complete": {
+    "title": "Add or change a job’s maintenance checklist",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "work-orders/manage-pm-template-on-work-order",
+    "steps": [
+      "In Work orders, check the machine and service interval. For a job without a preventive maintenance checklist, select Add PM Checklist.",
+      "Select the right PM template. Check its name before choosing Save PM Changes. None leaves the job without a checklist.",
+      "Look for Work Order Updated. Verify the inspection items. If you see Saved offline, reconnect and check the job after sync.",
+      "Open Manage PM Template. Replacing or removing the checklist deletes saved answers. Keep a copy of any results you need.",
+      "Choose another template and select Replace checklist. To remove it, choose None and Remove checklist. Read any warning before confirming.",
+      "After Work Order Updated, check the new list or, after removal, the Add PM Checklist button. Job notes, photos and costs stay."
+    ]
+  },
+  "how-consume-inventory-on-work-order-complete": {
+    "title": "Record a part used on a job and check stock",
+    "device": "All devices",
+    "seconds": 52,
+    "article": "field-work/consume-inventory-on-work-order",
+    "steps": [
+      "Check the machine. On a computer, open Parts & labor and choose Add Cost Item. On a phone, tap Add cost in Itemized Costs.",
+      "In the editor or under Service parts & labor, choose Add from inventory. In the parts list, search by name or part number.",
+      "Check the fit and enter the quantity used. For tracked stock, choose the bin and lot you took it from. Check the price if shown.",
+      "Select Add to Work Order once. Look for Part added and check the job. For Part saved offline, reconnect before checking stock.",
+      "Open the part under Parts. Check Transaction History on a computer or History on a phone. Confirm the job and stock change."
+    ]
+  },
+  "how-add-team-member-complete": {
+    "title": "Add a team member, change a role or remove access",
+    "device": "All devices",
+    "seconds": 60,
+    "article": "teams/add-team-member",
+    "steps": [
+      "Open Teams from the sidebar or phone Menu. Select the crew. Under Team Members choose Add Member for an existing shop member.",
+      "Under Select User, choose the member and check the email. For someone new, ask an owner or admin to invite them to the shop first.",
+      "Choose Technician for repairs, Requestor to submit jobs, Viewer to read or Manager to assign work. Select Add Member.",
+      "Look for Team member added successfully. Check the name and role under Team Members. Ask the teammate to open the right machine.",
+      "Open the gear beside the name. Choose Change Role. Pick the new role and select Update Role. Check the role in the roster.",
+      "Open the gear and select Remove from Team. Check the team and name before confirming. Look for Team member removed successfully."
+    ]
+  },
+  "how-manage-storage-locations-complete": {
+    "title": "Set a part’s storage address and check the location",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "inventory/manage-storage-locations",
+    "steps": [
+      "In Settings under Organization, owners and admins can open Overview and choose Inventory location. Set the address and save.",
+      "On a computer open Parts in the sidebar. On a phone tap Parts or open Menu. Select the item and check Storage address on Overview.",
+      "Choose Override address for an inherited site, Set storage address for a missing one or Edit part address to change an existing site.",
+      "Search and select the address. If you are at the site, you can choose Use my current location and confirm Use this location.",
+      "Choose Save storage location. Look for Inventory item updated. Check the Part location badge. For Saved offline, verify after sync.",
+      "Tap the mapped address for directions. To switch back, clear the part-specific address and check for Organization default."
+    ]
+  },
+  "how-invite-team-members-complete": {
+    "title": "Invite a teammate and confirm access",
+    "device": "All devices",
+    "seconds": 48,
+    "article": "get-started/invite-team-members",
+    "steps": [
+      "Open Settings from the sidebar or phone Menu. Under Organization, check the shop. Choose People & access, then Invite Member.",
+      "Enter the email they will use to sign in. Choose Member for most staff. Reserve Admin for people who manage the whole shop.",
+      "Select Send Invitation. Look for Email accepted by provider on the roster. The person still needs to accept the invitation.",
+      "For Email failed or Email unconfirmed, check the address and use Retry email. Ask the person to accept within seven days.",
+      "After acceptance, open the team in Teams. Choose Add Member. Select the person and role, then Add Member. Verify the saved role."
+    ]
+  },
+  "how-navigate-the-dashboard-complete": {
+    "title": "Find your jobs and customize Home",
+    "device": "All devices",
+    "seconds": 54,
+    "article": "get-started/",
+    "steps": [
+      "Choose Home in the sidebar or the bottom bar on your phone. Check the shop and team at the top. Use Menu on a phone to find more pages.",
+      "Open Work orders and choose Work order list. Search for a job and check the machine. Open the matching job to see its status.",
+      "Choose Equipment to look up the machine. At the machine, use Scan to read the sticker. Check the serial number before recording work.",
+      "Return to Home. Open Dashboard settings and choose Customize widgets. Use the arrows to move a card up or down. Select Save.",
+      "Check the new order on Home. If saving fails, use Retry save. Owners and admins can manage the shop in Settings under Organization."
     ]
   }
 }

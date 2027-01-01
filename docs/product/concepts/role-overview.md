@@ -22,7 +22,7 @@ Organization roles apply to your staff across the whole organization:
 | **Admin** | Handles daily administration: invites members, creates teams, connects integrations, and manages organization settings. |
 | **Member** | Holds a baseline staff account. Access comes only from the teams that the member belongs to. |
 
-<GuidePlayer guide="invite-desktop" mobile="invite-mobile" />
+<GuidePlayer guide="how-invite-team-members-complete" />
 
 ## Team roles
 
@@ -35,7 +35,7 @@ Team roles apply inside one team only:
 | **Requestor** | Represents a trusted customer or equipment owner. Scans a QR code and submits a work request. Cannot edit a work order after submission. |
 | **Viewer** | Reads the team's equipment and work orders. Cannot change either one. |
 
-<GuidePlayer guide="roles-desktop" mobile="roles-mobile" />
+<GuidePlayer guide="how-add-team-member-complete" />
 
 ## One person, several roles
 

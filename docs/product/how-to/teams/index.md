@@ -11,6 +11,7 @@ To add people to teams and choose how each team page presents itself, follow the
 
 This category contains the following guides:
 
+- [Create a team](./create-team)
 - [Add or remove team members](./add-team-member): bring organization members into a team and pick the right team role.
 - [Choose a dedicated team view](./use-team-views): present a team as an internal group, a department, or a customer account.
 

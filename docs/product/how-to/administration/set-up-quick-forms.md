@@ -15,6 +15,8 @@ Organization Owner or Admin. Members cannot see forms, QR links, or submissions,
 
 A Quick Form is a public form that anyone can open from a QR code, without an EquipQR account. A Quick Form stands alone: the form does not belong to equipment or to a team. Typical uses include time sheets, secure-area checks, and assembly-line checklists.
 
+<GuidePlayer guide="how-set-up-quick-forms-complete" />
+
 ## Create a form
 
 To create a Quick Form, complete the following steps:
@@ -26,8 +28,6 @@ To create a Quick Form, complete the following steps:
 5. Select **Add field** for each question, and enter the **Field label**. A field holds short text, long text, a number, a date, or a checkbox. The optional help text appears under the field on the public form.
 6. To ask each submitter for a GPS location, turn on the GPS location option. The submitter must consent, and a submitter can decline.
 7. Choose **Create form**.
-
-<GuidePlayer guide="forms-desktop" mobile="forms-mobile" />
 
 ## Share the form
 

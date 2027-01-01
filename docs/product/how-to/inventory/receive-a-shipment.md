@@ -10,6 +10,8 @@ requirement: "Owners, admins, and Parts Managers can start receipts. Assigned me
 
 Use one receipt for a shipment and a separate lot for each container, condition, or serial number. If two boxes contain the same part, link both lots to one catalog item. The boxes keep their original tags.
 
+<GuidePlayer guide="how-receive-a-shipment" />
+
 ## Set up the receipt
 
 **1.** Open **Inventory**, then **Receiving**. Select **New receipt** if you already have receipts.

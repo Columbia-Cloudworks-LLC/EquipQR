@@ -12,6 +12,8 @@ personas: ["manager","admin","owner"]
 
 When you assign a work order to a technician, EquipQR shows the job in that technician's **My Work Orders** view. The assignee owns the status updates for the job.
 
+<GuidePlayer guide="how-assign-work-order" />
+
 ## Assign the work order
 
 To assign a work order, complete the following steps:
