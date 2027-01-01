@@ -58,8 +58,8 @@ SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND
 -- Admin cascade delete RPC (#1079)
 SELECT has_function('public', 'delete_work_order_cascade', ARRAY['uuid'], 'delete_work_order_cascade function exists');
 SELECT ok(
-  (SELECT prosecdef FROM pg_proc WHERE proname = 'delete_work_order_cascade' AND pronamespace = 'public'::regnamespace),
-  'delete_work_order_cascade is SECURITY DEFINER'
+  (SELECT prosecdef FROM pg_proc WHERE proname = 'delete_work_order_cascade' AND pronamespace = 'rpc_private'::regnamespace),
+  'delete_work_order_cascade implementation is SECURITY DEFINER'
 );
 
 -- Triggers

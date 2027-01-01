@@ -84,6 +84,13 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node dev/ci/sync-deploy-config.mjs
 
+      - name: Require empty preview security and performance reports (read only)
+        if: github.event_name == 'workflow_dispatch' && inputs.environment == 'preview' && inputs.mode == 'check'
+        env:
+          SUPABASE_PROJECT_REF: uzvtxxvgjzstndbyrwxg
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node dev/ci/check-advisors.mjs
+
       - name: Check the preview invitation sender
         if: github.event_name == 'push' || (inputs.environment == 'preview' && inputs.mode == 'apply')
         env:
