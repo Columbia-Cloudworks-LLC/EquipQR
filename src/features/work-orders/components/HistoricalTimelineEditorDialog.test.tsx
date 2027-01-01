@@ -111,16 +111,25 @@ describe('HistoricalTimelineEditor', () => {
     render(
       <HistoricalTimelineEditorDialog
         open
-        estimated
+        estimatedCount={3}
         mode="convert"
         onOpenChange={vi.fn()}
         workOrderId="wo-1"
         organizationId="org-1"
         equipmentId="equipment-1"
-        initialEvents={submittedAcceptedEvents}
+        initialEvents={completedTimelineEvents}
       />,
     );
-    expect(await screen.findByText(/missing events and times are estimates/i)).toBeVisible();
+    expect(await screen.findByText(/times marked Estimated/i)).toBeVisible();
+    expect(screen.getAllByText('Estimated')).toHaveLength(3);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /remove timeline event 5/i }));
+    expect(screen.getAllByText('Estimated')).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: /add event/i }));
+    expect(screen.getAllByText('Estimated')).toHaveLength(4);
+    await user.click(screen.getByRole('button', { name: /remove timeline event 5/i }));
+    await user.click(screen.getByRole('button', { name: /remove timeline event 4/i }));
+    expect(screen.getAllByText('Estimated')).toHaveLength(2);
   });
 
   it('shows numbered step indicators for each timeline event', () => {
@@ -197,7 +206,7 @@ describe('HistoricalTimelineEditor', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: /January 1st, 2024/i }));
+    await user.click(screen.getByRole('button', { name: /Jan 1, 2024/i }));
 
     expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Now' })).toBeInTheDocument();

@@ -26,17 +26,17 @@ function buildConversionSeedEvents(
     reason: string | null;
     metadata: Record<string, unknown> | null;
   }>,
-): { events: HistoricalTimelineEvent[]; estimated: boolean } {
+): { events: HistoricalTimelineEvent[]; estimatedCount: number } {
   const startDate = workOrder.historical_start_date ?? workOrder.created_date;
 
   if (historyRows.length > 0) {
     const historyEvents = historyRowsToEditorEvents(historyRows, startDate);
     if (validateTimelineEvents(historyEvents).length === 0) {
-      return { events: historyEvents, estimated: false };
+      return { events: historyEvents, estimatedCount: 0 };
     }
   }
   if (!startDate) {
-    return { events: [], estimated: false };
+    return { events: [], estimatedCount: 0 };
   }
 
   const events = synthesizeDefaultTimeline({
@@ -45,7 +45,10 @@ function buildConversionSeedEvents(
     completedDate: workOrder.completed_date ? new Date(workOrder.completed_date) : null,
     assigneeId: workOrder.assignee_id,
   });
-  return { events, estimated: events.length > 1 };
+  // The first timestamp comes from the order. Only a recorded completion
+  // supplies a second known time when the history needs to be rebuilt.
+  const recordedEnd = workOrder.completed_date && new Date(workOrder.completed_date) >= new Date(startDate);
+  return { events, estimatedCount: Math.max(0, events.length - (recordedEnd ? 2 : 1)) };
 }
 
 export function WorkOrderHistoricalTimelineSection({
@@ -100,7 +103,7 @@ export function WorkOrderHistoricalTimelineSection({
           historyReady={historyReady}
           mode={editorMode}
           title={`Timeline Editor · ${workOrder.title}`}
-          estimated={editorMode === 'convert' && conversionSeedEvents.estimated}
+          estimatedCount={editorMode === 'convert' ? conversionSeedEvents.estimatedCount : 0}
           historicalStartDate={workOrder.historical_start_date ?? workOrder.created_date ?? null}
           initialEvents={editorMode === 'convert' ? conversionSeedEvents.events : undefined}
         />

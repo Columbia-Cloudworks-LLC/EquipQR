@@ -25,6 +25,7 @@ import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 
 type HistoricalTimelineEditorProps = {
   initialEvents?: HistoricalTimelineEvent[];
+  estimatedCount?: number;
   startDate?: Date;
   organizationId: string;
   equipmentId?: string;
@@ -34,6 +35,7 @@ type HistoricalTimelineEditorProps = {
 
 export function HistoricalTimelineEditor({
   initialEvents,
+  estimatedCount = 0,
   startDate,
   organizationId,
   equipmentId,
@@ -42,21 +44,21 @@ export function HistoricalTimelineEditor({
 }: HistoricalTimelineEditorProps) {
   const [rows, setRows] = useState<HistoricalTimelineEditorRow[]>(() => {
     if (initialEvents && initialEvents.length > 0) {
-      return timelineEventsToRows(initialEvents);
+      return timelineEventsToRows(initialEvents, estimatedCount);
     }
     return [createInitialTimelineRow(startDate)];
   });
 
   useEffect(() => {
     if (initialEvents && initialEvents.length > 0) {
-      setRows(timelineEventsToRows(initialEvents));
+      setRows(timelineEventsToRows(initialEvents, estimatedCount));
       return;
     }
 
     if (startDate) {
       setRows([createInitialTimelineRow(startDate)]);
     }
-  }, [initialEvents, startDate]);
+  }, [initialEvents, startDate, estimatedCount]);
 
   useEffect(() => {
     onIncompleteRowsChange?.(hasIncompleteTimelineRows(rows));
@@ -101,7 +103,11 @@ export function HistoricalTimelineEditor({
     if (!canAddRow) {
       return;
     }
-    updateRows([...rows, createEmptyTimelineRow(getTimelineRowSeedDate(rows))]);
+    const nextRow = createEmptyTimelineRow(getTimelineRowSeedDate(rows));
+    if (nextRow.changedAt && rows[rows.length - 1]?.estimated) {
+      nextRow.estimated = true;
+    }
+    updateRows([...rows, nextRow]);
   };
 
   const handleRemoveRow = (rowIndex: number) => {
@@ -188,9 +194,6 @@ export function HistoricalTimelineEditor({
                     >
                       Status
                     </Label>
-                    <Label className="hidden min-w-0 flex-1 text-xs sm:col-start-2 sm:row-start-1 sm:block sm:flex-none">
-                      Event date and time
-                    </Label>
                   </div>
 
                   <div className="min-w-0 w-full sm:col-start-1 sm:row-start-2">
@@ -213,15 +216,17 @@ export function HistoricalTimelineEditor({
                   </div>
 
                   <div className="space-y-1.5 sm:contents">
-                    <Label className="text-xs sm:col-start-2 sm:row-start-1 sm:hidden">
+                    <Label className="flex flex-wrap items-center gap-x-2 text-xs sm:col-start-2 sm:row-start-1">
                       Event date and time
+                      {row.estimated && row.changedAt && <span className="font-semibold text-primary">Estimated</span>}
                     </Label>
                     <div className="min-w-0 w-full sm:col-start-2 sm:row-start-2">
                       <DateTimePicker
+                        compact
                         date={row.changedAt}
                         onDateChange={(date) => {
                           const nextRows = rows.map((currentRow, index) =>
-                            index === rowIndex ? { ...currentRow, changedAt: date } : currentRow,
+                            index === rowIndex ? { ...currentRow, changedAt: date, estimated: false } : currentRow,
                           );
                           updateRows(nextRows);
                         }}

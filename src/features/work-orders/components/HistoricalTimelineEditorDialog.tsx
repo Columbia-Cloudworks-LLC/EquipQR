@@ -39,7 +39,7 @@ type HistoricalTimelineEditorDialogProps = {
   organizationId: string;
   equipmentId: string;
   title?: string;
-  estimated?: boolean;
+  estimatedCount?: number;
   historyRows?: WorkOrderTimelineHistoryRow[];
   initialEvents?: HistoricalTimelineEvent[];
   mode?: 'edit' | 'create' | 'convert';
@@ -55,7 +55,7 @@ export function HistoricalTimelineEditorDialog({
   organizationId,
   equipmentId,
   title = 'Timeline Editor',
-  estimated = false,
+  estimatedCount = 0,
   historyRows,
   initialEvents,
   mode = 'edit',
@@ -187,7 +187,8 @@ export function HistoricalTimelineEditorDialog({
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
+          data-confirming={confirmDiscardOpen}
+          className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-3xl data-[confirming=true]:opacity-20 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
           onInteractOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
@@ -200,10 +201,10 @@ export function HistoricalTimelineEditorDialog({
             <DialogDescription className="text-xs leading-snug">
               {mode === 'convert' ? (
                 <>
-                  Saving makes this a historical work order. Check each event against your records.
-                  {estimated && !isInitializing && (
+                  Saving makes this a historical work order.
+                  {estimatedCount > 0 && !isInitializing && (
                     <strong className="mt-1 block text-foreground">
-                      Missing events and times are estimates. Correct them before saving.
+                      Check the times marked Estimated before saving.
                     </strong>
                   )}
                 </>
@@ -222,6 +223,7 @@ export function HistoricalTimelineEditorDialog({
             ) : (
               <HistoricalTimelineEditor
                 initialEvents={editorSeedEvents}
+                estimatedCount={estimatedCount}
                 organizationId={organizationId}
                 equipmentId={equipmentId}
                 onChange={setDraftEvents}
@@ -242,7 +244,7 @@ export function HistoricalTimelineEditorDialog({
             <Button
               type="button"
               onClick={handleSave}
-              disabled={!canSave || isSaving}
+              disabled={!canSave || isSaving || confirmDiscardOpen}
             >
               {isSaving ? 'Saving...' : saveLabel}
             </Button>
