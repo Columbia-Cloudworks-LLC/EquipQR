@@ -28,6 +28,6 @@ For a visit to the customer, agree on a start time. Under **Request updates**, s
 
 ## Check the handoff
 
-To return to the same list, use your browser's Back button. A repair or preventive maintenance job in **Accepted** or **Assigned** stays on the list until you assign a technician and confirm a future visit or in-shop work. Removing the technician or passing the latest visit time brings the job back. Other statuses leave this list.
+To return to the same list, use your browser's Back button. A repair or preventive maintenance job in **Accepted** or **Assigned** stays on the list until you assign a technician and confirm a future visit or in-shop work. Removing the technician or passing the latest visit time brings the job back. Other statuses leave this list. [Review holds and outstanding parts](./review-holds) separately.
 
 The list checks for changes every minute while the page is active and online. If the check fails, select **Retry planning**. For urgent help outside shop hours, call the shop.

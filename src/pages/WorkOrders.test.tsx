@@ -10,6 +10,7 @@ import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import { createWorkOrderFixture } from '@/features/work-orders/utils/createWorkOrderFixture';
 import WorkOrders from '@/features/work-orders/pages/WorkOrders';
 import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
+import { useWorkFollowUpQueue } from '@/features/work-orders/hooks/useWorkFollowUpQueue';
 import { personas } from '@vitest-harness/fixtures/personas';
 import { workOrders as woFixtures, organizations } from '@vitest-harness/fixtures/entities';
 import * as useTeamBasedWorkOrdersModule from '@/features/teams/hooks/useTeamBasedWorkOrders';
@@ -33,6 +34,11 @@ vi.mock('@/hooks/useUnifiedPermissions', () => ({
 vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({
   PLANNING_PAGE_SIZE: 5,
   useWorkPlanningQueue: vi.fn(),
+}));
+
+vi.mock('@/features/work-orders/hooks/useWorkFollowUpQueue', () => ({
+  FOLLOW_UP_PAGE_SIZE: 5,
+  useWorkFollowUpQueue: vi.fn(),
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -304,12 +310,15 @@ describe('WorkOrders Page', () => {
     vi.mocked(useWorkPlanningQueue).mockReturnValue({
       data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
     });
+    vi.mocked(useWorkFollowUpQueue).mockReturnValue({
+      data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(), saveCheck: vi.fn(),
+    });
     teamPicker.selectedTeamId = null;
     vi.mocked(useMobileModule.useIsMobile).mockReturnValue(false);
     configureAccess({ hasTeamAccess: true, isManager: false, userTeamIds: ['team-maintenance'] });
   });
 
-  it('opens planning on mobile without changing the selected team or filtered work orders', () => {
+  it('opens planning and follow-ups on mobile without changing the selected team or filtered work orders', () => {
     vi.mocked(useMobileModule.useIsMobile).mockReturnValue(true);
     teamPicker.selectedTeamId = 'team-field';
     const normalList = createWorkOrderFilteringMock();
@@ -321,9 +330,20 @@ describe('WorkOrders Page', () => {
       }] },
       managedTeamsOnly: true, isError: false, isPending: false, refetch: vi.fn(),
     });
+    vi.mocked(useWorkFollowUpQueue).mockReturnValue({
+      data: { total: 1, due: 1, rows: [{
+        id: 'held', title: 'Waiting on valve', equipment_name: 'Forklift', has_pm: false, assignee_id: null,
+        on_hold: true, parts_state: 'part_ordered', since_at: '2026-01-02T00:00:00Z', since_estimated: false,
+        next_check_at: null, needs_check: true, follow_up_key: 'original',
+      }] },
+      managedTeamsOnly: true, isError: false, isPending: false, refetch: vi.fn(), saveCheck: vi.fn(),
+    });
     renderAt('/dashboard/work-orders?view=list&status=completed');
     normalList.updateFilter.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Review planning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review follow-ups' }));
+    expect(screen.getByRole('link', { name: 'Waiting on valve' })).toHaveAttribute('href', '/dashboard/work-orders/held');
+    expect(useWorkFollowUpQueue).toHaveBeenCalledWith(1, false);
     expect(screen.getByRole('link', { name: 'Hydraulic leak' })).toHaveAttribute('href', '/dashboard/work-orders/job');
     expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, false);
     expect(screen.getByTestId('current-search')).toHaveTextContent('view=list&status=completed');

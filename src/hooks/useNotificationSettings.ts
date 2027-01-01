@@ -235,8 +235,8 @@ export const useNotificationSubscription = (organizationId: string) => {
             // scheduling or parts milestone does not change the submitted queue.
             const type: unknown = payload.payload?.type;
             if (typeof type === 'string' && type.startsWith('work_order_')) {
-              // Request alerts can carry a new visit. Status changes can move a
-              // job between submitted, planning and active work.
+              // A visit, parts update or status change can move a job between queues.
+              void queryClient.invalidateQueries({ queryKey: [...workOrders.followUp(organizationId), userId] });
               void queryClient.invalidateQueries({ queryKey: [...workOrders.planning(organizationId), userId] });
             }
             if (typeof type === 'string' && type.startsWith('work_order_') && type !== 'work_order_request') {

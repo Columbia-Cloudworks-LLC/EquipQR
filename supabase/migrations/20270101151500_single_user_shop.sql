@@ -193,7 +193,7 @@ $$;
 alter table public.work_order_milestones
   drop constraint work_order_milestones_milestone_check,
   add constraint work_order_milestones_milestone_check
-    check (milestone in ('viewed','accepted','scheduled','in_shop','part_ordered','waiting_for_part'));
+    check (milestone in ('viewed','accepted','scheduled','in_shop','part_ordered','waiting_for_part','parts_received'));
 
 CREATE OR REPLACE FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -222,7 +222,7 @@ begin
     raise exception 'Work order unavailable' using errcode = '42501';
   end if;
 
-  if p_milestone is null or p_milestone not in ('viewed','scheduled','in_shop','part_ordered','waiting_for_part')
+  if p_milestone is null or p_milestone not in ('viewed','scheduled','in_shop','part_ordered','waiting_for_part','parts_received')
     or (p_milestone = 'scheduled') <> (p_scheduled_for is not null)
     or not isfinite(p_scheduled_for) or p_scheduled_for <= clock_timestamp() then
     raise exception 'Invalid work order update' using errcode = '22023';
@@ -238,10 +238,16 @@ begin
   where m.organization_id = p_organization_id and m.work_order_id = p_work_order_id
     and (m.milestone = p_milestone or
       (m.milestone in ('scheduled','in_shop') and p_milestone in ('scheduled','in_shop')) or
-      (m.milestone in ('part_ordered','waiting_for_part') and p_milestone in ('part_ordered','waiting_for_part')))
-  order by m.created_at desc, m.id desc limit 1;
+      (m.milestone in ('part_ordered','waiting_for_part','parts_received') and p_milestone in ('part_ordered','waiting_for_part','parts_received')))
+  order by m.created_at desc,m.id desc limit 1;
   if previous.milestone = p_milestone and previous.scheduled_for is not distinct from p_scheduled_for then
     return false;
+  end if;
+
+  -- A second confirmation is a harmless retry above. With no earlier
+  -- parts order or wait there is nothing to receive.
+  if p_milestone='parts_received' and previous.id is null then
+    raise exception 'Record a parts order or wait before confirming receipt' using errcode='22023';
   end if;
 
   insert into public.work_order_milestones(organization_id, work_order_id, milestone, scheduled_for)
@@ -274,6 +280,7 @@ CREATE OR REPLACE FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "acto
         when 'in_shop' then '· In-shop work'
         when 'part_ordered' then '· Part ordered'
         when 'waiting_for_part' then '· Waiting for a part'
+        when 'parts_received' then '· Parts received'
         else case
           when 'accepted' = any(events) and 'assigned' = any(events) then 'accepted and assigned'
           when chosen.event = 'assigned' and om.user_id = w.assignee_id then 'assigned to you'

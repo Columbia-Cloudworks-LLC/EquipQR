@@ -135,6 +135,7 @@
     "search_shop",
     "select_google_workspace_members",
     "service_file",
+    "set_work_order_follow_up",
     "update_equipment_note",
     "update_equipment_working_hours",
     "update_historical_work_order_note_timestamp",
@@ -207,6 +208,7 @@
     "save_inventory_grid_row",
     "search_shop",
     "service_file",
+    "set_work_order_follow_up",
     "work_order_service_lines"
   ]
 }
