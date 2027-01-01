@@ -8,16 +8,17 @@ export const FOLLOW_UP_PAGE_SIZE = 5;
 
 type ViewRow = Tables<'work_orders_needing_follow_up'>;
 export type FollowUpRow = Pick<ViewRow, 'assignee_id' | 'parts_state' | 'next_check_at'> & {
-  [K in 'id' | 'title' | 'equipment_name' | 'has_pm' | 'on_hold' | 'since_at' | 'since_estimated'
+  [K in 'id' | 'title' | 'equipment_name' | 'has_pm' | 'on_hold' | 'progress_review' | 'since_at' | 'since_estimated'
     | 'needs_check' | 'follow_up_key']: NonNullable<ViewRow[K]>
-};
+} & { assignee_name?: string | null };
 type FollowUpPage = { rows: FollowUpRow[]; total: number; due: number };
 
 async function getFollowUpPage(access: DispatchAccess, page: number): Promise<FollowUpPage> {
   const first = (page - 1) * FOLLOW_UP_PAGE_SIZE;
+  // Read the dispatch view's own columns. During a staggered rollout the previous
+  // view can still return holds and parts, but selecting progress_review by name fails.
   const query = supabase.from('work_orders_needing_follow_up')
-    .select('id, title, equipment_name, assignee_id, has_pm, on_hold, parts_state, since_at, since_estimated, next_check_at, needs_check, follow_up_key, due_count',
-      { count: 'exact' });
+    .select('*, assignee:profiles!work_orders_assignee_id_fkey(name)', { count: 'exact' });
   const { data, count, error } = await scopeDispatch(query, access)
     .order('sort_at', { ascending: true })
     .order('id', { ascending: true })
@@ -32,13 +33,17 @@ async function getFollowUpPage(access: DispatchAccess, page: number): Promise<Fo
   if (!data || count === null) throw new Error('Follow-up list unavailable');
   const due = count === 0 ? 0 : data[0]?.due_count;
   if (due == null || due < 0 || due > count) throw new Error('Follow-up count unavailable');
-  const rows = data.map((row): FollowUpRow => {
+  const rows = data.map(({ assignee, ...row }): FollowUpRow => {
     const { id, title, equipment_name, has_pm, on_hold, since_at, since_estimated, needs_check, follow_up_key } = row;
+    const progress_review = row.progress_review ?? false;
     if (!id || title === null || equipment_name === null || has_pm === null || on_hold === null ||
         !since_at || since_estimated === null || needs_check === null || !follow_up_key) {
       throw new Error('Incomplete follow-up record');
     }
-    return { ...row, id, title, equipment_name, has_pm, on_hold, since_at, since_estimated, needs_check, follow_up_key };
+    return {
+      ...row, id, title, equipment_name, has_pm, on_hold, progress_review, since_at, since_estimated,
+      needs_check, follow_up_key, assignee_name: assignee?.name,
+    };
   });
   return { rows, total: count, due };
 }

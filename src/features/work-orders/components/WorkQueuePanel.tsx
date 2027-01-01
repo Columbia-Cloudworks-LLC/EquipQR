@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SimpleOrganizationContext } from '@/contexts/SimpleOrganizationContext';
 import { getListPageCount } from '@/utils/listPagination';
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import type { useWorkQueuePage } from '../hooks/useWorkQueuePage';
 
 type Props = {
@@ -25,8 +27,8 @@ const cues = {
     subject: 'jobs needing planning', icon: CalendarClock,
   },
   followUp: {
-    region: 'Holds and parts', action: 'follow-ups', pager: 'Follow-up',
-    subject: 'holds and parts', icon: Clock3,
+    region: 'Work order follow-ups', action: 'follow-ups', pager: 'Follow-up',
+    subject: 'work order follow-ups', icon: Clock3,
   },
 };
 
@@ -34,6 +36,7 @@ export function WorkQueuePanel({ navigation, query, headline, description, instr
   const { kind, page, pageSize, expanded, showPage } = navigation;
   const { data, managedTeamsOnly, isError, isPending, refetch } = query;
   const { region, action, pager, subject, icon: Icon } = cues[kind];
+  const solo = isSingleUserShop(useContext(SimpleOrganizationContext)?.currentOrganization);
   const id = useId();
   const listHeading = useRef<HTMLParagraphElement>(null);
   const focusPage = useRef(false);
@@ -53,7 +56,8 @@ export function WorkQueuePanel({ navigation, query, headline, description, instr
 
   const loading = isPending || outOfRange;
   if (!isError && !total && !(expanded && loading)) return null;
-  const scope = managedTeamsOnly ? 'Teams you manage.' : 'All teams, including equipment without a team.';
+  const scope = solo ? 'Your shop.'
+    : managedTeamsOnly ? 'Teams you manage.' : 'All teams, including equipment without a team.';
   const changePage = (target: number) => {
     focusPage.current = true;
     showPage(target);

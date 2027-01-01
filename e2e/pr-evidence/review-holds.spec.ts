@@ -11,16 +11,29 @@ test('review holds and set up a shop check @pr-evidence', async ({
   const host = new URL(baseURL ?? 'http://localhost:8080').hostname;
   test.skip(!['localhost', '127.0.0.1'].includes(host), 'Only the isolated seed shop');
   await pinContextToOrg(context, apexOrgId);
-  const queue = page.getByRole('region', { name: 'Holds and parts' });
+  const queue = page.getByRole('region', { name: 'Work order follow-ups' });
   const review = queue.getByRole('button', { name: 'Review follow-ups' });
   const held = queue.getByRole('link', { name: 'Light Tower Bulb Replacement' });
+  const openHeldPage = async () => {
+    await review.click();
+    await expect(queue.getByRole('list')).toBeVisible();
+    const next = queue.getByRole('button', { name: 'Next follow-up page' });
+    let current = 1;
+    while (!(await held.isVisible()) && await next.isVisible() && await next.isEnabled()) {
+      await next.click();
+      current += 1;
+      await expect(queue.getByRole('navigation', { name: 'Follow-up pages' }))
+        .toContainText('Page ' + current + ' of ');
+    }
+    await expect(held).toContainText('On hold');
+    return String(current);
+  };
 
   await gotoDashboard('/dashboard');
   await expect(review).toBeVisible();
   await evidencePause(page, 700);
   await evidenceScreenshot(page, '01-home', { target: review });
-  await review.click();
-  await expect(held).toContainText('On hold');
+  const homePage = await openHeldPage();
   const check = queue.getByRole('button', { name: /Set next check for Light Tower Bulb Replacement/ });
   await evidenceScreenshot(page, '02-queue', { target: check });
   await check.click();
@@ -44,12 +57,13 @@ test('review holds and set up a shop check @pr-evidence', async ({
   await evidenceScreenshot(page, '04-parts-update', { target: waiting });
   await page.goBack();
   await expect(held).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('followUp')).toBe(homePage);
   await gotoDashboard('/dashboard/work-orders?view=list&status=completed&date=overdue');
-  await review.click();
-  await expect(held).toBeVisible();
+  const filteredPage = await openHeldPage();
   await page.reload();
   await expect(held).toBeVisible();
   const params = new URL(page.url()).searchParams;
+  expect(params.get('followUp')).toBe(filteredPage);
   expect(params.get('status')).toBe('completed');
   expect(params.get('date')).toBe('overdue');
   await evidencePause(page, 800);

@@ -358,7 +358,7 @@ describe('Dashboard', () => {
     expect(await screen.findByRole('region', { name: 'Submitted requests' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Work needing planning' })).toHaveTextContent('2 jobs need planning');
     expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, true);
-    expect(screen.getByRole('region', { name: 'Holds and parts' })).toHaveTextContent('1 job · Check scheduled');
+    expect(screen.getByRole('region', { name: 'Work order follow-ups' })).toHaveTextContent('1 job · Check scheduled');
     expect(useWorkFollowUpQueue).toHaveBeenCalledWith(1, true);
   });
 

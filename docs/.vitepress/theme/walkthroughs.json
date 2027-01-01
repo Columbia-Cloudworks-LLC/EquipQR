@@ -486,6 +486,20 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-review-progress": {
+    "title": "Check work still in progress after 24 hours",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-progress",
+    "steps": [
+      "Start work. Select Start work. Working alone? Accept & start also starts the 24-hour clock when online.",
+      "Review the list. At shift change, open Home or Work Orders. Select Review follow-ups even when the bell is clear.",
+      "Check progress. Find Check progress. Review your own work or call the technician. Agree on the next step.",
+      "Set a private check. If work continues, select Set next check. Choose a time in the displayed zone and save it.",
+      "Check back. The repair stays visible. When Check due appears, confirm what changed and update the record.",
+      "Confirm the outcome. Complete finished work. Put blocked work on hold. Resuming starts a new 24-hour window."
+    ]
+  },
   "how-review-holds": {
     "title": "Follow up on held jobs and parts",
     "device": "All devices",

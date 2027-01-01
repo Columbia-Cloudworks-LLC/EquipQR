@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { AuthContext } from '@/contexts/AuthContext';
+import { SimpleOrganizationContext } from '@/contexts/SimpleOrganizationContext';
+import { personas } from '@vitest-harness/fixtures/personas';
+import { createMockAuthForPersona, createMockSimpleOrgForPersona } from '@vitest-harness/utils/mock-provider-values';
 import { type FollowUpRow, useWorkFollowUpQueue } from '../hooks/useWorkFollowUpQueue';
 import { WorkFollowUpQueue } from './WorkFollowUpQueue';
 
@@ -21,7 +25,7 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
 
 const job: FollowUpRow = {
   id: 'job-1', title: 'Inspect valve', equipment_name: 'Loader 8', assignee_id: null, has_pm: true,
-  on_hold: true, parts_state: 'waiting_for_part', since_at: '2026-12-15T12:00:00Z', since_estimated: false,
+  on_hold: true, progress_review: false, parts_state: 'waiting_for_part', since_at: '2026-12-15T12:00:00Z', since_estimated: false,
   next_check_at: null, needs_check: true, follow_up_key: 'first',
 };
 const future: FollowUpRow = {
@@ -35,7 +39,7 @@ const result = {
   refetch: vi.fn(), saveCheck: vi.fn<ReturnType<typeof useWorkFollowUpQueue>['saveCheck']>(),
 };
 
-const region = { name: 'Holds and parts' };
+const region = { name: 'Work order follow-ups' };
 const button = (name: string) => screen.getByRole('button', { name });
 const input = () => screen.getByLabelText('Next check (America/Chicago)');
 const setTime = (value: string) => fireEvent.change(input(), { target: { value } });
@@ -45,8 +49,21 @@ function Location() {
   return <output data-testid="query">{useLocation().search}</output>;
 }
 
-function show(path = '/dashboard?followUp=1') {
-  return render(<WorkFollowUpQueue onDashboard />, {
+function OwnerQueue({ memberCount = 2 }: { memberCount?: number }) {
+  const shop = createMockSimpleOrgForPersona(personas.owner);
+  if (!shop.currentOrganization) throw new Error('Missing owner shop');
+  shop.currentOrganization.memberCount = memberCount;
+  return (
+    <AuthContext.Provider value={createMockAuthForPersona(personas.owner)}>
+      <SimpleOrganizationContext.Provider value={shop}>
+        <WorkFollowUpQueue onDashboard />
+      </SimpleOrganizationContext.Provider>
+    </AuthContext.Provider>
+  );
+}
+
+function show(path = '/dashboard?followUp=1', memberCount = 2) {
+  return render(<OwnerQueue memberCount={memberCount} />, {
     wrapper: ({ children }) => <MemoryRouter initialEntries={[path]}>{children}<Location /></MemoryRouter>,
   });
 }
@@ -86,11 +103,108 @@ it('keeps holds, open parts orders and later checks visible with separate action
   expect(received).not.toHaveTextContent('Since');
   const ordered = screen.getByRole('link', { name: future.title });
   expect(ordered).toHaveTextContent('Part ordered');
-  expect(ordered).not.toHaveTextContent(/On hold|Unassigned|PM/);
+  expect(ordered).not.toHaveTextContent(/On hold|Unassigned|PM|Check progress|In progress/);
   expect(within(notice).getAllByText('No check set')).toHaveLength(2);
   expect(screen.getByText('Check due')).toBeVisible();
   expect(screen.getByText('Next check')).toBeVisible();
   expect(result.saveCheck).not.toHaveBeenCalled();
+});
+
+it('explains the 24-hour review and identifies the technician even without a hold or parts order', () => {
+  const technician = 'Alex ' + 'Longname'.repeat(16);
+  const progress = {
+    ...job, on_hold: false, parts_state: null, has_pm: false, progress_review: true,
+    assignee_id: 'tech', assignee_name: '  ' + technician + '  ',
+  };
+  queue.mockReturnValue({ ...result, data: { rows: [progress], total: 1, due: 1 } });
+  show('/dashboard');
+  const notice = screen.getByRole('region', region);
+  expect(notice).toHaveTextContent('24 hours after starting or resuming');
+  fireEvent.click(button('Review follow-ups'));
+  expect(notice).toHaveTextContent('Ask the technician for an update or assign one.');
+  const link = screen.getByRole('link', { name: job.title });
+  expect(link).toHaveTextContent('In progress');
+  expect(link).toHaveTextContent('Check progress');
+  expect(link).not.toHaveTextContent(/On hold|Waiting for a part|Unassigned/);
+  expect(within(link).getByTitle(technician)).toHaveClass('truncate');
+  expect(link).toHaveAccessibleDescription(/Assigned to Alex Longname/);
+  openEditor();
+  expect(screen.getByRole('form')).toHaveTextContent('Private to the shop.');
+});
+
+it('keeps self-assigned work and its private draft visible as a solo shop gains a teammate', async () => {
+  const progress = {
+    ...job, on_hold: false, parts_state: null, progress_review: true,
+    assignee_id: personas.owner.id, assignee_name: null,
+  };
+  queue.mockReturnValue({ ...result, data: { rows: [progress], total: 1, due: 1 } });
+  const view = show('/dashboard?followUp=1', 1);
+  const notice = screen.getByRole('region', region);
+  expect(notice).toHaveTextContent('Your shop.');
+  expect(notice).toHaveTextContent('Check your progress. Update the job or set a private check here.');
+  expect(notice).not.toHaveTextContent(/All teams|Ask the technician|assign one/);
+  const link = screen.getByRole('link', { name: job.title });
+  expect(link).toHaveTextContent('Assigned to you');
+  expect(link).toHaveTextContent('Check progress');
+  openEditor();
+  setTime('2032-04-16T08:30');
+
+  view.rerender(<OwnerQueue memberCount={2} />);
+  expect(notice).toHaveTextContent('All teams, including equipment without a team.');
+  expect(notice).not.toHaveTextContent('Your shop.');
+  expect(link).toHaveTextContent('Assigned to you');
+  expect(input()).toHaveValue('2032-04-16T08:30');
+  expect(result.saveCheck).not.toHaveBeenCalled();
+
+  view.rerender(<OwnerQueue memberCount={1} />);
+  expect(notice).toHaveTextContent('Your shop.');
+  expect(input()).toHaveValue('2032-04-16T08:30');
+  fireEvent.click(button('Save check'));
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  expect(result.saveCheck).toHaveBeenCalledWith(progress, '2032-04-16T13:30:00.000Z');
+});
+
+it('uses the actual assignment, even when only the owner remains in the shop', () => {
+  const rows = [
+    { ...job, assignee_name: personas.owner.name },
+    { ...future, assignee_id: 'former-technician', assignee_name: 'Previous technician' },
+  ];
+  queue.mockReturnValue({ ...result, data: { rows, total: 2, due: 1 } });
+  show('/dashboard/work-orders?followUp=1', 1);
+  expect(screen.getByRole('link', { name: job.title })).toHaveTextContent('Unassigned');
+  expect(screen.getByRole('link', { name: future.title })).toHaveTextContent('Assigned to Previous technician');
+  expect(screen.getByRole('region', region)).not.toHaveTextContent('Assigned to you');
+});
+
+it('combines a parts wait and progress review in one row and preserves the private check', () => {
+  const progress = { ...future, progress_review: true, assignee_name: null };
+  queue.mockReturnValue({ ...result, data: { rows: [progress], total: 1, due: 0 } });
+  show();
+  const notice = screen.getByRole('region', region);
+  expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
+  expect(within(notice).getAllByRole('link')).toHaveLength(1);
+  expect(notice).toHaveTextContent('1 job · Check scheduled');
+  const link = screen.getByRole('link', { name: future.title });
+  expect(link).toHaveTextContent('Part ordered');
+  expect(link).toHaveTextContent('Check progress');
+  expect(link).toHaveTextContent('Assigned');
+  expect(link).not.toHaveTextContent('Unassigned');
+  fireEvent.click(button('Change next check for New pump on Loader 8'));
+  expect(input()).toHaveValue('2032-04-16T08:30');
+});
+
+it('distinguishes a creation-based review from a known start and never guesses the technician', () => {
+  const estimated = {
+    ...job, on_hold: false, parts_state: null, progress_review: true, since_estimated: true,
+    assignee_id: null, assignee_name: 'Previous technician',
+  };
+  queue.mockReturnValue({ ...result, data: { rows: [estimated], total: 1, due: 1 } });
+  show();
+  const link = screen.getByRole('link', { name: job.title });
+  expect(link).toHaveTextContent('Job created 2026-12-15');
+  expect(link).toHaveTextContent('In progress (start unknown)');
+  expect(link).toHaveTextContent('Unassigned');
+  expect(link).not.toHaveTextContent(/Since|Previous technician/);
 });
 
 it('keeps a manager’s scheduled checks visible even with no checks due', () => {
@@ -177,7 +291,7 @@ it('keeps a failed draft but blocks a stale write when a different wait replaces
   expect(await screen.findByRole('button', { name: 'Retry save' })).toBeEnabled();
   expect(input()).toHaveValue('2032-04-16T08:30');
   queue.mockReturnValue({ ...result, data: { rows: [{ ...job, follow_up_key: 'new-wait' }], total: 1, due: 1 } });
-  view.rerender(<WorkFollowUpQueue onDashboard />);
+  view.rerender(<OwnerQueue />);
   expect(screen.getByRole('alert')).toHaveTextContent('This job changed.');
   expect(button('Retry save')).toBeDisabled();
   expect(input()).toBeDisabled();
@@ -210,7 +324,7 @@ it('allows the dispatcher to page through scheduled jobs', () => {
 it('offers retry instead of stale job details after a load failure', () => {
   queue.mockReturnValue({ ...result, isError: true });
   show();
-  expect(screen.getByRole('region', region)).toHaveTextContent('Could not load holds and parts.');
+  expect(screen.getByRole('region', region)).toHaveTextContent('Could not load work order follow-ups.');
   expect(screen.queryByRole('link')).toBeNull();
   fireEvent.click(button('Retry follow-ups'));
   expect(result.refetch).toHaveBeenCalledOnce();
