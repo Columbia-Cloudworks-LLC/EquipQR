@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 
 import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -73,7 +74,7 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
   });
 
   // Get current user info
-  const isSingleUserOrg = currentOrganization?.memberCount === 1;
+  const isSingleUserOrg = isSingleUserShop(currentOrganization);
   const sameOrganization = currentOrganization?.id === organizationId;
 
   // Build assignee options based on equipment team assignment
@@ -253,7 +254,8 @@ const WorkOrderAcceptanceModal: React.FC<WorkOrderAcceptanceModalProps> = ({
               disabled={!canAccept}
               className="flex-1 min-h-11"
             >
-              {isSubmitting ? 'Accepting…' : !isSingleUserOrg && selectedAssignee === 'unassigned' ? 'Accept' : 'Accept & Assign'}
+              {isSubmitting ? 'Accepting…' : isSingleUserOrg ? (online ? 'Accept & start' : 'Assign to me')
+                : selectedAssignee === 'unassigned' ? 'Accept' : 'Accept & Assign'}
             </Button>
           </div>
         </div>

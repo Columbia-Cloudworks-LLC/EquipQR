@@ -54,7 +54,7 @@ select is(:'desk'::jsonb#>>'{teams,0,payer}','Paying company','payer alias is se
 select is(:'desk'::jsonb#>'{settings,grants}','[]'::jsonb,'grant list is private');
 select throws_ok(format('select public.finished_paperwork(%L,''configure'',%L)',:'org',:'settings'),'42501',null,'clerk cannot grant access');
 select jsonb_build_object('id',:'ticket','revision',0,'paper',jsonb_build_object(
-  'reference','WO-501','teamId',:'team','serviceDate',current_date-4,'invoiceDate',current_date,
+  'reference','WO-501','performerName','Lee','teamId',:'team','serviceDate',current_date-4,'invoiceDate',current_date,
   'dueDate',current_date+30,'customer','Customer','disposition','invoice','holds',jsonb_build_array('Customer or payer','Missing PO','Tax exemption','Signed document'),
   'meter',173,'approximate',true,'newEquipment',jsonb_build_object('name','Lift','serial','LIFT55',
       'manufacturer','Maker','location','Yard','model','Test'),
@@ -66,6 +66,9 @@ select jsonb_build_object('id',:'ticket','revision',0,'paper',jsonb_build_object
 )) as doc \gset
 select throws_ok(format('select public.finished_paperwork(%L,''save'',%L)',:'org',
   jsonb_set(:'doc','{paper,teamId}',to_jsonb(:'hidden'::text))),'42501',null,'team scope on write');
+
+select throws_ok(format('select public.finished_paperwork(%L,''save'',%L)',:'org',
+  jsonb_set(:'doc','{paper,performerId}',to_jsonb(:'clerk'::text))),'P0001',null,'a reported name cannot double as an assignment');
 
 -- Billing facts can wait on an otherwise verified issue. Physical and
 -- duplicate holds still block it even when accompanied by a billing hold.
@@ -127,6 +130,8 @@ select ok((select status='completed' and completed_date::date=current_date-4 and
   and equipment_working_hours_at_creation is null and not has_pm and not pm_required and quickbooks_sync_excluded
   from public.work_orders where id=:'job'),'actual date without invented tech, PM or meter');
 select is((select count(*) from public.work_order_status_history where work_order_id=:'job'),1::bigint,'single factual history entry');
+select ok((select metadata->>'reported_performer'='Lee' and changed_by=:'clerk'
+  from public.work_order_status_history where work_order_id=:'job'),'paper performer is separate from the recording clerk');
 select throws_ok(format('insert into public.mutation_receipts(kind,scope_id,actor_id,request_key,fingerprint)
   values(''qbo'',%L,%L,''legacy'',''test'')',:'org',:'job'),'P0001',null,'legacy claim blocked');
 select throws_ok(format('update public.work_orders set quickbooks_sync_excluded=false where id=%L',:'job'),'P0001',null,'cannot opt back in');

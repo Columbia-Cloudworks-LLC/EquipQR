@@ -29,6 +29,7 @@ export interface HistoricalWorkOrderData {
   historicalStartDate: string;
   historicalNotes?: string;
   assigneeId?: string;
+  reportedPerformer?: string;
   dueDate?: string;
   dueDateHasTime?: boolean;
   completedDate?: string;
@@ -264,7 +265,9 @@ export const useCreateHistoricalWorkOrder = (options?: {
           p_pm_completion_date: data.pmCompletionDate,
           p_pm_notes: data.pmNotes,
           p_pm_checklist_data: checklist,
-          p_timeline_events: data.timelineEvents?.length ? eventsToRpcPayload(data.timelineEvents) : undefined,
+          p_timeline_events: data.reportedPerformer
+            ? [{ new_status: 'completed', reported_performer: data.reportedPerformer }]
+            : data.timelineEvents?.length ? eventsToRpcPayload(data.timelineEvents) : undefined,
       };
       const submission = beginSubmission(['historical', currentOrganization.id, body]);
       const { data: result, error } = await supabase.rpc('record_historical_once', {

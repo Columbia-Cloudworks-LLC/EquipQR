@@ -62,7 +62,7 @@ const PMTemplateEditor: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <p className="text-muted-foreground">
-          You need administrator permissions and user licenses to edit PM templates.
+          Only owners and administrators can edit custom PM templates.
         </p>
       </Page>
     );

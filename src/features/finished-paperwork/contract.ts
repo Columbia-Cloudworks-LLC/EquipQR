@@ -45,6 +45,7 @@ export interface Paper {
     location: string;
   };
   performerId?: string;
+  performerName?: string;
   meter?: number;
   approximate?: boolean;
   customerSummary?: string;

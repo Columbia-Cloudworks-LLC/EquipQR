@@ -30,7 +30,8 @@ export function Breakdown({ slip, desk, stockOnly }: SummaryProps) {
           Service {p.serviceDate} {p.po && '· PO ' + p.po}
         </p>
         {p.author && <p>Written by {p.author}</p>}
-        <p>Performed by {desk.members.find((m) => m.id === p.performerId)?.name || 'Unknown'}</p>
+        <p>Performed by {p.performerName?.trim() || desk.members.find((m) => m.id === p.performerId)?.name || 'Unknown'}
+          {p.performerName?.trim() && ' · As written on paper'}</p>
         {p.meter != null && (
           <p>
             Meter {p.approximate && 'about '}

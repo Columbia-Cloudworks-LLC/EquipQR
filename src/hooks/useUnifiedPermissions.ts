@@ -22,7 +22,6 @@ export const useUnifiedPermissions = () => {
   const currentOrganization = getCurrentOrganization();
   const organizationId = currentOrganization?.id;
   const userRole = currentOrganization?.userRole;
-  const organizationMemberCount = currentOrganization?.memberCount;
   const teamMemberships = sessionData?.teamMemberships;
 
   // Create user context — depend on stable session/auth fields, not the
@@ -87,13 +86,12 @@ export const useUnifiedPermissions = () => {
   );
   const getEquipmentNotesPermissions = useMemo(
     () => buildEquipmentNotesPermissions(
-      organizationId != null ? { memberCount: organizationMemberCount } : null,
       userContext,
       hasRole,
       isTeamMember,
       canManageTeam,
     ),
-    [organizationId, organizationMemberCount, userContext, hasRole, isTeamMember, canManageTeam],
+    [userContext, hasRole, isTeamMember, canManageTeam],
   );
 
   return useMemo(() => ({

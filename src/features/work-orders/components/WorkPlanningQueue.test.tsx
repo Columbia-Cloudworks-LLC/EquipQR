@@ -18,7 +18,7 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
 
 const job: PlanningRow = {
   id: 'job-1', title: 'Service engine', equipment_name: 'Loader 8', has_pm: true,
-  assignee_id: null, scheduled_for: null, created_date: '2026-12-15T12:00:00Z', visit_passed: false,
+  assignee_id: null, scheduled_for: null, in_shop: false, created_date: '2026-12-15T12:00:00Z', visit_passed: false,
 };
 const result = {
   data: { rows: [job], total: 1 }, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
@@ -71,7 +71,7 @@ it('starts compact, explains coverage and links to jobs with distinct planning r
   const notice = screen.getByRole('region', region);
   expect(notice).toHaveTextContent('3 jobs need planning');
   expect(notice).toHaveTextContent('All teams, including equipment without a team.');
-  expect(notice).toHaveTextContent('Assign a technician or confirm a visit. Check past visits.');
+  expect(notice).toHaveTextContent('Check assignments and past visits. For work at the shop, share an In-shop work update.');
   expect(button('Review planning')).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('link')).toBeNull();
   fireEvent.click(button('Review planning'));
@@ -154,4 +154,14 @@ it.each([undefined, { total: 0, rows: [] }])('stays hidden for disabled or empty
   queue.mockReturnValue({ ...result, data });
   renderQueue('/dashboard?planning=1');
   expect(screen.queryByRole('region', region)).toBeNull();
+});
+
+it('asks only for an assignee when the machine is in the shop', () => {
+  queue.mockReturnValue({ ...result, data: { total: 1, rows: [{ ...job, in_shop: true }] } });
+  renderQueue();
+  fireEvent.click(button('Review planning'));
+  const row = screen.getByRole('link', { name: job.title });
+  expect(row).toHaveTextContent('In-shop work');
+  expect(row).toHaveTextContent('Needs assignee');
+  expect(row).not.toHaveTextContent('Needs visit');
 });

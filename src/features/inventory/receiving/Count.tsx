@@ -203,7 +203,8 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
                       throw Error('Save or discard the current draft before resolving a conflict.');
                     const latest = data.lots.find((l) => l.id === p.line.id);
                     if (latest?.approved_at)
-                      throw Error('This lot was already approved. Ask a manager to review it.');
+                      throw Error(data.manager ? 'This lot was already approved. Review it in Lots.'
+                        : 'This lot was already approved. Ask a manager to review it.');
                     if (
                       !window.confirm(
                         'Move this pending count to the editor? Compare it with the current lot and enter a recount reason.'
@@ -233,7 +234,7 @@ export function Count({ w, lot, done }: { w: Work; lot?: Lot; done: () => void }
         ))}
       </section>
       {!data.bins.length ? (
-        <p>Ask a manager to register a bin in Setup first.</p>
+        <p>{data.manager ? 'Register a bin in Setup first.' : 'Ask a manager to register a bin in Setup first.'}</p>
       ) : !open.length ? (
         <p>All containers are closed.</p>
       ) : (

@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { workOrders } from '@/lib/queryKeys';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
-export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part';
+export type ShopUpdate = 'scheduled' | 'in_shop' | 'part_ordered' | 'waiting_for_part';
 type Update = { milestone: ShopUpdate | 'viewed'; scheduledFor?: string };
 
 export function useRequestUpdates(org: string, order: string, userId: string, recordView: boolean) {
@@ -43,7 +43,7 @@ export function useRequestUpdates(org: string, order: string, userId: string, re
   const share = useMutation({
     mutationFn: write,
     onSuccess: (_, update) => {
-      if (update.milestone === 'scheduled') {
+      if (update.milestone === 'scheduled' || update.milestone === 'in_shop') {
         void client.invalidateQueries({ queryKey: workOrders.planning(org) });
       }
       return refresh();

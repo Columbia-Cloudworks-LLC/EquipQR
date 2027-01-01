@@ -252,7 +252,7 @@ const TemplateDetails: React.FC = () => {
                       templateId={template.id}
                       templateName={template.name}
                     />
-                    <Button variant="outline" onClick={handleClone} disabled={!canCreateCustomTemplates || cloneTemplate.isPending} title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}>
+                    <Button variant="outline" onClick={handleClone} disabled={!canCreateCustomTemplates || cloneTemplate.isPending} title={!canCreateCustomTemplates ? 'Custom PM templates are unavailable for this account' : ''}>
                       <Copy className="mr-2 h-4 w-4" />
                       Clone Template
                     </Button>

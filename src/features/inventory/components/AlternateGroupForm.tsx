@@ -112,7 +112,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       {isEditing && <label className="flex gap-2 text-sm">
         <input type="checkbox" {...register('replaces_primary')} />
-        One-way replacement. Other members may replace the primary only.
+        One-way replacement. Other parts may replace the primary part only.
       </label>}
       {incomplete && <p role="alert">Record fit and verification notes before signing off.</p>}
       {/* Name */}
@@ -180,7 +180,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         </Select>
         <p className="text-xs text-muted-foreground">
           {isEditing
-            ? 'Verify only after checking at least two members, fit and evidence. Member changes require a new review.'
+            ? 'Verify only after checking at least two part numbers, fit and evidence. Part changes require a new review.'
             : 'Groups start as Unverified. Change to Verified after adding evidence and part numbers.'}
         </p>
       </div>

@@ -69,6 +69,8 @@ export const workOrderFormSchema = z.object({
   equipmentWorkingHours: z.number().min(0, "Hours cannot be negative").optional().nullable(),
   hasPM: z.boolean().default(false),
   pmTemplateId: z.string().optional().nullable(),
+  performerMode: z.enum(['named', 'unknown']).optional(),
+  performerName: z.string().trim().max(100).optional(),
   // Simplified assignment: just an assignee ID (null = unassigned)
   assigneeId: z.string().optional().nullable().transform(val => val === '' ? null : val),
   isHistorical: z.boolean().default(false),

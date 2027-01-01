@@ -12,6 +12,7 @@ import { isPmRequest } from '../utils/pmRequest';
 
 const labels: Record<ShopUpdate, string> = {
   scheduled: 'Work scheduled',
+  in_shop: 'In-shop work',
   part_ordered: 'Part ordered',
   waiting_for_part: 'Waiting for a part',
 };
@@ -20,7 +21,7 @@ function eventName(name: string) {
   switch (name) {
     case 'accepted': return 'Accepted';
     case 'viewed': return 'Opened by the shop';
-    case 'scheduled': case 'part_ordered': case 'waiting_for_part': return labels[name];
+    case 'scheduled': case 'in_shop': case 'part_ordered': case 'waiting_for_part': return labels[name];
     default: return 'Shop update';
   }
 }
@@ -94,7 +95,8 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
       )}
       {canShare && editing && (
         <div className="space-y-3 rounded-md bg-muted/50 p-3">
-          <p>Share a confirmed update with the requestor. This leaves the job status and due date unchanged.</p>
+          <p>{userId === order.created_by ? 'Record a plan for this job.' : 'Share a confirmed update with the requestor.'}
+            {' '}This leaves the job status and due date unchanged.</p>
           <div role="group" aria-label="Shop update" className="flex flex-wrap gap-2">
             {(Object.keys(labels) as ShopUpdate[]).map(value => (
               <Button type="button" key={value} size="sm" disabled={share.isPending}
@@ -104,6 +106,9 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
               </Button>
             ))}
           </div>
+          {choice === 'in_shop' && (
+            <p>No visit needed. This replaces any planned visit and keeps the earlier update in the history.</p>
+          )}
           {choice === 'scheduled' && (
             <div className="min-w-0 space-y-2">
               <Label htmlFor="visit-time">Scheduled start ({timeZone})</Label>

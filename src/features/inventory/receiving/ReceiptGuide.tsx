@@ -4,7 +4,7 @@ import { panel, row } from './Controls';
 import { conflictingLot } from './claims';
 
 const stages = [
-  ['Set up', 'Name the containers, register bins and assign counters.'],
+  ['Set up', 'Name the containers and register bins. You can count yourself or assign counters.'],
   ['Count', 'Import a manifest, use the grid or start a device for loose stock.'],
   ['Resolve exceptions', 'Check matches and shortages. Inspect stock and approve lots.'],
   ['Put away', 'Print destination labels. Scan the bin, then each sticker.'],

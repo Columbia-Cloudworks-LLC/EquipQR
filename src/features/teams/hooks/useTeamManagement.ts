@@ -292,6 +292,11 @@ export const useTeamMembers = (teamId: string | undefined, organizationId: strin
   const { toast } = useToast();
 
   // Query for available users
+  const refreshAssignees = () => {
+    if (!organizationId) return;
+    void queryClient.invalidateQueries({ queryKey: ['work-order-assignment-members', organizationId] });
+    void queryClient.invalidateQueries({ queryKey: ['workOrderContextualAssignment', organizationId] });
+  };
   const availableUsers = useQuery({
     queryKey: ['availableUsers', organizationId, teamId],
     queryFn: () => getAvailableUsersForTeam(organizationId!, teamId!),
@@ -305,6 +310,7 @@ export const useTeamMembers = (teamId: string | undefined, organizationId: strin
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['team', teamId] });
       queryClient.invalidateQueries({ queryKey: ['teams', organizationId] });
+      refreshAssignees();
       queryClient.invalidateQueries({ queryKey: ['availableUsers', organizationId, teamId] });
       refreshSavedTeams(organizationId);
       toast({
@@ -328,6 +334,7 @@ export const useTeamMembers = (teamId: string | undefined, organizationId: strin
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['team', teamId] });
       queryClient.invalidateQueries({ queryKey: ['teams', organizationId] });
+      refreshAssignees();
       queryClient.invalidateQueries({ queryKey: ['availableUsers', organizationId, teamId] });
       refreshSavedTeams(organizationId);
       toast({
@@ -354,6 +361,7 @@ export const useTeamMembers = (teamId: string | undefined, organizationId: strin
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['team', teamId] });
       queryClient.invalidateQueries({ queryKey: ['teams', organizationId] });
+      refreshAssignees();
       toast({
         title: "Success",
         description: "Team member role updated successfully",

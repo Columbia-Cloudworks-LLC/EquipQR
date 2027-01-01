@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { useActiveShopSize } from '@/hooks/useActiveShopSize';
 import { useAuth } from '@/hooks/useAuth';
 import { useSession } from '@/hooks/useSession';
 import { logger } from '@/utils/logger';
@@ -246,11 +247,18 @@ export const SimpleOrganizationProvider: React.FC<{ children: React.ReactNode }>
 
   // Derive currentOrganization from currentOrganizationId + organizations
   // instead of storing it in separate state (avoids extra renders and state drift)
-  const currentOrganization = useMemo(
+  const selectedOrganization = useMemo(
     () => currentOrganizationId
       ? organizations.find(org => org.id === currentOrganizationId) ?? null
       : null,
     [currentOrganizationId, organizations]
+  );
+
+  const memberCount = useActiveShopSize(selectedOrganization, user?.id);
+  const currentOrganization = useMemo(
+    () => selectedOrganization && memberCount !== undefined && selectedOrganization.memberCount !== memberCount
+      ? { ...selectedOrganization, memberCount } : selectedOrganization,
+    [selectedOrganization, memberCount],
   );
 
   // Announce the active <user, org> scope to the TanStack Query persistence

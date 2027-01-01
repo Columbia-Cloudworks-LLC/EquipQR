@@ -1,10 +1,11 @@
-
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { toast } from 'sonner';
 import { getErrorMessage } from '@/utils/errorHandling';
 import { logger } from '@/utils/logger';
+import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { OfflineAwareWorkOrderService, UNKNOWN_SERVER_VERSION } from '@/services/offlineAwareService';
@@ -22,6 +23,7 @@ interface AcceptWorkOrderParams {
 export const useWorkOrderAcceptance = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { currentOrganization } = useOrganization();
   const offlineCtx = useOfflineQueueOptional();
 
   return useMutation({
@@ -52,7 +54,8 @@ export const useWorkOrderAcceptance = () => {
       if (membershipError) throw membershipError;
       if (!organization?.member_count) throw new Error('Unable to confirm membership.');
 
-      const solo = organization.member_count === 1;
+      const solo = currentOrganization?.id === organizationId &&
+        isSingleUserShop({ ...currentOrganization, memberCount: organization.member_count });
       const updateData: Database['public']['Tables']['work_orders']['Update'] = {
         status: solo ? 'in_progress' : assigneeId ? 'assigned' : 'accepted',
         acceptance_date: new Date().toISOString(),

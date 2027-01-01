@@ -52,7 +52,9 @@ export function EvidenceLink({ org, context }: { org: string; context?: Context 
     <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-3 text-sm">
       {notice.data && (
         <p className="flex items-start gap-2 font-medium" role="status">
-          <Info className="mt-0.5 size-4 shrink-0" />Office review requested. Check with your shop administrator.
+          <Info className="mt-0.5 size-4 shrink-0" />Office review requested. {manage
+            ? 'Open private documents to review the file and clear the notice.'
+            : 'Check with your shop administrator.'}
         </p>
       )}
       {manage && context && <ReviewSummary org={org} context={context} />}

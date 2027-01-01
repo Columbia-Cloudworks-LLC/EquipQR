@@ -12,7 +12,7 @@ import { dispatchAccess } from '../utils/dispatchAccess';
 export const PLANNING_PAGE_SIZE = 5;
 
 type ViewRow = Tables<'work_orders_needing_planning'>;
-export type PlanningRow = Pick<ViewRow, 'assignee_id' | 'scheduled_for'> & {
+export type PlanningRow = Pick<ViewRow, 'in_shop' | 'assignee_id' | 'scheduled_for'> & {
   [K in 'id' | 'title' | 'equipment_name' | 'has_pm' | 'created_date' | 'visit_passed']: NonNullable<ViewRow[K]>
 };
 
@@ -23,7 +23,7 @@ type Access = NonNullable<ReturnType<typeof dispatchAccess>>;
 async function getPlanningPage(access: Access, page: number): Promise<{ rows: PlanningRow[]; total: number }> {
   const first = (page - 1) * PLANNING_PAGE_SIZE;
   let query = supabase.from('work_orders_needing_planning')
-    .select('id, title, equipment_name, assignee_id, scheduled_for, has_pm, created_date, visit_passed',
+    .select('id, title, equipment_name, assignee_id, scheduled_for, has_pm, created_date, visit_passed, in_shop',
       { count: 'exact' })
     .eq('organization_id', access.organizationId);
   if (!access.isOrgAdmin) query = query.in('team_id', access.managed);

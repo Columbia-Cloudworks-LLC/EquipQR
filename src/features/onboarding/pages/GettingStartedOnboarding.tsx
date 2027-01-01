@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -37,7 +38,8 @@ const GettingStartedOnboarding = () => {
   const navigate = useNavigate();
   const { toast } = useAppToast();
   const { user } = useAuth();
-  const { organizationId } = useOrganization();
+  const { organizationId, currentOrganization } = useOrganization();
+  const solo = isSingleUserShop(currentOrganization);
   const { state, pathname } = useLocation();
   const labelId = state?.organizationId === organizationId && typeof state?.labelId === 'string'
     ? state.labelId : undefined;
@@ -167,7 +169,7 @@ const GettingStartedOnboarding = () => {
     <Page maxWidth="2xl" padding="responsive" data-testid="getting-started-onboarding">
       <PageHeader
         title="Set up your first machine"
-        description="Create a team, add the machine, then attach its QR label."
+        description={solo ? "Choose where to keep your equipment, add a machine, then attach its QR label." : "Create a team, add the machine, then attach its QR label."}
       />
 
       {user?.id && <InvitationInbox userId={user.id} />}
@@ -204,7 +206,7 @@ const GettingStartedOnboarding = () => {
               >
                 {stepNumber}
               </span>
-              <span>{label}</span>
+              <span>{solo && index === 0 ? 'Set up my shop' : label}</span>
             </div>
           );
         })}
@@ -212,6 +214,7 @@ const GettingStartedOnboarding = () => {
 
       {step === 1 && (
         <CreateFirstTeamStep
+          key={organizationId}
           onTeamCreated={(id) => {
             setTeamId(id);
             setStep(2);

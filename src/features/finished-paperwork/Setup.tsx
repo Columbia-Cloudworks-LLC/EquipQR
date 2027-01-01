@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { configure } from './api';
 import type { Desk, Grant, Settings, UnitRule } from './contract';
 
-type Props = { org: string; desk: Desk; onSaved: () => void };
+type Props = { solo?: boolean; user?: string; org: string; desk: Desk; onSaved: () => void };
 const selectStyle = 'w-full min-w-0 rounded-md border bg-background px-2 py-2 text-sm';
 const money = (n?: number) => (n === undefined ? '' : (n / 100).toFixed(2));
 
@@ -202,7 +202,7 @@ function UnitEditor({
   );
 }
 
-export function Setup({ org, desk, onSaved }: Props) {
+export function Setup({ org, desk, onSaved, solo, user }: Props) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Settings>(desk.settings);
   const [keys, setKeys] = useState(() => draft.units.map(() => crypto.randomUUID()));
@@ -238,7 +238,13 @@ export function Setup({ org, desk, onSaved }: Props) {
 
   return (
     <div className="space-y-4">
-      <ShopReadiness desk={desk} org={org} draft={draft} />
+      {solo && (
+        <p className="text-sm">
+          You can enter, review and finish paperwork yourself. Choose “Internal or warranty” for work with no customer charge.
+          Connect QuickBooks when you want to invoice a customer.
+        </p>
+      )}
+      <ShopReadiness desk={desk} org={org} draft={draft} solo={solo} />
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -256,7 +262,7 @@ export function Setup({ org, desk, onSaved }: Props) {
             Enable finished paperwork for this shop
           </label>
           <label htmlFor="paperwork-reviewer" className="block text-sm">
-            Who reviews exceptions?
+            {solo ? 'Your label for paperwork to review later' : 'Who reviews exceptions?'}
             <Input
               id="paperwork-reviewer"
               placeholder="Person or queue"
@@ -284,8 +290,8 @@ export function Setup({ org, desk, onSaved }: Props) {
             />
           </div>
           <ShopRecords desk={desk} draft={draft} update={update} />
-          <section className="space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
-            <h3 className="font-semibold">Before sending your first QuickBooks invoice</h3>
+          <details open={!solo} className="space-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
+            <summary className="cursor-pointer font-semibold">Before sending your first QuickBooks invoice</summary>
             <p>
               Open Account and settings → Sales → Invoice payments in QuickBooks. Check automatic sending
               and “Your customer pays the fee”. Turn both off for unsent invoices without a customer ACH fee.
@@ -295,54 +301,56 @@ export function Setup({ org, desk, onSaved }: Props) {
               Preview a long invoice. In PDF view, check the shop name, address, contact email, service note
               and last page. In Payor view, compare the amount due with the printed total before delivery.
             </p>
-          </section>
-          <h3 className="font-semibold">Employee access</h3>
-          <p className="text-sm text-muted-foreground">
-            Connect QuickBooks and map each team to its customer in advance. Employees can use the approved
-            account without managing the connection.
-          </p>
-          {draft.grants.map((grant) => (
-            <TeamScope
-              key={grant.userId}
-              grant={grant}
-              desk={desk}
-              member={desk.members.find((m) => m.id === grant.userId)?.name || 'Unavailable employee'}
-              change={(next) =>
-                update({
-                  grants: draft.grants.flatMap((g) => (g.userId !== grant.userId ? [g] : next ? [next] : [])),
-                })
-              }
-            />
-          ))}
-          <select
-            className={selectStyle}
-            value=""
-            aria-label="Add employee"
-            onChange={(e) => {
-              if (e.target.value)
-                update({
-                  grants: [
-                    ...draft.grants,
-                    {
-                      userId: e.target.value,
-                      teamIds: [],
-                      createEquipment: false,
-                      issueStock: false,
-                      invoice: false,
-                    },
-                  ],
-                });
-            }}
-          >
-            <option value="">Add an employee…</option>
-            {desk.members
-              .filter((m) => !draft.grants.some((g) => g.userId === m.id))
-              .map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-          </select>
+          </details>
+          {(!solo || draft.grants.length > 0) && <>
+            <h3 className="font-semibold">Employee access</h3>
+            <p className="text-sm text-muted-foreground">
+              Connect QuickBooks and map each team to its customer in advance. Employees can use the approved
+              account without managing the connection.
+            </p>
+            {draft.grants.map((grant) => (
+              <TeamScope
+                key={grant.userId}
+                grant={grant}
+                desk={desk}
+                member={desk.members.find((m) => m.id === grant.userId)?.name || 'Unavailable employee'}
+                change={(next) =>
+                  update({
+                    grants: draft.grants.flatMap((g) => (g.userId !== grant.userId ? [g] : next ? [next] : [])),
+                  })
+                }
+              />
+            ))}
+            <select
+              className={selectStyle}
+              value=""
+              aria-label="Add employee"
+              onChange={(e) => {
+                if (e.target.value)
+                  update({
+                    grants: [
+                      ...draft.grants,
+                      {
+                        userId: e.target.value,
+                        teamIds: [],
+                        createEquipment: false,
+                        issueStock: false,
+                        invoice: false,
+                      },
+                    ],
+                  });
+              }}
+            >
+              <option value="">Add an employee…</option>
+              {desk.members
+                .filter((m) => m.id !== user && !draft.grants.some((g) => g.userId === m.id))
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+            </select>
+          </>}
           <h3 className="font-semibold">Prices and stock units</h3>
           <p className="text-sm text-muted-foreground">
             Use the unit already counted in inventory. These rules never convert the existing balance. For oil

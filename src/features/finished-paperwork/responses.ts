@@ -73,6 +73,7 @@ const paper = z.object({
   workOrderId: text.optional(),
   newEquipment: machine.optional(),
   performerId: text.optional(),
+  performerName: text.optional(),
   meter: z.number().optional(),
   approximate: z.boolean().optional(),
   customerSummary: text.optional().catch(undefined),

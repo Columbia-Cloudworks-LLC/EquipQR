@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import type { Intake, SavedSheet } from './useManifestSync';
 import { refreshPartViews } from '../utils/refreshPartViews';
 import { ReceiptGuide, sources } from './ReceiptGuide';
@@ -29,10 +30,10 @@ export default function Receiving() {
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
   if (!user || !currentOrganization) return <Page>Select an organization to receive parts.</Page>;
-  return <Workspace key={user.id + currentOrganization.id} user={user.id} org={currentOrganization.id} />;
+  return <Workspace solo={isSingleUserShop(currentOrganization)} key={user.id + currentOrganization.id} user={user.id} org={currentOrganization.id} />;
 }
 
-function Workspace({ user, org }: { user: string; org: string }) {
+function Workspace({ user, org, solo }: { solo: boolean; user: string; org: string }) {
   const [params, setParams] = useSearchParams();
   const jobId = params.get('job') || '';
   const current = params.get('lot');
@@ -256,7 +257,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
               ))}
             </nav>
             <div key={jobId}>
-              {section === 'Setup' && <Setup w={work} />}
+              {section === 'Setup' && <Setup w={work} solo={solo} />}
               {section === 'Count' && (
                 <Count key={current ?? 'new'} w={work} lot={lot} done={() => goto('Count')} />
               )}
@@ -292,7 +293,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
   );
 }
 
-function Setup({ w }: { w: Work }) {
+function Setup({ w, solo }: { solo: boolean; w: Work }) {
   const { formatDateTime } = useFormatTimestamp();
   const [reasons, setReasons] = useState<Fields>({});
   const [bin, setBin] = useState('');
@@ -358,39 +359,43 @@ function Setup({ w }: { w: Work }) {
         </div>
         <p className="text-sm">{w.data.bins.join(' · ') || 'Register a staging bin to start.'}</p>
       </section>
-      <section className={panel}>
-        <h2 className="font-semibold">Counting crew</h2>
-        <p className="text-sm text-muted-foreground">
-          Assign this receipt without granting catalog, pricing or approval rights. Existing permissions still
-          apply.
-        </p>
-        <Button
-          variant="outline"
-          onClick={() =>
-            void w.run(async () => {
-              await navigator.clipboard.writeText(link);
-              toast.success('Receipt link copied');
-            })
-          }
-        >
-          Copy crew link
-        </Button>
-        {members
-          .filter((m) => m.status === 'active' && m.role === 'member')
-          .map((m) => (
-            <div key={m.id} className={row + ' justify-between border-t pt-2'}>
-              {m.name || m.email}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!w.online || w.busy}
-                onClick={() => void w.send('assign', { counter: m.id })}
-              >
-                {w.job.counters.includes(m.id) ? 'Remove counter' : 'Assign counter'}
-              </Button>
-            </div>
-          ))}
-      </section>
+      {solo ? (
+        <p className="text-sm">You can count, approve and sign off this receipt yourself. Finish each device before closing.</p>
+      ) : (
+        <section className={panel}>
+          <h2 className="font-semibold">Counting crew</h2>
+          <p className="text-sm text-muted-foreground">
+            Assign this receipt without granting catalog, pricing or approval rights. Existing permissions still
+            apply.
+          </p>
+          <Button
+            variant="outline"
+            onClick={() =>
+              void w.run(async () => {
+                await navigator.clipboard.writeText(link);
+                toast.success('Receipt link copied');
+              })
+            }
+          >
+            Copy crew link
+          </Button>
+          {members
+            .filter((m) => m.status === 'active' && m.role === 'member')
+            .map((m) => (
+              <div key={m.id} className={row + ' justify-between border-t pt-2'}>
+                {m.name || m.email}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!w.online || w.busy}
+                  onClick={() => void w.send('assign', { counter: m.id })}
+                >
+                  {w.job.counters.includes(m.id) ? 'Remove counter' : 'Assign counter'}
+                </Button>
+              </div>
+            ))}
+        </section>
+      )}
       <section className={panel}>
         <h2 className="font-semibold">Container sign-off</h2>
         <p className="text-sm">

@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -77,6 +78,9 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
           <DialogTitle>Invite New Member</DialogTitle>
           <DialogDescription>
             Invite someone to <strong>{currentOrganization?.name}</strong>.
+            {isSingleUserShop(currentOrganization) && (
+              <> Use their own email address. You can keep working on your own until they accept.</>
+            )}
           </DialogDescription>
         </DialogHeader>
         
@@ -107,7 +111,7 @@ export const SimplifiedInvitationDialog: React.FC<SimplifiedInvitationDialogProp
             <p className="text-sm text-muted-foreground" role="status">
               {role === 'admin'
                 ? 'Admins can manage people and Google Workspace. QuickBooks access requires a separate grant.'
-                : 'Members can work with their teams. They cannot manage organization settings.'}
+                : 'After they join, add them to the equipment team as a technician or manager to assign them work. Members cannot manage organization settings.'}
             </p>
           </div>
           

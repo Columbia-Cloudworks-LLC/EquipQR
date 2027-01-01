@@ -28,8 +28,6 @@ interface PMTemplateSelectorProps {
   templates: PMTemplateSummary[];
   selectedValue: string;
   onTemplateChange: (templateId: string) => void;
-  showLicenseFooter?: boolean;
-  canCreateCustomPMTemplates?: boolean;
   assignedTemplate?: PMTemplateSummary | null;
   equipmentName?: string;
 }
@@ -41,8 +39,6 @@ const PMTemplateSelector: React.FC<PMTemplateSelectorProps> = ({
   templates,
   selectedValue,
   onTemplateChange,
-  showLicenseFooter = false,
-  canCreateCustomPMTemplates = true,
   assignedTemplate,
   equipmentName,
 }) => {
@@ -82,11 +78,6 @@ const PMTemplateSelector: React.FC<PMTemplateSelectorProps> = ({
             </div>
           </SelectItem>
         ))}
-        {showLicenseFooter && !canCreateCustomPMTemplates && templates.some(t => t.organization_id) && (
-          <div className="border-t px-2 py-1 text-xs text-muted-foreground">
-            Custom templates require user licenses
-          </div>
-        )}
       </SelectContent>
     </Select>
   );
@@ -119,7 +110,6 @@ export const WorkOrderPMChecklist: React.FC<WorkOrderPMChecklistProps> = ({
     isLoading,
     isError,
     refreshTemplates,
-    restrictions,
     handleTemplateChange,
     handleClearTemplate,
     selectValue,
@@ -175,8 +165,6 @@ export const WorkOrderPMChecklist: React.FC<WorkOrderPMChecklistProps> = ({
                   templates={templates}
                   selectedValue={selectValue}
                   onTemplateChange={handleTemplateChange}
-                  showLicenseFooter
-                  canCreateCustomPMTemplates={restrictions.canCreateCustomPMTemplates}
                   assignedTemplate={assignedTemplate}
                   equipmentName={selectedEquipment?.name}
                 />

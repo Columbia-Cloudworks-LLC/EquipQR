@@ -213,6 +213,19 @@ describe('UnifiedMembersList', () => {
     },
   ];
 
+  it('explains the optional email invitation and the first team assignment', () => {
+    const owner: RealOrganizationMember = { ...baseMembers[0], role: 'owner' };
+    const roster = (members: RealOrganizationMember[]) => (
+      <UnifiedMembersList members={members} organizationId="org-1" currentUserRole="owner"
+        isLoading={false} canInviteMembers={true} />
+    );
+    const { rerender } = customRender(roster([owner]));
+    expect(screen.getByText(/run the shop yourself/)).toBeVisible();
+    rerender(roster([owner, baseMembers[1]]));
+    expect(screen.queryByText(/run the shop yourself/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/dashboard/teams');
+  });
+
   it.each(['Alice Admin', 'Bob Member'])('prevents accidental removal of %s', async name => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

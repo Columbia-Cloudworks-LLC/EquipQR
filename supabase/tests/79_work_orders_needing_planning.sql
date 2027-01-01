@@ -14,7 +14,7 @@ select ok(not has_function_privilege('anon', 'repair_desk.planning_labels(uuid,u
   and not has_table_privilege('authenticated', 'service_passport.custody', 'select'),
   'the private helper does not grant direct access to custody records');
 select columns_are('public', 'work_orders_needing_planning',
-  array['organization_id','id','title','equipment_name','assignee_id','scheduled_for','visit_passed','created_date','has_pm','team_id'],
+  array['organization_id','id','title','equipment_name','assignee_id','scheduled_for','visit_passed','created_date','has_pm','team_id','in_shop'],
   'planning omits private descriptions, costs, dates from invoices and service notes');
 
 \set org '79000000-0000-0000-0000-000000000001'
@@ -154,9 +154,22 @@ select ok(public.record_work_order_milestone(:'org',:'incoming','scheduled',now(
   'an active owner can book the visit through the real scheduling RPC');
 select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),0::bigint,
   'a future booking plus an assignment completes the plan immediately');
+select ok(public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'an owner can replace a visit with in-shop work');
+select ok(not public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'repeated in-shop choices are idempotent');
+select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),0::bigint,
+  'assigned in-shop work needs no visit');
+select ok(public.record_work_order_milestone(:'org',:'incoming','scheduled',now()+interval '3 hours'),
+  'the same time can be booked again after an in-shop decision');
 update public.work_orders set assignee_id=null where id=:'incoming';
 select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),1::bigint,
   'removing the technician also reopens a booked assigned job');
+select ok(public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'an unassigned job can be marked in shop');
+select ok((select in_shop and scheduled_for is null and not visit_passed
+  from public.work_orders_needing_planning where id=:'incoming'),
+  'an unassigned in-shop job needs only an assignee');
 update public.work_orders set status='cancelled' where id=:'incoming';
 update public.work_orders set status='in_progress' where id=:'elapsed';
 select is((select count(*) from public.work_orders_needing_planning where id in (:'incoming',:'elapsed')),0::bigint,

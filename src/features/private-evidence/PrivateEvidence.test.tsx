@@ -9,7 +9,7 @@ import { EvidenceLink } from './EvidenceLink';
 import { pathFor, type DocumentDetail, type Version } from './model';
 
 const store = vi.hoisted(() => ({
-  org: { id: 'shop', userRole: 'owner', userStatus: 'active', isSupportAccess: false },
+  org: { id: 'shop', memberCount: 2, userRole: 'owner', userStatus: 'active', isSupportAccess: false },
   notice: vi.fn(),
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrganization: store.org }) }));
@@ -53,7 +53,7 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(store.org, { userRole: 'owner', userStatus: 'active', isSupportAccess: false });
+  Object.assign(store.org, { memberCount: 2, userRole: 'owner', userStatus: 'active', isSupportAccess: false });
   vi.mocked(api.rpc).mockImplementation(async (_org,action) => action === 'catalog' ? {
     records:[{...context,name:doc.subjectName,serial:null,lender:null}], hashes:[],
   } : {});
@@ -92,6 +92,29 @@ describe('private documents', () => {
     expect(api.list).not.toHaveBeenCalled();
     expect(screen.getByRole('link')).toHaveAttribute('href', pathFor());
   });
+  it('lets a solo owner schedule their own review without issuing an office notice', async () => {
+    store.org.memberCount = 1;
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /Additional labor/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review later' }));
+    expect(screen.queryByText('Request office review')).toBeNull();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('You · Shop owner')).toBeVisible();
+    fireEvent.change(dialog.getByLabelText('Needed by'), { target: { value: '2027-01-10' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save for later' }));
+    await waitFor(() => expect(api.change).toHaveBeenCalledWith('shop', 'assign',
+      expect.objectContaining({ id: doc.id, assignedTo: 'user', neededBy: '2027-01-10' })));
+  });
+
+  it('keeps a previously raised notice actionable when the owner is alone', async () => {
+    store.org.memberCount = 1;
+    vi.mocked(api.detail).mockResolvedValue({ ...doc, flagged: true });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /Additional labor/ }));
+    expect(await screen.findByRole('button', { name: 'Clear team notice' })).toBeVisible();
+    expect(api.change).not.toHaveBeenCalled();
+  });
+
   it('creates an assigned request with no file in the work order context', async () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Track a missing document' }));
