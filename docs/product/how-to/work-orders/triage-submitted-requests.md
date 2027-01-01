@@ -17,7 +17,7 @@ Each Requestor submission arrives in the team's work queue with the **Submitted*
 To triage a submitted request, complete the following steps:
 
 1. Open **Work Orders** from the sidebar or from the mobile bottom navigation.
-2. Filter the list by the **Submitted** status.
+2. When online, select **Review submitted** to see pending requests, including preventive maintenance, oldest first. This clears list filters and keeps your selected team. You can also filter by **Submitted**.
 3. Open a request, and read the Requestor's description, the photos, and the equipment.
 4. Confirm that the work belongs to your team.
 5. Choose one of the following actions:

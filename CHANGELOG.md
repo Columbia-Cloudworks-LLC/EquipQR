@@ -20,6 +20,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 ### Changed
 
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
+- **Dispatch** — Review submitted requests oldest first, including preventive maintenance, even when alerts are muted or list filters hide the jobs.
 - **Private documents** — Save unmatched files to your own drafts and split mixed approvals between jobs.
 - **Rental returns** — Receive disputed equipment and review deposit and rental holds separately.
 - **Preview updates** — Run more checks in parallel so fixes can reach preview sooner.

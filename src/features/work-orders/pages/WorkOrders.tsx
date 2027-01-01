@@ -4,7 +4,7 @@ import { PartsDesk } from '../commercial/PartsDesk';
 import { WorkOrderAgenda } from '@/features/work-orders/calendar/WorkOrderAgenda';
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, ShieldCheck, Users } from 'lucide-react';
+import { Inbox, Plus, ShieldCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamBasedWorkOrders, useTeamBasedAccess } from '@/features/teams/hooks/useTeamBasedWorkOrders';
@@ -91,6 +91,9 @@ const WorkOrders = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initializedFromUrl = useRef(false);
   const { selectedTeamId, setSelectedTeamId } = useSelectedTeam();
+  const focusReview = useRef(false);
+  const results = useRef<HTMLElement>(null);
+  const reviewRequested = searchParams.get('review') === 'submitted';
 
   const { userTeamIds, isManager, isLoading: teamAccessLoading } = useTeamBasedAccess();
   const {
@@ -111,6 +114,8 @@ const WorkOrders = () => {
     listError,
     retryList,
     hasActiveFilters,
+    submittedSummary,
+    reviewSubmitted,
     assignmentBatch,
     assignmentFailed,
     retryAssignmentBatch,
@@ -121,7 +126,7 @@ const WorkOrders = () => {
     setCurrentPage,
     setPageSize,
     getActiveFilterCount,
-  } = useWorkOrderFiltering();
+  } = useWorkOrderFiltering(permissions.context, reviewRequested);
 
   const batchAssignMutation = useBatchAssignUnassignedWorkOrders();
 
@@ -291,6 +296,7 @@ const WorkOrders = () => {
     updateFilter(key, value);
     const next = new URLSearchParams(searchParams);
     if (key === 'statusFilter' && next.has('status')) {
+      if (value !== 'submitted') next.delete('review');
       if (value === 'all') next.delete('status');
       else next.set('status', value);
     } else if (key === 'dueDateFilter' && value !== 'overdue' && next.get('date') === 'overdue') {
@@ -346,6 +352,13 @@ const WorkOrders = () => {
   };
 
   const isLoading = teamAccessLoading || workOrdersLoading;
+
+  useEffect(() => {
+    if (focusReview.current && !isLoading && results.current) {
+      focusReview.current = false;
+      results.current.focus();
+    }
+  }, [isLoading, reviewRequested, currentPage, filters]);
 
   if (isLoading) {
     return (
@@ -407,9 +420,35 @@ const WorkOrders = () => {
     clearAllFilters();
     const next = new URLSearchParams(searchParams);
     next.delete('status');
+    next.delete('review');
     if (next.get('date') === 'overdue') next.delete('date');
     setSearchParams(next, { replace: true });
   };
+
+  const handleReview = () => {
+    initializedFromUrl.current = true;
+    focusReview.current = true;
+    // Override the saved calendar only for this review. Keep the team picker intact.
+    const next = serializeChromeParams(chrome, { surface: 'list', selectedWorkOrderId: null }, searchParams);
+    next.delete('date');
+    next.set('view', 'list');
+    next.set('status', 'submitted');
+    next.set('review', 'submitted');
+    next.set('sort', 'created:asc');
+    if (next.has('team')) next.set('team', selectedTeamId ?? 'all');
+    // Commit the router and filters together so the sort effect cannot
+    // write the old calendar or status back over the new list URL.
+    React.startTransition(() => {
+      reviewSubmitted();
+      setShowMobileFilters(false);
+      setSearchParams(next, { replace: true });
+    });
+  };
+
+  const showingSubmitted = reviewRequested && chrome.surface === 'list' && filters.statusFilter === 'submitted' &&
+    !filters.searchQuery && getActiveFilterCount() === 1 && sortField === 'created' && sortDirection === 'asc';
+  const submissionScope = selectedTeamId === UNASSIGNED_TEAM_ID ? 'Equipment without a team'
+    : selectedTeamId ? 'Selected team' : submittedSummary?.managedTeamsOnly ? 'Teams you manage' : 'All teams';
 
   return (
     <Page maxWidth="7xl" padding="responsive">
@@ -440,6 +479,27 @@ const WorkOrders = () => {
         {!DEVICE_NAVIGATION_ENABLED && currentOrganization && <PaperworkLink org={currentOrganization.id} />}
         {isMobile && canDeleteWorkOrders && currentOrganization && <PartsDesk key={currentOrganization.id} org={currentOrganization.id} />}
         {canDeleteWorkOrders && currentOrganization && <DraftInbox key={'draft-inbox-' + currentOrganization.id} org={currentOrganization.id} />}
+
+        {submittedSummary && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 text-sm">
+            <Inbox aria-hidden className="size-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1 basis-44">
+              <p role="status" className="font-semibold">
+                {submittedSummary.counts
+                  ? <>{submittedSummary.counts.total} submitted {submittedSummary.counts.total === 1 ? 'request' : 'requests'}
+                    {!!submittedSummary.counts.pm && <span> · {submittedSummary.counts.pm} PM</span>}</>
+                  : 'Could not count submitted requests.'}
+              </p>
+              <p className="text-xs text-muted-foreground" id="submitted-scope">
+                {submissionScope} · {showingSubmitted ? 'Oldest first' : 'Review clears list filters and shows oldest first.'}
+              </p>
+            </div>
+            <Button type="button" variant="outline" className="min-h-11" aria-describedby="submitted-scope"
+              onClick={showingSubmitted ? resetListFilters : handleReview}>
+              {showingSubmitted ? 'Clear review' : 'Review submitted'}
+            </Button>
+          </div>
+        )}
 
         {assignmentFailed && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
@@ -526,7 +586,8 @@ const WorkOrders = () => {
           </div>
 
           {chrome.surface === 'list' ? (
-            <>
+            <section ref={results} tabIndex={-1} aria-label={showingSubmitted ? 'Submitted requests' : 'Work order results'}
+              className="space-y-3 scroll-mt-40 focus-visible:outline-ring">
             {listError && !isSearchUpdating && (
               <div role="alert" className="space-y-2">
                 <p>Work orders could not be loaded.</p>
@@ -565,7 +626,7 @@ const WorkOrders = () => {
               onPageChange={setCurrentPage}
               onPageSizeChange={setPageSize}
             />
-            </>
+            </section>
           ) : calendarLoading && calendarItems.length === 0 ? (
             <p role="status">Loading work orders…</p>
           ) : calendarError && calendarItems.length === 0 ? (

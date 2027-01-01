@@ -56,6 +56,8 @@ export type WorkOrderListInvoice =
   | { kind: 'unpaid' }
 
 export type WorkOrderListContract = {
+  /** A dispatch review excludes imported history, even when a row has an old Submitted status. */
+  submittedReview?: true
   organizationId: string
   search: string | undefined
   status: WorkOrderStatus | 'active' | undefined

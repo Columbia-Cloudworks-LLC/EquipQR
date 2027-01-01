@@ -6,6 +6,7 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { cn } from '@/lib/utils';
 import { formatDueDisplay, parseDue } from '../calendar';
 import type { WorkOrder } from '../types/workOrder';
+import { isPmRequest } from '../utils/pmRequest';
 import { resolveWorkOrderAssignment } from '../utils/resolveWorkOrderAssignment';
 import { formatStatus, getWorkOrderStatusColor, isOverdue } from '../utils/workOrderHelpers';
 import WorkOrderCard, { type WorkOrderCardProps } from './WorkOrderCard';
@@ -36,7 +37,10 @@ function OrderRow({ order, selected, onSelect }: {
         aria-pressed={selected}
         className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(7rem,42%)] gap-x-3 gap-y-1 px-3 py-3 text-left text-sm"
       >
-        <span className="truncate font-semibold" title={order.title}>{order.title}</span>
+        <span className="truncate font-semibold" title={order.title}>
+          {order.status === 'submitted' && order.has_pm && !isPmRequest(order.title) && 'PM · '}
+          {order.title}
+        </span>
         <span className={cn('justify-self-end rounded-full border px-2 py-0.5 text-xs font-semibold', getWorkOrderStatusColor(order.status))}>
           {formatStatus(order.status)}
         </span>

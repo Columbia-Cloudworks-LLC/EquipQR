@@ -147,6 +147,8 @@ const { createWorkOrderFilteringMock } = vi.hoisted(() => ({
     listError: false,
     retryList: vi.fn(),
     hasActiveFilters: false,
+    submittedSummary: undefined,
+    reviewSubmitted: vi.fn(),
     assignmentBatch: undefined,
     assignmentFailed: false,
     retryAssignmentBatch: vi.fn(),
@@ -559,6 +561,37 @@ describe('WorkOrders Page', () => {
       // let's just find the Agenda text or class since we didn't add a test id
       expect(screen.getByText('Today')).toBeInTheDocument();
       expect(screen.queryByTestId('work-orders-list')).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('opens the submitted queue from the calendar (mobile %s)', async (mobile) => {
+      vi.mocked(useMobileModule.useIsMobile).mockReturnValue(mobile);
+      const filters = createWorkOrderFilteringMock();
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue({
+        ...filters, submittedSummary: { counts: { total: 32, pm: 3 }, managedTeamsOnly: true },
+      });
+      renderAt('/dashboard/work-orders?view=calendar&date=2027-01-01&range=week&status=completed&team=all');
+      expect(screen.getByText('32 submitted requests')).toHaveTextContent('3 PM');
+      const action = screen.getByRole('button', { name: 'Review submitted' });
+      expect(action).toHaveAccessibleDescription(/Teams you manage/);
+      fireEvent.click(action);
+      expect(filters.reviewSubmitted).toHaveBeenCalledOnce();
+      const params = new URLSearchParams(screen.getByTestId('current-search').textContent ?? '');
+      expect(params.get('view')).toBe('list');
+      expect(params.get('status')).toBe('submitted');
+      expect(params.get('team')).toBe('all');
+      expect(params.has('range')).toBe(false);
+      expect(params.has('date')).toBe(false);
+      expect(screen.getByTestId('work-orders-list')).toBeVisible();
+      expect(screen.getByRole('region', { name: 'Work order results' })).toHaveFocus();
+    });
+
+    it('allows review without a false zero when the submitted count fails', () => {
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue({
+        ...createWorkOrderFilteringMock(), submittedSummary: { counts: undefined, managedTeamsOnly: false },
+      });
+      render(<WorkOrders />);
+      expect(screen.getByText('Could not count submitted requests.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Review submitted' })).toBeEnabled();
     });
 
     it('keeps the calendar read-only for a viewer', async () => {
