@@ -111,7 +111,7 @@ describe('MobileWorkOrderCompactSummary', () => {
       />,
     );
 
-    const badge = screen.getByText('Invoice Overdue - $1000.00 - #WO-4C387D1F');
+    const badge = screen.getByText('Invoice Overdue · Saved balance $1,000.00 · #WO-4C387D1F');
     expect(badge).toHaveClass(
       'min-w-0',
       'max-w-full',

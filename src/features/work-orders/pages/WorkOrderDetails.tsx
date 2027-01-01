@@ -318,7 +318,9 @@ const WorkOrderDetails = () => {
     notesSectionRef,
     pmSectionRef,
     onAutoOpenPDFDialog: () => openMobilePdfDialog(false),
-    onAutoDownloadWorksheet: exports.handleMobileDownloadWorksheet,
+    onAutoDownloadWorksheet: () => {
+      if (!isWorkOrderLocked) void exports.handleMobileDownloadWorksheet();
+    },
   });
 
   if (!workOrderId) {
@@ -673,7 +675,7 @@ const WorkOrderDetails = () => {
         identity={{ ...workOrder, equipmentName: equipment?.name ?? workOrder.equipmentName }}
         onPrintFieldWorksheet={() => void exports.handleMobileDownloadWorksheet()}
         isPrintingWorksheet={exports.isMobileWorksheetGenerating}
-        showFieldWorksheet={permissionLevels.exportAudience === 'admin'}
+        showFieldWorksheet={permissionLevels.exportAudience === 'admin' && !isWorkOrderLocked}
       />
 
       <PMChangeWarningDialog

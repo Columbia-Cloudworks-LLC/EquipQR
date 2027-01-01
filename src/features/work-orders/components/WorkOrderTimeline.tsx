@@ -39,6 +39,7 @@ interface TimelineEvent {
   type: string;
   icon: React.ElementType;
   actor?: TimelineActor;
+  recordedService?: boolean;
   isPublic: boolean;
 }
 
@@ -76,6 +77,7 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
 
       return {
         id: history.id,
+        recordedService,
         title: recordedService ? 'Service date' : getStatusChangeTitle(history.old_status, history.new_status),
         description: recordedService
           ? 'Work completed'
@@ -275,10 +277,13 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
                     </div>
                     {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
                     {showDetailedHistory && event.actor ? (
-                      <UserIdentityCard
-                        name={event.actor.name}
-                        avatarUrl={event.actor.avatarUrl}
-                      />
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                        {event.recordedService && <span>Recorded by</span>}
+                        <UserIdentityCard
+                          name={event.actor.name}
+                          avatarUrl={event.actor.avatarUrl}
+                        />
+                      </div>
                     ) : null}
                   </div>
                 </div>

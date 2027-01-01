@@ -1,3 +1,4 @@
+import { isWorkOrderEditLocked } from '@/features/work-orders/utils/workOrderNotePermissions';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { PartsDesk } from '../commercial/PartsDesk';
 import { WorkOrderAgenda } from '@/features/work-orders/calendar/WorkOrderAgenda';
@@ -671,7 +672,7 @@ const WorkOrders = () => {
         workOrderTitle={qrWorkOrder?.title}
         identity={qrWorkOrder ?? undefined}
         onPrintFieldWorksheet={handlePrintFieldWorksheet}
-        showFieldWorksheet={isManager}
+        showFieldWorksheet={isManager && !!qrWorkOrder && !isWorkOrderEditLocked(qrWorkOrder.status)}
       />
 
       <WorkOrderDeleteConfirmDialog

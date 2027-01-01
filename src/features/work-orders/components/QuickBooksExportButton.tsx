@@ -236,7 +236,7 @@ export const QuickBooksExportButton: React.FC<QuickBooksExportButtonProps> = ({
             </DropdownMenuItem>
           </TooltipTrigger>
           <TooltipContent side="left">
-            <p className="max-w-xs">{tooltipMessage}</p>
+            <p className="max-w-[min(20rem,80vw)] [overflow-wrap:anywhere]">{tooltipMessage}</p>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>{reviewDialog}</>
@@ -246,42 +246,40 @@ export const QuickBooksExportButton: React.FC<QuickBooksExportButtonProps> = ({
   const exportButtonWithTooltip = (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span>
-          <Button variant="outline" size="sm" onClick={handleExport} disabled={isDisabled || isLoading}>
-            {buttonContent}
+        <span className="block min-w-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-12 w-full whitespace-normal py-2 text-left"
+            onClick={handleExport}
+            disabled={isDisabled || isLoading}
+          >
+            <span className="flex min-w-0 items-center [overflow-wrap:anywhere]">{buttonContent}</span>
           </Button>
         </span>
       </TooltipTrigger>
       <TooltipContent>
-        <p className="max-w-xs">{tooltipMessage}</p>
+        <p className="max-w-[min(20rem,80vw)] [overflow-wrap:anywhere]">{tooltipMessage}</p>
       </TooltipContent>
     </Tooltip>
   );
 
   if (alreadyExported && invoiceUrl) {
     return (
-      <div className="flex items-center gap-1">
+      <div className="grid min-w-0 grid-cols-1 gap-2">
         <TooltipProvider>
           {exportButtonWithTooltip}
         </TooltipProvider>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={handleViewInvoice}
-                aria-label="View invoice in QuickBooks"
-              >
-                <ExternalLink className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>Open Invoice {invoiceDisplay} in QuickBooks</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-12 w-full gap-2"
+          onClick={handleViewInvoice}
+          aria-label="View invoice in QuickBooks"
+        >
+          <ExternalLink className="h-4 w-4" aria-hidden />
+          View invoice in QuickBooks
+        </Button>
         {statusDetails}
         {reviewDialog}
       </div>

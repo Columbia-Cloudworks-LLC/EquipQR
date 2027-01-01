@@ -15,8 +15,9 @@ import {
 import { runBatch } from './client';
 
 export function reviewGroup(l: Lot, w: Work, repeated: Set<string>, lookup: ReturnType<typeof receiptIndex>) {
+  // A verified label or posted lot can still conflict with another receipt.
+  if (conflictingLot(w.data, l.data, l)) return 'Conflicting tag';
   if (l.approved_at || w.job.closed.includes(l.container)) return 'Posted';
-  if (conflictingLot(w.data, l.data, l)) return 'Check delivery';
   if (l.proposal) return 'Proposal';
   if (l.qty == null || l.qty === 0 || (l.expected != null && l.expected !== l.qty)) return 'Check count';
   if (!conditionReady(l.data.condition) || l.data.defects?.trim() || l.data.expiry || l.data.serial)
@@ -60,6 +61,7 @@ export function BulkReview({ w, choose }: { w: Work; choose: (id: string) => voi
   }, [w, source]);
   const visible = rows.filter((r) => filter === 'All' || r.group === filter);
   const eligible = visible.filter((r) => ['Exact matches', 'New parts'].includes(r.group));
+  const individualCount = visible.length - eligible.length;
   const picked = eligible.filter((r) => selected.includes(r.l.id + ':' + r.l.version));
   const totals = new Map<string, number>();
   for (const { l } of picked) totals.set(l.unit, (totals.get(l.unit) ?? 0) + (l.qty ?? 0));
@@ -142,7 +144,9 @@ export function BulkReview({ w, choose }: { w: Work; choose: (id: string) => voi
         <Button variant="ghost" onClick={() => reset()}>
           Clear
         </Button>
-        <span className="text-sm">{visible.length - eligible.length} need individual review</span>
+        <span className="text-sm">
+          {individualCount} {individualCount === 1 ? 'needs' : 'need'} individual review
+        </span>
       </div>
       <div className="max-h-72 divide-y overflow-auto">
         {visible.map(({ l, group }) => {

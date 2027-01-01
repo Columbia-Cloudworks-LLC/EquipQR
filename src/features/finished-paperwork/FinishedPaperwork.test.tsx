@@ -1497,6 +1497,8 @@ describe('Sales tax evidence', () => {
       vi.mocked(getDesk).mockResolvedValue({ ...data, sync: { issue } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(await screen.findByText(issue)).toBeVisible();
+      expect(screen.getByText(/Ask this shop’s owner or administrator/)).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Check integrations' })).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(getDesk).toHaveBeenCalledTimes(2);
     } finally {

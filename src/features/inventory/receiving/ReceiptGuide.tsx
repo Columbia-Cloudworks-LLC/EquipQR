@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import type { Work } from './model';
 import { panel, row } from './Controls';
+import { conflictingLot } from './claims';
 
 const stages = [
   ['Set up', 'Name the containers, register bins and assign counters.'],
@@ -22,6 +23,9 @@ export function ReceiptGuide({
   goto: (s: string, id?: string) => void;
 }) {
   const lots = w?.data.lots ?? [];
+  const needsReview = new Set(
+    lots.filter((l) => l.qty != null && (!l.approved_at || (manager && w && conflictingLot(w.data, l.data, l))))
+  );
   const complete = w && w.job.containers.every((c) => w.job.closed.includes(c));
   const handoff = !!w?.data.otherPending && w.manifestPending === w.data.otherPending;
   const next =
@@ -37,7 +41,7 @@ export function ReceiptGuide({
               : 'Manifest'
             : !lots.length || lots.some((l) => l.qty == null)
               ? 'Count'
-              : lots.some((l) => !l.approved_at)
+              : needsReview.size > 0
                 ? 'Decisions'
                 : lots.some((l) => l.label !== 'verified')
                   ? 'Labels'
@@ -89,9 +93,9 @@ export function ReceiptGuide({
                   {w.job.closed.includes(code)
                     ? 'Closed'
                     : [
-                        group.length + ' lots',
+                        group.length + (group.length === 1 ? ' lot' : ' lots'),
                         group.filter((l) => l.qty == null).length + ' to count',
-                        group.filter((l) => l.qty != null && !l.approved_at).length + ' to review',
+                        group.filter((l) => needsReview.has(l)).length + ' to review',
                         group.filter((l) => l.label !== 'verified').length + ' to label',
                       ].join(' · ')}
                 </p>

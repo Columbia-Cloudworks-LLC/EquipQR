@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HistoricalTimelineEditor } from '@/features/work-orders/components/HistoricalTimelineEditor';
 import { HistoricalTimelineEditorDialog } from '@/features/work-orders/components/HistoricalTimelineEditorDialog';
@@ -13,9 +13,11 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderContextualAssignment', () => (
   }),
 }));
 
+const replaceTimeline = vi.hoisted(() => vi.fn());
+
 vi.mock('@/features/work-orders/hooks/useHistoricalWorkOrders', () => ({
   useReplaceHistoricalWorkOrderTimeline: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: replaceTimeline,
     isPending: false,
   }),
   useConvertWorkOrderToHistorical: () => ({
@@ -214,6 +216,42 @@ describe('HistoricalTimelineEditor', () => {
 });
 
 describe('HistoricalTimelineEditorDialog', () => {
+  it('edits a paper completion in place without inventing a submission or changing its status', async () => {
+    const user = userEvent.setup();
+    const original = new Date(2026, 10, 25, 6, 0);
+    const close = vi.fn();
+    render(
+      <HistoricalTimelineEditorDialog
+        open
+        onOpenChange={close}
+        workOrderId="wo-1"
+        organizationId="org-1"
+        equipmentId="equipment-1"
+        historyRows={[{
+          id: 'paper', work_order_id: 'wo-1', old_status: null, new_status: 'completed',
+          changed_by: 'user-1', changed_at: original.toISOString(), is_historical_creation: true,
+          reason: 'Original slip', metadata: null,
+        }]}
+      />,
+    );
+
+    expect(screen.getByText('Completed · Service date and time')).toBeInTheDocument();
+    expect(screen.queryByText(/invalid transition/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save service date' });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Nov 25, 2026/i }));
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '06:01' } });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(replaceTimeline).toHaveBeenCalledWith({
+      workOrderId: 'wo-1',
+      events: [{ newStatus: 'completed', changedAt: new Date(2026, 10, 25, 6, 1).toISOString() }],
+    });
+    expect(close).toHaveBeenCalledWith(false);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

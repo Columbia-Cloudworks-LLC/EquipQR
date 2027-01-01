@@ -155,7 +155,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               </Link>
             </>
           ) : <p className="max-w-2xl text-sm text-muted-foreground">
-            Only owners and admins can open these files. Finished paperwork is owner-only.
+            Owners and admins can open private files. Only owners can open files attached to finished paperwork.
           </p>}
         </div>
         {!id && !creating && !adding && (

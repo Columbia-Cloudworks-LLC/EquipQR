@@ -28,8 +28,8 @@ const NotesVisibilityFilter: React.FC<NotesVisibilityFilterProps> = ({
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">All notes</SelectItem>
-        <SelectItem value="public">Public only</SelectItem>
-        <SelectItem value="private">My private</SelectItem>
+        <SelectItem value="public">Shared only</SelectItem>
+        <SelectItem value="private">My private notes</SelectItem>
       </SelectContent>
     </Select>
   </div>

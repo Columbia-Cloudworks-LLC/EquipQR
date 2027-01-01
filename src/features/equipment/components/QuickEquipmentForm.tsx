@@ -303,7 +303,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Label>
             <Input
               id="name"
-              placeholder="Auto-generated from manufacturer + model"
+              placeholder="Uses make and model"
               value={name}
               onChange={handleNameChange}
               disabled={isSubmitting}

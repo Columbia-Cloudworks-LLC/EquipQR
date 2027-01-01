@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { orgLinks } from '@/components/settings/settingsRoutes';
 import { batchInProgress } from './model';
 import { Button } from '@/components/ui/button';
@@ -46,6 +48,7 @@ interface Props {
 
 export function StackActions({ org, desk, update, refresh }: Props) {
   const { formatDateTime } = useFormatTimestamp();
+  const { currentOrganization } = useOrganization();
   const [evidence, setEvidence] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -122,7 +125,11 @@ export function StackActions({ org, desk, update, refresh }: Props) {
         desk.sync?.issue && (
           <p role="alert">
             {desk.sync.issue}{' '}
-            <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
+            {isOrgAdminRole(currentOrganization?.userRole) ? (
+              <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
+            ) : (
+              <span>Ask this shop’s owner or administrator to check the QuickBooks connection.</span>
+            )}
           </p>
         )
       )}

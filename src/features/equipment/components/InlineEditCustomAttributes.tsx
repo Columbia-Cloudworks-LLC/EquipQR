@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Edit2, Check, X } from 'lucide-react';
-import { responsiveHoverEditIconClassName } from './inlineEditStyles';
 import CustomAttributesSection from './CustomAttributesSection';
 import { CustomAttributesReadOnlyGrid } from '@/features/equipment/components/CustomAttributesReadOnlyGrid';
 import type { CustomAttribute } from '@/hooks/useCustomAttributes';
@@ -70,15 +69,15 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
   if (!isEditing) {
     return (
       <div>
-        <div className="group flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="mb-4">
           <Button
             variant="ghost"
             size="sm"
-            className={responsiveHoverEditIconClassName}
+            className="min-h-11 max-w-full gap-2 text-muted-foreground hover:text-foreground"
             onClick={handleStartEdit}
             aria-label="Edit custom attributes"
           >
-            <Edit2 className="mr-1 h-3.5 w-3.5" />
+            <Edit2 className="h-4 w-4" aria-hidden />
             Edit attributes
           </Button>
         </div>

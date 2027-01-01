@@ -17,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { DateTimePicker } from '@/components/ui/datetime-picker';
 import { Button } from '@/components/ui/button';
 import { HistoricalTimelineEditor } from '@/features/work-orders/components/HistoricalTimelineEditor';
 import {
@@ -27,6 +28,7 @@ import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWo
 import {
   areTimelineEventsEqual,
   historyRowsToEditorEvents,
+  historyRowsToEvents,
   validateTimelineEvents,
   type HistoricalTimelineEvent,
 } from '@/features/work-orders/utils/historicalTimeline';
@@ -77,10 +79,17 @@ export function HistoricalTimelineEditorDialog({
       return initialEvents;
     }
     if (historyRows && historyRows.length > 0) {
+      // A paper slip records one service date. Adding a submission here would
+      // invent a transition that neither the workflow nor the database allows.
+      const [first] = historyRows;
+      if (mode === 'edit' && historyRows.length === 1 && first?.is_historical_creation &&
+          first.old_status === null && first.new_status === 'completed') {
+        return historyRowsToEvents(historyRows);
+      }
       return historyRowsToEditorEvents(historyRows, historicalStartDate);
     }
     return [];
-  }, [historyRows, historicalStartDate, initialEvents]);
+  }, [historyRows, historicalStartDate, initialEvents, mode]);
 
   useEffect(() => {
     if (!open) {
@@ -101,16 +110,21 @@ export function HistoricalTimelineEditorDialog({
     }
   }, [open, seedEvents, mode, historyReady, editorSeeded]);
 
-  const validationErrors = validateTimelineEvents(draftEvents);
+  const serviceDateOnly = mode === 'edit' && editorSeedEvents.length === 1 &&
+    editorSeedEvents[0]?.newStatus === 'completed';
+  const serviceTime = draftEvents[0]?.changedAt;
+  const validTimeline = serviceDateOnly
+    ? Boolean(serviceTime && Number.isFinite(Date.parse(serviceTime)))
+    : validateTimelineEvents(draftEvents).length === 0;
   const isInitializing = open && mode !== 'create' && !editorSeeded;
-  const isInvalid = editorSeeded && (hasIncompleteRows || validationErrors.length > 0);
+  const isInvalid = editorSeeded && (hasIncompleteRows || !validTimeline);
   const isDirty = useMemo(
     () => !areTimelineEventsEqual(draftEvents, editorSeedEvents),
     [draftEvents, editorSeedEvents],
   );
-  const canSave = validationErrors.length === 0 && draftEvents.length > 0 && !hasIncompleteRows;
+  const canSave = editorSeeded && !isInvalid && (!serviceDateOnly || isDirty);
   const isSaving = replaceTimelineMutation.isPending || convertTimelineMutation.isPending;
-  const saveLabel = 'Save Timeline';
+  const saveLabel = serviceDateOnly ? 'Save service date' : 'Save Timeline';
 
   const performClose = () => {
     onOpenChange(false);
@@ -199,7 +213,9 @@ export function HistoricalTimelineEditorDialog({
           <DialogHeader className="space-y-1 border-b px-6 py-4">
             <DialogTitle className="break-words pr-6 leading-snug">{title}</DialogTitle>
             <DialogDescription className="text-xs leading-snug">
-              {mode === 'convert' ? (
+              {serviceDateOnly ? (
+                'Correct when the work was completed. The original entry date and recorder stay the same.'
+              ) : mode === 'convert' ? (
                 <>
                   Saving makes this a historical work order.
                   {estimatedCount > 0 && !isInitializing && (
@@ -220,6 +236,20 @@ export function HistoricalTimelineEditorDialog({
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {isInitializing ? (
               <p className="text-sm text-muted-foreground">Loading historical timeline…</p>
+            ) : serviceDateOnly ? (
+              <fieldset className="min-w-0 space-y-2">
+                <legend className="text-sm font-medium">Completed · Service date and time</legend>
+                <DateTimePicker
+                  compact
+                  date={serviceTime ? new Date(serviceTime) : undefined}
+                  onDateChange={(date) => setDraftEvents(date
+                    ? [{ newStatus: 'completed', changedAt: date.toISOString() }]
+                    : [])}
+                  placeholder="Choose a service date and time"
+                  showShortcuts
+                />
+                {!serviceTime && <p role="alert" className="text-sm text-destructive">Enter a service date and time.</p>}
+              </fieldset>
             ) : (
               <HistoricalTimelineEditor
                 initialEvents={editorSeedEvents}

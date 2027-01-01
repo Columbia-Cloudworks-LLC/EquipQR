@@ -48,13 +48,13 @@ export function closeout(job: Job, data: Snapshot, online: boolean, container = 
   const conflicts = data.lots.flatMap((l) => {
     const prior = conflictingLot(data, l.data, l);
     return prior && (!container || l.container === container)
-      ? [l.tag + ' · check ' + prior.title + ' / ' + prior.tag]
+      ? [{ id: l.id, tag: l.tag, summary: l.tag + ' · check ' + prior.title + ' / ' + prior.tag }]
       : [];
   });
   const blockers = [
     !online && 'Reconnect to verify the latest totals.',
     online && !data.asOf && 'Refresh to verify the latest counts.',
-    conflicts.length && 'Open Lots and select Review for each conflicting tag.',
+    conflicts.length && 'Review each conflicting tag before closing the receipt.',
     data.otherPending && 'Finish or take over outstanding rows from other counters in Setup.',
     (data.remaining || sourceRows.some(r => r.state === 'pending' || r.state === 'failed')) &&
       'Resolve the unposted or failed rows in Manifest.',
@@ -163,7 +163,7 @@ function withSource(status: Status | undefined, title: string, columns: string[]
     ...counts,
     String(superseded),
     exceptions.join(' / '),
-    status?.conflicts.join(' / ') ?? '',
+    status?.conflicts.map((c) => c.summary).join(' / ') ?? '',
   ];
   if (!rows.length && (source.length || superseded))
     rows.push(

@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(8);
+SELECT plan(12);
 
 SELECT has_function(
   'public',
@@ -212,6 +212,53 @@ SELECT is(
   'true',
   'replace accepts submitted-first repaired timeline payload'
 );
+
+-- A completed paper slip records only the actual completion. Changing its
+-- timestamp must not rebuild history or replace the performer with the editor.
+INSERT INTO public.work_orders (
+  id, organization_id, equipment_id, title, description, priority, status,
+  created_by, assignee_id, created_date, is_historical, historical_start_date, completed_date
+) VALUES (
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '22000000-0000-0000-0000-000000000001', 'Paper service', 'Imported', 'medium', 'completed',
+  '14000000-0000-0000-0000-000000000001', '14000000-0000-0000-0000-000000000001',
+  '2026-03-25T13:00:00Z', true, '2026-03-24T13:00:00Z', '2026-03-24T13:00:00Z'
+);
+INSERT INTO public.work_order_status_history (
+  id, work_order_id, new_status, changed_by, changed_at, reason, is_historical_creation
+) VALUES (
+  '24000000-0000-0000-0000-000000000002', '23000000-0000-0000-0000-000000000002',
+  'completed', '14000000-0000-0000-0000-000000000001', '2026-03-24T13:00:00Z', 'Original slip', true
+);
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"completed","changed_at":"2026-03-24T13:01:00Z"}]'
+)->>'success', 'true', 'a direct completion accepts a time-only correction');
+
+SELECT ok(EXISTS (
+  SELECT 1 FROM public.work_orders w JOIN public.work_order_status_history h ON h.work_order_id=w.id
+  WHERE h.id = '24000000-0000-0000-0000-000000000002' AND h.old_status IS NULL
+    AND h.reason = 'Original slip' AND h.changed_at = '2026-03-24T13:01:00Z'
+    AND w.completed_date=h.changed_at AND w.historical_start_date=h.changed_at
+    AND w.created_date = '2026-03-25T13:00:00Z'
+    AND w.assignee_id='14000000-0000-0000-0000-000000000001'
+), 'service time changes in place without changing entry date, performer or provenance');
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000001',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"completed","changed_at":"2026-03-24T13:01:00Z"}]'
+)->>'success', 'false', 'normal histories cannot be replaced with a direct completion');
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"submitted","changed_at":"2026-03-24T13:00:00Z"},
+    {"new_status":"completed","old_status":"submitted","changed_at":"2026-03-24T13:01:00Z"}]'
+)->>'success', 'false', 'an invented submitted to completed transition is still rejected');
 
 SELECT * FROM finish();
 ROLLBACK;
