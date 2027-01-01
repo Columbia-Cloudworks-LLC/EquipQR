@@ -1496,7 +1496,11 @@ describe('Sales tax evidence', () => {
       const issue = 'The scheduler did not finish. Check the invoice sync settings.';
       vi.mocked(getDesk).mockResolvedValue({ ...data, sync: { issue } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-      expect(await screen.findByText(issue)).toBeVisible();
+      expect(await screen.findByText(/The invoice check didn’t finish/)).toHaveTextContent(
+        /Ask this shop’s owner or administrator/,
+      );
+      expect(screen.queryByText(/Check the invoice sync settings/)).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Check integrations' })).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       expect(getDesk).toHaveBeenCalledTimes(2);
     } finally {

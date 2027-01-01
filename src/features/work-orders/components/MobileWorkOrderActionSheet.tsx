@@ -32,6 +32,7 @@ import {
   groupWorkOrderSheetQuickActions,
 } from '@/features/work-orders/utils/workOrderSheetQuickActionStyles';
 import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
+import { isWorkOrderEditLocked } from '../utils/workOrderNotePermissions';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { WorkOrderExportAudience } from '@/features/work-orders/utils/workOrderExportAccess';
 import type { WorkOrderFileExportHandlers } from '@/features/work-orders/types/workOrderFileExportHandlers';
@@ -224,7 +225,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
                   onDownloadDocx={fileExportHandlers?.onDownloadDocx ?? (() => undefined)}
                   isExportingDocx={fileExportHandlers?.isExportingDocx ?? false}
                   docxDisabled={fileExportHandlers?.docxDisabled}
-                  onDownloadWorksheet={onDownloadWorksheet}
+                  onDownloadWorksheet={isWorkOrderEditLocked(workOrderStatus) ? undefined : onDownloadWorksheet}
                   isGeneratingWorksheet={isGeneratingWorksheet}
                   onDriveDocs={fileExportHandlers?.onDriveDocs ?? (() => undefined)}
                   isExportingToDocs={fileExportHandlers?.isExportingToDocs ?? false}
@@ -242,7 +243,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                     QuickBooks
                   </p>
-                  <div className="[&_button]:h-12 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:border-border/60 [&_button]:bg-background/80">
+                  <div className="min-w-0 [&_button]:min-h-12 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:border-border/60 [&_button]:bg-background/80">
                     <QuickBooksExportButton
                       workOrderId={workOrderId}
                       teamId={equipmentTeamId ?? null}

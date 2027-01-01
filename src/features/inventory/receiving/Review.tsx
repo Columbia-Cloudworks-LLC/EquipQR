@@ -185,7 +185,7 @@ function Evidence({
               </p>
               {((!fit.data.direct.length && !fit.data.rules.some((r) => r.status === 'verified')) ||
                 fit.data.rules.some((r) => r.status !== 'verified')) && (
-                <p className="font-medium text-amber-700">
+                <p className="font-medium text-amber-800 dark:text-amber-300">
                   Unconfirmed fit. Check the manual and serial range. A missing match does not establish
                   surplus.
                 </p>
@@ -369,6 +369,7 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
         <p>
           Received {l.qty ?? 'Uncounted'} {l.unit} · Intake {l.bin} · {variance(l)} · Label {l.label}
         </p>
+        {conflict && <ClaimWarning match={conflict} />}
         {!!Object.keys(l.positions).length && (
           <p>
             Shop bins ·{' '}
@@ -431,7 +432,6 @@ function Decision({ w, l }: { w: Work; l: Lot }) {
         )}
       </section>
       {duplicate && <SerialWarning match={duplicate} job={w.job.id} />}
-      {conflict && <ClaimWarning match={conflict} />}
       <fieldset className={panel} disabled={!!l.approved_at || w.busy}>
         <h2 className="font-semibold">Allocate inspected stock</h2>
         {l.label === 'pending' &&

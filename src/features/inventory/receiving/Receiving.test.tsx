@@ -1,4 +1,5 @@
 import { BulkReview } from './BulkReview';
+import { ReceiptGuide } from './ReceiptGuide';
 import { runBatch } from './client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
@@ -513,24 +514,57 @@ describe('receiving screens', () => {
       )
     );
   });
+  it('links conflicting tags to their lot even after posting and label verification', () => {
+    const w = setup();
+    Object.assign(w.data.lots[0], { approved_at: '2026-12-31', approved_by: 'user', label: 'verified' });
+    w.data.priorLots = [{
+      id: 'earlier', job: 'other', title: 'First load', keys: [], restricted: true,
+      tag: 'TEST-1', claimed: '2026-12-30',
+    }];
+    const choose = vi.fn();
+    const guide = render(<ReceiptGuide w={w} manager currentStep="Lots" goto={choose} />);
+    expect(screen.getByText(/1 lot · 0 to count · 1 to review/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next · Decisions' }));
+    expect(choose).toHaveBeenCalledWith('Decisions', undefined);
+    guide.unmount();
+    const report = render(<Report w={w} choose={choose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review TEST-1' }));
+    expect(choose).toHaveBeenCalledWith(id);
+    change('Container · blank for all', 'C2');
+    expect(screen.queryByText('Conflicting tags')).toBeNull();
+    report.unmount();
+
+    render(<BulkReview w={w} choose={choose} />);
+    expect(screen.getByText('Conflicting tag', { selector: 'strong' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Approve TEST-1' })).toBeDisabled();
+    expect(screen.getByText('1 needs individual review')).toBeVisible();
+  });
+
+  it('describes a single active device and a single outstanding lot in the summary', () => {
+    render(<Report w={setup()} choose={vi.fn()} />);
+    expect(screen.getByText(/Preliminary/)).toHaveTextContent(
+      '2 open containers · 1 active device · 1 lot needs approval or labels.',
+    );
+  });
+
   it('keeps approvals preliminary until the devices and both containers sign off', () => {
     const w = setup();
     w.data.devices = [];
     w.data.asOf = '2026-12-31';
     Object.assign(w.data.lots[0], { approved_at: '2026-12-31', approved_by: 'user', label: 'verified' });
     w.data.people = { user: 'Alex' };
-    const display = render(<Report w={w} />);
+    const display = render(<Report w={w} choose={vi.fn()} />);
     expect(screen.getByText(/Preliminary/)).toHaveTextContent('2 open containers');
     w.job.closed = ['C1', 'C2'];
-    display.rerender(<Report w={w} />);
+    display.rerender(<Report w={w} choose={vi.fn()} />);
     expect(screen.getByText(/Final ·/)).toBeInTheDocument();
     w.online = false;
-    display.rerender(<Report w={w} />);
+    display.rerender(<Report w={w} choose={vi.fn()} />);
     expect(screen.getByText(/Preliminary/)).toHaveTextContent('Reconnect');
   });
   it('shows unposted stock on hold and limits totals to the chosen container', () => {
     const w = setup();
-    render(<Report w={w} />);
+    render(<Report w={w} choose={vi.fn()} />);
     expect(screen.getByText(/24 ea counted/)).toHaveTextContent('24 hold');
     expect(screen.getByText(/Preliminary/)).toBeInTheDocument();
     change('Container · blank for all', 'C2');

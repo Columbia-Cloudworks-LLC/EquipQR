@@ -19629,6 +19629,81 @@ BEGIN
   END IF;
 
   v_event_count := jsonb_array_length(p_events);
+
+  -- Paper imports have one completion, no submission or assignment event.
+  -- Correct only the service time, preserving the original actor, performer,
+  -- reason, entry date and history row. Ordinary transition rules stay intact.
+  IF v_event_count = 1 AND p_events->0->>'new_status' = 'completed'
+     AND v_work_order.status = 'completed'
+     AND v_work_order.is_historical IS TRUE
+     AND p_skip_audit IS FALSE
+     AND p_events->0->>'old_status' IS NULL
+     AND p_events->0->>'assignee_id' IS NULL THEN
+    v_changed_at := NULLIF(p_events->0->>'changed_at', '')::timestamptz;
+    IF v_changed_at IS NULL OR NOT isfinite(v_changed_at) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'A valid service date is required');
+    END IF;
+
+    UPDATE public.work_order_status_history AS h
+       SET changed_at = v_changed_at
+     WHERE h.work_order_id = p_work_order_id
+       AND h.old_status IS NULL AND h.new_status = 'completed'
+       AND h.is_historical_creation IS TRUE
+       AND NOT EXISTS (
+         SELECT 1 FROM public.work_order_status_history other
+         WHERE other.work_order_id = h.work_order_id AND other.id <> h.id
+       );
+
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'error', 'The timeline changed. Reload the work order and try again.');
+    END IF;
+
+    UPDATE public.work_orders
+       SET historical_start_date = v_changed_at, completed_date = v_changed_at
+     WHERE id = p_work_order_id AND organization_id = p_organization_id;
+
+    -- The normal equipment trigger only handles a transition to completed.
+    -- A correction can move this PM behind another qualifying work order.
+    IF v_work_order.has_pm OR v_work_order.pm_required THEN
+      PERFORM 1 FROM public.equipment
+       WHERE id = v_work_order.equipment_id AND organization_id = p_organization_id
+       FOR UPDATE;
+
+      UPDATE public.equipment AS e
+         SET last_maintenance = latest.serviced,
+             last_maintenance_work_order_id = latest.id,
+             updated_at = now()
+        FROM (
+          SELECT w.id, w.completed_date::date AS serviced
+            FROM public.work_orders AS w
+           WHERE w.organization_id = p_organization_id
+             AND w.equipment_id = v_work_order.equipment_id
+             AND w.status = 'completed' AND w.completed_date IS NOT NULL
+             AND (w.has_pm OR w.pm_required)
+           ORDER BY w.completed_date DESC, w.id
+           LIMIT 1
+        ) AS latest
+       WHERE e.id = v_work_order.equipment_id AND e.organization_id = p_organization_id
+         -- Leave a newer, independently entered maintenance date intact.
+         AND (e.last_maintenance_work_order_id = p_work_order_id
+              OR e.last_maintenance IS NULL OR latest.serviced > e.last_maintenance)
+         AND (e.last_maintenance, e.last_maintenance_work_order_id)
+             IS DISTINCT FROM (latest.serviced, latest.id);
+    END IF;
+
+    PERFORM public.log_audit_entry(
+      p_organization_id, 'work_order', p_work_order_id, v_work_order.title, 'UPDATE',
+      jsonb_build_object('completed_date', jsonb_build_object(
+        'old', v_work_order.completed_date, 'new', v_changed_at
+      )),
+      jsonb_build_object('source', 'historical_timeline_editor', 'service_date_corrected', true)
+    );
+
+    RETURN jsonb_build_object(
+      'success', true, 'work_order_id', p_work_order_id, 'event_count', 1, 'status', 'completed'
+    );
+  END IF;
+
   v_previous_status := NULL;
   v_last_changed_at := NULL;
   v_acceptance_date := NULL;

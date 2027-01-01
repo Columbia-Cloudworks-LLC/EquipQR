@@ -316,7 +316,7 @@ describe('WorkOrderCard', () => {
       );
 
       const qrButton = screen.getByRole('button', {
-        name: /show qr code and print options for replace hydraulic line/i,
+        name: /show qr code for replace hydraulic line/i,
       });
       await user.click(qrButton);
       expect(onShowQR).toHaveBeenCalledWith(baseWorkOrder);
@@ -337,7 +337,7 @@ describe('WorkOrderCard', () => {
       );
 
       const qrButton = screen.getByRole('button', {
-        name: /show qr code and print options for replace hydraulic line/i,
+        name: /show qr code for replace hydraulic line/i,
       });
       await user.click(qrButton);
       expect(onShowQR).not.toHaveBeenCalled();

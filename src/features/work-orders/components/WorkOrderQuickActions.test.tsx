@@ -46,6 +46,7 @@ describe('WorkOrderQuickActions', () => {
 
     expect(screen.queryByRole('menuitem', { name: 'Add Note' })).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Service Report PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Print Field Worksheet' })).not.toBeInTheDocument();
   });
 
   it('hides Add Note on another team’s job unless the user created it', async () => {
@@ -54,6 +55,7 @@ describe('WorkOrderQuickActions', () => {
     const { rerender } = render(<WorkOrderQuickActions {...props} />);
     await user.click(screen.getByRole('button', { name: 'Quick actions' }));
     expect(screen.queryByRole('menuitem', { name: 'Add Note' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Print Field Worksheet' })).toBeInTheDocument();
     rerender(<WorkOrderQuickActions {...props} createdBy="technician" />);
     expect(screen.getByRole('menuitem', { name: 'Add Note' })).toBeInTheDocument();
   });

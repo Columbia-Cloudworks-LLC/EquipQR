@@ -17,7 +17,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
-import { getWorkOrderNoteAccess } from '../utils/workOrderNotePermissions';
+import { getWorkOrderNoteAccess, isWorkOrderEditLocked } from '../utils/workOrderNotePermissions';
 import { useQuickBooksAccess } from '@/hooks/useQuickBooksAccess';
 import { isQuickBooksEnabled } from '@/lib/flags';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
@@ -115,10 +115,12 @@ export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
           <Download className="h-4 w-4 mr-2" />
           Service Report PDF
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handlePrintFieldWorksheet}>
-          <ClipboardList className="h-4 w-4 mr-2" />
-          Print Field Worksheet
-        </DropdownMenuItem>
+        {!isWorkOrderEditLocked(workOrderStatus) && (
+          <DropdownMenuItem onClick={handlePrintFieldWorksheet}>
+            <ClipboardList className="h-4 w-4 mr-2" />
+            Print Field Worksheet
+          </DropdownMenuItem>
+        )}
         {showQuickBooks && (
           <>
             <DropdownMenuSeparator />

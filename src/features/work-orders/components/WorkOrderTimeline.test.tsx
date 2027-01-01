@@ -147,6 +147,7 @@ describe('WorkOrderTimeline', () => {
     })} />);
 
     expect(screen.getByText('Service date')).toBeInTheDocument();
+    expect(screen.getByText('Recorded by')).toBeInTheDocument();
     expect(screen.getByText('2026-11-25T12:00:00Z')).toBeInTheDocument();
     expect(screen.queryByText(/created|was submitted/i)).not.toBeInTheDocument();
   });

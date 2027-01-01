@@ -283,7 +283,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       {/* Add Note Form - Always show if no notes exist or explicitly requested */}
       <NotesTabAddNoteSection
         subject={workOrderTitle}
-        noteCount={visibleNotes.length}
+        noteCount={baseVisibleNotes.length}
         showForm={showForm}
         canAddNotes={canAddNotes}
         lockedMessage={composerLockMessage}
@@ -308,7 +308,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       />
 
       {/* Empty State - Show when no notes, no form, and user cannot add notes */}
-      {visibleNotes.length === 0 && !showForm && !canAddNotes && !composerLockMessage && (
+      {baseVisibleNotes.length === 0 && !showForm && !canAddNotes && !composerLockMessage && (
         <Card>
           <CardContent className="p-6">
             <div className="text-center text-muted-foreground">
@@ -319,18 +319,19 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
         </Card>
       )}
 
-      {/* Notes List - Only show when there are notes */}
-      {visibleNotes.length > 0 && (
+      {/* Keep the filter available when the selected visibility has no matches. */}
+      {baseVisibleNotes.length > 0 && (
         <section>
           <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
             <MessageSquare className="h-5 w-5" />
             Notes &amp; Updates
           </h2>
-          {baseVisibleNotes.length > 0 ? (
-            <div className="mb-4 flex justify-end">
-              <NotesVisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-            </div>
-          ) : null}
+          <NotesVisibilityFilter
+            className="mb-4"
+            value={visibilityFilter}
+            onChange={setVisibilityFilter}
+            noMatches={visibleNotes.length === 0}
+          />
           <NoteCardList
             notes={visibleNotes}
             resolvePermissions={resolvePermissions}

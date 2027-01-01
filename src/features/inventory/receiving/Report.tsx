@@ -9,7 +9,7 @@ import { downloadCsv, filenameWithDate } from '@/utils/exportUtils';
 import { allocation, dollars, saleOptions, completeCosts, summarize, variance, type Work } from './model';
 import { Field, grid, panel, row } from './Controls';
 
-export function Report({ w }: { w: Work }) {
+export function Report({ w, choose }: { w: Work; choose: (id: string) => void }) {
   const { formatDateTime } = useFormatTimestamp();
   const [container, setContainer] = useState('');
   const lots = w.data.lots.filter((l) => !container || l.container === container);
@@ -89,14 +89,21 @@ export function Report({ w }: { w: Work }) {
       {status.conflicts.length > 0 && (
         <div role="alert" className="space-y-1">
           <h3 className="font-semibold">Conflicting tags</h3>
-          <ul className="list-disc pl-5">
-            {status.conflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}
+          <ul className="divide-y">
+            {status.conflicts.map(({ id, tag, summary }) => (
+              <li key={id} className={row + ' justify-between py-2'}>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{summary}</span>
+                <Button variant="outline" className="min-h-11" aria-label={'Review ' + tag} onClick={() => choose(id)}>
+                  Review
+                </Button>
+              </li>
+            ))}
           </ul>
         </div>
       )}
       {!!status.sourceRows.length && (
         <p>
-          {status.activeRows.length} manifest rows ·{' '}
+          {status.activeRows.length} manifest {status.activeRows.length === 1 ? 'row' : 'rows'} ·{' '}
           {['posted', 'skipped', 'failed', 'pending']
             .map((state) => status.activeRows.filter((r) => r.state === state).length + ' ' + state)
             .join(' · ')}
@@ -111,8 +118,9 @@ export function Report({ w }: { w: Work }) {
         </p>
       ) : (
         <p className="rounded-md border border-amber-500 p-3">
-          Preliminary · {status.open.length} open containers · {status.devices} active devices ·{' '}
-          {status.unchecked} lots need approval or labels.{' '}
+          Preliminary · {status.open.length} open {status.open.length === 1 ? 'container' : 'containers'} ·{' '}
+          {status.devices} active {status.devices === 1 ? 'device' : 'devices'} ·{' '}
+          {status.unchecked} {status.unchecked === 1 ? 'lot needs' : 'lots need'} approval or labels.{' '}
           {status.blockers.map(reason => <span key={reason} className="block font-medium">{reason}</span>)}
         </p>
       )}

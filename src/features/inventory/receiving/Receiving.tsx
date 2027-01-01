@@ -23,6 +23,7 @@ import { Manifest } from './Manifest';
 import { Labels } from './Labels';
 import { Review } from './Review';
 import { Report } from './Report';
+import { conflictingLot } from './claims';
 
 export default function Receiving() {
   const { currentOrganization } = useOrganization();
@@ -282,7 +283,7 @@ function Workspace({ user, org }: { user: string; org: string }) {
               {section === 'Decisions' && catalogReady && (
                 <Review w={work} lot={lot} choose={(id) => goto('Decisions', id)} />
               )}
-              {section === 'Report' && <Report w={work} />}
+              {section === 'Report' && <Report w={work} choose={(id) => goto('Decisions', id)} />}
             </div>
           </>
         )}
@@ -446,9 +447,13 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
                 {l.tag} · {l.data.name || 'Unidentified'}
               </strong>
               <p className="text-sm">
-                {l.container} / {l.data.tote} · Intake {l.bin} · {l.qty ?? 'Uncounted'} {l.unit} ·{' '}
+                {l.container}{l.data.tote?.trim() && ` / ${l.data.tote.trim()}`} · Intake {l.bin} ·{' '}
+                {l.qty ?? 'Uncounted'} {l.unit} ·{' '}
                 {l.data.condition} · Label {l.label}
               </p>
+              {w.data.manager && conflictingLot(w.data, l.data, l) && (
+                <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Conflicting tag · Review delivery</p>
+              )}
             </div>
             <div className={row}>
               {!l.approved_at && (
@@ -459,7 +464,9 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
               <Button variant="outline" onClick={() => goto('Labels', l.id)}>
                 Label
               </Button>
-              {w.data.manager && <Button onClick={() => goto('Decisions', l.id)}>Review</Button>}
+              {w.data.manager && (
+                <Button aria-label={'Review ' + l.tag} onClick={() => goto('Decisions', l.id)}>Review</Button>
+              )}
             </div>
           </div>
           {Object.entries(l.positions).map(([code, n]) => (

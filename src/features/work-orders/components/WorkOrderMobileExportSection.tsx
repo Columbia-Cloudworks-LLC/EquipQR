@@ -27,7 +27,7 @@ export interface WorkOrderMobileExportSectionProps extends WorkOrderFileExportHa
   onOpenPdfDialog: () => void;
   onOpenDrivePdfDialog: () => void;
   isGeneratingPdf: boolean;
-  onDownloadWorksheet: () => void;
+  onDownloadWorksheet?: () => void;
   isGeneratingWorksheet: boolean;
 }
 
@@ -236,19 +236,21 @@ export function WorkOrderMobileExportSection({
             )}
             <span className="text-xs">CSV</span>
           </Button>
-          <Button
-            variant="outline"
-            className="col-span-2 h-12 justify-start gap-2 border-border/60 bg-background/80"
-            disabled={isGeneratingWorksheet}
-            onClick={() => onAction(onDownloadWorksheet)}
-          >
-            {isGeneratingWorksheet ? (
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-            ) : (
-              <ClipboardList className="h-5 w-5" aria-hidden />
-            )}
-            <span className="text-sm font-medium">Field Worksheet</span>
-          </Button>
+          {onDownloadWorksheet && (
+            <Button
+              variant="outline"
+              className="col-span-2 h-12 justify-start gap-2 border-border/60 bg-background/80"
+              disabled={isGeneratingWorksheet}
+              onClick={() => onAction(onDownloadWorksheet)}
+            >
+              {isGeneratingWorksheet ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : (
+                <ClipboardList className="h-5 w-5" aria-hidden />
+              )}
+              <span className="text-sm font-medium">Field Worksheet</span>
+            </Button>
+          )}
         </div>
       </div>
 
