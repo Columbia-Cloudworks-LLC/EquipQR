@@ -1,3 +1,5 @@
+import RequestUpdates from '../components/RequestUpdates';
+import { isOfflineId } from '../types/offlineMergedWorkOrder';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
 import { LoadError } from '@/components/common/LoadError';
 import Page from '@/components/layout/Page';
@@ -401,6 +403,17 @@ const WorkOrderDetails = () => {
 
   const jobTools = (
     <>
+      {user && currentOrganization.id === workOrder.organization_id &&
+        !workOrder.is_historical && !isOfflineId(workOrder.id) &&
+        (canUsePrivateNotes || workOrder.created_by === user.id) && (
+        <RequestUpdates
+          key={workOrder.id + user.id}
+          order={workOrder}
+          userId={user.id}
+          staff={canUsePrivateNotes}
+          locked={isWorkOrderLocked}
+        />
+      )}
       <EvidenceLink org={currentOrganization.id} context={{ subject: 'ticket', subjectId: workOrder.id }} />
       {permissionLevels.exportAudience === 'admin' && workOrder.status === 'completed' && (
         <ServiceFiles

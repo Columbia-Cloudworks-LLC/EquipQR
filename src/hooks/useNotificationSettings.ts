@@ -63,25 +63,34 @@ export const useNotificationSettings = () => {
   });
 };
 
-// Hook to update notification settings
+export type TeamAlertChange = { organizationId: string; teamId: string } & (
+  | { standard: true }
+  | { standard?: false; enabled: boolean; statuses: string[] }
+);
+
 export const useUpdateNotificationSettings = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
-      organizationId,
-      teamId,
-      enabled,
-      statuses
-    }: {
-      organizationId: string;
-      teamId: string;
-      enabled: boolean;
-      statuses: string[];
-    }) => {
+    mutationFn: async (change: TeamAlertChange) => {
       const claims = await getAuthClaims();
       if (!claims) throw new Error('User not authenticated');
+      const { organizationId, teamId } = change;
 
+      // No saved preference means role-based alerts. Selecting every status
+      // instead would subscribe field staff to the whole team.
+      if (change.standard) {
+        const { error } = await supabase
+          .from('notification_settings')
+          .delete()
+          .eq('user_id', claims.sub)
+          .eq('organization_id', organizationId)
+          .eq('team_id', teamId);
+        if (error) throw error;
+        return null;
+      }
+
+      const { enabled, statuses } = change;
       const { data, error } = await supabase
         .from('notification_settings')
         .upsert({
@@ -164,7 +173,10 @@ export const useRealTimeNotifications = (organizationId: string) => {
       return allNotifications;
     },
     enabled: !!organizationId,
-    refetchInterval: false, // We'll use real-time subscriptions instead
+    // Recover from missed broadcasts when a device sleeps or loses its channel.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   });
 };
 
@@ -219,12 +231,14 @@ export const useNotificationSubscription = (organizationId: string) => {
             
             // Invalidate notifications queries to refetch fresh data
             // This keeps broadcast payloads small while ensuring UI updates
-            queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['work-orders', 'detail', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['request-updates', organizationId] });
             queryClient.invalidateQueries({ queryKey: ['notifications'] });
           })
           .subscribe((status, err) => {
             if (status === 'SUBSCRIBED') {
               logger.debug('Subscribed to notification broadcast channel', { userId });
+              if (isMounted) void queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
             } else if (status === 'CHANNEL_ERROR') {
               logger.error('Notification broadcast channel error', err);
             } else if (status === 'TIMED_OUT') {
