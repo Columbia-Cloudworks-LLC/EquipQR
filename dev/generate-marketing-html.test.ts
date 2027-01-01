@@ -60,6 +60,22 @@ describe('public repair walkthrough QR assets', () => {
 });
 
 describe('prerenderMarketingHtmlTemplate', () => {
+  it('compacts repeated head markup without touching scripts, styles or body whitespace', () => {
+    const data = '<script type="application/ld+json">\n  {"name":"A  B <!-- keep -->"}\n</script>';
+    const css = '<style>\n  body { color: red; }\n</style>';
+    const preload = '<link rel="modulepreload" crossorigin href="/assets/shared.js">';
+    const body = '<!-- keep body -->\n    <noscript>Sign in  here</noscript>';
+    const template = MINIMAL_DIST_TEMPLATE
+      .replace('</head>', '<!-- build\n  note -->\n    ' + preload + '\n    ' + css + '\n    ' + data + '\n  </head>')
+      .replace('<body>', '<body>\n    ' + body);
+
+    const html = prerenderMarketingHtmlTemplate(template, requireMarketingRoute('/faq'));
+
+    expect(html).not.toContain('<!-- build');
+    expect(html).toContain(preload + css + data + '</head>');
+    expect(html).toContain('<body>\n    ' + body);
+  });
+
   it('preloads only the photo used on each shop page and leaves policy pages alone', () => {
     const generate = (path: string) => prerenderMarketingHtmlTemplate(MINIMAL_DIST_TEMPLATE, requireMarketingRoute(path));
     const home = generate('/');
