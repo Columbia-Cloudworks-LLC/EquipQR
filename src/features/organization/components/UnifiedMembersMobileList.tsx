@@ -44,17 +44,17 @@ export function UnifiedMembersMobileList({
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <UnifiedMemberAvatar member={member} />
               <div className="min-w-0">
-                <p className="text-sm font-medium wrap-anywhere">{member.name}</p>
-                <p className="text-xs text-muted-foreground wrap-anywhere">{member.email}</p>
+                {member.email && (member.name === 'Pending Invite' || member.name === 'Pending (Google Workspace)') ? (
+                  <p className="text-sm font-medium wrap-anywhere">{member.email}</p>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium wrap-anywhere">{member.name}</p>
+                    <p className="text-xs text-muted-foreground wrap-anywhere">{member.email}</p>
+                  </>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="capitalize text-xs">
-                <div className="flex items-center gap-1">
-                  {getStatusIcon(member.status)}
-                  {getStatusLabel(member.status)}
-                </div>
-              </Badge>
               <UnifiedMemberRowActions
                 member={member}
                 canManageMembers={canManageMembers}
@@ -74,6 +74,12 @@ export function UnifiedMembersMobileList({
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <UnifiedMemberRole member={member} canManageMembers={canManageMembers} onRoleChange={onRoleChange} compact />
+            <Badge variant={getUnifiedMemberStatusBadgeVariant(member.status)} className="capitalize text-xs">
+              <div className="flex items-center gap-1">
+                {getStatusIcon(member.status)}
+                {getStatusLabel(member.status)}
+              </div>
+            </Badge>
           </div>
             {canManageMembers && (
               <InvitationDelivery member={member} onRetry={onResendInvitation} busy={resendPending} />

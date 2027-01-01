@@ -76,7 +76,7 @@ describe('InlineEditCustomAttributes', () => {
       
       // Wait for edit mode to be active
       await waitFor(() => {
-        expect(screen.getByText('Edit Custom Attributes')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
       });
       
       // Find and update the Color attribute value

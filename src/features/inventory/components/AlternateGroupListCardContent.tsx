@@ -1,35 +1,48 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { CardDescription } from '@/components/ui/card';
 import type { AlternateGroupMemberSummary } from '@/features/inventory/types/inventory';
 
 type AlternateGroupListCardContentProps = {
+  groupId: string;
   description: string | null;
   notes: string | null;
   memberSummaries: AlternateGroupMemberSummary[] | undefined;
 };
 
 export function AlternateGroupListCardContent({
+  groupId,
   description,
   notes,
   memberSummaries,
 }: AlternateGroupListCardContentProps) {
-  const hasMembers = (memberSummaries?.length ?? 0) > 0;
-
-  if (hasMembers && memberSummaries) {
+  const previewCount = 4;
+  if (memberSummaries?.length) {
     return (
-      <ul className="h-20 space-y-1 overflow-y-auto pr-2" aria-label="Parts in group">
-        {memberSummaries.map((member) => (
-          <li
-            key={member.id}
-            className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm leading-snug wrap-anywhere"
+      <>
+        <ul className="space-y-1" aria-label="Parts in group">
+          {memberSummaries.slice(0, previewCount).map((member) => (
+            <li
+              key={member.id}
+              className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm leading-snug wrap-anywhere"
+            >
+              <span className="font-medium">{member.name}</span>
+              {member.sku ? (
+                <span className="font-mono text-xs text-muted-foreground">{member.sku}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {memberSummaries.length > previewCount && (
+          <Link
+            className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-primary hover:underline"
+            to={`/dashboard/alternate-groups/${groupId}`}
+            onClick={(event) => event.stopPropagation()}
           >
-            <span className="font-medium">{member.name}</span>
-            {member.sku ? (
-              <span className="font-mono text-xs text-muted-foreground">{member.sku}</span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+            View all {memberSummaries.length} parts
+          </Link>
+        )}
+      </>
     );
   }
 

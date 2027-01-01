@@ -161,6 +161,14 @@ export function EquipmentLocationMapPanel({
     country: equipment.assigned_location_country,
   });
 
+  const teamAddress = buildAddressString({
+    street: assignedTeam?.location_address,
+    city: assignedTeam?.location_city,
+    state: assignedTeam?.location_state,
+    country: assignedTeam?.location_country,
+  });
+  const unmappedAddress = selectedMode === 'team' ? teamAddress : equipmentAddress;
+
   const hasCoords = resolved?.lat != null && resolved?.lng != null;
   const center = hasCoords && resolved ? { lat: resolved.lat, lng: resolved.lng } : null;
 
@@ -321,7 +329,11 @@ export function EquipmentLocationMapPanel({
 
       {!center && showInlineLocationActions
         ? renderAddressRow(
-            <span className="text-xs text-muted-foreground">No location set</span>,
+            <span className="text-xs text-muted-foreground">
+              {unmappedAddress || (equipment.location?.trim()
+                ? `Recorded location · ${equipment.location.trim()}`
+                : 'No mapped address')}
+            </span>,
           )
         : null}
 

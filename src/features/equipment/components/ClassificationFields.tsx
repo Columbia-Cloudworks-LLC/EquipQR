@@ -9,14 +9,15 @@ interface Props {
   onChange: (next: EquipmentClassification) => void;
   disabled: boolean;
   useOnly?: boolean;
+  hideLegend?: boolean;
 }
 
-export function ClassificationFields({ value, onChange, disabled, useOnly }: Props) {
+export function ClassificationFields({ value, onChange, disabled, useOnly, hideLegend }: Props) {
   const id = useId();
   const { ownership_type: owner, asset_classification: use, equipment_kind: kind } = value;
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3 rounded-lg border p-4 text-sm">
-      <legend className="px-1 font-semibold">Ownership and classification</legend>
+      <legend className={hideLegend ? 'sr-only' : 'px-1 font-semibold'}>Ownership and classification</legend>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="min-w-0 font-medium">Ownership and use
           <select className={selectClass} aria-describedby={id}

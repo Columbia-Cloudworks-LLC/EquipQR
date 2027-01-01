@@ -38,7 +38,7 @@ interface TimelineEvent {
   timestamp: string;
   type: string;
   icon: React.ElementType;
-  actor: TimelineActor;
+  actor?: TimelineActor;
   isPublic: boolean;
 }
 
@@ -110,12 +110,8 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
           assigneeName: workOrder.assigneeName,
         }),
         timestamp: workOrder.created_date,
-        type: workOrder.status,
-        icon: getStatusIcon(workOrder.status),
-        actor: {
-          name: workOrder.createdByName || 'System',
-          avatarUrl: workOrder.createdByAvatarUrl ?? null,
-        },
+        type: 'created',
+        icon: getStatusIcon('submitted'),
         isPublic: true,
       });
     }
@@ -128,7 +124,17 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
         ? !historyHasCreation
         : mostRecentHistoryStatus === workOrder.status;
 
-    if (!currentStatusAlreadyRepresented) {
+    if (workOrder.status === 'completed' && workOrder.completed_date && mostRecentHistoryStatus !== 'completed') {
+      events.push({
+        id: 'completion',
+        title: 'Work completed',
+        description: '',
+        timestamp: workOrder.completed_date,
+        type: 'completed',
+        icon: getStatusIcon('completed'),
+        isPublic: true,
+      });
+    } else if (!currentStatusAlreadyRepresented) {
       const previousStatus = mostRecentHistoryStatus ?? null;
       events.push({
         id: 'current',
@@ -138,10 +144,10 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
         type: workOrder.status,
         icon: getStatusIcon(workOrder.status),
         actor: {
-          name: workOrder.assigneeName || historyEvents[0]?.actor.name || 'System',
+          name: workOrder.assigneeName || historyEvents[0]?.actor?.name || 'System',
           avatarUrl:
             workOrder.assignedTo?.avatarUrl ??
-            historyEvents[0]?.actor.avatarUrl ??
+            historyEvents[0]?.actor?.avatarUrl ??
             null,
         },
         isPublic: true,
@@ -161,7 +167,7 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
     showDetailedHistory,
     workOrder.assigneeName,
     workOrder.assignedTo?.avatarUrl,
-    workOrder.createdByAvatarUrl,
+    workOrder.completed_date,
     workOrder.createdByName,
     workOrder.created_date,
     workOrder.status,
@@ -267,8 +273,8 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
                         {formatDateTime(event.timestamp)}
                       </time>
                     </div>
-                    <p className="text-sm text-muted-foreground">{event.description}</p>
-                    {showDetailedHistory ? (
+                    {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
+                    {showDetailedHistory && event.actor ? (
                       <UserIdentityCard
                         name={event.actor.name}
                         avatarUrl={event.actor.avatarUrl}

@@ -184,15 +184,16 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
           onOpenAutoFocus={
             isClone
               ? (event) => {
-                  // Only the unique identifiers are left to enter — jump straight to them.
+                  // Keep the copied team and billing instructions visible on phones.
+                  if (window.matchMedia('(max-width: 767px)').matches) return;
                   event.preventDefault();
                   form.setFocus('serial_number');
-                    requestAnimationFrame(() => {
-                      const field = document.activeElement;
-                      if (field instanceof HTMLInputElement && field.name === 'serial_number') {
-                        field.scrollIntoView?.({ block: 'center' });
-                      }
-                    });
+                  requestAnimationFrame(() => {
+                    const field = document.activeElement;
+                    if (field instanceof HTMLInputElement && field.name === 'serial_number') {
+                      field.scrollIntoView?.({ block: 'center' });
+                    }
+                  });
                 }
               : undefined
           }

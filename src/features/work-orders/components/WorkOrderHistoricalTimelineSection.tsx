@@ -26,25 +26,26 @@ function buildConversionSeedEvents(
     reason: string | null;
     metadata: Record<string, unknown> | null;
   }>,
-): HistoricalTimelineEvent[] {
+): { events: HistoricalTimelineEvent[]; estimated: boolean } {
   const startDate = workOrder.historical_start_date ?? workOrder.created_date;
 
   if (historyRows.length > 0) {
     const historyEvents = historyRowsToEditorEvents(historyRows, startDate);
     if (validateTimelineEvents(historyEvents).length === 0) {
-      return historyEvents;
+      return { events: historyEvents, estimated: false };
     }
   }
   if (!startDate) {
-    return [];
+    return { events: [], estimated: false };
   }
 
-  return synthesizeDefaultTimeline({
+  const events = synthesizeDefaultTimeline({
     startDate: new Date(startDate),
     finalStatus: workOrder.status,
     completedDate: workOrder.completed_date ? new Date(workOrder.completed_date) : null,
     assigneeId: workOrder.assignee_id,
   });
+  return { events, estimated: events.length > 1 };
 }
 
 export function WorkOrderHistoricalTimelineSection({
@@ -98,9 +99,10 @@ export function WorkOrderHistoricalTimelineSection({
           historyRows={historyRows}
           historyReady={historyReady}
           mode={editorMode}
-          title="Timeline Editor"
+          title={`Timeline Editor · ${workOrder.title}`}
+          estimated={editorMode === 'convert' && conversionSeedEvents.estimated}
           historicalStartDate={workOrder.historical_start_date ?? workOrder.created_date ?? null}
-          initialEvents={editorMode === 'convert' ? conversionSeedEvents : undefined}
+          initialEvents={editorMode === 'convert' ? conversionSeedEvents.events : undefined}
         />
       ) : null}
     </>

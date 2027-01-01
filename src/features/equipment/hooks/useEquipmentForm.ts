@@ -17,6 +17,7 @@ import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { toast } from 'sonner';
 import { useAppToast } from '@/hooks/useAppToast';
 import { logEquipmentLocationChange } from '@/features/equipment/services/equipmentLocationHistoryService';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import {
   buildEquipmentCloneDefaultValues,
   buildEquipmentFormDefaultValues,
@@ -96,14 +97,16 @@ export const useEquipmentForm = (
     );
   }, [cloneSource?.team_id, currentOrganization, sessionData?.teamMemberships]);
 
+  const { timeZone } = useFormatTimestamp();
   const form = useForm<EquipmentFormData>({
     resolver: zodResolver(validationSchema),
     defaultValues:
       !initialData && cloneSource
         ? buildEquipmentCloneDefaultValues(cloneSource, {
             canUseSourceTeam: canUseCloneSourceTeam,
+            timeZone,
           })
-        : buildEquipmentFormDefaultValues(initialData),
+        : buildEquipmentFormDefaultValues(initialData, timeZone),
   });
 
   const refreshEquipment = () => {

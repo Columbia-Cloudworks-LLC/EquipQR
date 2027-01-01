@@ -7,6 +7,7 @@ import type { NoteSubmitPayload } from '@/components/common/noteSubmitTypes';
 
 type NotesTabAddNoteSectionProps = {
   noteCount: number | undefined;
+  subject?: string;
   showForm: boolean;
   canAddNotes?: boolean;
   onShowForm: () => void;
@@ -29,6 +30,7 @@ type NotesTabAddNoteSectionProps = {
 
 export function NotesTabAddNoteSection({
   noteCount,
+  subject,
   showForm,
   canAddNotes = true,
   onShowForm,
@@ -67,6 +69,7 @@ export function NotesTabAddNoteSection({
     <>
       {(noteCount === 0 || showForm) && (
         <InlineNoteComposerCard
+          subject={subject}
           title={noteCount === 0 ? 'Add Your First Note' : 'Add Note'}
           showCancel={noteCount !== 0}
           onCancel={onCancelForm}

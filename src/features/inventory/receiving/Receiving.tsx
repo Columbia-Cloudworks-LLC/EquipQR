@@ -147,7 +147,13 @@ function Workspace({ user, org }: { user: string; org: string }) {
         </div>
         {active?.message && <p role="alert">{active.message}</p>}
         {query.isPending && <p role="status">Loading receipts…</p>}
-        {query.isError && <p role="alert">{query.error.message}</p>}
+        {query.isError && (
+          <p role="alert" className="rounded-lg border p-4 text-sm">
+            {online
+              ? 'Could not load receipts. Select Refresh to try again. If this continues, contact support.'
+              : 'Reconnect and open this receipt online before counting offline.'}
+          </p>
+        )}
         {failure && (
           <div role="alert" className="rounded-lg border border-destructive p-3 text-sm">
             {failure}

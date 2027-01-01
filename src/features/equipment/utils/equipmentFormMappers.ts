@@ -1,3 +1,4 @@
+import { formatInTimeZone } from 'date-fns-tz';
 import {
   generateEquipmentName,
   type EquipmentFormData,
@@ -11,6 +12,7 @@ import { mapEquipmentFormSharedFields } from '@/features/equipment/utils/equipme
 /** React Hook Form default values for create vs edit equipment flows. */
 export function buildEquipmentFormDefaultValues(
   initialData?: EquipmentRecord,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): EquipmentFormData {
   if (initialData) {
     return {
@@ -51,7 +53,7 @@ export function buildEquipmentFormDefaultValues(
     asset_classification: null,
     equipment_kind: null,
     location: '',
-    installation_date: new Date().toISOString().split('T')[0],
+    installation_date: formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd'),
     warranty_expiration: '',
     last_maintenance: '',
     notes: '',
@@ -77,11 +79,11 @@ export function buildEquipmentFormDefaultValues(
  */
 export function buildEquipmentCloneDefaultValues(
   source: EquipmentRecord,
-  options: { canUseSourceTeam?: boolean } = {},
+  options: { canUseSourceTeam?: boolean; timeZone?: string } = {},
 ): EquipmentFormData {
   const canUseSourceTeam = options.canUseSourceTeam ?? true;
   return {
-    ...buildEquipmentFormDefaultValues(),
+    ...buildEquipmentFormDefaultValues(undefined, options.timeZone),
     name: generateEquipmentName(source.manufacturer, source.model),
     manufacturer: source.manufacturer,
     equipment_kind: source.equipment_kind ?? null,

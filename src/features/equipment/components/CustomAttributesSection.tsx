@@ -11,11 +11,13 @@ interface CustomAttributesSectionProps {
   initialAttributes?: CustomAttribute[] | Record<string, string>;
   onChange: (attributes: CustomAttribute[]) => void;
   hasError?: boolean;
+  embedded?: boolean;
 }
 
 const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
   initialAttributes = [],
   onChange,
+  embedded = false,
   hasError = false
 }) => {
   // Convert initialAttributes to the expected format if it's an object
@@ -48,13 +50,14 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
     onChange(getCleanAttributes());
   }, [attributes, onChange, getCleanAttributes]);
 
-  return (
-    <Card>
-      <CardContent className="pt-4 space-y-4">
+  const contents = (
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-            Custom Attributes
-          </h3>
+          {!embedded && (
+            <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+              Custom Attributes
+            </h3>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -76,8 +79,8 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
           {attributes.map((attribute) => (
             <div key={attribute.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:flex">
               <div className="min-w-0 flex-1">
-                <Label htmlFor={`attr-key-${attribute.id}`} className="sr-only">
-                  Attribute Name
+                <Label htmlFor={`attr-key-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Name
                 </Label>
                 <Input
                   id={`attr-key-${attribute.id}`}
@@ -87,8 +90,8 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <Label htmlFor={`attr-value-${attribute.id}`} className="sr-only">
-                  Attribute Value
+                <Label htmlFor={`attr-value-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Value
                 </Label>
                 <Input
                   id={`attr-value-${attribute.id}`}
@@ -111,7 +114,12 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
             </div>
           ))}
         </div>
-      </CardContent>
+      </div>
+  );
+
+  return embedded ? contents : (
+    <Card>
+      <CardContent className="pt-4">{contents}</CardContent>
     </Card>
   );
 };

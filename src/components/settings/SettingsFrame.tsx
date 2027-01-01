@@ -134,7 +134,7 @@ function SectionMenu({ name, items, active }: { name: string; items: SettingsIte
       <DropdownMenuContent align="start">
         {items.map(({ to, label, icon: Icon }) => (
           <DropdownMenuItem key={to} asChild>
-            <Link to={to} aria-current={active === to ? 'page' : undefined} className="min-h-11 aria-[current=page]:font-bold"><Icon />{label}</Link>
+            <Link to={to} aria-current={active === to ? 'page' : undefined} className="min-h-11 gap-2 aria-[current=page]:font-bold"><Icon size={16} />{label}</Link>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

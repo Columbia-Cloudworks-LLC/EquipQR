@@ -39,6 +39,18 @@ describe('MobileWorkOrderCompactSummary', () => {
     equipmentTeamId: 'team-1',
   };
 
+  it('shows the recorded completion date separately from the due date', () => {
+    const completed = '2026-06-21T12:00:00Z';
+    render(
+      <MobileWorkOrderCompactSummary
+        workOrder={{ ...baseWorkOrder, status: 'completed', completed_date: completed }}
+        organizationId="org-1"
+      />,
+    );
+    expect(screen.getByText('Completed on').nextElementSibling).toHaveAttribute('datetime', completed);
+    expect(screen.getByText('Due date')).toBeInTheDocument();
+  });
+
   it('labels status, priority, and due date without badges', () => {
     render(
       <MobileWorkOrderCompactSummary

@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { format } from 'date-fns';
 import type { EquipmentRecord } from '@/features/equipment/types/equipment';
 import {
   buildEquipmentCloneDefaultValues,
+  buildEquipmentFormDefaultValues,
   toEquipmentCreateData,
 } from '@/features/equipment/utils/equipmentFormMappers';
 
@@ -38,6 +40,22 @@ const source: EquipmentRecord = {
   assigned_location_lat: 39.8,
   assigned_location_lng: -89.6,
 };
+
+describe('equipment installation dates', () => {
+  it('defaults new and cloned equipment to the user’s calendar day and preserves existing dates', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2027-01-01T00:30:00Z'));
+      const timeZone = 'America/Chicago';
+      expect(buildEquipmentFormDefaultValues(undefined, timeZone).installation_date).toBe('2026-12-31');
+      expect(buildEquipmentCloneDefaultValues(source, { timeZone }).installation_date).toBe('2026-12-31');
+      expect(buildEquipmentFormDefaultValues(undefined, 'Asia/Tokyo').installation_date).toBe('2027-01-01');
+      expect(buildEquipmentFormDefaultValues(source, timeZone).installation_date).toBe(source.installation_date);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('buildEquipmentCloneDefaultValues', () => {
   it('copies the equipment class but requires a new ownership decision', () => {
@@ -81,7 +99,7 @@ describe('buildEquipmentCloneDefaultValues', () => {
     expect(values.warranty_expiration).toBe('');
     expect(values.last_known_location).toBeUndefined();
     expect(values.status).toBe('active');
-    expect(values.installation_date).toBe(new Date().toISOString().split('T')[0]);
+    expect(values.installation_date).toBe(format(new Date(), 'yyyy-MM-dd'));
   });
 
   it('creates a new record with zero hours and the source customer', () => {

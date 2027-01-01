@@ -30,7 +30,7 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
   ])('omits checklist promises for has_pm=$hasPm, status=$pmStatus', async ({ hasPm, pmStatus }) => {
     render(
       <WorkOrderDetailsStatusLockWarning
-        workOrder={{ id: 'wo-1', status: 'completed', has_pm: hasPm }}
+        workOrder={{ id: 'wo-1', status: 'completed', title: 'Hydraulic service', has_pm: hasPm }}
         pmStatus={pmStatus}
         isWorkOrderLocked
         baseCanAddNotes
@@ -40,6 +40,7 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
 
     expect(screen.queryByText(/checklist/i)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /reopen work order/i }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Hydraulic service');
     expect(screen.getByRole('alertdialog')).toHaveTextContent(/from completed to accepted/i);
     expect(screen.getByRole('alertdialog')).not.toHaveTextContent(/checklist/i);
   });

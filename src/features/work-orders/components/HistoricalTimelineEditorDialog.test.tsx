@@ -107,6 +107,22 @@ describe('HistoricalTimelineEditor', () => {
     expect(screen.getByRole('button', { name: /remove timeline event 2/i })).toBeInTheDocument();
   });
 
+  it('explains estimated events when converting incomplete history', async () => {
+    render(
+      <HistoricalTimelineEditorDialog
+        open
+        estimated
+        mode="convert"
+        onOpenChange={vi.fn()}
+        workOrderId="wo-1"
+        organizationId="org-1"
+        equipmentId="equipment-1"
+        initialEvents={submittedAcceptedEvents}
+      />,
+    );
+    expect(await screen.findByText(/missing events and times are estimates/i)).toBeVisible();
+  });
+
   it('shows numbered step indicators for each timeline event', () => {
     render(
       <HistoricalTimelineEditor
@@ -272,7 +288,7 @@ describe('HistoricalTimelineEditorDialog', () => {
     expect(screen.getByRole('button', { name: /remove timeline event 2/i })).toBeInTheDocument();
   });
 
-  it('does not close when cancel is clicked with incomplete rows', async () => {
+  it('asks before discarding incomplete rows and allows the user to leave', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
 
@@ -292,7 +308,9 @@ describe('HistoricalTimelineEditorDialog', () => {
     await user.click(screen.getByRole('button', { name: /^cancel$/i }));
 
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /discard changes/i }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('shows an in-app discard confirmation when closing with unsaved valid edits', async () => {

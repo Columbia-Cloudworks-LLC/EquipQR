@@ -154,7 +154,7 @@ describe('WorkOrderCard', () => {
     expect(screen.getByText(/Entered.*2026-04-01/)).toBeInTheDocument();
 
     rerender(<WorkOrderCard workOrder={{ ...order, created_date: order.historical_start_date }} variant={variant} />);
-    expect(screen.getByText(/Created.*2026-03-02/)).toBeInTheDocument();
+    expect(screen.getByText(variant === 'mobile' ? /Completed.*2026-03-02/ : /Created.*2026-03-02/)).toBeInTheDocument();
     expect(screen.queryByText(/Entered/)).not.toBeInTheDocument();
   });
 

@@ -45,8 +45,10 @@ import { createNoteMutationHandlers } from '@/components/common/noteMutationHand
 
 interface WorkOrderNotesSectionProps {
   workOrderId: string;
+  workOrderTitle: string;
   workOrderTeamId?: string;
   canAddNotes: boolean;
+  readOnly: boolean;
   composerLockMessage?: string;
   showPrivateNotes: boolean;
   /** Hide labor hours on notes from customer-facing roles (requestor/viewer) */
@@ -65,8 +67,10 @@ interface WorkOrderNotesSectionProps {
 
 const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   workOrderId,
+  workOrderTitle,
   workOrderTeamId,
   canAddNotes,
+  readOnly,
   composerLockMessage,
   showPrivateNotes,
   showLaborHours = false,
@@ -240,19 +244,23 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
     queryClient.invalidateQueries({ queryKey: workOrderMetrics.imageCount(workOrderId) });
   };
 
+  const resolvePermissions = (note: WorkOrderNoteListItem) =>
+    readOnly
+      ? { canEdit: false, canDelete: false, canToggleVisibility: false, canManageImages: false }
+      : resolveNoteActionPermissions({
+          note,
+          currentUserId: user?.id,
+          isOrgAdmin,
+          isTeamManager,
+          isViewerOrRequestor,
+          editWindowHours,
+        });
+
   const { handleEditNote, handleDeleteNote, handleToggleVisibility } = createNoteMutationHandlers<WorkOrderNoteListItem>({
     organizationId: currentOrganization?.id,
     setMutatingNoteId,
     invalidateNotes,
-    resolvePermissions: (note) =>
-      resolveNoteActionPermissions({
-        note,
-        currentUserId: user?.id,
-        isOrgAdmin,
-        isTeamManager,
-        isViewerOrRequestor,
-        editWindowHours,
-      }),
+    resolvePermissions,
     updateNote: (note, updates) =>
       updateWorkOrderNote(currentOrganization!.id, workOrderId, note.id, updates),
     deleteNote: (note) => deleteWorkOrderNote(currentOrganization!.id, workOrderId, note.id),
@@ -264,7 +272,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   });
 
   const userDisplayName = user?.user_metadata?.name || user?.email?.split('@')[0] || 'User';
-  const showTimestampEditor = isHistorical && canEditNoteTimestamps;
+  const showTimestampEditor = !readOnly && isHistorical && canEditNoteTimestamps;
 
   if (isLoading) {
     return <NotesLoadingSkeleton />;
@@ -274,6 +282,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
     <div className="space-y-6 overflow-x-hidden" data-clarity-mask="true">
       {/* Add Note Form - Always show if no notes exist or explicitly requested */}
       <NotesTabAddNoteSection
+        subject={workOrderTitle}
         noteCount={visibleNotes.length}
         showForm={showForm}
         canAddNotes={canAddNotes}
@@ -324,6 +333,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
           ) : null}
           <NoteCardList
             notes={visibleNotes}
+            resolvePermissions={resolvePermissions}
             formatDate={formatDate}
             currentUserId={user?.id}
             isOrgAdmin={isOrgAdmin}

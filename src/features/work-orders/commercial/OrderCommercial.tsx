@@ -14,6 +14,7 @@ import type { WorkOrderCost } from '../types/workOrderCosts';
 
 interface OrderProps {
   ticket: string;
+  title?: string;
   costs: WorkOrderCost[];
 }
 
@@ -23,7 +24,7 @@ export function OrderCommercial(props: OrderProps) {
   return <OrderTools key={org.id + props.ticket} org={org.id} {...props} />;
 }
 
-function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
+function OrderTools({ org, ticket, title, costs }: OrderProps & { org: string }) {
   const costVersion = costs.map(row => row.id + '/' + row.updated_at).sort().join(',');
   const { query, mutation } = useRepairs(org, ticket, costVersion);
   const [dialog, setDialog] = useState<'estimate' | 'core' | 'share'>();
@@ -102,7 +103,7 @@ function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
       {dialog === 'estimate' && <EstimateDraft costs={costs} previous={latest} busy={busy} onClose={close}
         onIssue={params => change({ action: 'issue', params })} />}
       {dialog === 'share' && mutation.data?.token && <ShareEstimate token={mutation.data.token} close={close} />}
-      {dialog === 'core' && <AddCore parts={costs.filter(c => c.inventory_item_id).map(c => c.description)}
+      {dialog === 'core' && <AddCore title={title} parts={costs.filter(c => c.inventory_item_id).map(c => c.description)}
         busy={busy} onSave={change} onClose={close} />}
     </section>
   );

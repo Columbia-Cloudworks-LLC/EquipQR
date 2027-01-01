@@ -433,7 +433,7 @@ const InventoryItemContent = () => {
                 await uploadInventoryItemImages(itemId, currentOrganization.id, files);
                 refetchImages();
               }}
-              onDeleteItemRequest={() => setShowDeleteConfirmation(true)}
+              onDeleteItemRequest={isOrgAdmin ? () => setShowDeleteConfirmation(true) : undefined}
             />
           </TabsContent>
 

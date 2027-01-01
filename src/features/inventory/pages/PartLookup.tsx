@@ -393,9 +393,9 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between">
-          <div>
-            <CardTitle className="text-lg flex items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <CardTitle className="flex flex-wrap items-center gap-2 break-words text-lg">
               {groupName}
               {!exact && parts[0].group_id && <Badge variant="outline">Partial match · verify the full number</Badge>}
               {!groupVerified && parts[0].group_id && <Badge variant="outline">Unverified</Badge>}
@@ -410,7 +410,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
               <CardDescription className="mt-1">{groupNotes}</CardDescription>
             )}
           </div>
-          <div className="text-right text-sm text-muted-foreground">
+          <div className="text-sm text-muted-foreground sm:shrink-0 sm:text-right">
             <div>{inventoryParts.length} in inventory</div>
             <div className={inStockParts.size > 0 ? 'text-success font-medium' : ''}>
               {inStockParts.size} stocked {inStockParts.size === 1 ? 'SKU' : 'SKUs'} with available units

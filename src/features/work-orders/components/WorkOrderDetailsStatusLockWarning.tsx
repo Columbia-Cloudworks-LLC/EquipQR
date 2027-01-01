@@ -17,7 +17,7 @@ import { logger } from '@/utils/logger';
 import type { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
 
 interface WorkOrderDetailsStatusLockWarningProps {
-  workOrder: Pick<WorkOrderLike, 'id' | 'status' | 'has_pm'>;
+  workOrder: Pick<WorkOrderLike, 'id' | 'title' | 'status' | 'has_pm'>;
   pmStatus?: string;
   isWorkOrderLocked: boolean;
   baseCanAddNotes: boolean;
@@ -101,10 +101,13 @@ export const WorkOrderDetailsStatusLockWarning: React.FC<WorkOrderDetailsStatusL
             {isReverting ? 'Reopening...' : 'Reopen work order'}
           </Button>
           <AlertDialog open={showReopenDialog} onOpenChange={setShowReopenDialog}>
-            <AlertDialogContent>
+            <AlertDialogContent className="w-[calc(100%-2rem)]">
               <AlertDialogHeader>
                 <AlertDialogTitle>Reopen work order?</AlertDialogTitle>
                 <AlertDialogDescription>
+                  {workOrder.title && (
+                    <strong className="mb-2 block break-words text-foreground">{workOrder.title}</strong>
+                  )}
                   The status will change from {workOrder.status} to accepted. You can then edit
                   notes, images, and costs.{checklistMessage}
                 </AlertDialogDescription>

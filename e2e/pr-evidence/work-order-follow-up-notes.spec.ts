@@ -44,6 +44,9 @@ test.describe('Work order follow-up notes @pr-evidence', () => {
     await evidenceScreenshot(page, '04-read-only-costs', { target: costs });
     const locked = page.getByText('Notes locked', { exact: true });
     await expect(locked).toBeVisible();
+    await expect(page.getByRole('button', {
+      name: /^(edit note|delete note|share note|make private)$/i,
+    })).toHaveCount(0);
     await evidenceScreenshot(page, '05-locked-notes', { target: locked });
     await evidencePause(page, 800);
   });

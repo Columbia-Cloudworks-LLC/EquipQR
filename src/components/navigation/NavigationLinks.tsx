@@ -61,7 +61,7 @@ function Help({ mobile, collapsed, active, close }: {
         aria-label="Help" title="Help">
         <CircleHelp size={18} />{!collapsed && 'Help'}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top" className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto">
+      <DropdownMenuContent align="end" side="top" className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto [&_[role=menuitem]]:gap-2 [&_svg]:size-4">
         <DropdownMenuItem asChild>
           <a href={SUPPORT_DOCS_URL} target="_blank" rel="noopener noreferrer"><BookOpen /> Help Center</a>
         </DropdownMenuItem>

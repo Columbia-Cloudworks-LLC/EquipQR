@@ -6,6 +6,7 @@ import type { NoteSubmitPayload } from '@/components/common/noteSubmitTypes';
 
 export interface InlineNoteComposerCardProps {
   title: string;
+  subject?: string;
   showCancel: boolean;
   onCancel: () => void;
   cardClassName?: string;
@@ -26,6 +27,7 @@ export interface InlineNoteComposerCardProps {
 
 export const InlineNoteComposerCard: React.FC<InlineNoteComposerCardProps> = ({
   title,
+  subject,
   showCancel,
   onCancel,
   cardClassName,
@@ -54,6 +56,7 @@ export const InlineNoteComposerCard: React.FC<InlineNoteComposerCardProps> = ({
         )}
       </div>
       <OfflineFormBanner />
+      {subject && <p className="mt-1 break-words text-sm text-muted-foreground">{subject}</p>}
     </header>
     <InlineNoteComposer
       value={value}

@@ -112,6 +112,7 @@ export function WorkOrderDetailsDesktopContent({
           <WorkOrderCostsSection
             hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
             primaryEquipmentId={workOrder.equipment_id}
@@ -177,8 +178,10 @@ export function WorkOrderDetailsDesktopContent({
         >
           <WorkOrderNotesSection
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
             canAddNotes={canAddNotes}
+            readOnly={isWorkOrderLocked}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
             showLaborHours

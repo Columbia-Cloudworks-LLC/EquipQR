@@ -11,6 +11,7 @@ import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 interface WorkOrderCostsSectionProps {
   hidePrices?: boolean;
   workOrderId: string;
+  workOrderTitle?: string;
   canAddCosts: boolean;
   canEditCosts: boolean;
   /** Primary equipment ID from the work order (legacy field) */
@@ -21,6 +22,7 @@ interface WorkOrderCostsSectionProps {
 
 const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
   workOrderId,
+  workOrderTitle,
   canAddCosts,
   canEditCosts,
   primaryEquipmentId,
@@ -97,7 +99,7 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           canEdit={canAddCosts || canEditCosts}
           compactMobile={isMobileField}
         />
-        <OrderCommercial ticket={workOrderId} costs={costs} />
+        <OrderCommercial ticket={workOrderId} title={workOrderTitle} costs={costs} />
       </CardContent>
     </Card>
   );

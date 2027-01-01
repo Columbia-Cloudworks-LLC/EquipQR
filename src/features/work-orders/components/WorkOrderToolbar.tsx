@@ -44,15 +44,6 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
                 onSubmit={onSearchSubmit}
                 updating={isSearchUpdating}
               />
-              {filters.searchQuery && (
-                <button
-                  onClick={() => onFilterChange('searchQuery', '')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
             </div>
 
             <Separator orientation="vertical" className="h-5" />

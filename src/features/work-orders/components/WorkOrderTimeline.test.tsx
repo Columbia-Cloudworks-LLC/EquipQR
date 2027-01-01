@@ -114,6 +114,20 @@ describe('WorkOrderTimeline', () => {
     expect(screen.getByText('2024-01-05T16:00:00Z').closest('div')?.parentElement).not.toHaveClass('pr-12');
   });
 
+  it('uses the completion date when there is no status history and no known actor', () => {
+    mockUseWorkOrderTimeline.mockReturnValue({ data: [], isLoading: false });
+    const completed = '2026-12-18T14:00:00Z';
+    render(<WorkOrderTimeline workOrder={buildWorkOrder({
+      status: 'completed',
+      completed_date: completed,
+      updated_at: '2026-12-28T12:00:00Z',
+    })} />);
+    expect(screen.getByText('Work completed')).toBeInTheDocument();
+    expect(screen.getByText(completed)).toBeInTheDocument();
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.queryByText('2026-12-28T12:00:00Z')).not.toBeInTheDocument();
+  });
+
   it('shows the service date when a backfilled job starts with a completion event', () => {
     mockUseWorkOrderTimeline.mockReturnValue({
       data: [{
@@ -159,7 +173,7 @@ describe('WorkOrderTimeline', () => {
     );
 
     expect(screen.getByText('Created & Assigned')).toBeInTheDocument();
-    expect(screen.getByText('Nicholas King')).toBeInTheDocument();
+    expect(screen.getAllByText(/Nicholas King/)).toHaveLength(1);
     expect(
       screen.getByText('Submitted by Nicholas King • Assigned to Nicholas King'),
     ).toBeInTheDocument();

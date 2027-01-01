@@ -67,9 +67,16 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
     formatDay: formatDate,
     formatTimed: formatRelative,
   });
-  const dateLabel = dueLabel
-    ? (isWorkOrderOverdue ? `Overdue ${dueLabel}` : `Due ${dueLabel}`)
-    : `${workOrderRecordDateLabel(workOrder)} ${formatRelative(createdDateValue)}`;
+  const completedDate = workOrder.status === 'completed' ? workOrder.completed_date : null;
+  const showEntryDate = workOrderRecordDateLabel(workOrder) === 'Entered';
+  const recordDate = showEntryDate
+    ? `Entered ${formatDate(createdDateValue)}`
+    : `Created ${formatRelative(createdDateValue)}`;
+  const dateLabel = completedDate
+    ? `Completed ${formatDate(completedDate)}`
+    : dueLabel
+      ? `${isWorkOrderOverdue ? 'Overdue' : 'Due'} ${dueLabel}`
+      : recordDate;
 
   const isPendingSync = Boolean((workOrder as MergedWorkOrder)._isPendingSync);
   const showInvoiceRow =
@@ -208,6 +215,9 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
                 <Calendar className="h-3 w-3" aria-hidden />
                 {dateLabel}
               </span>
+              {showEntryDate && (completedDate || dueLabel) && (
+                <span className="text-[11px] text-muted-foreground">{recordDate}</span>
+              )}
               {canViewCosts && (
                 <WorkOrderCostSubtotal
                   workOrderId={workOrder.id}
