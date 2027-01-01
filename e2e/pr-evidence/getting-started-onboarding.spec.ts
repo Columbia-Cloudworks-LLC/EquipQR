@@ -28,6 +28,7 @@ test.describe('PR evidence: getting-started onboarding @pr-evidence', () => {
     await evidencePause(page, 800);
     await evidenceScreenshot(page, '01-onboarding-step-team');
 
+    await page.getByRole('button', { name: 'Choose a different name or customer' }).click();
     await page.getByLabel(/Team Name/i).fill('Field Service Crew');
     await page.getByLabel(/Description/i).fill('Customer equipment we maintain on site');
     await page.getByRole('button', { name: /^Continue$/i }).click();
@@ -42,7 +43,8 @@ test.describe('PR evidence: getting-started onboarding @pr-evidence', () => {
     await page.getByLabel(/Model/i).fill('320');
     await page.getByLabel(/Serial Number/i).fill('E2E-ONBOARD-001');
     await page.getByLabel(/^Location/i).fill('Main yard');
-    await page.getByRole('button', { name: /^Continue$/i }).click();
+    await page.locator('#onboarding-installation').fill('2025-04-01');
+    await page.getByRole('button', { name: 'Save machine' }).click();
 
     await expect(page.getByTestId('onboarding-step-qr-code')).toBeVisible({ timeout: 30_000 });
     await evidencePause(page, 800);
