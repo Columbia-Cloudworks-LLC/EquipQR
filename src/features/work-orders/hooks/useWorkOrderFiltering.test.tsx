@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -13,6 +13,7 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderList', () => ({
 }))
 
 vi.mock('@/features/work-orders/services/workOrderListService', () => ({
+  getSubmittedRequestCounts: vi.fn(async () => ({ total: 29, pm: 3 })),
   getAccessibleWorkOrderCount: vi.fn(async () => 20),
   getUnassignedSubmittedBatch: vi.fn(async () => ({ ids: ['order'], total: 1 })),
 }))
@@ -22,7 +23,7 @@ vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner' } }),
+  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner', userStatus: 'active' } }),
 }))
 
 vi.mock('@/contexts/useUser', () => ({
@@ -68,6 +69,7 @@ vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentSummaries: () => ({ data: [] }),
 }))
 
+import { getSubmittedRequestCounts } from '../services/workOrderListService'
 import { useWorkOrderList } from '@/features/work-orders/hooks/useWorkOrderList'
 import { useWorkOrderFiltering } from '@/features/work-orders/hooks/useWorkOrderFiltering'
 
@@ -100,6 +102,36 @@ describe('useWorkOrderFiltering', () => {
     act(() => result.current.setCurrentPage(2))
     expect(result.current.workOrders).toHaveLength(1)
     expect([first, result.current.workOrders[0].title].sort()).toEqual(['Queued work', 'Saved work'])
+  })
+
+  it('reviews the oldest submitted jobs on page one without changing the selected team', async () => {
+    selectedTeam.selectedTeamId = 'managed'
+    const actor = { organizationId: 'org-1', userId: 'user-1', userRole: 'owner' as const, teamMemberships: [] }
+    const { result, rerender } = renderHook((review: boolean) => useWorkOrderFiltering(actor, review), {
+      wrapper, initialProps: false,
+    })
+    await waitFor(() => expect(result.current.submittedSummary?.counts).toEqual({ total: 29, pm: 3 }))
+    act(() => result.current.updateFilter('statusFilter', 'submitted'))
+    act(() => result.current.updateFilter('searchQuery', 'missing'))
+    act(() => result.current.toggleQuickFilter('overdue'))
+    act(() => result.current.updateFilter('invoiceFilter', 'paid'))
+    act(() => result.current.setCurrentPage(3))
+    act(() => result.current.reviewSubmitted())
+    rerender(true)
+    expect(result.current.currentPage).toBe(1)
+    expect(result.current.filters.searchQuery).toBe('')
+    expect(result.current.activePresets.size).toBe(0)
+    expect(result.current.getActiveFilterCount()).toBe(1)
+    expect(getSubmittedRequestCounts).toHaveBeenCalledWith(expect.objectContaining({
+      team: { kind: 'team', teamId: 'managed' }, status: 'submitted', search: undefined,
+    }))
+    expect(useWorkOrderList).toHaveBeenLastCalledWith(expect.objectContaining({
+      submittedReview: true, status: 'submitted', team: { kind: 'team', teamId: 'managed' },
+      search: undefined, dueDate: { kind: 'all' }, invoice: { kind: 'all' },
+    }), expect.objectContaining({ page: 1, sortField: 'created', sortDirection: 'asc' }), { enabled: true })
+    savedMode.active = true
+    rerender(true)
+    expect(result.current.submittedSummary).toBeUndefined()
   })
 
   it('resets to page 1 when a filter changes', () => {

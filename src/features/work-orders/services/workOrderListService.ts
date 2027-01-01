@@ -1,4 +1,5 @@
 import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
+import { PM_REQUEST_PREFIX } from '@/features/work-orders/utils/pmRequest'
 import { supabase } from '@/integrations/supabase/client'
 import { logger } from '@/utils/logger'
 import { batchResolveEquipmentDisplayImageUrls } from '@/services/imageUploadService'
@@ -43,6 +44,7 @@ function getListRange(page: number, pageSize: number): { from: number; to: numbe
 
 type ListContractQuery<T> = {
   eq: (column: string, value: string) => T
+  is: (column: string, value: boolean) => T
   not: (column: string, operator: string, value: null) => T
   or: (filters: string) => T
 }
@@ -55,6 +57,9 @@ function applyListContractToQuery<T>(
   let next = query as T & ListContractQuery<T>
   next = next.eq('organization_id', contract.organizationId) as T & ListContractQuery<T>
   next = next.not('equipment_id', 'is', null) as T & ListContractQuery<T>
+  if (contract.submittedReview) {
+    next = next.is('is_historical', false) as T & ListContractQuery<T>
+  }
   next = applyWorkOrderListContract(next, contract) as T & ListContractQuery<T>
   if (searchOr) {
     next = next.or(searchOr) as T & ListContractQuery<T>
@@ -175,6 +180,31 @@ export async function getAccessibleWorkOrderCount(
     },
     'Error counting accessible work orders:',
   )
+}
+
+// Two small HEAD queries keep the count exact beyond the first results page.
+// The PM query runs only when there is work to review. Never read titles here.
+export async function getSubmittedRequestCounts(contract: WorkOrderListContract) {
+  if (!contract.submittedReview || contract.status !== 'submitted' || contract.access.kind === 'none') {
+    throw new Error('Missing submitted request scope')
+  }
+  const select = requiresContractEquipmentInnerJoin(contract)
+    ? 'id,equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)'
+    : 'id'
+  const count = () => applyListContractToQuery(
+    supabase.from('work_orders').select(select, { count: 'exact', head: true }),
+    contract,
+    null,
+  )
+  const { count: total, error } = await count()
+  if (error) throw error
+  if (total == null) throw new Error('Unable to count submitted requests')
+  if (total === 0) return { total, pm: 0 }
+
+  const { count: pm, error: pmError } = await count()
+    .or('has_pm.eq.true,title.like."' + PM_REQUEST_PREFIX + '*"')
+  // An order can change between counts. Keep the review link available.
+  return { total, pm: !pmError && pm != null && pm <= total ? pm : undefined }
 }
 
 // Bound the ID list in the conditional write and give the user an exact snapshot.

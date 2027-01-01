@@ -31,7 +31,7 @@ const { supabase } = await import('@/integrations/supabase/client')
 const { resolveWorkOrderListSearchOr } = await import(
   '@/features/work-orders/utils/workOrderListSearch'
 )
-const { getAccessibleWorkOrderCount, getFilteredList, getUnassignedSubmittedBatch } = await import(
+const { getAccessibleWorkOrderCount, getFilteredList, getSubmittedRequestCounts, getUnassignedSubmittedBatch } = await import(
   './workOrderListService'
 )
 
@@ -129,6 +129,39 @@ describe('work order list head counts', () => {
     )
     expect(count).toBe(0)
     expect(supabase.from).not.toHaveBeenCalled()
+  })
+
+  it('counts active submissions and flagged PMs across all pages in the selected managed team', async () => {
+    const total = createFilterChain({ data: null, count: 32, error: null })
+    const pm = createFilterChain({ data: null, count: 2, error: null })
+    ;(supabase.from as ReturnType<typeof vi.fn>).mockReturnValueOnce(total).mockReturnValueOnce(pm)
+    const contract = parseWorkOrderListContract(parseInput({
+      isOrgAdmin: false, userTeamIds: ['managed'], selectedTeamId: 'managed',
+      filters: { statusFilter: 'submitted' },
+    }))
+    expect(await getSubmittedRequestCounts({ ...contract, submittedReview: true })).toEqual({ total: 32, pm: 2 })
+    for (const query of [total, pm]) {
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining('!inner(team_id)'), { head: true, count: 'exact' })
+      expect(query.eq).toHaveBeenCalledWith('organization_id', 'org-1')
+      expect(query.eq).toHaveBeenCalledWith('status', 'submitted')
+      expect(query.in).toHaveBeenCalledWith('equipment.team_id', ['managed'])
+      expect(query.eq).toHaveBeenCalledWith('equipment.team_id', 'managed')
+      expect(query.is).toHaveBeenCalledWith('is_historical', false)
+      expect(query.range).not.toHaveBeenCalled()
+    }
+    expect(total.or).not.toHaveBeenCalled()
+    expect(pm.or).toHaveBeenCalledWith('has_pm.eq.true,title.like."[PM request] *"')
+  })
+
+  it('checks unassigned equipment separately and skips the PM count when no submissions exist', async () => {
+    const query = createFilterChain({ data: null, count: 0, error: null })
+    ;(supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(query)
+    const contract = parseWorkOrderListContract(parseInput({
+      selectedTeamId: 'unassigned', filters: { statusFilter: 'submitted' },
+    }))
+    expect(await getSubmittedRequestCounts({ ...contract, submittedReview: true })).toEqual({ total: 0, pm: 0 })
+    expect(query.is).toHaveBeenCalledWith('equipment.team_id', null)
+    expect(supabase.from).toHaveBeenCalledOnce()
   })
 
   it('offers a deterministic set of submitted IDs with no person across all teams', async () => {
