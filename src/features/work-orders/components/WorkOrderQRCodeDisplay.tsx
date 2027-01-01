@@ -56,7 +56,7 @@ const WorkOrderQRCodeDisplay: React.FC<WorkOrderQRCodeDisplayProps> = ({
     <Dialog open={open} onOpenChange={(dialogOpen) => !dialogOpen && onClose()}>
       <DialogContent className={`max-w-md ${isMobile ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto p-4' : ''}`}>
         <DialogHeader>
-          <DialogTitle>Work Order QR &amp; Print</DialogTitle>
+          <DialogTitle>{showFieldWorksheet ? 'Work Order QR & Print' : 'Work Order QR Code'}</DialogTitle>
           <DialogDescription>
             <WorkOrderIdentity title={workOrderTitle} {...identity} />
           </DialogDescription>

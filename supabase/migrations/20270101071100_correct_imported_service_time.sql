@@ -83,6 +83,35 @@ BEGIN
        SET historical_start_date = v_changed_at, completed_date = v_changed_at
      WHERE id = p_work_order_id AND organization_id = p_organization_id;
 
+    -- The normal equipment trigger only handles a transition to completed.
+    -- A correction can move this PM behind another qualifying work order.
+    IF v_work_order.has_pm OR v_work_order.pm_required THEN
+      PERFORM 1 FROM public.equipment
+       WHERE id = v_work_order.equipment_id AND organization_id = p_organization_id
+       FOR UPDATE;
+
+      UPDATE public.equipment AS e
+         SET last_maintenance = latest.serviced,
+             last_maintenance_work_order_id = latest.id,
+             updated_at = now()
+        FROM (
+          SELECT w.id, w.completed_date::date AS serviced
+            FROM public.work_orders AS w
+           WHERE w.organization_id = p_organization_id
+             AND w.equipment_id = v_work_order.equipment_id
+             AND w.status = 'completed' AND w.completed_date IS NOT NULL
+             AND (w.has_pm OR w.pm_required)
+           ORDER BY w.completed_date DESC, w.id
+           LIMIT 1
+        ) AS latest
+       WHERE e.id = v_work_order.equipment_id AND e.organization_id = p_organization_id
+         -- Leave a newer, independently entered maintenance date intact.
+         AND (e.last_maintenance_work_order_id = p_work_order_id
+              OR e.last_maintenance IS NULL OR latest.serviced > e.last_maintenance)
+         AND (e.last_maintenance, e.last_maintenance_work_order_id)
+             IS DISTINCT FROM (latest.serviced, latest.id);
+    END IF;
+
     PERFORM public.log_audit_entry(
       p_organization_id, 'work_order', p_work_order_id, v_work_order.title, 'UPDATE',
       jsonb_build_object('completed_date', jsonb_build_object(

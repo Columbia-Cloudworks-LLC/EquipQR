@@ -187,6 +187,8 @@ function useHistoricalTimelineMutation(options: {
     onSuccess: (_result, variables) => {
       if (currentOrganization?.id) {
         invalidateWorkOrderCaches(queryClient, currentOrganization.id, variables.workOrderId);
+        void queryClient.invalidateQueries({ queryKey: equipmentKeys.root });
+        void queryClient.invalidateQueries({ queryKey: pmStatusKeys.root });
         void queryClient.invalidateQueries({
           queryKey: workOrders.timeline(variables.workOrderId),
         });

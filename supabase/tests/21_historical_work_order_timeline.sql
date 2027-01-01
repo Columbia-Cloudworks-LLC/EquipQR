@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(18);
 
 SELECT has_function(
   'public',
@@ -259,6 +259,64 @@ SELECT is(public.replace_historical_work_order_timeline(
   '[{"new_status":"submitted","changed_at":"2026-03-24T13:00:00Z"},
     {"new_status":"completed","old_status":"submitted","changed_at":"2026-03-24T13:01:00Z"}]'
 )->>'success', 'false', 'an invented submitted to completed transition is still rejected');
+
+-- The normal completion trigger does not fire when a completed PM stays completed.
+UPDATE public.work_orders SET has_pm = true WHERE id = '23000000-0000-0000-0000-000000000002';
+INSERT INTO public.work_orders (
+  id, organization_id, equipment_id, title, description, priority, status,
+  created_by, created_date, completed_date, pm_required
+) VALUES (
+  '23000000-0000-0000-0000-000000000003',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '22000000-0000-0000-0000-000000000001', 'Other PM', 'Earlier PM', 'medium', 'completed',
+  '14000000-0000-0000-0000-000000000001', '2026-03-20T13:00:00Z', '2026-03-22T13:00:00Z', true
+);
+
+UPDATE public.equipment SET last_maintenance = '2026-03-24',
+  last_maintenance_work_order_id = '23000000-0000-0000-0000-000000000002'
+WHERE id = '22000000-0000-0000-0000-000000000001';
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"completed","changed_at":"2026-03-21T13:01:00Z"}]'
+)->>'success', 'true', 'the PM time correction succeeds for 2026-03-21');
+
+SELECT ok(EXISTS (
+  SELECT 1 FROM public.equipment
+   WHERE id = '22000000-0000-0000-0000-000000000001'
+     AND last_maintenance = '2026-03-22'
+     AND last_maintenance_work_order_id = '23000000-0000-0000-0000-000000000003'
+), 'backdating a PM restores the next latest maintenance date and link');
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"completed","changed_at":"2026-03-25T13:01:00Z"}]'
+)->>'success', 'true', 'the PM time correction succeeds for 2026-03-25');
+
+SELECT ok(EXISTS (
+  SELECT 1 FROM public.equipment
+   WHERE id = '22000000-0000-0000-0000-000000000001'
+     AND last_maintenance = '2026-03-25'
+     AND last_maintenance_work_order_id = '23000000-0000-0000-0000-000000000002'
+), 'moving the PM later restores its own date and link');
+
+UPDATE public.equipment SET last_maintenance = '2026-03-28', last_maintenance_work_order_id = NULL
+WHERE id = '22000000-0000-0000-0000-000000000001';
+
+SELECT is(public.replace_historical_work_order_timeline(
+  '23000000-0000-0000-0000-000000000002',
+  (SELECT id FROM cursed_timeline_rpc_context WHERE label = 'org'),
+  '[{"new_status":"completed","changed_at":"2026-03-26T13:01:00Z"}]'
+)->>'success', 'true', 'the PM time correction succeeds for 2026-03-26');
+
+SELECT ok(EXISTS (
+  SELECT 1 FROM public.equipment
+   WHERE id = '22000000-0000-0000-0000-000000000001'
+     AND last_maintenance = '2026-03-28'
+     AND last_maintenance_work_order_id IS NULL
+), 'a newer manually recorded service is preserved');
 
 SELECT * FROM finish();
 ROLLBACK;

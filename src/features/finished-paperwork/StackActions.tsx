@@ -124,11 +124,13 @@ export function StackActions({ org, desk, update, refresh }: Props) {
       ) : (
         desk.sync?.issue && (
           <p role="alert">
-            {desk.sync.issue}{' '}
             {isOrgAdminRole(currentOrganization?.userRole) ? (
-              <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
+              <>
+                {desk.sync.issue}{' '}
+                <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
+              </>
             ) : (
-              <span>Ask this shop’s owner or administrator to check the QuickBooks connection.</span>
+              <>The invoice check didn’t finish. Ask this shop’s owner or administrator to check QuickBooks settings.</>
             )}
           </p>
         )

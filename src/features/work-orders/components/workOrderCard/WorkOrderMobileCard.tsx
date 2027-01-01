@@ -86,7 +86,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
     e.stopPropagation();
     if (isPendingSync) {
       toast.info('Pending sync', {
-        description: 'QR codes and printable worksheets are available after the work order syncs.',
+        description: 'The QR code is available after the work order syncs.',
       });
       return;
     }
@@ -148,7 +148,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
                 size="icon"
                 className="h-12 w-12 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
                 onClick={handleQRClick}
-                aria-label={`Show QR code and print options for ${workOrder.title}`}
+                aria-label={`Show QR code for ${workOrder.title}`}
               >
                 <QrCode className="h-4 w-4" aria-hidden />
               </Button>

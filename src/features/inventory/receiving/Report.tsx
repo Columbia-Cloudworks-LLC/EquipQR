@@ -103,7 +103,7 @@ export function Report({ w, choose }: { w: Work; choose: (id: string) => void })
       )}
       {!!status.sourceRows.length && (
         <p>
-          {status.activeRows.length} manifest rows ·{' '}
+          {status.activeRows.length} manifest {status.activeRows.length === 1 ? 'row' : 'rows'} ·{' '}
           {['posted', 'skipped', 'failed', 'pending']
             .map((state) => status.activeRows.filter((r) => r.state === state).length + ' ' + state)
             .join(' · ')}
@@ -118,8 +118,9 @@ export function Report({ w, choose }: { w: Work; choose: (id: string) => void })
         </p>
       ) : (
         <p className="rounded-md border border-amber-500 p-3">
-          Preliminary · {status.open.length} open containers · {status.devices} active devices ·{' '}
-          {status.unchecked} lots need approval or labels.{' '}
+          Preliminary · {status.open.length} open {status.open.length === 1 ? 'container' : 'containers'} ·{' '}
+          {status.devices} active {status.devices === 1 ? 'device' : 'devices'} ·{' '}
+          {status.unchecked} {status.unchecked === 1 ? 'lot needs' : 'lots need'} approval or labels.{' '}
           {status.blockers.map(reason => <span key={reason} className="block font-medium">{reason}</span>)}
         </p>
       )}

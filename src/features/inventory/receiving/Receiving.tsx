@@ -447,7 +447,8 @@ function Lots({ w, goto }: { w: Work; goto: (section: string, id: string) => voi
                 {l.tag} · {l.data.name || 'Unidentified'}
               </strong>
               <p className="text-sm">
-                {l.container} / {l.data.tote} · Intake {l.bin} · {l.qty ?? 'Uncounted'} {l.unit} ·{' '}
+                {l.container}{l.data.tote?.trim() && ` / ${l.data.tote.trim()}`} · Intake {l.bin} ·{' '}
+                {l.qty ?? 'Uncounted'} {l.unit} ·{' '}
                 {l.data.condition} · Label {l.label}
               </p>
               {w.data.manager && conflictingLot(w.data, l.data, l) && (

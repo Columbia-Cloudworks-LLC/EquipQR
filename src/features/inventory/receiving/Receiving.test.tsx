@@ -540,6 +540,13 @@ describe('receiving screens', () => {
     expect(screen.getByText('1 needs individual review')).toBeVisible();
   });
 
+  it('describes a single active device and a single outstanding lot in the summary', () => {
+    render(<Report w={setup()} choose={vi.fn()} />);
+    expect(screen.getByText(/Preliminary/)).toHaveTextContent(
+      '2 open containers · 1 active device · 1 lot needs approval or labels.',
+    );
+  });
+
   it('keeps approvals preliminary until the devices and both containers sign off', () => {
     const w = setup();
     w.data.devices = [];
