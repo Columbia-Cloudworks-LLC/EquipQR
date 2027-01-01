@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ImageGridScreenshot, ImageScreenshot } from '@/pages/features/data/featurePageTypes';
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { ProductPreview } from './ProductPreview';
 
 interface FeatureHeroProps {
@@ -8,10 +9,13 @@ interface FeatureHeroProps {
   description: string;
   ctaText: string;
   ctaLink?: string;
+  videoArticle?: string;
   preview?: ImageScreenshot | ImageGridScreenshot;
 }
 
-export const FeatureHero = ({ title, description, ctaText, ctaLink = '/auth?tab=signup', preview }: FeatureHeroProps) => {
+export const FeatureHero = ({
+  title, description, ctaText, ctaLink = '/auth?tab=signup', preview, videoArticle,
+}: FeatureHeroProps) => {
   return (
     <section className="shop-mast">
       <div className="shop-wrap">
@@ -21,6 +25,7 @@ export const FeatureHero = ({ title, description, ctaText, ctaLink = '/auth?tab=
           <div className="shop-actions">
             <Link className="shop-button" to={ctaLink}>{ctaText}<ArrowRight size={18} aria-hidden /></Link>
             <Link className="shop-link" to="#steps">See steps<ArrowDown size={16} aria-hidden /></Link>
+            {videoArticle && <VideoGuideLink article={videoArticle} className="shop-link">Watch tutorial</VideoGuideLink>}
           </div>
         </div>
         {preview && (

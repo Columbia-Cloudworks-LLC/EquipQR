@@ -1,4 +1,6 @@
 import type React from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/routes/lazyWithRetry";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +19,21 @@ import PageHeader from "@/components/layout/PageHeader";
 import MyTickets from "@/features/tickets/components/MyTickets";
 import { useBugReport } from "@/features/tickets/context/BugReportContext";
 import { SUPPORT_DOCS_URL } from "@/lib/documentationUrl";
+
+const WorkflowVideos = lazyWithRetry(() => import("@/components/support/WorkflowVideos"), "WorkflowVideos");
+
+const VideoLibrary = () => (
+  <Suspense fallback={<p role="status">Loading video guides…</p>}>
+    <WorkflowVideos />
+  </Suspense>
+);
+
+const ContactLink = () => (
+  <a href="#support-contact" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline underline-offset-4">
+    <Mail className="size-4" aria-hidden />
+    Contact support
+  </a>
+);
 
 interface ContactSectionProps {
   /**
@@ -37,7 +54,7 @@ const ContactSection: React.FC<ContactSectionProps> = ({
   withBugReport = false,
   onReportIssue,
 }) => (
-  <Card>
+  <Card id="support-contact" tabIndex={-1} className="scroll-mt-4">
     <CardHeader>
       <CardTitle className="flex items-center gap-2">
         <Mail className="h-5 w-5" />
@@ -93,11 +110,11 @@ const HelpCenterCard: React.FC = () => (
         EquipQR Help Center
       </CardTitle>
       <CardDescription>
-          Find instructions for scanning equipment, logging repairs and managing your shop.
+        Browse written instructions for scanning equipment, logging repairs and managing your shop.
       </CardDescription>
     </CardHeader>
     <CardContent>
-      <Button asChild>
+      <Button variant="outline" asChild>
         <ExternalLink
           href={SUPPORT_DOCS_URL}
           className="inline-flex items-center gap-2"
@@ -112,7 +129,7 @@ const HelpCenterCard: React.FC = () => (
 
 /**
  * Dashboard variant. Ticket hub for signed-in users (report issue, my tickets).
- * Documentation lives on equipqr.info.
+ * The video library and written guides are also available on public Support.
  */
 export const DashboardSupport: React.FC = () => {
   const { openBugReport } = useBugReport();
@@ -122,8 +139,12 @@ export const DashboardSupport: React.FC = () => {
       <div className="space-y-6">
         <PageHeader
           title="Support"
-          description="Report issues, track your tickets, and reach the EquipQR team. Product guides live on the Help Center."
+          actions={<ContactLink />}
+          inlineActions
+          description="Report issues, track your tickets or watch a task from start to finish."
         />
+
+        <VideoLibrary />
 
         <HelpCenterCard />
 
@@ -148,8 +169,12 @@ const Support: React.FC = () => {
         <div className="space-y-8">
           <div>
             <p className="shop-eyebrow">EquipQR</p>
-            <h1 data-route-heading="true" tabIndex={-1}>Support</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 data-route-heading="true" tabIndex={-1}>Support</h1>
+              <ContactLink />
+            </div>
           </div>
+          <VideoLibrary />
           <div className="support-channels">
             <HelpCenterCard />
             <ContactSection />

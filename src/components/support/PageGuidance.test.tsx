@@ -1,0 +1,90 @@
+import { createRoutesFromElements, Link, MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import catalog from '../../../docs/.vitepress/theme/walkthroughs.json';
+import { dashboardRouteElements } from '@/routes/DashboardRoutes';
+import { PageGuidance } from './PageGuidance';
+import { VideoGuideLink } from './VideoGuideLink';
+import { dashboardGuides, guideForSection } from './pageGuides';
+
+function openGuides(path: string) {
+  render(<MemoryRouter initialEntries={[path]}><PageGuidance /></MemoryRouter>);
+  fireEvent.click(screen.getByText('Videos'));
+  return screen.getByRole('navigation', { name: 'Video guides for this page' });
+}
+
+describe('page guidance', () => {
+  it('covers each customer dashboard route with a purpose and relevant tasks', () => {
+    // The redirect, catch-all and internal staff provisioning tool are not customer workflows.
+    const exceptions = new Set(['/audit-log', '*', '/operator/provision']);
+    const routes = createRoutesFromElements(dashboardRouteElements)
+      .map(route => route.path)
+      .filter(path => path && !exceptions.has(path));
+    expect(Object.keys(dashboardGuides).sort()).toEqual(routes.sort());
+    for (const guide of Object.values(dashboardGuides)) {
+      expect(guide.summary.trim()).toBeTruthy();
+      expect(guide.tasks.length).toBeGreaterThan(0);
+      expect(new Set(guide.tasks.map(([slug]) => slug)).size).toBe(guide.tasks.length);
+    }
+  });
+
+  it('links to published videos across the dashboard and settings sections', () => {
+    const published = new Set(Object.values(catalog).map(item => item.article));
+    const guides = [
+      ...Object.values(dashboardGuides),
+      ...['#notifications', '#security', '#privacy'].map(hash => guideForSection('/settings', hash, '')),
+      ...['#inventory', '#support', '#access', '#data', '#ownership'].map(hash => guideForSection('/organization', hash, '')),
+    ];
+    const articles = new Set(guides.flatMap(guide => guide.tasks.map(([article]) => article)));
+    expect([...articles].filter(article => !published.has(article))).toEqual([]);
+  });
+
+  it.each([
+    ['/dashboard', 'Get started', 'get-started/'],
+    ['/dashboard/work-orders?team=private', 'Take a service call', 'work-orders/take-a-service-call'],
+    ['/dashboard/work-orders/job-123?note=private', 'Track a service request', 'work-orders/track-a-service-request'],
+    ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
+    ['/dashboard/work-orders', 'Request preventive maintenance', 'work-orders/request-preventive-maintenance'],
+    ['/dashboard/work-orders/job-123', 'Record a wait for parts', 'work-orders/wait-for-parts'],
+    ['/dashboard/inventory/receiving?view=Report&job=private', 'Verify a receipt', 'inventory/check-a-receipt'],
+    ['/dashboard/pm-templates/new', 'Build a maintenance checklist', 'equipment/create-pm-template'],
+    ['/dashboard/inventory/receiving', 'Receive a shipment', 'inventory/receive-a-shipment'],
+    ['/dashboard/inventory/bulk', 'Edit several parts', 'inventory/bulk-edit-inventory'],
+    ['/dashboard/inventory/123', 'Correct a stock count', 'inventory/adjust-inventory-quantity'],
+    ['/dashboard/settings#notifications', 'Manage notifications', 'account/manage-notifications'],
+    ['/dashboard/organization/settings#support', 'Grant temporary support access', 'administration/grant-equipqr-support-access'],
+  ])('opens only the relevant article from %s without copying record data', (path, label, article) => {
+    const nav = openGuides(path);
+    const link = screen.getByRole('link', { name: new RegExp(label) });
+    expect(nav).toContainElement(link);
+    expect(link).toHaveAttribute('href', '/dashboard/support?guide=' + encodeURIComponent(article));
+  });
+
+  it('keeps edits open and closes the list of videos after navigating to a different page', () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard/work-orders/job-123']}>
+        <PageGuidance />
+        <Link to="/dashboard/equipment">Machines</Link>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByText('Videos'));
+    expect(screen.getByRole('link', { name: /log labor/i })).toHaveAttribute('target', '_blank');
+    fireEvent.click(screen.getByText('Machines'));
+    expect(screen.getByText('Videos').closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Videos'));
+    expect(screen.getByRole('link', { name: /find a machine/i })).not.toHaveAttribute('target');
+  });
+
+  it('leaves unmatched pages alone', () => {
+    render(<MemoryRouter initialEntries={['/dashboard/retired']}><PageGuidance /></MemoryRouter>);
+    expect(screen.queryByText('Videos')).toBeNull();
+  });
+
+  it('uses a public support link that never forwards a private form address', () => {
+    render(<VideoGuideLink article="field-work/submit-a-quick-form">Watch how to send an update</VideoGuideLink>);
+    const link = screen.getByRole('link', { name: /watch how to send an update/i });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('href', '/support?guide=field-work%2Fsubmit-a-quick-form');
+  });
+});

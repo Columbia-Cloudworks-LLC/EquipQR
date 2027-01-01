@@ -17,6 +17,8 @@ Owners and Admins can add any equipment. Managers and Technicians can add equipm
 
 An equipment record holds a machine's identity, team, status, and location. The team assignment decides who can see the machine, edit the record, and run work orders against the machine.
 
+<GuidePlayer guide="how-add-equipment" />
+
 ## Create the record
 
 To add one piece of equipment, complete the following steps:

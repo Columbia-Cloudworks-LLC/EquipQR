@@ -10,6 +10,8 @@ requirement: "You need the Owner or Admin role and an internet connection."
 
 In **Work Orders**, you can set parts prices and see which cores still need a return or a credit. Each ticket holds its own customer estimates and core charges.
 
+<GuidePlayer guide="how-estimate-a-repair" />
+
 ## Set parts prices
 
 In **Work Orders**, select **Parts pricing**, then **Add tier**. Enter the markup percentage for costs starting at $0. Add another tier for each higher starting cost.

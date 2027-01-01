@@ -12,6 +12,8 @@ personas: ["admin","owner","manager"]
 
 An alternate part group bundles parts that substitute for each other, such as an original equipment manufacturer (OEM) filter and its aftermarket equivalents. A search for any part number in the group returns every current substitute.
 
+<GuidePlayer guide="how-set-up-alternate-part-groups" />
+
 ## Create the group
 
 To create an alternate part group, complete the following steps:

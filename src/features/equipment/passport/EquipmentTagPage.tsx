@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, LockKeyhole, ShieldCheck } from 'lucide-react';
@@ -141,6 +142,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
               <LockKeyhole className="h-6 w-6 text-muted-foreground" />
               <h1 className="text-2xl font-semibold">Private service records</h1>
               <p className="text-sm text-muted-foreground">The servicing shop manages this machine’s records. Only the assigned team and shop administrators have access.</p>
+              <VideoGuideLink article="field-work/scan-equipment-qr">Watch how to use a QR label</VideoGuideLink>
               {signedIn ? <RequestAccess tag={tag} /> : (
                 <div className="space-y-3">
                   <Button className="w-full" onClick={() => signIn(path)}>Sign in <ArrowRight className="ml-2 h-4 w-4" /></Button>
@@ -156,6 +158,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
               <h1 className="flex items-center gap-2 text-2xl font-semibold">
                 <ShieldCheck className="h-6 w-6 text-success" />Service passport
               </h1>
+              <VideoGuideLink article="equipment/release-a-service-passport">Watch how shops release service history</VideoGuideLink>
               <PassportHistory chapters={result.chapters} />
               {result.claimable && (
                 <section className="space-y-3 border-t pt-5">

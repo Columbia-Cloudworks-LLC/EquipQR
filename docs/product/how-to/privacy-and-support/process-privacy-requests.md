@@ -17,6 +17,8 @@ Only Organization Owners and Admins can open the DSR Cockpit.
 
 A data subject request (DSR) is a person's request to access, correct, delete, or restrict personal data. The DSR Cockpit holds the queue of open requests for your organization.
 
+<GuidePlayer guide="how-process-privacy-requests" />
+
 ## Work a request
 
 To process a request, complete the following steps:

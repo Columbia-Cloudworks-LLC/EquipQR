@@ -12,6 +12,8 @@ personas: ["manager","admin","owner"]
 
 Each Requestor submission arrives in the team's work queue with the **Submitted** status. As a manager, you decide the next action: accept, schedule, and assign the request, or cancel the request with a reason.
 
+<GuidePlayer guide="how-triage-submitted-requests" />
+
 ## Triage a request
 
 To triage a submitted request, complete the following steps:
@@ -27,6 +29,8 @@ To triage a submitted request, complete the following steps:
 
 6. Set the priority and the due date. Both values drive the technician's daily queue and the overdue metrics on the dashboard.
 7. Select a technician in the assignee menu.
+8. For a [preventive maintenance request](./request-preventive-maintenance), check for duplicate drafts and attach the right checklist.
+9. For a confirmed start, [share the visit time](./plan-a-visit). Only the shop can confirm an order or a [parts delay](./wait-for-parts).
 
 ## Related pages
 

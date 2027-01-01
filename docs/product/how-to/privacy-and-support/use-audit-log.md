@@ -17,6 +17,8 @@ Must be Organization Owner or Admin. The audit log holds sensitive information. 
 
 The audit log shows tracked events for one organization. Each event includes the time, the affected record, and the person who made the change when that information is available.
 
+<GuidePlayer guide="how-use-audit-log" />
+
 ## Find an event
 
 From the sidebar or the mobile **Menu**, select **Organization**, then the **Audit Log** tab.

@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 Shop admins and the assigned service crew can read manuals from the equipment record or its QR scan. Keep titles, insurance and financing records in [Private documents](../administration/track-private-documents).
 
+<GuidePlayer guide="how-attach-equipment-documents" />
+
 ## Attach a manual from a machine
 
 Open the machine in **Equipment**. On **Details**, select **Manuals and documents** and then **Attach or manage manuals**.

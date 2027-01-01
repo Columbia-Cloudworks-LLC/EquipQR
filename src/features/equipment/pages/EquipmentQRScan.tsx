@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { RentalLink } from '@/features/rentals/RentalLink';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -705,6 +706,13 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
             />
 
             {quickActions}
+
+            {!isOfflineView && (
+              <div className="flex flex-wrap gap-x-4">
+                <VideoGuideLink article="field-work/scan-equipment-qr">Watch how to use a QR label</VideoGuideLink>
+                <VideoGuideLink article="work-orders/submit-request-as-requestor">Watch how to request service</VideoGuideLink>
+              </div>
+            )}
 
             <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />
 

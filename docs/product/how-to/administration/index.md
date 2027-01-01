@@ -11,6 +11,7 @@ To manage organization-wide settings and operational controls as an Owner or Adm
 
 This category contains the following guides:
 
+- [Review a QR access request](./review-qr-access)
 - [Change organization settings](./change-organization-settings): set the name, time zone, branding, and inventory default location.
 - [Track private documents](./track-private-documents) to request files, review originals, and record which version supported a job.
 - [Set up Quick Forms](./set-up-quick-forms): build a public form, share the form with a QR code, and export the submissions.

@@ -14,7 +14,7 @@ A work order holds one of seven statuses:
 
 | Status | Meaning | Final |
 | --- | --- | --- |
-| **Submitted** | The first status of every new work order. | No |
+| **Submitted** | A request awaits the shop decision. | No |
 | **Accepted** | A manager reviewed the work order and approved the work for scheduling. | No |
 | **Assigned** | A manager gave the work order to a specific technician. | No |
 | **In Progress** | The technician started the work. | No |
@@ -56,7 +56,9 @@ The following table summarizes what each role can do with work orders. The [perm
 
 ## Ways to create a work order
 
-EquipQR offers three ways to create a work order. Every new work order starts in the **Submitted** status:
+An unassigned request starts as **Submitted**. A job with an assignee can start as **Assigned**.
+
+EquipQR offers three ways to create a work order:
 
 | Method | Starting point | Behavior |
 | --- | --- | --- |

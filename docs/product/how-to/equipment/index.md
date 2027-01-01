@@ -11,6 +11,9 @@ To add equipment, print QR codes, and keep your records current, follow the guid
 
 This category contains the following guides:
 
+- [Build a preventive maintenance checklist](./create-pm-template)
+- [Review a changed equipment manual](./review-manual-updates)
+- [Review a service passport before release](./release-a-service-passport)
 - [Set up automatic PM drafts](./automatic-pm-drafts)
 - [Attach a PDF to equipment](./attach-equipment-documents)
 - [Add an equipment note](./add-equipment-notes)

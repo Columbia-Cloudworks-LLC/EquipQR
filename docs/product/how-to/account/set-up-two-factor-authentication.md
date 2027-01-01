@@ -14,6 +14,8 @@ Two-factor authentication adds a second step to your sign-in: a 6-digit code fro
 An organization Owner or Admin cannot remove two-factor authentication from that account.
 :::
 
+<GuidePlayer guide="how-set-up-two-factor-authentication" />
+
 ## Before you begin
 
 Install an authenticator app on your phone. Any app that supports time-based one-time passwords works.

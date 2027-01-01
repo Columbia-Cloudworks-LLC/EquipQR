@@ -19,6 +19,20 @@ import type {
 
 const DEFAULT_PRIMARY_CTA = 'Create Free Account';
 
+const featureVideos = new Map([
+  ['/features/pm-templates', 'equipment/create-pm-template'],
+  ['/features/inventory', 'inventory/find-parts-to-reorder'],
+  ['/features/part-lookup-alternates', 'inventory/set-up-alternate-part-groups'],
+  ['/features/qr-code-integration', 'field-work/scan-equipment-qr'],
+  ['/features/google-workspace', 'integrations/connect-google-workspace'],
+  ['/features/quickbooks', 'integrations/export-work-order-to-quickbooks'],
+  ['/features/work-order-management', 'work-orders/assign-work-order'],
+  ['/features/team-collaboration', 'teams/add-team-member'],
+  ['/features/fleet-visualization', 'equipment/use-fleet-map'],
+  ['/features/customer-crm', 'teams/use-team-views'],
+  ['/features/mobile-first-design', 'field-work/use-mobile-quick-actions'],
+]);
+
 export interface StandardFeaturePageProps {
   seoPath: string;
   content: FeaturePageContent;
@@ -45,6 +59,7 @@ export const StandardFeaturePage = ({
     throw new Error(`Missing feature SEO config for path: ${seoPath}`);
   }
 
+  const article = featureVideos.get(seoPath);
   const preview = showcases.find(item => item.kind === 'image' || item.kind === 'image-grid');
   const remaining = showcases.filter(item => item !== preview);
   const examples = (
@@ -66,6 +81,7 @@ export const StandardFeaturePage = ({
           description={seo.heroDescription}
           ctaText={DEFAULT_PRIMARY_CTA}
           preview={preview}
+          videoArticle={article}
         />
 
         <FeatureSection

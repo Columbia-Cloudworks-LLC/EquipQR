@@ -340,10 +340,22 @@ describe('WorkOrderForm', () => {
       renderForm();
 
       expect(screen.queryByRole('radio', { name: 'Log Completed' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /start a job/i }))
+        .toHaveAttribute('href', '/support?guide=field-work%2Fcreate-work-order-from-equipment');
     });
   });
 
   describe('Log Completed mode', () => {
+    it('matches the tutorial to phone intake or finished work without leaving the form', () => {
+      renderForm();
+      const intake = screen.getByRole('link', { name: /take a service call/i });
+      expect(intake).toHaveAttribute('href', '/support?guide=work-orders%2Ftake-a-service-call');
+      expect(intake).toHaveAttribute('target', '_blank');
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      expect(screen.getByRole('link', { name: /watch how to enter a finished visit/i }))
+        .toHaveAttribute('href', '/support?guide=work-orders%2Flog-finished-paperwork');
+    });
+
     it('keeps a completed entry open and blocks both save paths until reconnected', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));

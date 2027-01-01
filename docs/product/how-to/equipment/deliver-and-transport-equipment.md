@@ -15,6 +15,8 @@ Use **Delivery & transport** for a purchase pickup, buyer delivery, rental deliv
 
 Active Owners and Admins manage the trips. Crew members on the assigned team can see the trip stage on the equipment record. Addresses, prices, driver details, and files stay private.
 
+<GuidePlayer guide="how-deliver-and-transport-equipment" />
+
 ## Book a trip
 
 Save the machine identity, party, reference, and site on the [purchase or sale](./acquire-and-sell-equipment) or [rental](./rent-and-return-equipment). Include the rental attachment IDs before booking.

@@ -13,6 +13,8 @@ personas: ["admin", "owner"]
 
 Open **Financing & liens** as an active Owner or Admin. Search for a machine, serial, lender, agreement reference, or filing number. Open the machine to see all its claims, including past releases.
 
+<GuidePlayer guide="how-track-equipment-financing-and-liens" />
+
 ## Start with the right record
 
 When you [receive a financed purchase](./acquire-and-sell-equipment), EquipQR adds the lender, original advance, opening balance, and payoff date to the register. Check for an existing record first. Keep the seller’s lien search and prior release with the purchase.

@@ -10,6 +10,8 @@ personas: ["all"]
 
 An Owner or Admin invites you to an organization by email. The invitation link stays valid for 7 days.
 
+<GuidePlayer guide="how-accept-an-invitation" />
+
 ## Before you begin
 
 Find the invitation email. The following table lists the details of the email:

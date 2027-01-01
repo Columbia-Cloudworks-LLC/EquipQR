@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -147,8 +148,10 @@ function QuickForm({ token }: { token: string }) {
         <p className="text-sm text-muted-foreground mt-1">{organizationName}</p>
         {formDescription && <p className="text-sm mt-2">{formDescription}</p>}
         <p className="text-sm text-muted-foreground mt-2">
+          Anyone with this link can send an update to the shop’s owners and admins.
           Everyone using this link shares a limit of one entry every 10 minutes and five per hour.
         </p>
+        <VideoGuideLink article="field-work/submit-a-quick-form">Watch how to send an update</VideoGuideLink>
       </div>
 
       {captchaMisconfigured && (

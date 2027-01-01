@@ -17,6 +17,8 @@ Only Owners, Admins, and members with QuickBooks access can export. The work ord
 
 An export creates an unsent invoice in QuickBooks Online from a completed work order. The invoice affects accounting when created. EquipQR does not email it; review the invoice in QuickBooks before sending it to the customer.
 
+<GuidePlayer guide="how-export-work-order-to-quickbooks" />
+
 ## Before you begin
 
 Finalize the work order before you export, because completion locks the notes, images, and costs. Confirm each of the following conditions:

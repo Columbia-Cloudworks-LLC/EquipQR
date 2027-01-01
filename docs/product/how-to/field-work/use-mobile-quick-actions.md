@@ -15,6 +15,8 @@ requirement: "Available on phones (small screens). Actions respect your normal p
 Available on phones (small screens). Actions respect your normal permissions.
 :::
 
+<GuidePlayer guide="how-use-mobile-quick-actions" />
+
 ## Open quick actions on an equipment record
 
 Tap **Start Work Order** to open a new job for the machine or **Note** to record an observation. Tap the QR icon in the header to show the machine code.

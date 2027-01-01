@@ -10,6 +10,8 @@ personas: ["all"]
 
 You can delete your own EquipQR account from the **Settings** page. You cannot undo a deletion.
 
+<GuidePlayer guide="how-delete-your-account" />
+
 ## Before you begin
 
 A deletion removes your personal data and keeps your organization's records. The following table lists both groups:

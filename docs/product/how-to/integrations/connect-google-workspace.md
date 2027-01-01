@@ -17,6 +17,8 @@ Must be a Google Workspace super-admin for your domain and an EquipQR Organizati
 
 The Google Workspace integration reads your directory so that you can import members into EquipQR. The integration is optional. Without the integration, you invite members by hand, and the rest of EquipQR works the same way.
 
+<GuidePlayer guide="how-connect-google-workspace" />
+
 ## Connect your directory
 
 To connect Google Workspace, complete the following steps:

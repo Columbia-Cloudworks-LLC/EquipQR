@@ -79,6 +79,8 @@ describe('QRCodeIntegration Feature Page', () => {
 
       expect(screen.getByText(qrSeo.heroTitle)).toBeInTheDocument();
       expect(screen.getByText(qrSeo.heroDescription)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /watch tutorial/i }))
+        .toHaveAttribute('href', '/support?guide=field-work%2Fscan-equipment-qr');
       expect(screen.getByRole('heading', { level: 1, name: qrSeo.heroTitle })).toBeInTheDocument();
       expect(screen.getAllByRole('link', { name: qrPrimaryCta })).toHaveLength(2);
     });
