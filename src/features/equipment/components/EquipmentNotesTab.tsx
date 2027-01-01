@@ -217,7 +217,7 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
           pending={pending} onChange={setPending} refresh={invalidateNotes} />
       )}
       <NotesTabAddNoteSection
-        noteCount={notesFailed ? undefined : visibleNotes.length}
+        noteCount={notesFailed ? undefined : baseVisibleNotes.length}
         showForm={showForm}
         onShowForm={() => setShowForm(true)}
         onCancelForm={() => {
@@ -238,9 +238,11 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
       />
 
       {baseVisibleNotes.length > 0 ? (
-        <div className="flex justify-end">
-          <NotesVisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-        </div>
+        <NotesVisibilityFilter
+          value={visibilityFilter}
+          onChange={setVisibilityFilter}
+          noMatches={visibleNotes.length === 0}
+        />
       ) : null}
 
       <NoteCardList
