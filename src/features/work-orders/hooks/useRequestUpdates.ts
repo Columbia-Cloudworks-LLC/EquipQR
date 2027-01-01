@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { workOrders } from '@/lib/queryKeys';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
 export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part';
@@ -39,7 +40,16 @@ export function useRequestUpdates(org: string, order: string, userId: string, re
   };
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const view = useMutation({ mutationFn: write, onSuccess: refresh, retry: false });
-  const share = useMutation({ mutationFn: write, onSuccess: refresh, retry: false });
+  const share = useMutation({
+    mutationFn: write,
+    onSuccess: (_, update) => {
+      if (update.milestone === 'scheduled') {
+        void client.invalidateQueries({ queryKey: workOrders.planning(org) });
+      }
+      return refresh();
+    },
+    retry: false,
+  });
   const { mutate: markViewed, isIdle } = view;
   const [visible, setVisible] = useState(!document.hidden);
   useEffect(() => {

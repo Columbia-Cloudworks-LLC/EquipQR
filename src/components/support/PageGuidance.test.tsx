@@ -1,5 +1,5 @@
 import { createRoutesFromElements, Link, MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import catalog from '../../../docs/.vitepress/theme/walkthroughs.json';
 import { dashboardRouteElements } from '@/routes/DashboardRoutes';
@@ -32,6 +32,7 @@ describe('page guidance', () => {
     const published = new Set(Object.values(catalog).map(item => item.article));
     const guides = [
       ...Object.values(dashboardGuides),
+      guideForSection('/work-orders', '', '?view=calendar'),
       ...['#notifications', '#security', '#privacy'].map(hash => guideForSection('/settings', hash, '')),
       ...['#inventory', '#support', '#access', '#data', '#ownership'].map(hash => guideForSection('/organization', hash, '')),
     ];
@@ -45,6 +46,8 @@ describe('page guidance', () => {
     ['/dashboard/work-orders/job-123?note=private', 'Track a service request', 'work-orders/track-a-service-request'],
     ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
     ['/dashboard', 'Review new requests', 'work-orders/triage-submitted-requests'],
+    ['/dashboard?planning=1', 'Review accepted work', 'work-orders/review-planning'],
+    ['/dashboard/work-orders/job-123', 'Review accepted work', 'work-orders/review-planning'],
     ['/dashboard/work-orders', 'Request preventive maintenance', 'work-orders/request-preventive-maintenance'],
     ['/dashboard/work-orders/job-123', 'Record a wait for parts', 'work-orders/wait-for-parts'],
     ['/dashboard/inventory/receiving?view=Report&job=private', 'Verify a receipt', 'inventory/check-a-receipt'],
@@ -67,6 +70,26 @@ describe('page guidance', () => {
     const link = screen.getByRole('link', { name: new RegExp(label) });
     expect(nav).toContainElement(link);
     expect(link).toHaveAttribute('href', '/dashboard/support?guide=' + encodeURIComponent(article));
+  });
+
+  it('describes the list when overdue work takes precedence over calendar mode', () => {
+    expect(guideForSection('/work-orders', '', '?view=calendar&date=overdue')).toBe(dashboardGuides['/work-orders']);
+  });
+
+  it.each([
+    '/dashboard/work-orders?view=calendar&status=completed&date=overdue&planning=2',
+    '/dashboard/work-orders?view=calendar',
+    '/dashboard/work-orders?planning=2',
+    '/dashboard/work-orders?view=list&status=completed&date=overdue',
+    '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc',
+  ])('keeps both queue tutorials available without forwarding list filters from %s', path => {
+    const videos = within(openGuides(path));
+    expect(videos.getByRole('link', { name: 'Review new requests' })).toHaveAttribute(
+      'href', '/dashboard/support?guide=work-orders%2Ftriage-submitted-requests',
+    );
+    expect(videos.getByRole('link', { name: 'Review accepted work' })).toHaveAttribute(
+      'href', '/dashboard/support?guide=work-orders%2Freview-planning',
+    );
   });
 
   it('keeps edits open and closes the list of videos after navigating to a different page', () => {

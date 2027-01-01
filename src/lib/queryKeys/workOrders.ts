@@ -6,6 +6,7 @@ export const workOrders = {
   list: (orgId: string, filters?: Record<string, unknown>) =>
     filters ? ['work-orders', orgId, 'filtered', filters] as const
             : ['work-orders', orgId] as const,
+  planning: (orgId: string) => ['work-orders', orgId, 'paged', 'planning'] as const,
   pagedList: (orgId: string, spec?: WorkOrderPagedListKeySpec) =>
     spec
       ? (['work-orders', orgId, 'paged', spec] as const)

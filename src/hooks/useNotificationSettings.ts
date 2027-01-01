@@ -234,6 +234,11 @@ export const useNotificationSubscription = (organizationId: string) => {
             // Refetch only the active shop's scoped review queries. A viewed,
             // scheduling or parts milestone does not change the submitted queue.
             const type: unknown = payload.payload?.type;
+            if (typeof type === 'string' && type.startsWith('work_order_')) {
+              // Request alerts can carry a new visit. Status changes can move a
+              // job between submitted, planning and active work.
+              void queryClient.invalidateQueries({ queryKey: [...workOrders.planning(organizationId), userId] });
+            }
             if (typeof type === 'string' && type.startsWith('work_order_') && type !== 'work_order_request') {
               const pages = workOrders.pagedList(organizationId);
               void queryClient.invalidateQueries({ queryKey: [...pages, 'submitted-count', userId] });

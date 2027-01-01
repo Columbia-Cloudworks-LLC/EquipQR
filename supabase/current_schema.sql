@@ -24653,6 +24653,30 @@ $$;
 ALTER FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "actor" "uuid", "rights" "jsonb", "config" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") RETURNS TABLE("title" "text", "equipment_name" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 1
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.service_text(p_title), repair_desk.service_text(e.name)
+  from public.equipment e
+  where e.id = p_equipment and e.organization_id = p_org
+    and e.service_released_at is null and service_passport.is_live_equipment(e.id)
+    and exists (
+      select 1 from public.organization_members om
+      where om.organization_id = e.organization_id and om.user_id = (select auth.uid())
+        and om.status = 'active'
+        and (om.role in ('owner', 'admin') or exists (
+          select 1 from public.team_members tm
+          join public.teams t on t.id = tm.team_id and t.organization_id = om.organization_id
+          where tm.user_id = om.user_id and tm.team_id = e.team_id and tm.role = 'manager'
+        ))
+    )
+$$;
+
+
+ALTER FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."protect_invoice_check"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -31446,6 +31470,32 @@ ALTER TABLE "public"."work_order_status_history" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."work_order_status_history"."changed_by_name" IS 'Denormalized name of user who changed status. Populated when user leaves organization.';
 
+
+
+CREATE OR REPLACE VIEW "public"."work_orders_needing_planning" WITH ("security_invoker"='true') AS
+ SELECT "w"."organization_id",
+    "w"."id",
+    "labels"."title",
+    "labels"."equipment_name",
+    "w"."assignee_id",
+    "visit"."scheduled_for",
+    COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
+    "w"."created_date",
+    ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
+    "e"."team_id"
+   FROM ((("public"."work_orders" "w"
+     JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
+     CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
+     LEFT JOIN LATERAL ( SELECT "m"."scheduled_for"
+           FROM "public"."work_order_milestones" "m"
+          WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = 'scheduled'::"text"))
+          ORDER BY "m"."created_at" DESC, "m"."id" DESC
+         LIMIT 1) "visit" ON (true))
+  WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical") AND (("w"."assignee_id" IS NULL) OR ("visit"."scheduled_for" IS NULL) OR ("visit"."scheduled_for" <= "now"())))
+  ORDER BY "w"."created_date", "w"."id";
+
+
+ALTER VIEW "public"."work_orders_needing_planning" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."workspace_directory_runs" (
@@ -40960,6 +41010,11 @@ REVOKE ALL ON FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "act
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."protect_invoice_check"() FROM PUBLIC;
 
 
@@ -41860,6 +41915,10 @@ GRANT ALL ON TABLE "public"."work_order_notes" TO "service_role";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "anon";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."work_orders_needing_planning" TO "authenticated";
 
 
 

@@ -23,6 +23,7 @@ import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
 import WorkOrderForm from '@/features/work-orders/components/WorkOrderForm';
 import { SubmittedRequestsNotice } from '../components/SubmittedRequestsNotice';
+import { WorkPlanningQueue } from '../components/WorkPlanningQueue';
 import { AutoAssignmentBanner } from '@/features/work-orders/components/AutoAssignmentBanner';
 import { WorkOrderFilters } from '@/features/work-orders/components/WorkOrderFilters';
 import { WorkOrdersList } from '@/features/work-orders/components/WorkOrdersList';
@@ -509,6 +510,8 @@ const WorkOrders = () => {
             onReview={() => handleReview(true)}
           />
         )}
+
+        <WorkPlanningQueue />
 
         {assignmentFailed && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">

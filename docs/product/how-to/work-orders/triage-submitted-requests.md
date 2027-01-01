@@ -42,6 +42,8 @@ To triage a submitted request, complete the following steps:
 8. For a [preventive maintenance request](./request-preventive-maintenance), check for duplicate drafts and attach the right checklist.
 9. For a confirmed start, [share the visit time](./plan-a-visit). Only the shop can confirm an order or a [parts delay](./wait-for-parts).
 
+After you accept a request, [review jobs that still need planning](./review-planning). A job can still need a technician or a confirmed visit.
+
 ## When the queue updates
 
 The count and open review list refresh when you receive a work order status or assignment alert. Changes you save online in the same tab also refresh the queue. The open queue also checks for changes every minute while online, even if you mute alerts. After accepting a job in another tab, return to the review tab to refresh the count.

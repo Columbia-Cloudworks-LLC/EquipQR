@@ -486,6 +486,20 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-review-planning": {
+    "title": "Find accepted work that needs planning",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-planning",
+    "steps": [
+      "Open Review planning. Start on Home or Work Orders. Check this list at shift change, even if the bell is clear.",
+      "Start with the oldest job. The lift repair needs a technician and a visit. Open the job to see what the shop has promised.",
+      "Assign a technician. Select the pencil by Assigned to. Choose a technician and select Save. Use browser Back to check the list.",
+      "Check what remains. The lift still needs a visit. A deadline leaves the start time open. Agree on a time to visit.",
+      "Share the visit time. Open Post shop update and choose Work scheduled. Check the time zone, enter the start and select Share update.",
+      "Check the list again. Only the inspection remains. If the visit passes and the lift still says Assigned, the repair returns here."
+    ]
+  },
   "how-plan-a-visit": {
     "title": "Plan a visit and set the deadline",
     "device": "All devices",

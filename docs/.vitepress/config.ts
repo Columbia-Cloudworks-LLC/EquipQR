@@ -53,6 +53,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
       { text: "Track a service request and parts", link: "track-a-service-request" },
       { text: "Log finished paperwork", link: "log-finished-paperwork" },
       { text: "Respond to a repair estimate", link: "respond-to-an-estimate" },
+      { text: "Find accepted work that needs planning", link: "review-planning" },
       { text: "Plan a visit and set the deadline", link: "plan-a-visit" },
       { text: "Request and review preventive maintenance", link: "request-preventive-maintenance" },
       { text: "Tell a requestor about a parts delay", link: "wait-for-parts" },

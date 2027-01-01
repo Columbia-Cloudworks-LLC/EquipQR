@@ -147,6 +147,7 @@
     "pick_locations",
     "receiving_command",
     "manage_rental_returns",
+    "planning_labels",
     "service_lines",
     "add_service_line"
   ],

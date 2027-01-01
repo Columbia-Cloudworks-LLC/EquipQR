@@ -15,6 +15,7 @@ This category contains the following guides:
 - [Track a service request and parts](./track-a-service-request)
 - [Log finished paperwork](./log-finished-paperwork)
 - [Respond to a repair estimate](./respond-to-an-estimate)
+- [Find accepted work that needs planning](./review-planning)
 - [Plan a visit and set the deadline](./plan-a-visit)
 - [Request and review preventive maintenance](./request-preventive-maintenance)
 - [Tell a requestor about a parts delay](./wait-for-parts)
