@@ -50,6 +50,7 @@ import { useSubmittedRequests } from '@/features/work-orders/hooks/useSubmittedR
 import { SubmittedRequestsNotice } from '@/features/work-orders/components/SubmittedRequestsNotice';
 import { WorkPlanningQueue } from '@/features/work-orders/components/WorkPlanningQueue';
 import { WorkFollowUpQueue } from '@/features/work-orders/components/WorkFollowUpQueue';
+import { WorkOfficeQueue } from '@/features/work-orders/components/WorkOfficeQueue';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import MobileDashboardHero from '@/features/dashboard/components/MobileDashboardHero';
 import { useCanViewWorkOrderCosts } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
@@ -387,6 +388,7 @@ const Dashboard = () => {
           )}
           <WorkPlanningQueue onDashboard />
           <WorkFollowUpQueue onDashboard />
+          <WorkOfficeQueue onDashboard />
           {alerts}
           {user?.id && <InvitationInbox userId={user.id} />}
           {showFirstJob && (

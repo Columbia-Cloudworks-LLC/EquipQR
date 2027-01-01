@@ -10,6 +10,7 @@ import type { MergedWorkOrder } from '@/features/work-orders/types/offlineMerged
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import { createWorkOrderFixture } from '@/features/work-orders/utils/createWorkOrderFixture';
 import WorkOrders from '@/features/work-orders/pages/WorkOrders';
+import { useOfficeQueue } from '@/features/work-orders/hooks/useOfficeReview';
 import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
 import { useWorkFollowUpQueue } from '@/features/work-orders/hooks/useWorkFollowUpQueue';
 import { personas } from '@vitest-harness/fixtures/personas';
@@ -30,6 +31,11 @@ vi.mock('@/hooks/useUnifiedPermissions', () => ({
     hasRole: () => false,
     workOrders: { canCreateAny: access.canCreate, getPermissions: () => ({ canEdit: false }) },
   }),
+}));
+
+vi.mock('@/features/work-orders/hooks/useOfficeReview', () => ({
+  OFFICE_PAGE_SIZE: 5,
+  useOfficeQueue: vi.fn(),
 }));
 
 vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({
@@ -310,6 +316,9 @@ function setWorkOrders(workOrders: WorkOrder[], extra?: { totalFilteredCount?: n
 describe('WorkOrders Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useOfficeQueue).mockReturnValue({
+      data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+    });
     vi.mocked(useWorkPlanningQueue).mockReturnValue({
       data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
     });
@@ -350,6 +359,7 @@ describe('WorkOrders Page', () => {
     expect(screen.getByRole('link', { name: 'Waiting on valve' })).toHaveAttribute('href', '/dashboard/work-orders/held');
     expect(useWorkFollowUpQueue).toHaveBeenCalledWith(1, false);
     expect(screen.getByRole('link', { name: 'Hydraulic leak' })).toHaveAttribute('href', '/dashboard/work-orders/job');
+    expect(useOfficeQueue).toHaveBeenCalledWith(1, false);
     expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, false);
     expect(screen.getByTestId('current-search')).toHaveTextContent('view=list&status=completed');
     expect(teamPicker.setSelectedTeamId).not.toHaveBeenCalled();

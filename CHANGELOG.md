@@ -20,6 +20,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 ### Changed
 
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
+- **Completed work** — Owners and admins can find jobs still awaiting review or an invoice, confirm manual delivery and record why a customer owes nothing.
 - **Visit starts** — Find visits with no recorded start, check the assigned technician and see the visit separately from the deadline on Calendar and Agenda.
 - **Work in progress** — Find jobs still running after 24 hours, see the assigned technician and set a private time to check again.
 - **Parts follow-up** — See held jobs and outstanding parts, set a private time to check again and tell the requestor when all parts arrive.

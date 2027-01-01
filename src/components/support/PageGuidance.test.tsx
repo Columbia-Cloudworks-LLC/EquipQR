@@ -46,6 +46,10 @@ describe('page guidance', () => {
     ['/dashboard/work-orders/job-123?note=private', 'Track a service request', 'work-orders/track-a-service-request'],
     ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
     ['/dashboard', 'Review new requests', 'work-orders/triage-submitted-requests'],
+    ['/dashboard?billing=1', 'Review completed work', 'work-orders/review-completed-work'],
+    ['/dashboard/onboarding/getting-started', 'Review completed work', 'work-orders/review-completed-work'],
+    ['/dashboard/work-orders/job-123?billing=review', 'Review completed work', 'work-orders/review-completed-work'],
+    ['/dashboard/work-orders?view=calendar', 'Review completed work', 'work-orders/review-completed-work'],
     ['/dashboard?planning=1', 'Check missing starts', 'work-orders/confirm-starts'],
     ['/dashboard/onboarding/getting-started', 'Check missing starts', 'work-orders/confirm-starts'],
     ['/dashboard/work-orders/job-123', 'Check missing starts', 'work-orders/confirm-starts'],
@@ -93,6 +97,9 @@ describe('page guidance', () => {
     '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc',
   ])('keeps dispatch tutorials available without forwarding list filters from %s', path => {
     const videos = within(openGuides(path));
+    expect(videos.getByRole('link', { name: 'Review completed work' })).toHaveAttribute(
+      'href', '/dashboard/support?guide=work-orders%2Freview-completed-work',
+    );
     expect(videos.getByRole('link', { name: 'Check missing starts' })).toHaveAttribute(
       'href', '/dashboard/support?guide=work-orders%2Fconfirm-starts',
     );

@@ -86,6 +86,7 @@ The following table lists the work order actions for each role:
 | View work orders | Yes | Yes | Relevant work orders only | Yes | Relevant work orders only | Relevant work orders only | Relevant work orders only |
 | Complete work orders | Yes | Yes | No | Yes | Assigned work orders only | No | No |
 | Cancel work orders | Yes | Yes | No | Yes | No | No | No |
+| [Review completed work and invoices](../how-to/work-orders/review-completed-work) | Yes | Yes | No | No | No | No | No |
 | Reopen a completed or cancelled work order | Yes | Yes | No | No | No | No | No |
 | Revert a completed PM checklist | Yes | Yes | No | No | No | No | No |
 

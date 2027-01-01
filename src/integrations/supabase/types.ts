@@ -5741,6 +5741,46 @@ export type Database = {
         }
         Relationships: []
       }
+      work_order_office_reviews: {
+        Row: {
+          completed_at: string | null
+          completion_estimated: boolean | null
+          decision: string | null
+          decision_at: string | null
+          decision_by_name: string | null
+          decision_note: string | null
+          delivery_confirmed: boolean | null
+          equipment_name: string | null
+          has_pm: boolean | null
+          id: string | null
+          invoice_linked: boolean | null
+          invoice_status: string | null
+          invoice_sync_failed: boolean | null
+          needs_attention: boolean | null
+          needs_delivery: boolean | null
+          needs_delivery_count: number | null
+          needs_review: boolean | null
+          needs_review_count: number | null
+          organization_id: string | null
+          paperwork_id: string | null
+          paperwork_state: string | null
+          quickbooks_invoice_environment: string | null
+          quickbooks_invoice_id: string | null
+          review_key: string | null
+          reviewed_at: string | null
+          reviewed_by_name: string | null
+          title: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_orders_needing_follow_up: {
         Row: {
           assignee_id: string | null
@@ -7652,6 +7692,16 @@ export type Database = {
           p_milestone: string
           p_organization_id: string
           p_scheduled_for?: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
+      record_work_order_office_review: {
+        Args: {
+          p_action: string
+          p_note?: string
+          p_organization_id: string
+          p_review_key: string
           p_work_order_id: string
         }
         Returns: boolean
