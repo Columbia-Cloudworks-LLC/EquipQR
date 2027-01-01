@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { workOrders } from '@/lib/queryKeys';
 import { getAuthClaims } from '@/lib/authClaims';
 
 export interface NotificationSetting {
@@ -229,6 +230,16 @@ export const useNotificationSubscription = (organizationId: string) => {
             
             logger.debug('Received notification broadcast', payload);
             
+            // The private channel carries the alert type, not a team or a count.
+            // Refetch only the active shop's scoped review queries. A viewed,
+            // scheduling or parts milestone does not change the submitted queue.
+            const type: unknown = payload.payload?.type;
+            if (typeof type === 'string' && type.startsWith('work_order_') && type !== 'work_order_request') {
+              const pages = workOrders.pagedList(organizationId);
+              void queryClient.invalidateQueries({ queryKey: [...pages, 'submitted-count', userId] });
+              void queryClient.invalidateQueries({ queryKey: [...pages, { contract: { submittedReview: true } }] });
+            }
+
             // Invalidate notifications queries to refetch fresh data
             // This keeps broadcast payloads small while ensuring UI updates
             queryClient.invalidateQueries({ queryKey: ['work-orders', 'detail', organizationId] });

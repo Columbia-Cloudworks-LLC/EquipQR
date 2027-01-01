@@ -194,9 +194,10 @@ const NotificationSettings: React.FC = () => {
     return (
       <div className="text-center py-8 text-muted-foreground">
         <Users className="h-12 w-12 mx-auto mb-4 opacity-50" />
-        <p>You&apos;re not a member of any teams yet</p>
+        <p>No teams with notification settings</p>
         <p className="text-sm mt-2">
-          Join teams to configure notification preferences
+          Members with only Viewer access do not receive work order alerts.
+          Owners, admins, team managers, technicians and requestors can choose alerts for their teams.
         </p>
       </div>
     );

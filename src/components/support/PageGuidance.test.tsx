@@ -52,6 +52,7 @@ describe('page guidance', () => {
     ['/dashboard/inventory/bulk', 'Edit several parts', 'inventory/bulk-edit-inventory'],
     ['/dashboard/inventory/123', 'Correct a stock count', 'inventory/adjust-inventory-quantity'],
     ['/dashboard/settings#notifications', 'Manage notifications', 'account/manage-notifications'],
+    ['/dashboard/onboarding/getting-started', 'Create a team', 'teams/create-team'],
     ['/dashboard/teams', 'Create a team', 'teams/create-team'],
     ['/dashboard/scan', 'Request access to a machine', 'field-work/request-qr-access'],
     ['/dashboard/scan', 'Claim a tag', 'equipment/claim-tag-and-continue-history'],
