@@ -12,7 +12,7 @@ personas: ["all"]
 
 EquipQR is a fleet equipment management platform for field technicians, shop managers, and the customers who own the equipment. EquipQR pairs each piece of equipment with a durable QR code. When you scan the code with the right permission, EquipQR opens the equipment record, its work orders, and its maintenance history.
 
-<GuidePlayer guide="welcome-desktop" mobile="welcome-mobile" />
+<GuidePlayer guide="how-navigate-the-dashboard-complete" />
 
 ## How the main parts fit together
 

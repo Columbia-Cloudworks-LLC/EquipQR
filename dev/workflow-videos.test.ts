@@ -26,3 +26,18 @@ it('gives each how-to task a tutorial and keeps all chapter links and media toge
     expect(size, id).toBeLessThan(4 * 1024 * 1024);
   }
 });
+
+it('keeps every video in the product docs available, including cross-links and mobile versions', () => {
+  const root = 'docs/product';
+  const missing = new Set<string>();
+  for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!path.endsWith('.md')) continue;
+    const page = readFileSync(join(root, path), 'utf8');
+    for (const [player] of page.matchAll(/<GuidePlayer\s+[^>]*>/g)) {
+      for (const [, clip] of player.matchAll(/(?:guide|mobile)="([^"]+)"/g)) {
+        if (!Object.hasOwn(catalog, clip)) missing.add(path + ' / ' + clip);
+      }
+    }
+  }
+  expect([...missing]).toEqual([]);
+});

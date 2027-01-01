@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { PageSEO } from '@/components/seo/PageSEO';
@@ -100,6 +101,7 @@ export default function PasswordRecovery() {
         <section className="space-y-4 border-t-4 border-[#ffc328] bg-card p-6">
           <h1 className="text-2xl font-semibold">{result === 'signout' ? 'Sign out to finish' : result === 'updated' ? 'Password updated'
             : result === 'sent' ? 'Check your email' : changing ? 'Set a new password' : 'Reset your password'}</h1>
+          {!result && !isLoading && <VideoGuideLink article="account/reset-password">Watch how to reset your password</VideoGuideLink>}
           {isLoading ? <p role="status">Checking your link…</p> : result === 'signout' ? (
             <div className="space-y-3">
               <p role="alert">Your password changed, but this session is still open. Check your connection and sign out.</p>

@@ -37,7 +37,7 @@ The new work order opens with the PM checklist attached and the customer's conta
 
 If you already created the job without a checklist, add one before inspection.
 
-<GuidePlayer guide="attach-desktop" mobile="attach-mobile" />
+<GuidePlayer guide="how-manage-pm-template-on-work-order-complete" />
 
 ## Complete the PM checklist
 
@@ -59,7 +59,7 @@ The costs that you record become the line items on the invoice. To record the co
 2. Select **Add Cost Item** on desktop or **Add cost** on a phone, and enter each part or material.
 3. Check every amount. Completion locks the costs.
 
-<GuidePlayer guide="costs-desktop" mobile="costs-mobile" />
+<GuidePlayer guide="how-consume-inventory-on-work-order-complete" />
 
 ## Complete the work order
 

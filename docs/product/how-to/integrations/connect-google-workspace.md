@@ -30,8 +30,6 @@ To connect Google Workspace, complete the following steps:
 
 EquipQR first requests your identity and the `admin.directory.user.readonly` scope. With that access, member import and directory sync can start right after onboarding.
 
-<GuidePlayer guide="connect-desktop" mobile="connect-mobile" />
-
 ## Import members
 
 To import people from your directory, complete the following steps:

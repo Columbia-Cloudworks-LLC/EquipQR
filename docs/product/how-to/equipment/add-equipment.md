@@ -53,7 +53,7 @@ To set where the equipment appears on the map, use the location card on the equi
 
 On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
 ## Start a new shop
 

@@ -176,75 +176,6 @@
       "Check the equipment name and serial number before choosing a quick action."
     ]
   },
-  "welcome-desktop": {
-    "title": "Navigate the dashboard",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "get-started/",
-    "steps": [
-      "Use Dashboard settings to choose the information you see here.",
-      "Open Work Orders to find and update jobs.",
-      "Owners and admins can open Organization to manage people and shop settings."
-    ]
-  },
-  "welcome-mobile": {
-    "title": "Navigate the dashboard",
-    "device": "Mobile",
-    "seconds": 20,
-    "article": "get-started/",
-    "steps": [
-      "Use Dashboard settings to choose the information you see here.",
-      "Tap Menu for the full list of pages available to your role.",
-      "Open Work Orders to find and update jobs.",
-      "Owners and admins can open Organization to manage people and shop settings."
-    ]
-  },
-  "invite-desktop": {
-    "title": "Invite a member",
-    "device": "Desktop",
-    "seconds": 19,
-    "article": "get-started/invite-team-members",
-    "steps": [
-      "On the Members tab, choose Invite Member.",
-      "Enter the email address your teammate will use to sign in.",
-      "Check the organization role. Leave Member selected for a technician.",
-      "Verify the email and role before choosing Send Invitation."
-    ]
-  },
-  "invite-mobile": {
-    "title": "Invite a member",
-    "device": "Mobile",
-    "seconds": 19,
-    "article": "get-started/invite-team-members",
-    "steps": [
-      "On the Members tab, choose Invite Member.",
-      "Enter the email address your teammate will use to sign in.",
-      "Check the organization role. Leave Member selected for a technician.",
-      "Verify the email and role before choosing Send Invitation."
-    ]
-  },
-  "roles-desktop": {
-    "title": "Review team access",
-    "device": "Desktop",
-    "seconds": 14,
-    "article": "teams/add-team-member",
-    "steps": [
-      "Check the team name and view before reviewing membership.",
-      "Use Add Member for someone who already belongs to your organization.",
-      "Use the role next to a name to change access on this team."
-    ]
-  },
-  "roles-mobile": {
-    "title": "Review team access",
-    "device": "Mobile",
-    "seconds": 14,
-    "article": "teams/add-team-member",
-    "steps": [
-      "Check the team name and view before reviewing membership.",
-      "Use Add Member for someone who already belongs to your organization.",
-      "Use the role next to a name to change access on this team."
-    ]
-  },
   "how-use-team-views-complete": {
     "title": "Find a team’s machines and jobs",
     "device": "All devices",
@@ -300,7 +231,7 @@
     "steps": [
       "Open the QR code from the machine header.",
       "Open How to use if you need instructions for this code.",
-      "Choose Download and print the saved code on your label stock."
+      "Select Download, choose PNG or JPG and print the saved code. Scan it to verify the machine before attaching the label."
     ]
   },
   "qrprint-mobile": {
@@ -311,7 +242,7 @@
     "steps": [
       "Open the QR code from the machine header.",
       "Open How to use if you need instructions for this code.",
-      "Choose Download and print the saved code on your label stock."
+      "Select Download, choose PNG or JPG and print the saved code. Scan it to verify the machine before attaching the label."
     ]
   },
   "how-adjust-inventory-quantity-complete": {
@@ -329,28 +260,6 @@
       "Took one too many? Explain the mistake, select Add 1 and verify both entries in History."
     ]
   },
-  "storage-desktop": {
-    "title": "Set part storage",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "inventory/manage-storage-locations",
-    "steps": [
-      "Open the part and choose Set storage address on Overview.",
-      "Search for an address or use your location if you are at the storage site.",
-      "After selecting a location, save it to override the shop default for this part."
-    ]
-  },
-  "storage-mobile": {
-    "title": "Set part storage",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "inventory/manage-storage-locations",
-    "steps": [
-      "Open the part and choose Set storage address on Overview.",
-      "Search for an address or use your location if you are at the storage site.",
-      "After selecting a location, save it to override the shop default for this part."
-    ]
-  },
   "how-change-organization-settings-complete": {
     "title": "Change the shop name, color and stock location",
     "device": "All devices",
@@ -364,50 +273,6 @@
       "Look for Inventory default location saved. Check the name, color and location on Overview. Parts with their own storage address keep it."
     ]
   },
-  "costs-desktop": {
-    "title": "Add parts to a job",
-    "device": "Desktop",
-    "seconds": 17,
-    "article": "field-work/consume-inventory-on-work-order",
-    "steps": [
-      "Under Parts & labor, choose Add Cost Item.",
-      "Choose Add from Inventory to use a stocked part.",
-      "Search for the part. Check the match and quantity before adding it."
-    ]
-  },
-  "costs-mobile": {
-    "title": "Add parts to a job",
-    "device": "Mobile",
-    "seconds": 17,
-    "article": "field-work/consume-inventory-on-work-order",
-    "steps": [
-      "In Itemized Costs, tap Add cost.",
-      "Choose Add from Inventory to use a stocked part.",
-      "Search for the part. Check the match and quantity before adding it."
-    ]
-  },
-  "attach-desktop": {
-    "title": "Attach a PM checklist",
-    "device": "Desktop",
-    "seconds": 15,
-    "article": "work-orders/manage-pm-template-on-work-order",
-    "steps": [
-      "On an open job without a checklist, choose Add PM Checklist.",
-      "Choose the checklist for this job. None leaves it without a template.",
-      "Review your selection, then choose Save PM Changes to attach it."
-    ]
-  },
-  "attach-mobile": {
-    "title": "Attach a PM checklist",
-    "device": "Mobile",
-    "seconds": 16,
-    "article": "work-orders/manage-pm-template-on-work-order",
-    "steps": [
-      "On an open job without a checklist, choose Add PM Checklist.",
-      "Choose the checklist for this job. None leaves it without a template.",
-      "Review your selection, then choose Save PM Changes to attach it."
-    ]
-  },
   "export-desktop": {
     "title": "Find export options",
     "device": "Desktop",
@@ -416,7 +281,7 @@
     "steps": [
       "Open Export on the completed work order.",
       "Open Download to see the available file formats.",
-      "Choose PDF for a downloadable copy of the job."
+      "Choose PDF, check the work order details in the dialog and select Download PDF. Open the saved file and check the machine and job."
     ]
   },
   "export-mobile": {
@@ -427,7 +292,7 @@
     "steps": [
       "Open Actions on the completed work order.",
       "Choose PDF for a downloadable copy of the job.",
-      "If QuickBooks needs setup, ask an owner to check Integrations first."
+      "Choose PDF, check the work order details in the dialog and select Download PDF. Open the saved file and check the machine and job."
     ]
   },
   "how-read-reports-complete": {
@@ -1126,6 +991,184 @@
       "The admin opens Settings, then My access under Organization. Check the shop and sender. Within seven days, choose Accept Ownership or Decline.",
       "If you accept, keep the former owner as an admin, change them to a member or remove their access. Select Accept & Become Owner.",
       "Look for Ownership Accepted. After the page refreshes, open People & access. Verify the new owner and the former owner’s access."
+    ]
+  },
+  "how-create-team": {
+    "title": "Create a team",
+    "device": "All devices",
+    "seconds": 38,
+    "article": "teams/create-team",
+    "steps": [
+      "Open Teams in the correct shop. Search for the group first to avoid a duplicate.",
+      "Select Create Team. Enter a name the crew recognizes. Add a description if similar teams exist.",
+      "For your own crew, leave Customer Account at None. For customer work, choose the matching account.",
+      "Add a location if needed. Review the name and account, then select Create Team.",
+      "Look for Team created successfully. Open the team in Teams and check the details before adding members."
+    ]
+  },
+  "how-create-account-and-organization": {
+    "title": "Create an account and organization",
+    "device": "All devices",
+    "seconds": 49,
+    "article": "get-started/create-account-and-organization",
+    "steps": [
+      "On the sign-in page, choose Create an account. If joining another shop, use its invitation instead.",
+      "Enter Organization Name. Review the Terms of Service and Privacy Policy. Check the agreement if you accept.",
+      "Choose Sign up with email. Enter your full name and an email address you can open.",
+      "Choose a new password that meets the rules. Confirm it, complete any verification check and select Create Account & Organization.",
+      "If you see Check your email, open the verification link in your inbox, then return to sign in.",
+      "Look for your organization on the dashboard. Check the shop name before adding equipment or inviting anyone."
+    ]
+  },
+  "how-reset-password": {
+    "title": "Reset your EquipQR password",
+    "device": "All devices",
+    "seconds": 41,
+    "article": "account/reset-password",
+    "steps": [
+      "Open the sign-in page. Below Password, select Forgot your password? Use an email inbox you can access.",
+      "Enter the email you use for EquipQR. Complete any verification check and select Send reset link.",
+      "At Check your email, open the reset message. Check spam too. If the link expired, request another.",
+      "Enter a new password that meets the rules. Enter it again under Confirm new password and select Update password.",
+      "Look for Password updated. Choose Back to sign in and use the new password to open your shop."
+    ]
+  },
+  "how-import-csv": {
+    "title": "Import a CSV file into your shop",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "administration/import-csv",
+    "steps": [
+      "Open Data & privacy in shop settings. Under Shop data, find Import CSV and choose the record type.",
+      "For customers or parts, select Download CSV template. Keep the headings. Give each row a name.",
+      "Save a UTF-8 CSV file with 1 to 500 data rows, under 2 MB. Choose the file.",
+      "Check ignored columns and sample rows. Fix any errors, choose the file again, then select Import customers or Import parts.",
+      "Compare the imported and skipped counts with your file. Customer matches by name or email count as duplicates.",
+      "For machines, choose Equipment and Import equipment. Upload the CSV file. Match columns for manufacturer, model and serial.",
+      "Select Preview Import. Check matches and errors before Start Import. Check the processed count and download any errors."
+    ]
+  },
+  "how-export-shop-data": {
+    "title": "Export shop data",
+    "device": "All devices",
+    "seconds": 50,
+    "article": "administration/export-shop-data",
+    "steps": [
+      "Check the shop name. Bring each phone online and finish syncing before you download the shop records.",
+      "Open Data & privacy. Under Shop data, find Owner export. Only a shop owner can download these records.",
+      "Choose CSV for a ZIP archive with separate tables. Choose JSON for one file with all included sections.",
+      "Select Export shop data. Wait for Shop export ready, then save the download where only authorized people have access.",
+      "Open manifest.json inside the ZIP or counts in the JSON file. Compare totals with shop records, including released machines.",
+      "Keep the export private. Save needed uploads separately. The export excludes media, private notes, scan logs and credentials."
+    ]
+  },
+  "how-request-qr-access": {
+    "title": "Request access from a QR tag",
+    "device": "All devices",
+    "seconds": 49,
+    "article": "field-work/request-qr-access",
+    "steps": [
+      "Scan the machine tag and open its link. If you see Private service records, choose Request access.",
+      "Sign in or create an account. Verify your email if prompted. Scan again if the tag page does not reopen.",
+      "Choose View service records for reading. To report issues too, choose View records and request service.",
+      "Check your choice and select Request access. The shop receives your verified email and the tag you scanned.",
+      "Look for Request sent. A shop administrator reviews access. Contact the shop if you need an urgent answer.",
+      "After approval, scan again. Check the machine and your available actions. Requestors can open Request service."
+    ]
+  },
+  "how-claim-tag-and-continue-history": {
+    "title": "Claim a tag and continue service history",
+    "device": "All devices",
+    "seconds": 52,
+    "article": "equipment/claim-tag-and-continue-history",
+    "steps": [
+      "Confirm the previous shop released the tag and your shop now handles service. Scan the sticker on the machine.",
+      "Read the last four letters or digits on the serial plate. Enter them in Service passport and select View service history.",
+      "Check the released records. Under Taking over service, sign in or register if prompted. Verify the serial again if asked.",
+      "Under New servicing organization, choose the shop responsible for future work. Check the shop and serial ending together.",
+      "Read the responsibility statement. If correct, check the box and select Claim tag and continue history.",
+      "Check the equipment record that opens in your shop. Earlier history stays read-only. New service records start private."
+    ]
+  },
+  "how-manage-pm-template-on-work-order-complete": {
+    "title": "Add or change a job’s maintenance checklist",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "work-orders/manage-pm-template-on-work-order",
+    "steps": [
+      "In Work orders, check the machine and service interval. For a job without a preventive maintenance checklist, select Add PM Checklist.",
+      "Select the right PM template. Check its name before choosing Save PM Changes. None leaves the job without a checklist.",
+      "Look for Work Order Updated. Verify the inspection items. If you see Saved offline, reconnect and check the job after sync.",
+      "Open Manage PM Template. Replacing or removing the checklist deletes saved answers. Keep a copy of any results you need.",
+      "Choose another template and select Replace checklist. To remove it, choose None and Remove checklist. Read any warning before confirming.",
+      "After Work Order Updated, check the new list or, after removal, the Add PM Checklist button. Job notes, photos and costs stay."
+    ]
+  },
+  "how-consume-inventory-on-work-order-complete": {
+    "title": "Record a part used on a job and check stock",
+    "device": "All devices",
+    "seconds": 52,
+    "article": "field-work/consume-inventory-on-work-order",
+    "steps": [
+      "Check the machine. On a computer, open Parts & labor and choose Add Cost Item. On a phone, tap Add cost in Itemized Costs.",
+      "In the editor or under Service parts & labor, choose Add from inventory. In the parts list, search by name or part number.",
+      "Check the fit and enter the quantity used. For tracked stock, choose the bin and lot you took it from. Check the price if shown.",
+      "Select Add to Work Order once. Look for Part added and check the job. For Part saved offline, reconnect before checking stock.",
+      "Open the part under Parts. Check Transaction History on a computer or History on a phone. Confirm the job and stock change."
+    ]
+  },
+  "how-add-team-member-complete": {
+    "title": "Add a team member, change a role or remove access",
+    "device": "All devices",
+    "seconds": 60,
+    "article": "teams/add-team-member",
+    "steps": [
+      "Open Teams from the sidebar or phone Menu. Select the crew. Under Team Members choose Add Member for an existing shop member.",
+      "Under Select User, choose the member and check the email. For someone new, ask an owner or admin to invite them to the shop first.",
+      "Choose Technician for repairs, Requestor to submit jobs, Viewer to read or Manager to assign work. Select Add Member.",
+      "Look for Team member added successfully. Check the name and role under Team Members. Ask the teammate to open the right machine.",
+      "Open the gear beside the name. Choose Change Role. Pick the new role and select Update Role. Check the role in the roster.",
+      "Open the gear and select Remove from Team. Check the team and name before confirming. Look for Team member removed successfully."
+    ]
+  },
+  "how-manage-storage-locations-complete": {
+    "title": "Set a part’s storage address and check the location",
+    "device": "All devices",
+    "seconds": 57,
+    "article": "inventory/manage-storage-locations",
+    "steps": [
+      "In Settings under Organization, owners and admins can open Overview and choose Inventory location. Set the address and save.",
+      "On a computer open Parts in the sidebar. On a phone tap Parts or open Menu. Select the item and check Storage address on Overview.",
+      "Choose Override address for an inherited site, Set storage address for a missing one or Edit part address to change an existing site.",
+      "Search and select the address. If you are at the site, you can choose Use my current location and confirm Use this location.",
+      "Choose Save storage location. Look for Inventory item updated. Check the Part location badge. For Saved offline, verify after sync.",
+      "Tap the mapped address for directions. To switch back, clear the part-specific address and check for Organization default."
+    ]
+  },
+  "how-invite-team-members-complete": {
+    "title": "Invite a teammate and confirm access",
+    "device": "All devices",
+    "seconds": 48,
+    "article": "get-started/invite-team-members",
+    "steps": [
+      "Open Settings from the sidebar or phone Menu. Under Organization, check the shop. Choose People & access, then Invite Member.",
+      "Enter the email they will use to sign in. Choose Member for most staff. Reserve Admin for people who manage the whole shop.",
+      "Select Send Invitation. Look for Email accepted by provider on the roster. The person still needs to accept the invitation.",
+      "For Email failed or Email unconfirmed, check the address and use Retry email. Ask the person to accept within seven days.",
+      "After acceptance, open the team in Teams. Choose Add Member. Select the person and role, then Add Member. Verify the saved role."
+    ]
+  },
+  "how-navigate-the-dashboard-complete": {
+    "title": "Find your jobs and customize Home",
+    "device": "All devices",
+    "seconds": 54,
+    "article": "get-started/",
+    "steps": [
+      "Choose Home in the sidebar or the bottom bar on your phone. Check the shop and team at the top. Use Menu on a phone to find more pages.",
+      "Open Work orders and choose Work order list. Search for a job and check the machine. Open the matching job to see its status.",
+      "Choose Equipment to look up the machine. At the machine, use Scan to read the sticker. Check the serial number before recording work.",
+      "Return to Home. Open Dashboard settings and choose Customize widgets. Use the arrows to move a card up or down. Select Save.",
+      "Check the new order on Home. If saving fails, use Retry save. Owners and admins can manage the shop in Settings under Organization."
     ]
   }
 }

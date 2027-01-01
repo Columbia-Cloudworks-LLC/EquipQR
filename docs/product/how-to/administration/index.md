@@ -11,6 +11,8 @@ To manage organization-wide settings and operational controls as an Owner or Adm
 
 This category contains the following guides:
 
+- [Export shop data](./export-shop-data)
+- [Import a CSV file into your shop](./import-csv)
 - [Review a QR access request](./review-qr-access)
 - [Change organization settings](./change-organization-settings): set the name, time zone, branding, and inventory default location.
 - [Transfer shop ownership](./transfer-ownership) to another admin and check both roles after acceptance.

@@ -11,6 +11,7 @@ To add equipment, print QR codes, and keep your records current, follow the guid
 
 This category contains the following guides:
 
+- [Claim a tag and continue service history](./claim-tag-and-continue-history)
 - [Build a preventive maintenance checklist](./create-pm-template)
 - [Review a changed equipment manual](./review-manual-updates)
 - [Review a service passport before release](./release-a-service-passport)

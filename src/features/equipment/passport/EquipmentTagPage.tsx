@@ -142,7 +142,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
               <LockKeyhole className="h-6 w-6 text-muted-foreground" />
               <h1 className="text-2xl font-semibold">Private service records</h1>
               <p className="text-sm text-muted-foreground">The servicing shop manages this machine’s records. Only the assigned team and shop administrators have access.</p>
-              <VideoGuideLink article="field-work/scan-equipment-qr">Watch how to use a QR label</VideoGuideLink>
+              <VideoGuideLink article="field-work/request-qr-access">Watch how to request access</VideoGuideLink>
               {signedIn ? <RequestAccess tag={tag} /> : (
                 <div className="space-y-3">
                   <Button className="w-full" onClick={() => signIn(path)}>Sign in <ArrowRight className="ml-2 h-4 w-4" /></Button>
@@ -164,6 +164,7 @@ function TagLookup({ tag, signedIn, history }: { tag: string; signedIn: boolean;
                 <section className="space-y-3 border-t pt-5">
                   <h2 className="text-lg font-semibold">Taking over service?</h2>
                   <p className="text-sm text-muted-foreground">Claiming transfers responsibility for the sticker. It does not transfer legal ownership of the machine.</p>
+                  <VideoGuideLink article="equipment/claim-tag-and-continue-history">Watch how to claim a tag</VideoGuideLink>
                   {result.proof ? (
                     <ClaimForm tag={tag} proof={result.proof} ending={result.chapters[result.chapters.length - 1].serialEnding} />
                   ) : (

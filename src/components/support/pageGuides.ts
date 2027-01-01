@@ -3,6 +3,11 @@
 const tasks = {
   welcome: ['get-started/', 'Get started'],
   invite: ['get-started/invite-team-members', 'Invite the crew'],
+  newTeam: ['teams/create-team', 'Create a team'],
+  importData: ['administration/import-csv', 'Import a CSV file'],
+  exportData: ['administration/export-shop-data', 'Export shop data'],
+  requestAccess: ['field-work/request-qr-access', 'Request access to a machine'],
+  claimTag: ['equipment/claim-tag-and-continue-history', 'Claim a tag and continue service history'],
   join: ['account/accept-an-invitation', 'Accept an invitation'],
   account: ['account/change-personal-settings', 'Change personal settings'],
   removeAccount: ['account/delete-your-account', 'Delete your account'],
@@ -87,7 +92,7 @@ function guide(summary: string, first: Task, ...more: Task[]) {
 
 type Guide = ReturnType<typeof guide>;
 
-const shop = guide('Owners and admins set the defaults everyone in the shop starts with.', tasks.shop, tasks.permissions);
+const shop = guide('Owners and admins set the defaults everyone in the shop starts with.', tasks.shop, tasks.permissions, tasks.importData, tasks.exportData, tasks.ownership);
 const template = guide('Owners and admins save inspection steps for technicians to reuse on future jobs.', tasks.template);
 const preview = guide('Service teams can check the steps before choosing a checklist for a machine.', tasks.defaultChecklist, tasks.attach);
 const alternates = guide('Parts staff can check which replacements fit and whether the swap works in both directions.', tasks.alternates);
@@ -102,7 +107,7 @@ export const dashboardGuides: Record<string, Guide> = {
   '/equipment/:equipmentId': guide('Crews can confirm this machine’s history and record what it needs next.',
     tasks.start, tasks.request, tasks.pm, tasks.manuals, tasks.updates, tasks.drafts, tasks.notes, tasks.image,
     tasks.sticker, tasks.checkIn, tasks.access, tasks.passport),
-  '/scan': guide('Field crews can scan a sticker to open the right machine before requesting work.', tasks.scan, tasks.request, tasks.pm),
+  '/scan': guide('Field crews can scan a sticker to open the right machine before requesting work.', tasks.scan, tasks.request, tasks.pm, tasks.requestAccess, tasks.claimTag),
   '/acquisitions': guide('Owners and admins can track a machine from purchase through sale.', tasks.sales, tasks.documents, tasks.passport),
   '/rentals': guide('Owners and admins can see who has each machine and when it should return.', tasks.rental),
   '/transport': guide('Owners and admins can plan deliveries and keep proof that equipment arrived.', tasks.trips),
@@ -115,7 +120,7 @@ export const dashboardGuides: Record<string, Guide> = {
   '/work-orders/:workOrderId': guide('Requestors can follow the repair. Technicians record progress, time and parts here.',
     tasks.track, tasks.followUp, tasks.status, tasks.plan, tasks.waiting, tasks.photos, tasks.labor, tasks.parts,
     tasks.checklist, tasks.attach, tasks.assign, tasks.estimate, tasks.invoice, tasks.export),
-  '/teams': guide('Shop staff can find the crew responsible for each machine and its jobs.', tasks.teams, tasks.members),
+  '/teams': guide('Shop staff can find the crew responsible for each machine and its jobs.', tasks.teams, tasks.newTeam, tasks.members),
   '/teams/:teamId': guide('Team members can check who works on these machines and which jobs are open.',
     tasks.teams, tasks.members, tasks.customer),
   '/fleet-map': guide('Dispatchers and technicians can check the last recorded location before a visit.', tasks.map),
@@ -165,7 +170,7 @@ const sections = new Map<string, Guide>([
   ['/organization#inventory', guide('Shop admins can set the default location for parts without their own address.', tasks.shop, tasks.storage)],
   ['/organization#support', guide('Owners can grant the EquipQR team temporary access to help with an issue.', tasks.supportAccess)],
   ['/organization#access', guide('Check which team you belong to and what you can do in this shop.', tasks.join, tasks.teams, tasks.ownership)],
-  ['/organization#data', guide('Shop admins can review records and manage requests about personal data.', tasks.process, tasks.privacy)],
+  ['/organization#data', guide('Shop admins can review records and manage requests about personal data.', tasks.importData, tasks.exportData, tasks.process, tasks.privacy)],
   ['/organization#ownership', guide('Owners can review who will control the shop before transferring it.', tasks.ownership, tasks.shop)],
 ]);
 

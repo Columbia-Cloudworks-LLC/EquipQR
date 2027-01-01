@@ -307,9 +307,11 @@ const Auth = () => {
                 'Open your equipment records and work orders.'
               )}
             </CardDescription>
-            {joining && (
+            {joining ? (
               <VideoGuideLink article="account/accept-an-invitation">Watch how to join a shop</VideoGuideLink>
-            )}
+            ) : mode === 'signup' && !reviewTerms && !showMFAVerification ? (
+              <VideoGuideLink article="get-started/create-account-and-organization">Watch how to set up your shop</VideoGuideLink>
+            ) : null}
             {reopenInvitation && <p role="status">Browser storage is unavailable. Open the original invitation again after signing in.</p>}
           </CardHeader>
           <CardContent className="px-6 pb-8 sm:px-7 sm:pb-8">
