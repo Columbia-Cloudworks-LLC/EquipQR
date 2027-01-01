@@ -24,6 +24,8 @@ as $$
 $$;
 
 revoke all on function repair_desk.planning_labels(uuid, uuid, text) from public, anon, authenticated, service_role;
+-- rpc-authenticated-grant-allowed: planning_labels
+-- rpc-allowlist: authenticatedPublicRpc
 grant execute on function repair_desk.planning_labels(uuid, uuid, text) to authenticated;
 
 -- Use caller RLS for orders, equipment and milestones. A new booking can
