@@ -15,6 +15,7 @@ This category contains the following guides:
 - [Track a service request and parts](./track-a-service-request)
 - [Log finished paperwork](./log-finished-paperwork)
 - [Respond to a repair estimate](./respond-to-an-estimate)
+- [Check a visit with no recorded start](./confirm-starts)
 - [Check work still in progress after 24 hours](./review-progress)
 - [Follow up on held jobs and parts](./review-holds)
 - [Find accepted work that needs planning](./review-planning)

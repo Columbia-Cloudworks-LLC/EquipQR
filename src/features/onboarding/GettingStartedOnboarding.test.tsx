@@ -149,7 +149,7 @@ describe('GettingStartedOnboarding', () => {
       mockOrgContext.userRole = role;
       mockStatus.mockReturnValue(existingShop);
       mockSubmitted.mockReturnValue({ summary: { counts: { total: 1, pm: 0 } } });
-      mockPlanning.mockReturnValue({ data: { total: 2 } });
+      mockPlanning.mockReturnValue({ data: { total: 2, starts: 1 } });
       const later = { ...due, title: 'Future check', needs_check: false };
       mockFollowUps.mockReturnValue({ data: { due: 1, total: 2, rows: [later, due] } });
       renderWizard();
@@ -165,10 +165,10 @@ describe('GettingStartedOnboarding', () => {
       expect(notice).toHaveTextContent('Work order follow-ups · 1 due · 2 total');
       expect(notice).toHaveTextContent('Inspect hydraulic leak');
       expect(notice).toHaveTextContent('1 submitted request');
-      expect(notice).toHaveTextContent('2 jobs need planning');
+      expect(notice).toHaveTextContent('2 jobs need planning · 1 start to confirm');
       expect(notice).toHaveTextContent('Loader 8 · Assigned to you');
       expect(notice).not.toHaveTextContent('Future check');
-      expect(notice).toHaveTextContent('Finish setup, then open Home and select Review follow-ups.');
+      expect(notice).toHaveTextContent('Finish setup, then open Home and select Review planning and Review follow-ups.');
       expect(within(notice).queryByRole('link')).toBeNull();
       expect(within(notice).queryByRole('button')).toBeNull();
       expect(screen.getByTestId('onboarding-step-create-team')).toBeVisible();
@@ -210,7 +210,7 @@ describe('GettingStartedOnboarding', () => {
       const notice = screen.getByRole('region', { name: 'Work waiting for review' });
       expect(notice).toHaveTextContent('2 submitted requests · 1 PM');
       expect(notice).toHaveTextContent('1 job needs planning');
-      expect(notice).toHaveTextContent('Finish setup, then open Home to review your work.');
+      expect(notice).toHaveTextContent('Finish setup, then open Home and select Review planning.');
       expect(notice).not.toHaveTextContent(/Review follow-ups|3 total/);
     });
 

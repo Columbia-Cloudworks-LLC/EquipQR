@@ -23,7 +23,7 @@ describe('toFullCalendarEvent', () => {
     const event = toFullCalendarEvent(item);
     expect(event).toMatchObject({
       id: 'wo-1',
-      title: 'Inspect pump · Unscheduled',
+      title: 'Inspect pump · No deadline',
       allDay: true,
       start: '2026-01-10',
       end: '2026-01-11',

@@ -58,6 +58,7 @@ function SetupWorkNotice({ userId }: { userId: string }) {
   const data = followUps.isError ? undefined : followUps.data;
   const requests = submitted.summary?.counts;
   const jobs = planning.isError ? undefined : planning.data?.total;
+  const starts = planning.isError ? undefined : planning.data?.starts;
   const submittedError = !!submitted.summary && !requests;
   const failed = followUps.isError || submittedError || planning.isError;
   if (!failed && !data?.total && !requests?.total && !jobs) return null;
@@ -92,13 +93,21 @@ function SetupWorkNotice({ userId }: { userId: string }) {
             {!!requests.pm && <> · {requests.pm} <abbr className="no-underline" title="Preventive maintenance">PM</abbr></>}
           </p>
         )}
-        {!!jobs && <p className="font-medium">{jobs} {jobs === 1 ? 'job needs' : 'jobs need'} planning</p>}
+        {!!jobs && (
+          <p className="font-medium">
+            {jobs} {jobs === 1 ? 'job needs' : 'jobs need'} planning
+            {!!starts && <> · {starts} {starts === 1 ? 'start' : 'starts'} to confirm</>}
+          </p>
+        )}
         {followUps.isError && <p>Could not load work order follow-ups.</p>}
         {submittedError && <p>Could not count submitted requests.</p>}
         {planning.isError && <p>Could not count jobs needing planning.</p>}
         <p>
           Finish setup, then open <strong>Home</strong>
-          {data?.total ? <> and select <strong>Review follow-ups</strong>.</> : ' to review your work.'}
+          {data?.total || jobs ? (
+            <> and select {jobs ? <strong>Review planning</strong> : null}
+              {!!jobs && !!data?.total && ' and '}{!!data?.total && <strong>Review follow-ups</strong>}.</>
+          ) : ' to review your work.'}
         </p>
         {failed && <Button type="button" size="sm" variant="outline" onClick={retry}>Retry missing counts</Button>}
       </div>

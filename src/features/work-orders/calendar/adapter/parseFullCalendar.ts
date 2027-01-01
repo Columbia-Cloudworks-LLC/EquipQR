@@ -37,7 +37,7 @@ function readEvent(value: unknown): {
   if (!id) return null;
   const extended = isRecord(value.extendedProps) ? value.extendedProps : {};
   return {
-    id,
+    id: readString(extended.workOrderId) ?? id,
     start: readDate(value.start),
     allDay: value.allDay === true,
     placementKind: readString(extended.placementKind),
@@ -60,7 +60,7 @@ export function parseFullCalendarIntent(payload: unknown): CalendarIntent | null
   if (payload.oldEvent != null || payload.delta != null) {
     const event = readEvent(payload.event);
     const oldEvent = readEvent(payload.oldEvent);
-    if (!event?.start) return null;
+    if (!event?.start || event.placementKind === 'plan' || oldEvent?.placementKind === 'plan') return null;
 
     const wasUnscheduled =
       oldEvent?.placementKind === 'unscheduled' || event.placementKind === 'unscheduled';

@@ -1,3 +1,6 @@
+import { currentWorkPlan, startReviewAt } from '../utils/workPlan';
+import { usePlanClock } from '../hooks/usePlanClock';
+import { VisitSummary } from './VisitSummary';
 import { useState } from 'react';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { CheckCircle2, ChevronDown, ClipboardList, Send } from 'lucide-react';
@@ -45,6 +48,9 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
   const { updates, share, online, viewFailed, retryView } = useRequestUpdates(
     order.organization_id, order.id, userId, staff && active && userId !== order.created_by,
   );
+  const plan = active && !order.is_historical && !updates.isError ? currentWorkPlan(updates.data) : undefined;
+  const now = usePlanClock([{ status: order.status, is_historical: order.is_historical, visitPlan: plan }]);
+  const reviewAt = startReviewAt(order, plan);
   const latestParts = updates.data?.find(({ milestone }) =>
     milestone === 'part_ordered' || milestone === 'waiting_for_part' || milestone === 'parts_received',
   );
@@ -61,7 +67,9 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
   if (order.acceptance_date && !accepted) {
     events.push({ id: 'accepted', when: order.acceptance_date, label: 'Accepted' });
   }
-  events.sort((a, b) => Date.parse(b.when) - Date.parse(a.when));
+  // Preserve the database's sub-millisecond order as we insert the synthetic
+  // received and accepted events. Equal timestamps use the same UUID tie-break.
+  events.sort((a, b) => a.when === b.when ? b.id.localeCompare(a.id) : Date.parse(b.when) - Date.parse(a.when));
 
   const when = choice === 'scheduled' && appointment ? fromZonedTime(appointment, timeZone) : null;
   const validTime = when && when.getTime() > Date.now() &&
@@ -93,6 +101,7 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
           </Button>
         )}
       </div>
+      {plan && <VisitSummary plan={plan} noStart={reviewAt !== undefined && reviewAt <= now} />}
       {isPmRequest(order.title) && !order.has_pm && active && (
         <p className="rounded bg-warning/10 p-2">
           {staff ? 'PM requested. Confirm the service interval and add the right checklist before work starts.'

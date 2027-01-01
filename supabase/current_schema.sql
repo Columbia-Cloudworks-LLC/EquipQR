@@ -31705,28 +31705,56 @@ ALTER VIEW "public"."work_orders_needing_follow_up" OWNER TO "postgres";
 
 
 CREATE OR REPLACE VIEW "public"."work_orders_needing_planning" WITH ("security_invoker"='true') AS
- SELECT "w"."organization_id",
-    "w"."id",
-    "labels"."title",
-    "labels"."equipment_name",
-    "w"."assignee_id",
-    "visit"."scheduled_for",
-    COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
-    "w"."created_date",
-    ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
-    "e"."team_id",
-    COALESCE(("visit"."milestone" = 'in_shop'::"text"), false) AS "in_shop"
-   FROM ((("public"."work_orders" "w"
-     JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
-     CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
-     LEFT JOIN LATERAL ( SELECT "m"."scheduled_for",
-            "m"."milestone"
-           FROM "public"."work_order_milestones" "m"
-          WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = ANY (ARRAY['scheduled'::"text", 'in_shop'::"text"])))
-          ORDER BY "m"."created_at" DESC, "m"."id" DESC
-         LIMIT 1) "visit" ON (true))
-  WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical") AND (("w"."assignee_id" IS NULL) OR (("visit"."milestone" IS DISTINCT FROM 'in_shop'::"text") AND (("visit"."scheduled_for" IS NULL) OR ("visit"."scheduled_for" <= "now"())))))
-  ORDER BY "w"."created_date", "w"."id";
+ WITH "plans" AS (
+         SELECT "w"."organization_id",
+            "w"."id",
+            "labels"."title",
+            "labels"."equipment_name",
+            "w"."assignee_id",
+            "visit"."scheduled_for",
+            COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
+            "w"."created_date",
+            ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
+            "e"."team_id",
+            COALESCE(("visit"."milestone" = 'in_shop'::"text"), false) AS "in_shop",
+                CASE
+                    WHEN ("visit"."scheduled_for" <= "now"()) THEN "visit"."scheduled_for"
+                    WHEN (("visit"."milestone" = 'in_shop'::"text") AND ("visit"."created_at" <= ("now"() - '24:00:00'::interval))) THEN ("visit"."created_at" + '24:00:00'::interval)
+                    ELSE NULL::timestamp with time zone
+                END AS "start_check_at",
+                CASE
+                    WHEN ("visit"."milestone" = 'in_shop'::"text") THEN "visit"."created_at"
+                    ELSE NULL::timestamp with time zone
+                END AS "in_shop_since"
+           FROM ((("public"."work_orders" "w"
+             JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
+             CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
+             LEFT JOIN LATERAL ( SELECT "m"."scheduled_for",
+                    "m"."milestone",
+                    "m"."created_at"
+                   FROM "public"."work_order_milestones" "m"
+                  WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = ANY (ARRAY['scheduled'::"text", 'in_shop'::"text"])))
+                  ORDER BY "m"."created_at" DESC, "m"."id" DESC
+                 LIMIT 1) "visit" ON (true))
+          WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical"))
+        )
+ SELECT "organization_id",
+    "id",
+    "title",
+    "equipment_name",
+    "assignee_id",
+    "scheduled_for",
+    "visit_passed",
+    "created_date",
+    "has_pm",
+    "team_id",
+    "in_shop",
+    "start_check_at",
+    "count"("start_check_at") OVER (PARTITION BY "organization_id") AS "start_check_count",
+    "in_shop_since"
+   FROM "plans"
+  WHERE (("assignee_id" IS NULL) OR ((NOT "in_shop") AND ("scheduled_for" IS NULL)) OR ("start_check_at" IS NOT NULL))
+  ORDER BY "start_check_at", "created_date", "id";
 
 
 ALTER VIEW "public"."work_orders_needing_planning" OWNER TO "postgres";

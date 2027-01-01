@@ -24,7 +24,7 @@ export {
 
 export { calendarEditability } from '@/features/work-orders/calendar/editability';
 
-export { applyCalendarDrag, toCalendarItem } from '@/features/work-orders/calendar/placement';
+export { applyCalendarDrag, toCalendarItems } from '@/features/work-orders/calendar/placement';
 
 export type { CreateDuePrefill } from '@/features/work-orders/calendar/intent';
 

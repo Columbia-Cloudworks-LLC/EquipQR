@@ -6,6 +6,7 @@ import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-librar
 import { render } from '@vitest-harness/utils/test-utils';
 import { TestProviders } from '@vitest-harness/utils/TestProviders';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { MergedWorkOrder } from '@/features/work-orders/types/offlineMergedWorkOrder';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import { createWorkOrderFixture } from '@/features/work-orders/utils/createWorkOrderFixture';
 import WorkOrders from '@/features/work-orders/pages/WorkOrders';
@@ -58,6 +59,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
     currentOrganization: {
       id: organizations.acme.id,
       name: organizations.acme.name,
+      userStatus: 'active',
       memberCount: organizations.acme.memberCount
     },
     isLoading: false
@@ -76,9 +78,10 @@ vi.mock('@/contexts/UserContext', () => ({
   UserProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
 
+const calendar = vi.hoisted(() => ({ rows: [] as MergedWorkOrder[] }));
 vi.mock('@/features/teams/hooks/useTeamBasedWorkOrders', () => ({
   useTeamBasedWorkOrders: vi.fn(() => ({
-    data: [],
+    data: calendar.rows,
     isLoading: false,
     error: null
   })),
@@ -313,6 +316,7 @@ describe('WorkOrders Page', () => {
     vi.mocked(useWorkFollowUpQueue).mockReturnValue({
       data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(), saveCheck: vi.fn(),
     });
+    calendar.rows = [];
     teamPicker.selectedTeamId = null;
     vi.mocked(useMobileModule.useIsMobile).mockReturnValue(false);
     configureAccess({ hasTeamAccess: true, isManager: false, userTeamIds: ['team-maintenance'] });
@@ -324,7 +328,8 @@ describe('WorkOrders Page', () => {
     const normalList = createWorkOrderFilteringMock();
     vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue(normalList);
     vi.mocked(useWorkPlanningQueue).mockReturnValue({
-      data: { total: 1, rows: [{
+      data: { total: 1, starts: 0, rows: [{
+        assignee_name: null, in_shop_since: null, start_check_at: null,
         id: 'job', title: 'Hydraulic leak', equipment_name: 'Loader', has_pm: false, created_date: '2026-01-01T00:00:00Z',
         assignee_id: null, scheduled_for: null, in_shop: false, visit_passed: false,
       }] },
@@ -605,6 +610,41 @@ describe('WorkOrders Page', () => {
   });
 
   describe('list and calendar chrome', () => {
+    it.each(['field', 'revoked'])('keeps my visits across teams separate from the filtered %s calendar', selectedTeam => {
+      vi.mocked(useMobileModule.useIsMobile).mockReturnValue(true);
+      teamPicker.selectedTeamId = selectedTeam;
+      configureAccess({ hasTeamAccess: true, isManager: false, userTeamIds: ['field', 'shop'] });
+      const filters = createWorkOrderFilteringMock();
+      filters.filters.priorityFilter = 'high';
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue(filters);
+      const visit = (id: string, teamId: string, overrides: Partial<WorkOrder> = {}) => createWorkOrderFixture({
+        id, title: id, organization_id: organizations.acme.id, assignee_id: personas.technician.id,
+        teamId, status: 'assigned', priority: 'high',
+        visitPlan: { kind: 'scheduled', at: new Date(2027, 0, 1, 11).toISOString() },
+        ...overrides,
+      });
+      calendar.rows = [
+        visit('Field repair', 'field'),
+        visit('Other team', 'shop'),
+        visit('Low priority', 'field', { priority: 'low' }),
+        visit('Other technician', 'shop', { assignee_id: 'other-user' }),
+        visit('Lost membership', 'revoked'),
+        visit('Other shop', 'field', { organization_id: 'other-shop' }),
+        { ...visit('Other account', 'field', { created_by: 'another-user' }), _isPendingSync: true },
+      ];
+      renderAt('/dashboard/work-orders?view=calendar&date=2027-01-01&range=day&priority=high');
+      expect(useTeamBasedWorkOrdersModule.useTeamBasedWorkOrders).toHaveBeenCalledWith({}, { enabled: true, selectedTeamId: null });
+      const agenda = screen.getByTestId('work-order-agenda');
+      if (selectedTeam === 'field') expect(agenda).toHaveTextContent('Field repair');
+      else expect(agenda).toHaveTextContent('No work orders for this date.');
+      expect(agenda).not.toHaveTextContent(/Other team|Low priority|Other technician|Lost membership|Other shop|Other account/);
+      fireEvent.click(screen.getByText('Assigned to you · All your teams'));
+      expect(screen.getByRole('link', { name: /Other team/ })).toHaveAttribute('href', '/dashboard/work-orders/Other team');
+      expect(screen.getByRole('link', { name: /Low priority/ })).toBeVisible();
+      expect(screen.queryByText(/Other technician|Lost membership|Other shop|Other account/)).toBeNull();
+      expect(teamPicker.setSelectedTeamId).not.toHaveBeenCalled();
+    });
+
     it('shows the desktop view toggle', () => {
       render(<WorkOrders />);
       expect(screen.getByRole('radiogroup', { name: 'Work orders view' })).toBeInTheDocument();

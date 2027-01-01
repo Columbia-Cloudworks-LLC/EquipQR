@@ -1,3 +1,4 @@
+import { currentWorkPlan } from '@/features/work-orders/utils/workPlan';
 import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
 import { logger } from '@/utils/logger';
 
@@ -22,6 +23,7 @@ export function toTeamBasedWorkOrder(
   const mapped = mapWorkOrderRow(wo);
   return {
     ...mapped,
+    visitPlan: mapped.is_historical ? undefined : currentWorkPlan(wo.plan),
     equipmentId: mapped.equipment_id,
     organizationId: mapped.organization_id,
     assigneeId: mapped.assignee_id,
@@ -57,10 +59,18 @@ export const getTeamBasedWorkOrders = async (
     if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return [];
     const orders = supabase
       .from('work_orders')
-      .select(`${WORK_ORDER_LIST_SELECT},scope:equipment!work_orders_equipment_id_fkey!inner()`,
+      .select(`${WORK_ORDER_LIST_SELECT},scope:equipment!work_orders_equipment_id_fkey!inner(),
+        plan:work_order_milestones(milestone,scheduled_for,created_at)`,
         filters.allPages ? { count: 'exact' } : {})
       .eq('organization_id', organizationId)
-      .eq('scope.organization_id', organizationId);
+      .eq('scope.organization_id', organizationId)
+      // Left embed keeps jobs without a visible plan. All filters and the
+      // single-row limit below apply per job, not to the parent page.
+      .eq('plan.organization_id', organizationId)
+      .in('plan.milestone', ['scheduled', 'in_shop'])
+      .order('created_at', { referencedTable: 'plan', ascending: false })
+      .order('id', { referencedTable: 'plan', ascending: false })
+      .limit(1, { referencedTable: 'plan' });
     let query = applySelectedTeamFilter(orders, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'scope.team_id');
 
     query = applyWorkOrderSupabaseFilters(query, filters);

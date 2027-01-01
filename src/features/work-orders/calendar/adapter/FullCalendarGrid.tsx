@@ -1,3 +1,4 @@
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useEffect, useRef, useState } from 'react';
 import FullCalendar, { type CalendarRef } from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
@@ -67,6 +68,7 @@ export function FullCalendarGrid({
   onVisibleAnchorChange,
   onMoreLinkDay,
 }: FullCalendarGridProps) {
+  const { formatTime } = useFormatTimestamp(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const calendarRef = useRef<CalendarRef>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
@@ -80,7 +82,11 @@ export function FullCalendarGrid({
         ...classNames,
         item.workOrderId === selectedWorkOrderId ? 'eq-cal-selected ring-2 ring-primary' : '',
       ].filter(Boolean).join(' '),
-      extendedProps: { placementKind },
+      extendedProps: {
+        placementKind,
+        workOrderId: item.workOrderId,
+        dueAt: item.placement.kind === 'timed' ? item.placement.dueAt.epochMs : undefined,
+      },
     };
   });
 
@@ -177,6 +183,21 @@ export function FullCalendarGrid({
         slotLaneClass="fc-timegrid-slot-lane"
         moreLinkClass="fc-more-link"
         eventTitleClass="eq-cal-event-title"
+        eventMinHeight={22}
+        slotEventOverlap={false}
+        columnEventClass="me-1"
+        eventContent={({ event, isMirror }) => {
+          // The one-minute hit area isn't an appointment duration. For a
+          // deadline show the due instant, not the estimated work start.
+          if (isMirror || event.allDay || !event.start) return true;
+          const { dueAt } = event.extendedProps;
+          const at = typeof dueAt === 'number' ? new Date(dueAt) : event.start;
+          return (
+            <span className="eq-cal-event-body text-xs leading-5">
+              <span className="eq-cal-event-title">{formatTime(at)} {event.title}</span>
+            </span>
+          );
+        }}
         eventInteractive
         initialView={rangeToFullCalendarView(range)}
         initialDate={calendarDayToIso(anchor)}

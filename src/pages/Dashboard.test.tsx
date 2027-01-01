@@ -348,7 +348,7 @@ describe('Dashboard', () => {
     vi.mocked(useDashboardLayoutModule.useDashboardLayout).mockReturnValue({ ...defaultLayoutMock, activeWidgets: [] });
     vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 1, pm: 1 });
     vi.mocked(useWorkPlanningQueue).mockReturnValue({
-      data: { total: 2, rows: [] }, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+      data: { total: 2, starts: 1, rows: [] }, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
     });
     vi.mocked(useWorkFollowUpQueue).mockReturnValue({
       data: { total: 1, due: 0, rows: [] }, managedTeamsOnly: false, isError: false, isPending: false,
@@ -356,7 +356,7 @@ describe('Dashboard', () => {
     });
     render(<Dashboard />);
     expect(await screen.findByRole('region', { name: 'Submitted requests' })).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Work needing planning' })).toHaveTextContent('2 jobs need planning');
+    expect(screen.getByRole('region', { name: 'Work needing planning' })).toHaveTextContent('1 start to confirm · 2 jobs need planning');
     expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, true);
     expect(screen.getByRole('region', { name: 'Work order follow-ups' })).toHaveTextContent('1 job · Check scheduled');
     expect(useWorkFollowUpQueue).toHaveBeenCalledWith(1, true);
