@@ -42,6 +42,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Security
 
+- **Shop records** — Strengthened access controls for internal records while keeping team permissions and invitation links intact.
 - **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
 
 ### Added

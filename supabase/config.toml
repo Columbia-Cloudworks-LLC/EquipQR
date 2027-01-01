@@ -28,6 +28,10 @@ additional_redirect_urls = [
   "https://equip-qr-*.vercel.app/**"
 ]
 
+[auth.email]
+enable_confirmations = true
+otp_length = 8
+
 [auth.external.google]
 enabled = true
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"

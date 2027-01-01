@@ -115,6 +115,9 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
 
+      - name: Require empty Supabase security and performance reports (read only)
+        run: node dev/ci/check-advisors.mjs
+
   locked-dependencies:
     name: Verify release dependency graph
     if: github.event_name == 'push' || inputs.mode == 'apply'
