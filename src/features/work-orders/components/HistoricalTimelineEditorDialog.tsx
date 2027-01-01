@@ -39,6 +39,7 @@ type HistoricalTimelineEditorDialogProps = {
   organizationId: string;
   equipmentId: string;
   title?: string;
+  estimatedCount?: number;
   historyRows?: WorkOrderTimelineHistoryRow[];
   initialEvents?: HistoricalTimelineEvent[];
   mode?: 'edit' | 'create' | 'convert';
@@ -54,6 +55,7 @@ export function HistoricalTimelineEditorDialog({
   organizationId,
   equipmentId,
   title = 'Timeline Editor',
+  estimatedCount = 0,
   historyRows,
   initialEvents,
   mode = 'edit',
@@ -87,7 +89,7 @@ export function HistoricalTimelineEditorDialog({
       return;
     }
 
-    if (mode === 'edit' && !historyReady) {
+    if (mode !== 'create' && !historyReady) {
       return;
     }
 
@@ -100,7 +102,7 @@ export function HistoricalTimelineEditorDialog({
   }, [open, seedEvents, mode, historyReady, editorSeeded]);
 
   const validationErrors = validateTimelineEvents(draftEvents);
-  const isInitializing = open && mode === 'edit' && !editorSeeded;
+  const isInitializing = open && mode !== 'create' && !editorSeeded;
   const isInvalid = editorSeeded && (hasIncompleteRows || validationErrors.length > 0);
   const isDirty = useMemo(
     () => !areTimelineEventsEqual(draftEvents, editorSeedEvents),
@@ -120,11 +122,7 @@ export function HistoricalTimelineEditorDialog({
       return;
     }
 
-    if (isInvalid) {
-      return;
-    }
-
-    if (isDirty) {
+    if (isDirty || isInvalid) {
       setConfirmDiscardOpen(true);
       return;
     }
@@ -189,7 +187,8 @@ export function HistoricalTimelineEditorDialog({
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
+          data-confirming={confirmDiscardOpen}
+          className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-3xl data-[confirming=true]:opacity-20 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
           onInteractOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
@@ -198,13 +197,16 @@ export function HistoricalTimelineEditorDialog({
           }}
         >
           <DialogHeader className="space-y-1 border-b px-6 py-4">
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle className="break-words pr-6 leading-snug">{title}</DialogTitle>
             <DialogDescription className="text-xs leading-snug">
               {mode === 'convert' ? (
                 <>
-                  Backdate status events from paper records. The work order will be marked as a
-                  historical record and timeline dates can reflect when work actually happened in
-                  the field.
+                  Saving makes this a historical work order.
+                  {estimatedCount > 0 && !isInitializing && (
+                    <strong className="mt-1 block text-foreground">
+                      Check the times marked Estimated before saving.
+                    </strong>
+                  )}
                 </>
               ) : (
                 <>
@@ -221,6 +223,7 @@ export function HistoricalTimelineEditorDialog({
             ) : (
               <HistoricalTimelineEditor
                 initialEvents={editorSeedEvents}
+                estimatedCount={estimatedCount}
                 organizationId={organizationId}
                 equipmentId={equipmentId}
                 onChange={setDraftEvents}
@@ -234,14 +237,14 @@ export function HistoricalTimelineEditorDialog({
               type="button"
               variant="outline"
               onClick={handleRequestClose}
-              disabled={isInvalid}
+              disabled={isSaving}
             >
               Cancel
             </Button>
             <Button
               type="button"
               onClick={handleSave}
-              disabled={!canSave || isSaving}
+              disabled={!canSave || isSaving || confirmDiscardOpen}
             >
               {isSaving ? 'Saving...' : saveLabel}
             </Button>
@@ -250,7 +253,7 @@ export function HistoricalTimelineEditorDialog({
       </Dialog>
 
       <AlertDialog open={confirmDiscardOpen} onOpenChange={setConfirmDiscardOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100%-2rem)]">
           <AlertDialogHeader>
             <AlertDialogTitle>Discard timeline changes?</AlertDialogTitle>
             <AlertDialogDescription>

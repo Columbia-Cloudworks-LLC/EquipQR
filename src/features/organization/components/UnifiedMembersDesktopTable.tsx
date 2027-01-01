@@ -84,7 +84,7 @@ export function UnifiedMembersDesktopTable({
                     Parts Manager
                   </TooltipTrigger>
                   <TooltipContent>
-                    <p className="max-w-xs">Allow member to create, edit, and manage inventory items</p>
+                    <p className="max-w-xs">Allow member to create and edit inventory items</p>
                   </TooltipContent>
                 </Tooltip>
               </TableHead>

@@ -13,6 +13,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { MoreHorizontal, Plus, Download, ClipboardList, Trash2 } from 'lucide-react';
 import { QuickBooksExportButton } from './QuickBooksExportButton';
+import { useAuth } from '@/hooks/useAuth';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
+import { getWorkOrderNoteAccess } from '../utils/workOrderNotePermissions';
 import { useQuickBooksAccess } from '@/hooks/useQuickBooksAccess';
 import { isQuickBooksEnabled } from '@/lib/flags';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
@@ -25,6 +30,7 @@ interface WorkOrderQuickActionsProps {
   identity?: WorkOrderIdentityProps;
   /** Team ID derived from the equipment assigned to this work order */
   equipmentTeamId?: string | null;
+  createdBy?: string | null;
   canDelete?: boolean;
   onDeleteClick?: () => void;
 }
@@ -38,10 +44,22 @@ export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
   workOrderStatus,
   identity,
   equipmentTeamId,
+  createdBy,
   canDelete = false,
   onDeleteClick,
 }) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { currentOrganization } = useOrganization();
+  const { teamMemberships } = useTeamMembership();
+  const { canAddNotes } = getWorkOrderNoteAccess({
+    status: workOrderStatus,
+    teamId: equipmentTeamId,
+    createdBy,
+    userId: user?.id,
+    isOrgAdmin: isOrgAdminRole(currentOrganization?.userRole),
+    teamMemberships,
+  });
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [invoiceReviewOpen, setInvoiceReviewOpen] = React.useState(false);
   
@@ -87,10 +105,12 @@ export const WorkOrderQuickActions: React.FC<WorkOrderQuickActionsProps> = ({
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onClick={handleAddNote}>
-          <Plus className="h-4 w-4 mr-2" />
-          Add Note
-        </DropdownMenuItem>
+        {canAddNotes && (
+          <DropdownMenuItem onClick={handleAddNote}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add Note
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onClick={handleDownloadPDF}>
           <Download className="h-4 w-4 mr-2" />
           Service Report PDF

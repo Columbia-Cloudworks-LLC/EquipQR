@@ -110,10 +110,11 @@ describe('WorkOrderCostsSection', () => {
       vi.mocked(useWorkOrderCosts).mockReturnValue(mockCostsQuery());
 
       render(
-        <WorkOrderCostsSection workOrderId="wo-test" canAddCosts={canAddCosts} canEditCosts={canEditCosts} />
+        <WorkOrderCostsSection variant="mobileField" workOrderId="wo-test" canAddCosts={canAddCosts} canEditCosts={canEditCosts} />
       );
 
       expect(screen.getByTestId('can-edit')).toHaveTextContent(expected);
+      expect(Boolean(screen.queryByText(/Use Add cost/i))).toBe(canAddCosts);
     });
   });
 
@@ -148,7 +149,7 @@ describe('WorkOrderCostsSection', () => {
         />,
       );
 
-      expect(screen.getByText(/Parts and labor/i)).toBeInTheDocument();
+      expect(screen.getByText(/Use Add cost to record parts or labor/i)).toBeInTheDocument();
       expect(screen.getByTestId('inline-edit-costs')).toHaveAttribute('data-compact-mobile', 'true');
     });
   });

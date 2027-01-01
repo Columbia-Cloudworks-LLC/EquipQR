@@ -11,6 +11,7 @@ import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 interface WorkOrderCostsSectionProps {
   hidePrices?: boolean;
   workOrderId: string;
+  workOrderTitle?: string;
   canAddCosts: boolean;
   canEditCosts: boolean;
   /** Primary equipment ID from the work order (legacy field) */
@@ -21,6 +22,7 @@ interface WorkOrderCostsSectionProps {
 
 const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
   workOrderId,
+  workOrderTitle,
   canAddCosts,
   canEditCosts,
   primaryEquipmentId,
@@ -78,9 +80,9 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           <DollarSign className={isMobileField ? 'h-4 w-4' : 'h-5 w-5'} />
           Itemized Costs
         </CardTitle>
-        {isMobileField ? (
+        {isMobileField && canAddCosts ? (
           <p className="text-xs text-muted-foreground pt-1">
-            Parts and labor — tap to add without leaving the job screen.
+            Use Add cost to record parts or labor.
           </p>
         ) : null}
       </CardHeader>
@@ -97,7 +99,7 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           canEdit={canAddCosts || canEditCosts}
           compactMobile={isMobileField}
         />
-        <OrderCommercial ticket={workOrderId} costs={costs} />
+        <OrderCommercial ticket={workOrderId} title={workOrderTitle} costs={costs} />
       </CardContent>
     </Card>
   );

@@ -398,6 +398,7 @@ const AlternateGroupsPage: React.FC = () => {
                   </CardHeader>
                   <CardContent>
                     <AlternateGroupListCardContent
+                      groupId={group.id}
                       description={group.description}
                       notes={group.notes}
                       memberSummaries={group.member_summaries}

@@ -16,6 +16,7 @@ vi.mock('@/features/inventory/receiving/client', () => ({
 
 const mockNavigate = vi.fn();
 let mockSearchParams = new URLSearchParams();
+let mockOrgRole: 'admin' | 'member' = 'member';
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
@@ -31,6 +32,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
     currentOrganization: {
       id: 'org-1',
       name: 'Test Org',
+      userRole: mockOrgRole,
       inventoryDefaultLocationName: 'Main Shop',
       inventoryDefaultLocationAddress: '500 Org Default St',
       inventoryDefaultLocationCity: 'Austin',
@@ -555,6 +557,7 @@ describe('InventoryItemDetail - Delete Functionality', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOrgRole = 'admin';
     mockDeleteMutateAsync = vi.fn().mockResolvedValue({});
     setupMocks();
 
@@ -562,6 +565,17 @@ describe('InventoryItemDetail - Delete Functionality', () => {
       mutateAsync: mockDeleteMutateAsync,
       isPending: false,
     } as unknown as ReturnType<typeof useInventoryModule.useDeleteInventoryItem>);
+  });
+
+  afterEach(() => {
+    mockOrgRole = 'member';
+  });
+
+  it('lets a member with inventory management access adjust stock without offering item deletion', () => {
+    mockOrgRole = 'member';
+    renderDetail();
+    expect(screen.getByRole('button', { name: /adjust quantity/i })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /delete inventory item/i })).not.toBeInTheDocument();
   });
 
   it('warns about every transaction, including other pages', async () => {

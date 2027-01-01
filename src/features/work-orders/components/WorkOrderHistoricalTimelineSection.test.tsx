@@ -90,6 +90,7 @@ describe('WorkOrderHistoricalTimelineSection', () => {
     await user.click(screen.getByRole('button', { name: /edit timeline/i }));
 
     expect(screen.getByTestId('timeline-editor')).toHaveAttribute('data-mode', 'convert');
+    expect(screen.getByTestId('timeline-editor')).toHaveTextContent(baseWorkOrder.title);
   });
 
   it('opens edit dialog when admin clicks Edit Timeline on a historical work order', async () => {

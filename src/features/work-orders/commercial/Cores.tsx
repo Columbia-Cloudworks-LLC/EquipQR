@@ -55,7 +55,8 @@ export function CoreRows({ cores, busy, advance, showOrder = false }: {
   );
 }
 
-export function AddCore({ parts, busy, onSave, onClose }: {
+export function AddCore({ title, parts, busy, onSave, onClose }: {
+  title?: string;
   parts: string[]; busy: boolean; onSave: (change: Change) => void; onClose: () => void;
 }) {
   const [part, setPart] = useState('');
@@ -65,27 +66,30 @@ export function AddCore({ parts, busy, onSave, onClose }: {
   const cents = hundredths(charge);
   return (
     <Dialog open onOpenChange={() => { if (!busy) onClose(); }}>
-      <DialogContent data-clarity-mask="true">
+      <DialogContent data-clarity-mask="true" className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Track a core charge</DialogTitle>
-          <DialogDescription>Track a vendor credit on this ticket. This will not add a customer charge.</DialogDescription>
+          <DialogDescription>
+            {title && <strong className="mb-1 block break-words text-foreground">{title}</strong>}
+            Track a vendor credit without adding a customer charge.
+          </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={event => {
           event.preventDefault();
           onSave({ action: 'core', params: { part: part.trim(), vendor: vendor.trim(), cents, due } });
         }}>
-          <label htmlFor="repair-part" className="block space-y-1 text-sm font-medium">Part or assembly
+          <label htmlFor="repair-part" className="grid gap-2 text-sm font-medium">Part or assembly
             <Input id="repair-part" list="core-parts" maxLength={160} value={part} onChange={event => setPart(event.target.value)} required />
           </label>
           <datalist id="core-parts">{parts.map((entry, index) => <option key={index} value={entry} />)}</datalist>
-          <label htmlFor="repair-vendor" className="block space-y-1 text-sm font-medium">Vendor
+          <label htmlFor="repair-vendor" className="grid gap-2 text-sm font-medium">Vendor
             <Input id="repair-vendor" value={vendor} maxLength={120} onChange={event => setVendor(event.target.value)} required />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label htmlFor="repair-amount" className="space-y-1 text-sm font-medium">Core charge ($)
+            <label htmlFor="repair-amount" className="grid gap-2 text-sm font-medium">Core charge ($)
               <Input id="repair-amount" inputMode="decimal" value={charge} placeholder="0.00" onChange={event => setCharge(event.target.value)} required />
             </label>
-            <label htmlFor="repair-due" className="min-w-0 space-y-1 text-sm font-medium">Due date
+            <label htmlFor="repair-due" className="min-w-0 grid gap-2 text-sm font-medium">Due date
               <Input id="repair-due" type="date" className="min-w-0" value={due} onChange={event => setDue(event.target.value)} required />
             </label>
           </div>

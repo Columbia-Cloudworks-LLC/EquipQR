@@ -311,7 +311,6 @@ const InlineEditWorkOrderCosts: React.FC<InlineEditWorkOrderCostsProps> = ({
         ) : (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <DollarSign className="h-8 w-8 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">No costs recorded yet</p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button type="button" variant="default" size="sm" onClick={handleAddCost}>
                 <Plus className="h-4 w-4 mr-1.5" />

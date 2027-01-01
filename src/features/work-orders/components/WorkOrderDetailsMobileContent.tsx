@@ -345,6 +345,7 @@ export function WorkOrderDetailsMobileContent({
           id: workOrder.id,
           status: workOrder.status,
           priority: workOrder.priority,
+          completed_date: workOrder.completed_date,
           due_date: workOrder.due_date ?? undefined,
           due_date_has_time: workOrder.due_date_has_time ?? false,
           assignee_id: workOrder.assignee_id,
@@ -406,6 +407,7 @@ export function WorkOrderDetailsMobileContent({
 
       <WorkOrderDetailsStatusLockWarning
         workOrder={workOrder}
+        pmStatus={pmData?.status}
         isWorkOrderLocked={isWorkOrderLocked}
         baseCanAddNotes={baseCanAddNotes}
         isAdmin={permissionLevels.isManager}
@@ -486,8 +488,10 @@ export function WorkOrderDetailsMobileContent({
         <div ref={notesSectionRef} className="scroll-mt-20">
           <WorkOrderNotesSection
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
             canAddNotes={canAddNotes}
+            readOnly={isWorkOrderLocked}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
             showLaborHours
@@ -505,6 +509,7 @@ export function WorkOrderDetailsMobileContent({
           <WorkOrderCostsSection
             hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
             primaryEquipmentId={workOrder.equipment_id}

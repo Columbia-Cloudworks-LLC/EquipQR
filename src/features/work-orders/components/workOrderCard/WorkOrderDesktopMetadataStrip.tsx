@@ -1,4 +1,5 @@
 import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
+import { workOrderRecordDateLabel } from '@/features/work-orders/utils/workOrderHelpers';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import React from 'react';
 import { AlertTriangle, Calendar, Clock, MapPin, User, Users, UserX } from 'lucide-react';
@@ -60,7 +61,7 @@ export const WorkOrderDesktopMetadataStrip: React.FC<WorkOrderDesktopMetadataStr
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-3 pt-3 border-t">
       <span className="inline-flex items-center gap-1">
         <Calendar className="h-3.5 w-3.5 shrink-0" />
-        Created {fmtDate(createdDateValue)}
+        {workOrderRecordDateLabel(workOrder)} {fmtDate(createdDateValue)}
       </span>
 
       {dueLabel && (

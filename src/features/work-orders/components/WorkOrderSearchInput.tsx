@@ -36,14 +36,17 @@ export function WorkOrderSearchInput({ mobile, value, onChange, onSubmit, updati
           }
         }}
         enterKeyHint="search"
-        className={mobile ? 'h-11 pl-9 pr-11' : 'h-8 pl-8 text-sm bg-transparent'}
+        className={mobile ? 'h-11 pl-9 pr-11' : 'h-8 pl-8 pr-10 text-sm bg-transparent'}
         aria-label="Search work orders"
       />
-      {mobile && value && (
+      {value && (
         <button
           type="button"
           aria-label="Clear search"
-          className="absolute right-0 top-0 flex size-11 items-center justify-center"
+          className={cn(
+            'absolute right-0 top-1/2 flex -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground',
+            mobile ? 'size-11' : 'size-9',
+          )}
           onClick={() => {
             onChange('');
             searchInput.current?.focus();

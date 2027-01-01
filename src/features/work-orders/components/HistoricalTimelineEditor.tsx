@@ -25,6 +25,7 @@ import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 
 type HistoricalTimelineEditorProps = {
   initialEvents?: HistoricalTimelineEvent[];
+  estimatedCount?: number;
   startDate?: Date;
   organizationId: string;
   equipmentId?: string;
@@ -34,6 +35,7 @@ type HistoricalTimelineEditorProps = {
 
 export function HistoricalTimelineEditor({
   initialEvents,
+  estimatedCount = 0,
   startDate,
   organizationId,
   equipmentId,
@@ -42,21 +44,21 @@ export function HistoricalTimelineEditor({
 }: HistoricalTimelineEditorProps) {
   const [rows, setRows] = useState<HistoricalTimelineEditorRow[]>(() => {
     if (initialEvents && initialEvents.length > 0) {
-      return timelineEventsToRows(initialEvents);
+      return timelineEventsToRows(initialEvents, estimatedCount);
     }
     return [createInitialTimelineRow(startDate)];
   });
 
   useEffect(() => {
     if (initialEvents && initialEvents.length > 0) {
-      setRows(timelineEventsToRows(initialEvents));
+      setRows(timelineEventsToRows(initialEvents, estimatedCount));
       return;
     }
 
     if (startDate) {
       setRows([createInitialTimelineRow(startDate)]);
     }
-  }, [initialEvents, startDate]);
+  }, [initialEvents, startDate, estimatedCount]);
 
   useEffect(() => {
     onIncompleteRowsChange?.(hasIncompleteTimelineRows(rows));
@@ -101,7 +103,11 @@ export function HistoricalTimelineEditor({
     if (!canAddRow) {
       return;
     }
-    updateRows([...rows, createEmptyTimelineRow(getTimelineRowSeedDate(rows))]);
+    const nextRow = createEmptyTimelineRow(getTimelineRowSeedDate(rows));
+    if (nextRow.changedAt && rows[rows.length - 1]?.estimated) {
+      nextRow.estimated = true;
+    }
+    updateRows([...rows, nextRow]);
   };
 
   const handleRemoveRow = (rowIndex: number) => {
@@ -127,7 +133,7 @@ export function HistoricalTimelineEditor({
 
           return (
             <li key={row.id} className="relative flex gap-3" aria-labelledby={eventHeadingId}>
-              <div className="flex w-7 shrink-0 flex-col items-center self-stretch pt-1">
+              <div className="flex w-10 shrink-0 flex-col items-center self-stretch pt-1">
                 {isFirstRow ? (
                   <span
                     aria-label={`Timeline step ${rowIndex + 1}`}
@@ -140,16 +146,13 @@ export function HistoricalTimelineEditor({
                     type="button"
                     onClick={() => handleRemoveRow(rowIndex)}
                     aria-label={`Remove timeline event ${rowIndex + 1}`}
-                    className="group/step flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    className="flex min-h-11 w-10 shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-border bg-muted text-xs font-semibold text-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   >
-                    <span
-                      className="group-hover/step:hidden group-focus-visible/step:hidden"
-                      aria-hidden="true"
-                    >
+                    <span aria-hidden="true">
                       {rowIndex + 1}
                     </span>
                     <Trash2
-                      className="hidden h-3.5 w-3.5 text-destructive group-hover/step:block group-focus-visible/step:block"
+                      className="size-4 text-muted-foreground"
                       aria-hidden="true"
                     />
                   </button>
@@ -170,7 +173,7 @@ export function HistoricalTimelineEditor({
                       onClick={handleAddRow}
                       aria-label="Add event"
                       data-testid="timeline-add-event"
-                      className="mt-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-success/40 bg-success/15 text-success shadow-sm transition-colors hover:border-success/60 hover:bg-success/25 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      className="mt-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-success/40 bg-success/15 text-success shadow-sm transition-colors hover:border-success/60 hover:bg-success/25 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -190,9 +193,6 @@ export function HistoricalTimelineEditor({
                       className="min-w-0 flex-1 text-xs sm:col-start-1 sm:row-start-1 sm:flex-none"
                     >
                       Status
-                    </Label>
-                    <Label className="hidden min-w-0 flex-1 text-xs sm:col-start-2 sm:row-start-1 sm:block sm:flex-none">
-                      Event date and time
                     </Label>
                   </div>
 
@@ -216,15 +216,17 @@ export function HistoricalTimelineEditor({
                   </div>
 
                   <div className="space-y-1.5 sm:contents">
-                    <Label className="text-xs sm:col-start-2 sm:row-start-1 sm:hidden">
+                    <Label className="flex flex-wrap items-center gap-x-2 text-xs sm:col-start-2 sm:row-start-1">
                       Event date and time
+                      {row.estimated && row.changedAt && <span className="font-semibold text-primary">Estimated</span>}
                     </Label>
                     <div className="min-w-0 w-full sm:col-start-2 sm:row-start-2">
                       <DateTimePicker
+                        compact
                         date={row.changedAt}
                         onDateChange={(date) => {
                           const nextRows = rows.map((currentRow, index) =>
-                            index === rowIndex ? { ...currentRow, changedAt: date } : currentRow,
+                            index === rowIndex ? { ...currentRow, changedAt: date, estimated: false } : currentRow,
                           );
                           updateRows(nextRows);
                         }}
@@ -272,7 +274,7 @@ export function HistoricalTimelineEditor({
 
       {endsAtTerminalStatus && !canAddRow ? (
         <div className="flex gap-3">
-          <div className="w-7 shrink-0" aria-hidden="true" />
+          <div className="w-10 shrink-0" aria-hidden="true" />
           <div
             role="status"
             aria-label="Timeline ended at terminal status"
@@ -282,7 +284,7 @@ export function HistoricalTimelineEditor({
             <span className="font-medium text-foreground">
               {formatStatus(lastFilledStatus as WorkOrderStatus)}
             </span>
-            . Remove or change the final event to add another historical status.
+            . Change this status or use the trash button to remove the last event before adding another.
           </div>
         </div>
       ) : null}
@@ -295,11 +297,6 @@ export function HistoricalTimelineEditor({
         </div>
       ) : null}
 
-      {rows.some((row) => row.newStatus !== '' && isTerminalStatus(row.newStatus as WorkOrderStatus)) ? (
-        <p className="text-xs text-muted-foreground">
-          Terminal statuses end the timeline. Save when the final event matches the work order outcome you want to record.
-        </p>
-      ) : null}
     </div>
   );
 }

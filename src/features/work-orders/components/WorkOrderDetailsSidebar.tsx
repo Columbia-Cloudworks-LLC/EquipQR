@@ -96,6 +96,7 @@ export const WorkOrderDetailsSidebar: React.FC<WorkOrderDetailsSidebarProps> = (
 
         <WorkOrderDetailsStatusLockWarning
           workOrder={workOrder}
+          pmStatus={pmData?.status}
           isWorkOrderLocked={isWorkOrderLocked}
           baseCanAddNotes={baseCanAddNotes}
           isAdmin={permissionLevels.isManager}

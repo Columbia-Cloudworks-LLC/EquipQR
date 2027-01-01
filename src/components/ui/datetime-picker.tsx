@@ -19,6 +19,7 @@ interface DateTimePickerProps {
   disabled?: boolean
   className?: string
   showShortcuts?: boolean
+  compact?: boolean
 }
 
 function combineDateAndTime(baseDate: Date, timeValue: string): Date {
@@ -35,6 +36,7 @@ export function DateTimePicker({
   disabled,
   className,
   showShortcuts = false,
+  compact = false,
 }: DateTimePickerProps) {
   const [isOpen, setIsOpen] = React.useState(false)
   const [selectedDate, setSelectedDate] = React.useState<Date | undefined>(date)
@@ -115,19 +117,24 @@ export function DateTimePicker({
           variant="outline"
           className={cn(
             "h-11 min-h-11 w-full min-w-0 justify-start px-3 text-left font-normal",
+            compact && "h-auto gap-1.5 whitespace-normal px-2 py-2",
             !selectedDate && "text-muted-foreground",
             className
           )}
           disabled={disabled}
         >
-          <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-          <span className="truncate">
-            {selectedDate ? format(selectedDate, "PPP 'at' h:mm a") : placeholder}
+          <CalendarIcon className={cn("h-4 w-4 shrink-0", !compact && "mr-2")} />
+          <span className={compact ? "min-w-0 whitespace-normal" : "truncate"}>
+            {selectedDate ? format(selectedDate, compact ? "MMM d, yyyy · h:mm a" : "PPP 'at' h:mm a") : placeholder}
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
-        <div className="p-3">
+      <PopoverContent
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-0"
+        align="start"
+        collisionPadding={12}
+      >
+        <div className="min-h-0 overflow-auto p-3">
           <Calendar
             mode="single"
             selected={selectedDate}
@@ -136,10 +143,10 @@ export function DateTimePicker({
             onSelect={handleDateSelect}
             // eslint-disable-next-line jsx-a11y/no-autofocus -- DayPicker v10 focuses the selected/today cell after the popover opens
             autoFocus
-            className={cn("pointer-events-auto")}
+            className="pointer-events-auto mx-auto w-fit"
           />
           {showShortcuts ? (
-            <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+            <div className={cn("mt-3 flex flex-wrap gap-2 border-t pt-3", compact && "max-sm:grid max-sm:grid-cols-2")}>
               <Button type="button" variant="outline" size="sm" onClick={() => handleShortcut('today')}>
                 Today
               </Button>
@@ -154,19 +161,22 @@ export function DateTimePicker({
               </Button>
             </div>
           ) : null}
-          <div className="mt-3 flex items-center gap-2 pt-3 border-t">
-            <Clock className="h-4 w-4 text-muted-foreground" />
-            <Label htmlFor="time-input" className="text-sm font-medium">
-              Time:
-            </Label>
-            <Input
-              id="time-input"
-              type="time"
-              value={timeValue}
-              onChange={(e) => handleTimeChange(e.target.value)}
-              className="w-auto"
-            />
-          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 border-t p-3">
+          <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <Label htmlFor="time-input" className="text-sm font-medium">Time</Label>
+          <Input
+            id="time-input"
+            type="time"
+            value={timeValue}
+            onChange={(e) => handleTimeChange(e.target.value)}
+            className="w-auto min-w-0"
+          />
+          {compact && (
+            <Button type="button" size="sm" className="ml-auto" onClick={() => setIsOpen(false)}>
+              Done
+            </Button>
+          )}
         </div>
       </PopoverContent>
     </Popover>

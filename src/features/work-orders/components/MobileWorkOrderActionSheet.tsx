@@ -31,7 +31,7 @@ import {
   getWorkOrderSheetQuickActionButtonProps,
   groupWorkOrderSheetQuickActions,
 } from '@/features/work-orders/utils/workOrderSheetQuickActionStyles';
-import type { WorkOrderIdentityProps } from './WorkOrderIdentity';
+import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { WorkOrderExportAudience } from '@/features/work-orders/utils/workOrderExportAccess';
 import type { WorkOrderFileExportHandlers } from '@/features/work-orders/types/workOrderFileExportHandlers';
@@ -160,7 +160,9 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
           <SheetHeader className="shrink-0 space-y-1 border-b px-6 pb-4 pt-6 text-left">
             <SheetTitle>Work order actions</SheetTitle>
             <SheetDescription>
-              Manage this work order, export records, and run admin actions without leaving the page.
+              {identity?.title
+                ? <WorkOrderIdentity {...identity} status={workOrderStatus} />
+                : 'Choose an action or download a copy.'}
             </SheetDescription>
           </SheetHeader>
 

@@ -31,7 +31,7 @@ interface InventoryItemOverviewTabProps {
   onSaveStructuredLocation: (location: InventoryStructuredLocationFields) => Promise<void>;
   onDeleteImage: (image: InventoryItemImage) => Promise<void>;
   onUploadImages: (files: File[]) => Promise<void>;
-  onDeleteItemRequest: () => void;
+  onDeleteItemRequest?: () => void;
 }
 
 const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
@@ -260,7 +260,7 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
         </CardContent>
       </Card>
 
-      {canEdit && (
+      {canEdit && onDeleteItemRequest && (
         <div className="mt-8 space-y-4">
           <Separator />
           <Card className="border-destructive/80 bg-destructive/[0.06] dark:bg-destructive/10">

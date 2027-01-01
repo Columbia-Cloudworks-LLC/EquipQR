@@ -71,7 +71,7 @@ export function ClassificationHistory({ machine, org, save, purchased }: Props) 
       </p>}
       {draft && save && (
         <>
-          <ClassificationFields useOnly={purchased} value={draft} onChange={setDraft} disabled={busy} />
+          <ClassificationFields hideLegend useOnly={purchased} value={draft} onChange={setDraft} disabled={busy} />
           {failed && <p role="alert">Could not save classification. Check your connection and permissions.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</Button>

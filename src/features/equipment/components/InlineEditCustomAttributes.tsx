@@ -71,7 +71,6 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
     return (
       <div>
         <div className="group flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h4 className="text-sm font-medium">Custom Attributes</h4>
           <Button
             variant="ghost"
             size="sm"
@@ -79,7 +78,8 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
             onClick={handleStartEdit}
             aria-label="Edit custom attributes"
           >
-            <Edit2 className="h-3.5 w-3.5" />
+            <Edit2 className="mr-1 h-3.5 w-3.5" />
+            Edit attributes
           </Button>
         </div>
         {Object.keys(attributesData).length > 0 ? (
@@ -94,7 +94,6 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <h4 className="text-sm font-medium">Edit Custom Attributes</h4>
         <div className="flex gap-2">
           <Button
             variant="ghost"
@@ -117,6 +116,7 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
         </div>
       </div>
       <CustomAttributesSection
+        embedded
         initialAttributes={editAttributes}
         onChange={setEditAttributes}
       />
