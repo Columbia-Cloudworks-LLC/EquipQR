@@ -42,7 +42,7 @@ vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
 
 const row = {
   id: 'order', title: 'Oil leak', equipment_name: 'Loader', assignee_id: null,
-  on_hold: true, parts_state: 'waiting_for_part', needs_check: true, next_check_at: null, due_count: 4,
+  on_hold: true, progress_review: false, parts_state: 'waiting_for_part', needs_check: true, next_check_at: null, due_count: 4,
   since_at: '2027-01-01T02:00:00Z', since_estimated: false, has_pm: false, follow_up_key: 'order-v1',
 };
 
@@ -75,6 +75,40 @@ it('orders by the check time and id and reads the full due count with each page'
   query.range.mockResolvedValue({ data: [], count: 0 });
   await act(() => client.invalidateQueries({ queryKey: workOrders.pagedList('shop') }));
   await waitFor(() => expect(result.current.data).toEqual({ rows: [], total: 0, due: 0 }));
+});
+
+it('shows the person to call once for work needing both progress and parts checks', async () => {
+  const job = {
+    ...row, on_hold: false, progress_review: true, due_count: 1,
+    assignee_id: 'tech', assignee: { name: 'Lee Martin' },
+  };
+  query.range.mockResolvedValueOnce({ data: [job], count: 1 });
+  const { result } = fixture();
+  await waitFor(() => expect(result.current.data?.total).toBe(1));
+  expect(query.select).toHaveBeenCalledWith(expect.stringContaining(
+    'assignee:profiles!work_orders_assignee_id_fkey(name)',
+  ), { count: 'exact' });
+  expect(result.current.data?.rows).toEqual([expect.objectContaining({
+    progress_review: true, parts_state: 'waiting_for_part', assignee_name: 'Lee Martin',
+  })]);
+});
+
+it('keeps returning holds if the app deploys before the new view column', async () => {
+  query.range.mockResolvedValueOnce({ data: [{ ...row, progress_review: undefined, due_count: 1 }], count: 1 });
+  const { result } = fixture();
+  await waitFor(() => expect(result.current.data?.rows[0]).toMatchObject({ on_hold: true, progress_review: false }));
+  expect(query.select).toHaveBeenCalledWith(expect.not.stringContaining('progress_review'), { count: 'exact' });
+});
+
+it('keeps a progress check when the technician profile is unavailable', async () => {
+  const job = {
+    ...row, on_hold: false, parts_state: null, progress_review: true,
+    assignee_id: 'tech', assignee: null, due_count: 1,
+  };
+  query.range.mockResolvedValueOnce({ data: [job], count: 1 });
+  const { result } = fixture();
+  await waitFor(() => expect(result.current.data?.due).toBe(1));
+  expect(result.current.data?.rows[0]).toMatchObject({ id: 'order', assignee_id: 'tech', progress_review: true });
 });
 
 it('only queries managed teams and blocks new edits after a change of role', async () => {

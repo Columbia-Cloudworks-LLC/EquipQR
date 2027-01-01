@@ -333,7 +333,7 @@ describe('WorkOrders Page', () => {
     vi.mocked(useWorkFollowUpQueue).mockReturnValue({
       data: { total: 1, due: 1, rows: [{
         id: 'held', title: 'Waiting on valve', equipment_name: 'Forklift', has_pm: false, assignee_id: null,
-        on_hold: true, parts_state: 'part_ordered', since_at: '2026-01-02T00:00:00Z', since_estimated: false,
+        on_hold: true, progress_review: false, parts_state: 'part_ordered', since_at: '2026-01-02T00:00:00Z', since_estimated: false,
         next_check_at: null, needs_check: true, follow_up_key: 'original',
       }] },
       managedTeamsOnly: true, isError: false, isPending: false, refetch: vi.fn(), saveCheck: vi.fn(),

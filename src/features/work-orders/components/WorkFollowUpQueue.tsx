@@ -6,7 +6,10 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useAuth } from '@/hooks/useAuth';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { FOLLOW_UP_PAGE_SIZE, type FollowUpRow, useWorkFollowUpQueue } from '../hooks/useWorkFollowUpQueue';
 import { useWorkQueuePage } from '../hooks/useWorkQueuePage';
 import { WorkQueuePanel } from './WorkQueuePanel';
@@ -102,6 +105,7 @@ function CheckEditor({ job, changed, saveCheck, close }: {
 }
 
 function FollowUpJobs({ rows, page, saveCheck }: { rows: FollowUpRow[]; page: number; saveCheck: SaveCheck }) {
+  const { user } = useAuth();
   const { timeZone, formatDate, formatDateTime } = useFormatTimestamp();
   const id = useId();
   // Keep the original revision with the draft, even if a refresh replaces the row.
@@ -120,6 +124,7 @@ function FollowUpJobs({ rows, page, saveCheck }: { rows: FollowUpRow[]; page: nu
       {rows.map(job => {
         const label = id + job.id;
         const parts = partsLabel(job.parts_state);
+        const technician = job.assignee_id === user?.id ? 'you' : job.assignee_name?.trim();
         const action = job.next_check_at ? 'Change next check' : 'Set next check';
         return (
           <li key={job.id} className="min-w-0 px-3">
@@ -133,9 +138,18 @@ function FollowUpJobs({ rows, page, saveCheck }: { rows: FollowUpRow[]; page: nu
                   <p id={label} className="font-medium">{job.title}</p>
                   <p id={label + '-details'} className="text-xs text-muted-foreground">
                     {job.equipment_name} · {job.since_estimated ? 'Job created' : 'Since'} {formatDate(job.since_at)}
+                    {job.progress_review && (
+                      <> · <span className="whitespace-nowrap">In progress</span>{job.since_estimated && ' (start unknown)'}</>
+                    )}
+                    {job.assignee_id && (
+                      <span className="block truncate" title={technician || undefined}>
+                        {technician ? 'Assigned to ' + technician : 'Assigned'}
+                      </span>
+                    )}
                   </p>
                   <div id={label + '-state'} className="flex flex-wrap gap-1 text-xs font-medium">
                     {job.on_hold && <span className="rounded bg-muted px-2 py-1">On hold</span>}
+                    {job.progress_review && <span className="rounded bg-muted px-2 py-1">Check progress</span>}
                     {parts && <span className="rounded bg-muted px-2 py-1">{parts}</span>}
                     {job.has_pm && <abbr title="Preventive maintenance" aria-label="preventive maintenance" className="rounded bg-primary/10 px-2 py-1 no-underline">PM</abbr>}
                     {!job.assignee_id && <span className="rounded bg-muted px-2 py-1">Unassigned</span>}
@@ -173,13 +187,17 @@ export function WorkFollowUpQueue({ onDashboard = false }: { onDashboard?: boole
   const navigation = useWorkQueuePage('followUp', FOLLOW_UP_PAGE_SIZE);
   const query = useWorkFollowUpQueue(navigation.page, onDashboard);
   const { data, saveCheck } = query;
+  const { currentOrganization } = useOrganization();
+  const action = isSingleUserShop(currentOrganization)
+    ? 'Check your progress. Update the job or set a private check here.'
+    : 'Ask the technician for an update or assign one. Set a private check here.';
   return (
     <WorkQueuePanel
       navigation={navigation}
       query={query}
       headline={data ? headline(data.total, data.due) : ''}
-      description="Check jobs on hold and outstanding parts."
-      instructions="Open a job and post Parts received to clear a parts wait. Resume a held job separately. Set a private check here."
+      description="Review holds, parts and jobs still in progress 24 hours after starting or resuming."
+      instructions={action + ' Open a job and post Parts received to clear a parts wait. Resume a held job separately.'}
     >
       {data && <FollowUpJobs rows={data.rows} page={navigation.page} saveCheck={saveCheck} />}
     </WorkQueuePanel>

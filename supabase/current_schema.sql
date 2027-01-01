@@ -31605,21 +31605,26 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_
             ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
             ("w"."status" = 'on_hold'::"public"."work_order_status") AS "on_hold",
                 CASE
-                    WHEN (("parts"."milestone" = 'parts_received'::"text") AND ("parts"."created_at" < "held"."changed_at")) THEN NULL::"text"
+                    WHEN (("parts"."milestone" = 'parts_received'::"text") AND (("w"."status" <> 'on_hold'::"public"."work_order_status") OR ("parts"."created_at" < "held"."changed_at"))) THEN NULL::"text"
                     ELSE "parts"."milestone"
                 END AS "parts_state",
-            LEAST("parts"."opened_at",
+            LEAST("parts"."opened_at", "progress"."review_since",
                 CASE
                     WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE("held"."changed_at", "w"."created_date")
                     ELSE NULL::timestamp with time zone
                 END) AS "since_at",
-            (("w"."status" = 'on_hold'::"public"."work_order_status") AND ("held"."id" IS NULL)) AS "since_estimated",
+            ((("w"."status" = 'on_hold'::"public"."work_order_status") AND ("held"."id" IS NULL)) OR (("progress"."review_since" IS NOT NULL) AND ("started"."id" IS NULL))) AS "since_estimated",
+            ("progress"."review_since" IS NOT NULL) AS "progress_review",
             "concat_ws"(':'::"text", "w"."id", "e"."id", COALESCE(("e"."team_id")::"text", '-'::"text"),
                 CASE
                     WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE(("held"."id")::"text", 'initial'::"text")
                     ELSE '-'::"text"
-                END, COALESCE("held"."occurrences", (0)::bigint), COALESCE(("parts"."id")::"text", '-'::"text")) AS "episode"
-           FROM (((("public"."work_orders" "w"
+                END, COALESCE("held"."occurrences", (0)::bigint), COALESCE(("parts"."id")::"text", '-'::"text"),
+                CASE
+                    WHEN ("w"."status" = 'in_progress'::"public"."work_order_status") THEN "concat_ws"(':'::"text", 'run', COALESCE(("started"."id")::"text", 'initial'::"text"), COALESCE("started"."occurrences", (0)::bigint))
+                    ELSE NULL::"text"
+                END) AS "episode"
+           FROM (((((("public"."work_orders" "w"
              JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
              CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
              LEFT JOIN LATERAL ( SELECT "h"."id",
@@ -31629,6 +31634,18 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_
                   WHERE (("h"."work_order_id" = "w"."id") AND ("h"."new_status" = 'on_hold'::"public"."work_order_status"))
                   ORDER BY "h"."changed_at" DESC, "h"."id" DESC
                  LIMIT 1) "held" ON (true))
+             LEFT JOIN LATERAL ( SELECT "h"."id",
+                    "h"."changed_at",
+                    "count"(*) OVER () AS "occurrences"
+                   FROM "public"."work_order_status_history" "h"
+                  WHERE (("w"."status" = 'in_progress'::"public"."work_order_status") AND ("h"."work_order_id" = "w"."id") AND ("h"."new_status" = 'in_progress'::"public"."work_order_status") AND ("h"."old_status" IS DISTINCT FROM "h"."new_status"))
+                  ORDER BY "h"."changed_at" DESC, "h"."id" DESC
+                 LIMIT 1) "started" ON (true))
+             CROSS JOIN LATERAL ( SELECT
+                        CASE
+                            WHEN (("w"."status" = 'in_progress'::"public"."work_order_status") AND (COALESCE("started"."changed_at", "w"."created_date") <= ("now"() - '24:00:00'::interval))) THEN COALESCE("started"."changed_at", "w"."created_date")
+                            ELSE NULL::timestamp with time zone
+                        END AS "review_since") "progress")
              LEFT JOIN LATERAL ( SELECT "p"."id",
                     "p"."milestone",
                     "p"."created_at",
@@ -31641,7 +31658,7 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_
                           WHERE (("m"."organization_id" = "w"."organization_id") AND ("m"."work_order_id" = "w"."id") AND ("m"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"])))) "p"
                   ORDER BY "p"."created_at" DESC, "p"."id" DESC
                  LIMIT 1) "parts" ON (true))
-          WHERE ((NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"])) AND (("w"."status" = 'on_hold'::"public"."work_order_status") OR ("parts"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text"]))))
+          WHERE ((NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"])) AND (("w"."status" = 'on_hold'::"public"."work_order_status") OR ("parts"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text"])) OR ("progress"."review_since" IS NOT NULL)))
         ), "checks" AS (
          SELECT "a"."organization_id",
             "a"."team_id",
@@ -31654,6 +31671,8 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_
             "a"."parts_state",
             "a"."since_at",
             "a"."since_estimated",
+            "a"."progress_review",
+            "a"."episode",
             "c"."next_check_at",
             (("c"."next_check_at" IS NULL) OR ("c"."next_check_at" <= "now"())) AS "needs_check",
             COALESCE("c"."next_check_at", "a"."since_at") AS "sort_at",
@@ -31676,7 +31695,8 @@ CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_
     "needs_check",
     "sort_at",
     "follow_up_key",
-    "count"(*) FILTER (WHERE "needs_check") OVER (PARTITION BY "organization_id") AS "due_count"
+    "count"(*) FILTER (WHERE "needs_check") OVER (PARTITION BY "organization_id") AS "due_count",
+    "progress_review"
    FROM "checks"
   ORDER BY "sort_at", "id";
 

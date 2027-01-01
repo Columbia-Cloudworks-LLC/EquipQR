@@ -14,7 +14,7 @@ At shift change, have one person check **Home** or **Work Orders** online. Open 
 
 **On hold** appears even if nobody entered a deadline or posted a parts update. Open the job and check what stopped the work.
 
-**Part ordered** and **Waiting for a part** appear when staff [post a parts update](./wait-for-parts) on an open job. Work can still be in progress. A note alone does not put a job on this list.
+**Part ordered** and **Waiting for a part** appear when staff [post a parts update](./wait-for-parts) on an open job. Work can still be in progress. A note alone does not create a parts wait. A job still in progress after 24 hours can also show [Check progress](./review-progress). Both reasons share one row.
 
 ## Schedule the next check
 
@@ -30,4 +30,4 @@ To change the time, select **Change next check**. Selecting **Remove check** mak
 
 When all expected parts arrive, open **Post shop update** on the job. Choose **Parts received** and select **Share update**. This tells the requestor and clears the outstanding parts. The shop still records inventory receipts separately.
 
-If the job remains on hold, confirm that work can restart and select **Resume work**. Resuming alone leaves a parts wait open. A completed or cancelled job leaves this list.
+If the job remains on hold, confirm that work can restart and select **Resume work**. Resuming alone leaves a parts wait open. A new 24-hour progress check starts when work resumes. A completed or cancelled job leaves this list.

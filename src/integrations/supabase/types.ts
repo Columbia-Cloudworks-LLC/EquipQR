@@ -5754,6 +5754,7 @@ export type Database = {
           on_hold: boolean | null
           organization_id: string | null
           parts_state: string | null
+          progress_review: boolean | null
           since_at: string | null
           since_estimated: boolean | null
           sort_at: string | null

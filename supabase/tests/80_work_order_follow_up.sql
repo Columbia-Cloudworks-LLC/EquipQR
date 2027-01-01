@@ -65,7 +65,7 @@ values
   (:'both',:'org',:'machine',:'author','Hold and parts','Private','on_hold',now()-interval '6 days'),
   (:'field_job',:'org',:'truck',:'owner','Field PM','Private','accepted',now()-interval '6 days'),
   (:'no_team',:'org',:'unteamed',:'owner','No team','Private','on_hold',now()-interval '6 days'),
-  (:'started',:'org',:'machine',:'author','Started','Private','in_progress',now()-interval '5 days');
+  (:'started',:'org',:'machine',:'author','Started','Private','in_progress',now()-interval '23 hours');
 insert into public.work_orders(organization_id,equipment_id,created_by,title,description,status) values
   (:'org',:'released',:'owner','Transfer due','Private','on_hold'),
   (:'org',:'machine',:'author','Intake','Private','submitted'),
@@ -94,7 +94,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub',:'owner',true);
 select is((select array_agg(id order by id) from public.work_orders_needing_follow_up),
   array[:'held',:'parts',:'both',:'field_job',:'no_team']::uuid[],
-  'only active holds and open parts appear once, excluding historical and transferred jobs');
+  'holds and open parts appear once, excluding fresh, historical and transferred jobs');
 select ok((select since_estimated and since_at=now()-interval '7 days' and parts_state is null and needs_check
   and next_check_at is null and sort_at=since_at and due_count=5 from public.work_orders_needing_follow_up where id=:'held'),
   'a plain hold without history falls back to creation and is due immediately');
