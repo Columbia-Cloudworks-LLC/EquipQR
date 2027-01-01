@@ -53,6 +53,7 @@ const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] 
       { text: "Track a service request and parts", link: "track-a-service-request" },
       { text: "Log finished paperwork", link: "log-finished-paperwork" },
       { text: "Respond to a repair estimate", link: "respond-to-an-estimate" },
+      { text: "Follow up on unpaid invoices", link: "follow-up-on-invoices" },
       { text: "Review completed work and invoices", link: "review-completed-work" },
       { text: "Check a visit with no recorded start", link: "confirm-starts" },
       { text: "Check work still in progress after 24 hours", link: "review-progress" },

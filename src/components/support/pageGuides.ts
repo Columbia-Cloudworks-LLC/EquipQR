@@ -24,6 +24,7 @@ const tasks = {
   passport: ['equipment/release-a-service-passport', 'Release service history'],
   verifyStock: ['inventory/check-a-receipt', 'Verify a receipt'],
   holds: ['work-orders/review-holds', 'Follow up on held jobs'],
+  payments: ['work-orders/follow-up-on-invoices', 'Follow up on invoices'],
   officeReview: ['work-orders/review-completed-work', 'Review completed work'],
   starts: ['work-orders/confirm-starts', 'Check missing starts'],
   progress: ['work-orders/review-progress', 'Check work in progress'],
@@ -105,7 +106,7 @@ const privacy = guide('Privacy staff review requests and record how the shop res
 
 export const dashboardGuides: Record<string, Guide> = {
   '/': guide('Shop teams can spot overdue jobs and machines that need attention first.',
-    tasks.welcome, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.progress, tasks.holds, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
+    tasks.welcome, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.payments, tasks.progress, tasks.holds, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
   '/equipment': guide('Crews can find a machine, check its history or start a repair.',
     tasks.find, tasks.addMachine, tasks.manuals, tasks.updates, tasks.sticker, tasks.start, tasks.editMachines),
   '/equipment/bulk': guide('Staff with edit access can update several machines and check which rows saved.', tasks.editMachines),
@@ -119,11 +120,11 @@ export const dashboardGuides: Record<string, Guide> = {
   '/financing': guide('Owners and admins can see what the shop owes and which machines still have liens.', tasks.financing),
   '/private-evidence': guide('Owners and admins can see which private records are missing and attach them.', tasks.documents),
   '/finished-paperwork': guide('Office staff with access can enter finished visits, check parts and prepare invoices.',
-    tasks.paperwork, tasks.officeReview, tasks.invoice),
+    tasks.paperwork, tasks.officeReview, tasks.payments, tasks.invoice),
   '/work-orders': guide('Requestors report problems. Managers review requests and assign technicians.',
-    tasks.request, tasks.pm, tasks.track, tasks.phone, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.progress, tasks.holds, tasks.assign, tasks.plan, tasks.drafts, tasks.mobile),
+    tasks.request, tasks.pm, tasks.track, tasks.phone, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.payments, tasks.progress, tasks.holds, tasks.assign, tasks.plan, tasks.drafts, tasks.mobile),
   '/work-orders/:workOrderId': guide('Requestors can follow the repair. Technicians record progress, time and parts here.',
-    tasks.track, tasks.followUp, tasks.status, tasks.planning, tasks.starts, tasks.officeReview, tasks.progress, tasks.holds, tasks.plan, tasks.waiting, tasks.photos, tasks.labor, tasks.parts,
+    tasks.track, tasks.followUp, tasks.status, tasks.planning, tasks.starts, tasks.officeReview, tasks.payments, tasks.progress, tasks.holds, tasks.plan, tasks.waiting, tasks.photos, tasks.labor, tasks.parts,
     tasks.checklist, tasks.attach, tasks.assign, tasks.estimate, tasks.invoice, tasks.export),
   '/teams': guide('Shop staff can find the crew responsible for each machine and its jobs.', tasks.teams, tasks.newTeam, tasks.members),
   '/teams/:teamId': guide('Team members can check who works on these machines and which jobs are open.',
@@ -147,7 +148,7 @@ export const dashboardGuides: Record<string, Guide> = {
     tasks.account, tasks.alerts, tasks.security, tasks.removeAccount),
   '/onboarding/workspace': guide('People with a work Google account can find or set up their shop.', tasks.google, tasks.join),
   '/onboarding/getting-started': guide('Shop owners can finish setup, then open Home to review work.',
-    tasks.welcome, tasks.newTeam, tasks.addMachine, tasks.invite, tasks.progress, tasks.review, tasks.planning, tasks.starts, tasks.officeReview),
+    tasks.welcome, tasks.newTeam, tasks.addMachine, tasks.invite, tasks.progress, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.payments),
   '/reports': guide('Owners and admins export shop records. Viewers and requestors can download the work order summary they can access.', tasks.reports, tasks.export),
   '/operator-check-ins': guide('Shop admins can review daily inspections and spot issues operators reported.', tasks.checkIn),
   '/quick-forms': guide('Shop admins can share a QR form and review updates from the field.', tasks.forms),
@@ -180,7 +181,7 @@ const sections = new Map<string, Guide>([
 ]);
 
 const calendar = guide('Technicians can check assigned visits. Managers can set deadlines. Change a visit on the work order.',
-  tasks.plan, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.progress, tasks.holds, tasks.assign, tasks.track);
+  tasks.plan, tasks.review, tasks.planning, tasks.starts, tasks.officeReview, tasks.payments, tasks.progress, tasks.holds, tasks.assign, tasks.track);
 const receiptReview = guide('Reviewers can check counts, labels and stock decisions before closing a receipt.',
   tasks.verifyStock, tasks.receiving);
 

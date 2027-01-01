@@ -1,3 +1,4 @@
+import { PaymentFollowUp } from '../components/PaymentFollowUp';
 import { OfficeReview } from '../components/OfficeReview';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import RequestUpdates from '../components/RequestUpdates';
@@ -405,10 +406,16 @@ const WorkOrderDetails = () => {
 
   const officeReview = user && currentOrganization.id === workOrder.organization_id &&
     isOrgAdminRole(currentOrganization.userRole) && currentOrganization.userStatus === 'active' &&
-    !currentOrganization.isSupportAccess && workOrder.status === 'completed' &&
+    !currentOrganization.isSupportAccess &&
     !isOfflineId(workOrder.id) && (
-      <OfficeReview key={workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
-        open={searchParams.get('billing') === 'review'} />
+      <>
+        {workOrder.status === 'completed' && (
+          <OfficeReview key={'review-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+            open={searchParams.get('billing') === 'review'} />
+        )}
+        <PaymentFollowUp key={'payment-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+          open={searchParams.get('payments') === 'review'} delivery={searchParams.get('delivery')} />
+      </>
     );
 
   const jobTools = (

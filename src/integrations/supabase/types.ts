@@ -5781,6 +5781,62 @@ export type Database = {
           },
         ]
       }
+      work_order_payment_follow_ups: {
+        Row: {
+          can_retract: boolean | null
+          can_settle: boolean | null
+          check_by_name: string | null
+          check_count: number | null
+          check_note: string | null
+          check_recorded_at: string | null
+          delivery_at: string | null
+          delivery_count: number | null
+          delivery_estimated: boolean | null
+          delivery_number: number | null
+          delivery_reference: string | null
+          due_today: boolean | null
+          equipment_name: string | null
+          follow_up_id: string | null
+          has_pm: boolean | null
+          id: string | null
+          invoice_balance_cents: number | null
+          invoice_due_date: string | null
+          invoice_last_checked_at: string | null
+          invoice_status: string | null
+          invoice_sync_failed: boolean | null
+          manual_delivery: boolean | null
+          needs_attention: boolean | null
+          needs_check: boolean | null
+          next_check_at: string | null
+          organization_id: string | null
+          overdue: boolean | null
+          overdue_count: number | null
+          paperwork_id: string | null
+          payment_confirmed: boolean | null
+          payment_key: string | null
+          quickbooks_invoice_environment: string | null
+          quickbooks_invoice_id: string | null
+          retracted_at: string | null
+          retracted_by_name: string | null
+          retraction_reason: string | null
+          settled_at: string | null
+          settled_by_name: string | null
+          settlement_reference: string | null
+          sort_at: string | null
+          title: string | null
+          verify_count: number | null
+          verify_first: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_orders_needing_follow_up: {
         Row: {
           assignee_id: string | null
@@ -7702,6 +7758,17 @@ export type Database = {
           p_note?: string
           p_organization_id: string
           p_review_key: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
+      record_work_order_payment_follow_up: {
+        Args: {
+          p_action: string
+          p_next_check_at?: string
+          p_note?: string
+          p_organization_id: string
+          p_payment_key: string
           p_work_order_id: string
         }
         Returns: boolean

@@ -19086,6 +19086,18 @@ $$;
 ALTER FUNCTION "public"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.record_work_order_payment_follow_up(
+    p_organization_id,p_work_order_id,p_payment_key,p_action,p_note,p_next_check_at)
+$$;
+
+
+ALTER FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") RETURNS integer
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -23559,6 +23571,21 @@ $$;
 ALTER FUNCTION "repair_desk"."can_read_paper"("s" "repair_desk"."slips", "actor" "uuid", "rights" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."capture_manual_delivery_source"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  select nullif(btrim(w.quickbooks_invoice_id),'') is null into strict new.standalone_delivery
+  from public.work_orders w where w.organization_id=new.organization_id and w.id=new.work_order_id;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."capture_manual_delivery_source"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."capture_paper_source"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -24807,6 +24834,151 @@ $$;
 ALTER FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "actor" "uuid", "rights" "jsonb", "config" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") RETURNS TABLE("work_order_id" "uuid", "title" "text", "equipment_name" "text", "has_pm" boolean, "paperwork_id" "uuid", "quickbooks_invoice_id" "text", "quickbooks_invoice_environment" "text", "invoice_status" "text", "invoice_balance_cents" integer, "invoice_due_date" "date", "invoice_last_checked_at" timestamp with time zone, "invoice_sync_failed" boolean, "manual_delivery" boolean, "delivery_reference" "text", "delivery_at" timestamp with time zone, "delivery_estimated" boolean, "verify_first" boolean, "payment_confirmed" boolean, "can_settle" boolean, "settlement_reference" "text", "settled_at" timestamp with time zone, "settled_by_name" "text", "next_check_at" timestamp with time zone, "check_note" "text", "check_recorded_at" timestamp with time zone, "check_by_name" "text", "payment_key" "text", "delivery_key" "text", "can_retract" boolean, "retraction_reason" "text", "retracted_at" timestamp with time zone, "retracted_by_name" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 100
+    SET "search_path" TO ''
+    AS $$
+  with latest as (
+    -- Only an actual correction in the same office review can retract a
+    -- manual delivery. A new completion or review doesn't settle the old one.
+    select distinct on (x.work_order_id,x.completion_key,x.delivery_key)
+      x.work_order_id,x.completion_key,x.delivery_key,x.action,x.id,x.note,x.acted_at,x.standalone_delivery
+    from repair_desk.office_review_events x
+    where x.organization_id=p_org and (p_job is null or x.work_order_id=p_job)
+      and (select public.is_org_admin(auth.uid(),p_org))
+    order by x.work_order_id,x.completion_key,x.delivery_key,x.id desc
+  ), manual as (
+    select x.*,lower(regexp_replace(x.note,'[[:space:]]+',' ','g')) as reference_key
+    from latest x where x.action='sent_elsewhere'
+  ), jobs as (
+    select w.id,w.title,e.name,w.has_pm,w.created_date,w.completed_date,w.status,w.quickbooks_sync_excluded,
+      s.id as paperwork_id,w.quickbooks_invoice_id,w.quickbooks_invoice_environment,w.quickbooks_realm_id,
+      w.invoice_status,w.invoice_balance_cents,w.invoice_due_date,w.invoice_sent_at,w.invoice_paid_at,
+      w.invoice_last_synced_at,coalesce(w.invoice_last_checked_at,w.invoice_last_synced_at) as checked_at,
+      -- The mirror records the attempt and successful check a few clock
+      -- ticks apart. A later failed attempt invalidates the last good read.
+      w.invoice_sync_error is not null or coalesce(w.invoice_last_attempt_at >
+        coalesce(w.invoice_last_checked_at,w.invoice_last_synced_at) + interval '1 second',false) as invoice_sync_failed,
+      (s.id is null or (s.state='posted' and s.receipt->>'id'=w.quickbooks_invoice_id
+        and s.receipt->>'realmId'=w.quickbooks_realm_id
+        and s.receipt->>'environment'=w.quickbooks_invoice_environment)) as paper_matches,
+      md5(jsonb_build_array(w.id,s.id,s.state,w.quickbooks_realm_id,w.quickbooks_invoice_id,
+        w.quickbooks_invoice_environment,coalesce(w.invoice_status='voided',false),
+        case when w.quickbooks_invoice_id is null then extract(epoch from w.invoice_last_synced_at) end)::text) as invoice_key
+    from public.work_orders w
+    join public.equipment e on e.id=w.equipment_id and e.organization_id=w.organization_id
+    left join repair_desk.slips s on s.organization_id=w.organization_id and s.reserved_job=w.id
+    where w.organization_id=p_org and (p_job is null or w.id=p_job)
+      and (select public.is_org_admin(auth.uid(),p_org))
+      and (nullif(btrim(w.quickbooks_invoice_id),'') is not null or w.id in (select work_order_id from manual))
+  ), independent as (
+    -- Same job and reference across completions represents one delivery.
+    -- Preserve the earliest handoff and its checks, not a second obligation.
+    select distinct on (m.work_order_id,m.reference_key) m.work_order_id,m.id,m.note,m.acted_at,m.delivery_key,
+      bool_or(j.status='completed' and not j.quickbooks_sync_excluded and m.delivery_key=j.invoice_key
+        and m.completion_key=md5(jsonb_build_array(j.id,h.id,h.transitions)::text))
+        over (partition by m.work_order_id,m.reference_key) as on_current_review
+    from manual m
+    join jobs j on j.id=m.work_order_id
+    left join lateral (
+      select x.id,count(*) over () as transitions
+      from public.work_order_status_history x
+      where x.work_order_id=m.work_order_id and x.old_status is distinct from x.new_status
+        and (x.new_status='completed' or x.old_status='completed')
+      order by x.changed_at desc,x.id desc limit 1
+    ) h on true
+    where m.standalone_delivery
+    order by m.work_order_id,m.reference_key,m.id
+  ), linked_copies as (
+    select distinct on (m.work_order_id,m.delivery_key) m.work_order_id,m.delivery_key,m.id,m.note,m.acted_at
+    from manual m where not m.standalone_delivery
+    order by m.work_order_id,m.delivery_key,m.id desc
+  ), delivered as (
+    -- A hand-delivered copy of the same linked invoice counts just once.
+    select j.id,j.title,j.name,j.has_pm,j.paperwork_id,j.quickbooks_invoice_id,j.quickbooks_invoice_environment,
+      j.quickbooks_realm_id,j.invoice_status,j.invoice_balance_cents,j.invoice_due_date,j.invoice_sent_at,j.invoice_paid_at,
+      j.invoice_last_synced_at,j.checked_at,j.invoice_sync_failed,j.paper_matches,true as linked,
+      m.id is not null as manual_delivery,m.note as delivery_reference,
+      coalesce(m.acted_at,j.invoice_sent_at,case when j.invoice_status='paid' then j.invoice_paid_at end,
+        j.invoice_last_synced_at,j.completed_date,j.created_date) as delivery_at,
+      m.id is null and j.invoice_sent_at is null as delivery_estimated,
+      md5(jsonb_build_array(j.invoice_key,null)::text) as delivery_key,false as retractable,m.id as manual_id
+    from jobs j
+    left join linked_copies m on m.work_order_id=j.id and m.delivery_key=j.invoice_key
+    where nullif(btrim(j.quickbooks_invoice_id),'') is not null and j.invoice_status is distinct from 'voided'
+      and (m.id is not null or j.invoice_status in ('sent','viewed','paid')
+        or (j.invoice_status in ('partially_paid','overdue') and j.invoice_sent_at is not null))
+    union all
+    -- A later export must never attach its balance, dates or payment to an
+    -- earlier independent invoice. Each standalone reference can be settled.
+    select j.id,j.title,j.name,j.has_pm,null,null,null,null,null,null,null,null,null,null,null,false,false,false,
+      true,m.note,m.acted_at,false,md5(jsonb_build_array(m.delivery_key,m.id)::text),not m.on_current_review,m.id
+    from jobs j join independent m on m.work_order_id=j.id
+  ), evidence as (
+    select d.*,
+      (d.linked and nullif(btrim(d.quickbooks_realm_id),'') is not null and d.paper_matches
+        and not d.invoice_sync_failed and d.invoice_last_synced_at is not null
+        and d.invoice_last_synced_at<=d.checked_at and d.checked_at between d.delivery_at and statement_timestamp()
+        and (d.invoice_sent_at is null or d.invoice_sent_at<=d.checked_at)
+      ) is true as verified
+    from delivered d
+  ), status as (
+    select v.*,
+      -- Paid invoices leave the provider's polling schedule. A successful
+      -- final read stands until contradicted, but never predates delivery.
+      (v.verified and v.invoice_status='paid' and v.invoice_balance_cents=0
+        and v.invoice_last_synced_at>=v.delivery_at
+        and (v.invoice_paid_at is null or v.invoice_paid_at between v.delivery_at and v.checked_at)
+      ) is true as payment_confirmed,
+      v.verified and v.checked_at >= now()-interval '24 hours' as current_read
+    from evidence v
+  ), decisions as (
+    select s.*,ev.id as revision,ev.action,ev.note,ev.next_check_at,ev.recorded_at,ev.actor_name,
+      (not s.linked or (s.current_read and s.invoice_balance_cents=0
+        and s.invoice_status in ('sent','viewed','partially_paid','overdue','draft'))) is true as manual_allowed,
+      -- A saved verification doesn't expire with the open-invoice poll.
+      -- A changed mirror must stand on its own evidence before settling.
+      (ev.action='settle' and (not s.linked or s.payment_confirmed or
+        (s.verified and s.invoice_balance_cents=0 and s.invoice_last_synced_at<=ev.recorded_at))) is true as settled,
+      not s.payment_confirmed and (s.manual_delivery or not s.current_read
+        or coalesce(s.invoice_balance_cents,0)<=0 or s.invoice_status='paid') as verify_first
+    from status s
+    left join lateral (
+      select x.id,x.action,x.note,x.next_check_at,x.recorded_at,x.actor_name
+      from repair_desk.payment_follow_up_events x
+      where x.organization_id=p_org and x.work_order_id=s.id and x.delivery_key=s.delivery_key
+      order by x.id desc limit 1
+    ) ev on true
+  )
+  select a.id,repair_desk.service_text(a.title),repair_desk.service_text(a.name),
+    (a.has_pm or starts_with(a.title,'[PM request] ') or exists (
+      select from public.preventative_maintenance pm where pm.organization_id=p_org and pm.work_order_id=a.id
+    )),a.paperwork_id,a.quickbooks_invoice_id,a.quickbooks_invoice_environment,a.invoice_status,
+    case when a.linked then a.invoice_balance_cents end,
+    case when a.linked then a.invoice_due_date end,a.checked_at,a.invoice_sync_failed,
+    a.manual_delivery,a.delivery_reference,a.delivery_at,a.delivery_estimated,a.verify_first,a.payment_confirmed,
+    a.manual_allowed and not a.settled and a.action is distinct from 'retract_delivery',
+    case when a.settled then a.note end,
+    case when a.settled then a.recorded_at end,
+    case when a.settled then a.actor_name end,
+    case when a.action='schedule' and not a.payment_confirmed then a.next_check_at end,
+    case when a.action='schedule' and not a.payment_confirmed then a.note end,
+    case when a.action='schedule' and not a.payment_confirmed then a.recorded_at end,
+    case when a.action='schedule' and not a.payment_confirmed then a.actor_name end,
+    md5(jsonb_build_array(a.delivery_key,a.revision,a.manual_id,a.retractable,a.invoice_status,a.invoice_balance_cents,a.invoice_due_date,
+      a.invoice_sync_failed,a.payment_confirmed,a.current_read,a.manual_allowed,
+      extract(epoch from a.checked_at),extract(epoch from a.invoice_last_synced_at))::text),
+    a.delivery_key,a.retractable and not a.settled and a.action is distinct from 'retract_delivery',
+    case when a.action='retract_delivery' then a.note end,
+    case when a.action='retract_delivery' then a.recorded_at end,
+    case when a.action='retract_delivery' then a.actor_name end
+  from decisions a
+$$;
+
+
+ALTER FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") RETURNS TABLE("title" "text", "equipment_name" "text")
     LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 1
     SET "search_path" TO ''
@@ -25148,6 +25320,66 @@ $_$;
 
 
 ALTER FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  actor uuid := auth.uid();
+  who text;
+  item record;
+  evidence text := regexp_replace(p_note,'^[[:space:]]+|[[:space:]]+$','','g');
+begin
+  if not public.is_org_admin(actor,p_organization_id) then
+    raise exception 'Payment follow-up unavailable' using errcode='42501';
+  end if;
+  -- Serialize with office decisions, paperwork and provider observations.
+  perform from repair_desk.slips s
+    where s.organization_id=p_organization_id and s.reserved_job=p_work_order_id for share;
+  perform from public.work_orders w
+    where w.organization_id=p_organization_id and w.id=p_work_order_id for update;
+  if not found then
+    raise exception 'Payment follow-up unavailable' using errcode='42501';
+  end if;
+  select * into item from repair_desk.payment_follow_up_context(p_organization_id,p_work_order_id) c
+  where c.payment_key=p_payment_key;
+  if not found then
+    raise exception 'Payment follow-up changed. Refresh and try again.' using errcode='40001';
+  end if;
+  if p_action is null or p_action not in ('schedule','clear_check','settle','undo_settlement','retract_delivery','restore_delivery')
+    or (p_action='schedule')<>(p_next_check_at is not null)
+    or not isfinite(p_next_check_at) or p_next_check_at<=clock_timestamp()
+    or (p_action in ('schedule','settle','retract_delivery'))<>(p_note is not null)
+    or char_length(evidence) not between 1 and 300 then
+    raise exception 'Check the action, reference and future date' using errcode='22023';
+  end if;
+  if p_action='retract_delivery' and not item.can_retract then
+    raise exception 'Check delivery in the current office review' using errcode='22023';
+  end if;
+  if p_action='settle' and not item.can_settle then
+    raise exception 'Check the existing invoice balance before recording settlement' using errcode='22023';
+  end if;
+  if p_action='schedule' and (item.payment_confirmed or item.settlement_reference is not null or item.retraction_reason is not null) then
+    raise exception 'This invoice is already settled' using errcode='22023';
+  end if;
+  if (p_action='clear_check' and item.next_check_at is null)
+    or (p_action='restore_delivery' and item.retraction_reason is null)
+    or (p_action='undo_settlement' and item.settlement_reference is null)
+    or (p_action='schedule' and item.next_check_at=p_next_check_at and item.check_note=evidence) then
+    return false;
+  end if;
+  select coalesce(nullif(btrim(p.name),''),'Office reviewer') into strict who from public.profiles p where p.id=actor;
+  insert into repair_desk.payment_follow_up_events(organization_id,work_order_id,delivery_key,
+    action,note,next_check_at,actor_id,actor_name)
+  values (p_organization_id,p_work_order_id,item.delivery_key,p_action,evidence,p_next_check_at,actor,who);
+  return true;
+end;
+$_$;
+
+
+ALTER FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
@@ -31763,6 +31995,66 @@ CREATE OR REPLACE VIEW "public"."work_order_office_reviews" WITH ("security_invo
 ALTER VIEW "public"."work_order_office_reviews" OWNER TO "postgres";
 
 
+CREATE OR REPLACE VIEW "public"."work_order_payment_follow_ups" WITH ("security_invoker"='true') AS
+ SELECT "om"."organization_id",
+    "c"."work_order_id" AS "id",
+    "c"."title",
+    "c"."equipment_name",
+    "c"."has_pm",
+    "c"."paperwork_id",
+    "c"."quickbooks_invoice_id",
+    "c"."quickbooks_invoice_environment",
+    "c"."invoice_status",
+    "c"."invoice_balance_cents",
+    "c"."invoice_due_date",
+    "c"."invoice_last_checked_at",
+    "c"."invoice_sync_failed",
+    "c"."manual_delivery",
+    "c"."delivery_reference",
+    "c"."delivery_at",
+    "c"."delivery_estimated",
+    "c"."verify_first",
+    ("r"."pending" AND COALESCE(("c"."invoice_due_date" < "r"."today"), false)) AS "overdue",
+    ("r"."pending" AND COALESCE(("c"."invoice_due_date" = "r"."today"), false)) AS "due_today",
+    "c"."payment_confirmed",
+    "c"."can_settle",
+    "c"."settlement_reference",
+    "c"."settled_at",
+    "c"."settled_by_name",
+    "c"."next_check_at",
+    "c"."check_note",
+    "c"."check_recorded_at",
+    "c"."check_by_name",
+    "r"."pending" AS "needs_attention",
+    ("r"."pending" AND ("r"."sort_at" <= "now"())) AS "needs_check",
+    "r"."sort_at",
+    "c"."payment_key",
+    "count"(*) FILTER (WHERE ("r"."pending" AND ("r"."sort_at" <= "now"()))) OVER (PARTITION BY "om"."organization_id") AS "check_count",
+    "count"(*) FILTER (WHERE ("r"."pending" AND ("c"."invoice_due_date" < "r"."today"))) OVER (PARTITION BY "om"."organization_id") AS "overdue_count",
+    "count"(*) FILTER (WHERE ("r"."pending" AND "c"."verify_first")) OVER (PARTITION BY "om"."organization_id") AS "verify_count",
+    "c"."delivery_key" AS "follow_up_id",
+    "c"."can_retract",
+    "c"."retraction_reason",
+    "c"."retracted_at",
+    "c"."retracted_by_name",
+    "row_number"() OVER (PARTITION BY "om"."organization_id", "c"."work_order_id" ORDER BY "c"."delivery_at", "c"."delivery_key") AS "delivery_number",
+    "count"(*) OVER (PARTITION BY "om"."organization_id", "c"."work_order_id") AS "delivery_count"
+   FROM (("public"."organization_members" "om"
+     CROSS JOIN LATERAL "repair_desk"."payment_follow_up_context"("om"."organization_id", NULL::"uuid") "c"("work_order_id", "title", "equipment_name", "has_pm", "paperwork_id", "quickbooks_invoice_id", "quickbooks_invoice_environment", "invoice_status", "invoice_balance_cents", "invoice_due_date", "invoice_last_checked_at", "invoice_sync_failed", "manual_delivery", "delivery_reference", "delivery_at", "delivery_estimated", "verify_first", "payment_confirmed", "can_settle", "settlement_reference", "settled_at", "settled_by_name", "next_check_at", "check_note", "check_recorded_at", "check_by_name", "payment_key", "delivery_key", "can_retract", "retraction_reason", "retracted_at", "retracted_by_name"))
+     CROSS JOIN LATERAL ( SELECT ((NOT "c"."payment_confirmed") AND ("c"."settlement_reference" IS NULL) AND ("c"."retraction_reason" IS NULL)) AS "pending",
+            (("now"() AT TIME ZONE 'UTC'::"text"))::"date" AS "today",
+            COALESCE("c"."next_check_at",
+                CASE
+                    WHEN (NOT "c"."verify_first") THEN (("c"."invoice_due_date")::timestamp without time zone AT TIME ZONE 'UTC'::"text")
+                    ELSE NULL::timestamp with time zone
+                END, LEAST("c"."delivery_at", "now"())) AS "sort_at") "r")
+  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."status" = 'active'::"text") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])))
+  ORDER BY "r"."sort_at", "c"."work_order_id", "c"."delivery_key";
+
+
+ALTER VIEW "public"."work_order_payment_follow_ups" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."work_order_status_history" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "work_order_id" "uuid" NOT NULL,
@@ -32065,6 +32357,7 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."office_review_events" (
     "acted_at" timestamp with time zone NOT NULL,
     "reviewed_at" timestamp with time zone,
     "reviewed_by_name" "text",
+    "standalone_delivery" boolean,
     CONSTRAINT "office_review_events_action_check" CHECK (("action" = ANY (ARRAY['reviewed'::"text", 'no_invoice'::"text", 'sent_elsewhere'::"text", 'clear_decision'::"text", 'reopen_review'::"text"]))),
     CONSTRAINT "office_review_events_check" CHECK ((("action" = ANY (ARRAY['no_invoice'::"text", 'sent_elsewhere'::"text"])) = ("note" IS NOT NULL))),
     CONSTRAINT "office_review_events_check1" CHECK ((("action" = 'reopen_review'::"text") = ("reviewed_at" IS NULL))),
@@ -32121,6 +32414,39 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."paper_settings" (
 
 
 ALTER TABLE "repair_desk"."paper_settings" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."payment_follow_up_events" (
+    "id" bigint NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "delivery_key" "text" NOT NULL,
+    "action" "text" NOT NULL,
+    "note" "text",
+    "next_check_at" timestamp with time zone,
+    "actor_id" "uuid" NOT NULL,
+    "actor_name" "text" NOT NULL,
+    "recorded_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "payment_follow_up_events_action_check" CHECK (("action" = ANY (ARRAY['schedule'::"text", 'clear_check'::"text", 'settle'::"text", 'undo_settlement'::"text", 'retract_delivery'::"text", 'restore_delivery'::"text"]))),
+    CONSTRAINT "payment_follow_up_events_check" CHECK ((("action" = ANY (ARRAY['schedule'::"text", 'settle'::"text", 'retract_delivery'::"text"])) = ("note" IS NOT NULL))),
+    CONSTRAINT "payment_follow_up_events_check1" CHECK ((("action" = 'schedule'::"text") = ("next_check_at" IS NOT NULL))),
+    CONSTRAINT "payment_follow_up_events_next_check_at_check" CHECK ("isfinite"("next_check_at")),
+    CONSTRAINT "payment_follow_up_events_note_check" CHECK ((("length"("note") >= 1) AND ("length"("note") <= 300)))
+);
+
+
+ALTER TABLE "repair_desk"."payment_follow_up_events" OWNER TO "postgres";
+
+
+ALTER TABLE "repair_desk"."payment_follow_up_events" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "repair_desk"."payment_follow_up_events_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 
 
 CREATE TABLE IF NOT EXISTS "repair_desk"."pricing" (
@@ -33174,6 +33500,11 @@ ALTER TABLE ONLY "repair_desk"."paper_events"
 
 ALTER TABLE ONLY "repair_desk"."paper_settings"
     ADD CONSTRAINT "paper_settings_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."payment_follow_up_events"
+    ADD CONSTRAINT "payment_follow_up_events_pkey" PRIMARY KEY ("id");
 
 
 
@@ -34585,6 +34916,10 @@ CREATE INDEX "paper_events_by_slip" ON "repair_desk"."paper_events" USING "btree
 
 
 
+CREATE INDEX "payment_follow_up_latest" ON "repair_desk"."payment_follow_up_events" USING "btree" ("organization_id", "work_order_id", "delivery_key", "id" DESC);
+
+
+
 CREATE INDEX "scope_reviews_by_order" ON "repair_desk"."scope_reviews" USING "btree" ("work_order_id", "organization_id", "id" DESC);
 
 
@@ -35270,6 +35605,10 @@ CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER INSERT OR UPD
 
 
 CREATE OR REPLACE TRIGGER "workspace_link_history" AFTER INSERT OR DELETE OR UPDATE ON "public"."google_workspace_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."audit_connection_activity"();
+
+
+
+CREATE OR REPLACE TRIGGER "capture_manual_delivery_source" BEFORE INSERT ON "repair_desk"."office_review_events" FOR EACH ROW WHEN (("new"."action" = 'sent_elsewhere'::"text")) EXECUTE FUNCTION "repair_desk"."capture_manual_delivery_source"();
 
 
 
@@ -36486,6 +36825,11 @@ ALTER TABLE ONLY "repair_desk"."paper_events"
 
 ALTER TABLE ONLY "repair_desk"."paper_settings"
     ADD CONSTRAINT "paper_settings_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."payment_follow_up_events"
+    ADD CONSTRAINT "payment_follow_up_events_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -38362,6 +38706,9 @@ ALTER TABLE "repair_desk"."paper_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."paper_settings" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."payment_follow_up_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."pricing" ENABLE ROW LEVEL SECURITY;
@@ -40963,6 +41310,11 @@ GRANT ALL ON FUNCTION "public"."record_work_order_office_review"("p_organization
 
 
 
+REVOKE ALL ON FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") TO "service_role";
 
@@ -41453,6 +41805,10 @@ REVOKE ALL ON FUNCTION "repair_desk"."can_read_paper"("s" "repair_desk"."slips",
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."capture_manual_delivery_source"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."capture_paper_source"() FROM PUBLIC;
 
 
@@ -41563,6 +41919,11 @@ REVOKE ALL ON FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "act
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") TO "authenticated";
 
@@ -41583,6 +41944,11 @@ GRANT ALL ON FUNCTION "repair_desk"."record_work_order_milestone"("p_organizatio
 
 REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
 
 
 
@@ -42476,6 +42842,10 @@ GRANT ALL ON TABLE "public"."work_order_notes" TO "service_role";
 
 
 GRANT SELECT ON TABLE "public"."work_order_office_reviews" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."work_order_payment_follow_ups" TO "authenticated";
 
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReceiptText } from 'lucide-react';
+import { OfficeReadStatus } from './OfficeReadStatus';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { usePaperworkAccess } from '@/features/finished-paperwork/usePaperworkAccess';
@@ -137,7 +138,9 @@ function OfficeReviewForm({ row, open, save }: {
               <Textarea id={id} className="min-h-16 bg-background" value={note} maxLength={300} required
                 onChange={e => setNote(e.target.value)} disabled={save.isPending} aria-describedby={id + '-hint'} />
               <p id={id + '-hint'} className="text-xs text-muted-foreground">
-                {action === 'no_invoice' ? 'Explain why this job is not billed.' : 'Record the invoice number or delivery reference.'}
+                {action === 'no_invoice' ? 'Explain why this job is not billed.'
+                  : row.decision === 'sent_elsewhere' ? 'This corrects the current delivery reference. Check payment follow-up before changing it.'
+                    : 'Record the invoice number or delivery reference for this completion only. Check earlier invoices in Payment follow-up.'}
                 {' '}Office only · 300 characters maximum.
               </p>
             </div>
@@ -173,13 +176,9 @@ export function OfficeReview({ org, job, open }: Props) {
       <h2 ref={heading} tabIndex={-1} className="flex scroll-mt-32 items-center gap-2 font-semibold">
         <ReceiptText aria-hidden className="size-4 text-primary" /> Office review
       </h2>
-      {!online ? <p role="status">Reconnect to review this job.</p> : query.isError ? (
-        <div role="alert">
-          <p>Could not load the office review.</p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>Retry office review</Button>
-        </div>
-      ) : query.data ? <OfficeReviewForm key={query.data.review_key} row={query.data} open={open} save={save} />
-        : <p role="status">Loading office review…</p>}
+      {online && !query.isError && query.data
+        ? <OfficeReviewForm key={query.data.review_key} row={query.data} open={open} save={save} />
+        : <OfficeReadStatus subject="office review" online={online} query={query} />}
     </section>
   );
 }

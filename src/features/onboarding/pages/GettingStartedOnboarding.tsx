@@ -24,6 +24,7 @@ import { useTeams } from '@/features/teams/hooks/useTeams';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { useSubmittedRequests } from '@/features/work-orders/hooks/useSubmittedRequests';
+import { usePaymentQueue } from '@/features/work-orders/hooks/usePaymentFollowUp';
 import { useOfficeQueue } from '@/features/work-orders/hooks/useOfficeReview';
 import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
 import { useWorkFollowUpQueue } from '@/features/work-orders/hooks/useWorkFollowUpQueue';
@@ -56,6 +57,8 @@ function SetupWorkNotice({ userId }: { userId: string }) {
   }, online);
   const planning = useWorkPlanningQueue(1, false);
   const followUps = useWorkFollowUpQueue(1, false);
+  const payments = usePaymentQueue(1, false);
+  const invoices = payments.isError ? undefined : payments.data;
   const office = useOfficeQueue(1, false);
   const completed = office.isError ? undefined : office.data;
   const data = followUps.isError ? undefined : followUps.data;
@@ -63,17 +66,22 @@ function SetupWorkNotice({ userId }: { userId: string }) {
   const jobs = planning.isError ? undefined : planning.data?.total;
   const starts = planning.isError ? undefined : planning.data?.starts;
   const submittedError = !!submitted.summary && !requests;
-  const failed = office.isError || followUps.isError || submittedError || planning.isError;
-  if (!failed && !data?.total && !requests?.total && !jobs && !completed?.total) return null;
+  const failed = payments.isError || office.isError || followUps.isError || submittedError || planning.isError;
+  if (!failed && !data?.total && !requests?.total && !jobs && !completed?.total && !invoices?.total) return null;
 
   const job = data?.due ? data.rows.find(row => row.needs_check) : undefined;
   const assignee = job?.assignee_id === userId ? 'you' : job?.assignee_name?.trim();
   const title = data?.total ? 'Work order follow-ups' : 'Work waiting for review';
+  const actions = [
+    jobs && 'Review planning', data?.total && 'Review follow-ups',
+    completed?.total && 'Review completed work', invoices?.total && 'Review payments',
+  ].filter((action): action is string => typeof action === 'string');
   function retry() {
     if (followUps.isError) followUps.refetch();
     if (submittedError) void submitted.refetch?.();
     if (planning.isError) planning.refetch();
     if (office.isError) office.refetch();
+    if (payments.isError) payments.refetch();
   }
 
   return (
@@ -108,16 +116,18 @@ function SetupWorkNotice({ userId }: { userId: string }) {
             Completed work · {completed.reviews} to review · {completed.deliveries} awaiting invoice delivery
           </p>
         )}
+        {!!invoices?.total && (
+          <p className="font-medium">Payment follow-up · {invoices.due} to check now · {invoices.total} total</p>
+        )}
+        {payments.isError && <p>Could not count payment follow-ups.</p>}
         {office.isError && <p>Could not count completed jobs.</p>}
         {followUps.isError && <p>Could not load work order follow-ups.</p>}
         {submittedError && <p>Could not count submitted requests.</p>}
         {planning.isError && <p>Could not count jobs needing planning.</p>}
         <p>
           Finish setup, then open <strong>Home</strong>
-          {data?.total || jobs || completed?.total ? (
-            <> and select {jobs ? <strong>Review planning</strong> : null}
-              {!!jobs && !!data?.total && ' and '}{!!data?.total && <strong>Review follow-ups</strong>}
-              {!!completed?.total && <>{!!(jobs || data?.total) && ' or '}<strong>Review completed work</strong></>}.</>
+          {actions.length ? (
+            <> and select <strong>{new Intl.ListFormat('en').format(actions)}</strong>.</>
           ) : ' to review your work.'}
         </p>
         {failed && <Button type="button" size="sm" variant="outline" onClick={retry}>Retry missing counts</Button>}

@@ -38,6 +38,10 @@ For an internal repair or warranty job, choose **No customer invoice**. Enter th
 
 Return to the list. A job leaves when the office has reviewed it and accounted for billing. If QuickBooks reports a deleted or voided invoice, check the job again. To fix a mistake, open the completed job and select **Correct review**. Reopening the work order for another repair starts a fresh review when the technician completes it again.
 
+## After you send the invoice
+
+On **Home** or **Work Orders**, select **Review payments** to [follow up on an unpaid invoice](./follow-up-on-invoices). You can set a private time to check again without reopening the repair.
+
 ## Check special cases
 
 Jobs marked **Historical Only** stay out of the list. If you chose **Ready to sync / bill in QuickBooks** for a past visit, check the list for that job too.
