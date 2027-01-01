@@ -52,6 +52,29 @@ describe('bindCalendarHover', () => {
     unbind();
   });
 
+  it('opens on keyboard focus for viewers and dismisses on Escape, blur and cleanup', () => {
+    const { root, eventEl } = mount();
+    const title = eventEl.querySelector('.eq-cal-event-title')!;
+    Object.defineProperty(title, 'scrollWidth', { value: 300 });
+    eventEl.getBoundingClientRect = () => new DOMRect(0, 80, 100, 20);
+    const unbind = bindCalendarHover(root, null);
+    const tip = () => root.querySelector('[role="tooltip"]');
+
+    eventEl.focus();
+    expect(tip()?.textContent).toBe('Title');
+    eventEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(tip()).toBeNull();
+    eventEl.blur();
+    eventEl.focus();
+    expect(tip()).not.toBeNull();
+    eventEl.blur();
+    expect(tip()).toBeNull();
+    eventEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    expect(tip()).not.toBeNull();
+    unbind();
+    expect(tip()).toBeNull();
+  });
+
   it('does not show the create cue on the more link', () => {
     const { root, cue } = mount();
     const unbind = bindCalendarHover(root, cue);

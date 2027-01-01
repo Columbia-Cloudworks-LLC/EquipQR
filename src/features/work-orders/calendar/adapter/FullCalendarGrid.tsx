@@ -86,10 +86,9 @@ export function FullCalendarGrid({
 
   useEffect(() => {
     const root = rootRef.current;
-    const cue = cueRef.current;
-    if (!canCreate || !root || !cue) return;
-    return bindCalendarHover(root, cue);
-  }, [canCreate]);
+    if (!root) return;
+    return bindCalendarHover(root, cueRef.current);
+  }, [canCreate, items, range, anchor]);
 
   useEffect(() => {
     const api = calendarRef.current?.getApi();
@@ -178,6 +177,7 @@ export function FullCalendarGrid({
         slotLaneClass="fc-timegrid-slot-lane"
         moreLinkClass="fc-more-link"
         eventTitleClass="eq-cal-event-title"
+        eventInteractive
         initialView={rangeToFullCalendarView(range)}
         initialDate={calendarDayToIso(anchor)}
         timeZone="local"

@@ -1,5 +1,4 @@
 import { ClipboardCheck, Plus } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -73,16 +72,7 @@ export function OperatorChecklistItemsEditor({
               emptyTitle="Untitled item"
               subtitle={item.section.trim() || 'No section'}
               icon={<ClipboardCheck className="h-4 w-4" />}
-              badges={
-                <>
-                  {item.section.trim() && (
-                    <Badge variant="outline" className="font-normal">
-                      {item.section}
-                    </Badge>
-                  )}
-                  {item.required && <RequiredBadge />}
-                </>
-              }
+              badges={item.required ? <RequiredBadge /> : null}
               isOpen={expandedIds.has(item.id)}
               onOpenChange={(open) => setRowOpen(item.id, open)}
               onRemove={() => removeItem(index)}

@@ -74,13 +74,29 @@ export function InventoryItemAdjustQuantityDialog({
   const invalidAmount = !Number.isSafeInteger(amount) || amount <= 0;
   const taken = showSubtractInput ? amount : 1;
   const balance = currentQuantity - taken;
+  const enteringAmount = showAddInput || showSubtractInput;
+  const reason = (
+    <div className="grid gap-2">
+      <Label htmlFor="adjust-reason" className="text-sm font-medium">
+        Reason <span className="text-muted-foreground font-normal">(optional)</span>
+      </Label>
+      <Textarea
+        id="adjust-reason"
+        value={adjustReason}
+        onChange={(e) => onAdjustReasonChange(e.target.value)}
+        placeholder="Reason for adjustment..."
+        rows={3}
+      />
+    </div>
+  );
+
   const content = (
     <div
       className={cn(
         'space-y-6',
         isMobile
           ? 'max-h-[min(85dvh,calc(100dvh-8rem))] overflow-y-auto overscroll-contain px-4 pb-2 [-webkit-overflow-scrolling:touch]'
-          : 'max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain pr-1 pb-safe-bottom'
+          : '-mx-1.5 max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain px-1.5 pb-safe-bottom'
       )}
     >
       <div className="text-center">
@@ -121,31 +137,22 @@ export function InventoryItemAdjustQuantityDialog({
               .
             </p>
           )}
+          {!enteringAmount && reason}
           {!showSubtractInput && (
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <Label htmlFor="add-amount" className="text-sm font-medium">Add to inventory</Label>
               {showAddInput ? (
-                <div className="space-y-3">
-                  <Input
-                    id="add-amount"
-                    ref={addInputRef}
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    aria-invalid={invalidAmount}
-                    value={adjustmentAmount}
-                    onChange={(e) => onAdjustmentAmountChange(e.target.value)}
-                    placeholder="Enter amount to add"
-                  />
-                  <div className="flex gap-2">
-                    <Button variant="outline" onClick={onCancelInput} className="flex-1">
-                      Cancel
-                    </Button>
-                    <Button onClick={onSubmitMore} disabled={addDisabled || invalidAmount} className="flex-1">
-                      {isPending ? 'Adding...' : 'Add'}
-                    </Button>
-                  </div>
-                </div>
+                <Input
+                  id="add-amount"
+                  ref={addInputRef}
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  aria-invalid={invalidAmount}
+                  value={adjustmentAmount}
+                  onChange={(e) => onAdjustmentAmountChange(e.target.value)}
+                  placeholder="Enter amount to add"
+                />
               ) : (
                 <div className="flex gap-2">
                   <Button onClick={onQuickAdd} disabled={addDisabled} className="flex-1">
@@ -167,7 +174,7 @@ export function InventoryItemAdjustQuantityDialog({
           )}
 
           {!showAddInput && (
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <Label htmlFor="take-amount" className="text-sm font-medium">Take from inventory</Label>
               {(!showSubtractInput || !invalidAmount) && balance < 0 && (
                 <p id="negative-balance" role="status" className="rounded-md border border-warning/60 bg-warning/10 p-2 text-sm">
@@ -175,29 +182,18 @@ export function InventoryItemAdjustQuantityDialog({
                 </p>
               )}
               {showSubtractInput ? (
-                <div className="space-y-3">
-                  <Input
-                    id="take-amount"
-                    aria-describedby={!invalidAmount && balance < 0 ? 'negative-balance' : undefined}
-                    ref={subtractInputRef}
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    aria-invalid={invalidAmount}
-                    value={adjustmentAmount}
-                    onChange={(e) => onAdjustmentAmountChange(e.target.value)}
-                    placeholder="Enter amount to take"
-                  />
-                  <div className="flex gap-2">
-                    <Button variant="outline" onClick={onCancelInput} className="flex-1">
-                      Cancel
-                    </Button>
-                    <Button onClick={onSubmitMore} disabled={invalidAmount || isPending}
-                      variant={balance < 0 ? 'destructive' : 'default'} className="flex-1">
-                      {isPending ? 'Taking...' : 'Take'}
-                    </Button>
-                  </div>
-                </div>
+                <Input
+                  id="take-amount"
+                  aria-describedby={!invalidAmount && balance < 0 ? 'negative-balance' : undefined}
+                  ref={subtractInputRef}
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  aria-invalid={invalidAmount}
+                  value={adjustmentAmount}
+                  onChange={(e) => onAdjustmentAmountChange(e.target.value)}
+                  placeholder="Enter amount to take"
+                />
               ) : (
                 <div className="flex gap-2">
                   <Button onClick={onQuickTake} aria-describedby={balance < 0 ? 'negative-balance' : undefined} disabled={isPending} variant="destructive" className="flex-1">
@@ -217,22 +213,26 @@ export function InventoryItemAdjustQuantityDialog({
             </div>
           )}
 
-          <div>
-            <Label htmlFor="adjust-reason" className="text-sm font-medium">
-              Reason <span className="text-muted-foreground font-normal">(optional)</span>
-            </Label>
-            <Textarea
-              id="adjust-reason"
-              value={adjustReason}
-              onChange={(e) => onAdjustReasonChange(e.target.value)}
-              placeholder="Reason for adjustment..."
-              rows={3}
-              className="mt-1"
-            />
-          </div>
+          {enteringAmount && (
+            <>
+              {reason}
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={onCancelInput} className="flex-1">
+                  Cancel
+                </Button>
+                <Button
+                  onClick={onSubmitMore}
+                  disabled={invalidAmount || (showSubtractInput ? isPending : addDisabled)}
+                  variant={showSubtractInput && balance < 0 ? 'destructive' : 'default'}
+                  className="flex-1"
+                >
+                  {showSubtractInput ? (isPending ? 'Taking...' : 'Take') : (isPending ? 'Adding...' : 'Add')}
+                </Button>
+              </div>
+            </>
+          )}
 
-          {!showAddInput &&
-            !showSubtractInput &&
+          {!enteringAmount &&
             (isMobile ? (
               <Button
                 variant="outline"

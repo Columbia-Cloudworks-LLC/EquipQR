@@ -4,7 +4,8 @@ import {
 } from '@/features/work-orders/calendar/hover/hoverTarget';
 import { startTitleExpand, type TitleExpand } from '@/features/work-orders/calendar/hover/titleExpand';
 
-function hideCue(cue: HTMLElement): void {
+function hideCue(cue: HTMLElement | null): void {
+  if (!cue) return;
   cue.hidden = true;
   cue.style.top = '';
   cue.style.left = '';
@@ -20,7 +21,7 @@ function showCue(cue: HTMLElement, rect: { top: number; left: number; width: num
   cue.style.height = `${rect.height}px`;
 }
 
-export function bindCalendarHover(root: HTMLElement, cue: HTMLElement): () => void {
+export function bindCalendarHover(root: HTMLElement, cue: HTMLElement | null): () => void {
   let expand: TitleExpand | null = null;
   let last: { target: EventTarget | null; x: number; y: number } | null = null;
 
@@ -29,20 +30,24 @@ export function bindCalendarHover(root: HTMLElement, cue: HTMLElement): () => vo
     expand = null;
   };
 
+  const showTitle = (eventEl: HTMLElement) => {
+    hideCue(cue);
+    if (expand?.eventEl === eventEl || root.classList.contains('eq-cal-dragging')) return;
+    stopExpand();
+    expand = startTitleExpand(eventEl);
+  };
+
   const sync = (target: EventTarget | null, x: number, y: number) => {
     last = { target, x, y };
     const kind = classifyCalendarHover(target, root, { clientX: x, clientY: y });
     if (kind.kind === 'event') {
-      hideCue(cue);
-      if (expand?.eventEl !== kind.eventEl) {
-        expand?.stop();
-        expand = startTitleExpand(kind.eventEl);
-      }
+      showTitle(kind.eventEl);
       return;
     }
 
     stopExpand();
 
+    if (!cue) return;
     const rect = createCueRect(kind, root);
     if (rect) {
       showCue(cue, rect);
@@ -53,6 +58,16 @@ export function bindCalendarHover(root: HTMLElement, cue: HTMLElement): () => vo
 
   const onPointer = (event: PointerEvent) => {
     sync(event.target, event.clientX, event.clientY);
+  };
+
+  const onFocus = (event: FocusEvent) => {
+    last = null;
+    const kind = classifyCalendarHover(event.target, root);
+    if (kind.kind === 'event') showTitle(kind.eventEl);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') expand?.stop();
   };
 
   const onPointerDown = (event: PointerEvent) => {
@@ -87,6 +102,9 @@ export function bindCalendarHover(root: HTMLElement, cue: HTMLElement): () => vo
   };
 
   hideCue(cue);
+  root.addEventListener('focusin', onFocus);
+  root.addEventListener('focusout', stopExpand);
+  document.addEventListener('keydown', onKeyDown);
   root.addEventListener('pointermove', onPointer);
   root.addEventListener('pointerover', onPointer);
   root.addEventListener('pointerdown', onPointerDown);
@@ -96,6 +114,9 @@ export function bindCalendarHover(root: HTMLElement, cue: HTMLElement): () => vo
   root.addEventListener('scroll', onScroll, true);
 
   return () => {
+    root.removeEventListener('focusin', onFocus);
+    root.removeEventListener('focusout', stopExpand);
+    document.removeEventListener('keydown', onKeyDown);
     root.removeEventListener('pointermove', onPointer);
     root.removeEventListener('pointerover', onPointer);
     root.removeEventListener('pointerdown', onPointerDown);

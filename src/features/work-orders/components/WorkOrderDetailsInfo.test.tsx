@@ -38,6 +38,15 @@ describe('WorkOrderDetailsInfo', () => {
     expect(screen.queryByRole('button', { name: /edit description/i })).not.toBeInTheDocument();
   });
 
+  it('keeps imported service fields on their own lines when read-only', () => {
+    render(<WorkOrderDetailsInfo
+      workOrder={{ ...workOrder, description: 'Author · Sam\nCustomer · Apex' }}
+      equipment={null}
+      organizationId="org-1"
+    />);
+    expect(screen.getByText(/Author · Sam/)).toHaveClass('whitespace-pre-wrap');
+  });
+
   it('keeps the inline edit affordance when the description is still editable', () => {
     render(
       <WorkOrderDetailsInfo

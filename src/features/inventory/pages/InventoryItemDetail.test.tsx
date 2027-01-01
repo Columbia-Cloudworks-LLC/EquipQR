@@ -481,6 +481,10 @@ describe('InventoryItemDetail - Quantity Adjustment', () => {
     expect(await screen.findByText(/Test Part · SKU TEST-001/)).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: /take more/i }));
     const amount = screen.getByRole('spinbutton', { name: /take from inventory/i });
+    const reason = screen.getByRole('textbox', { name: /reason/i });
+    const take = screen.getByRole('button', { name: /^take$/i });
+    expect(amount.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reason.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(amount, { target: { value: '101' } });
     expect(screen.getByText(/negative stock balance/)).toHaveTextContent('-1');
     fireEvent.change(amount, { target: { value: '100' } });

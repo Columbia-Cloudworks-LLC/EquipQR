@@ -115,12 +115,16 @@ export function NavigationLinks({ order, mobile = false, collapsed = false, togg
     const containsActive = order[id].some(child => child === active);
     const open = !collapsed && (preview ? focusGroup === id : expanded[id] ?? containsActive);
     return (
-      <div key={id}>
+      <div key={id} className="scroll-my-2">
         <button type="button" className="device-link" title={label} aria-label={label} aria-expanded={open}
           style={containsActive && !open ? highlight : undefined}
-          onClick={() => {
+          onClick={event => {
+            const section = event.currentTarget.parentElement;
             if (collapsed) toggle?.();
             setExpanded(prev => ({ ...prev, [id]: !open }));
+            if (!open && !preview) {
+              requestAnimationFrame(() => section?.scrollIntoView?.({ block: 'nearest' }));
+            }
           }}>
           <Icon size={18} />
           {!collapsed && <>{label}<ChevronDown className={cn('ml-auto', open && 'rotate-180')} size={15} /></>}

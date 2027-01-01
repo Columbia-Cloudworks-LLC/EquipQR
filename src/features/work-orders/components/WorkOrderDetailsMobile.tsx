@@ -246,7 +246,7 @@ export const WorkOrderDetailsMobile: React.FC<WorkOrderDetailsMobileProps> = ({
               {descriptionLockMessage ? (
                 <p className="mt-2 text-xs text-muted-foreground">{descriptionLockMessage}</p>
               ) : null}
-              <CollapsibleContent className="pm-collapsible-animate mt-3 overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:slide-in-from-top-2 data-[state=closed]:slide-out-to-top-2 data-[state=open]:duration-200 data-[state=closed]:duration-150">
+              <CollapsibleContent className="pm-collapsible-animate -mx-1.5 -mb-1.5 mt-1.5 overflow-hidden p-1.5 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:slide-in-from-top-2 data-[state=closed]:slide-out-to-top-2 data-[state=open]:duration-200 data-[state=closed]:duration-150">
                 {canEditDescription && onSaveDescription ? (
                   <InlineEditField
                     value={workOrder.description ?? ''}

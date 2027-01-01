@@ -159,6 +159,20 @@ describe('WorkOrderCard', () => {
   });
 
   describe('desktop variant', () => {
+    it('separates hours from a model already in the equipment name', () => {
+      const order = {
+        ...baseWorkOrder,
+        equipmentName: 'Takeuchi TB260',
+        equipmentModel: 'TB260',
+        equipmentWorkingHours: 812,
+      };
+      render(<WorkOrderCard workOrder={order} variant="desktop" />);
+      const hours = screen.getByText('812 hrs');
+      expect(hours).toHaveTextContent('• 812 hrs');
+      expect(hours).toHaveClass('whitespace-nowrap');
+      expect(screen.queryByText('TB260')).not.toBeInTheDocument();
+    });
+
     it('shows a clock only when the due is timed', () => {
       render(
         <WorkOrderCard

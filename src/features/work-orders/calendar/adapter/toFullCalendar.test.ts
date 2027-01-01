@@ -15,7 +15,7 @@ const editableItem = {
 };
 
 describe('toFullCalendarEvent', () => {
-  it('maps unscheduled items to a muted all-day event on the created day', () => {
+  it('labels unscheduled work on the created day at full contrast', () => {
     const item: CalendarItem = {
       ...editableItem,
       placement: { kind: 'unscheduled', createdOn: { y: 2026, m: 1, d: 10 } },
@@ -31,7 +31,7 @@ describe('toFullCalendarEvent', () => {
       placementKind: 'unscheduled',
     });
     expect(event.classNames).toContain('eq-cal-unscheduled');
-    expect(event.classNames).toContain('opacity-60');
+    expect(event.classNames).not.toContain('opacity-60');
   });
 
   it('keeps a missing-hours timed item as a point, not a 15-minute bar', () => {
@@ -57,6 +57,7 @@ describe('toFullCalendarEvent', () => {
     expect(event.editable).toBe(false);
     expect(event.classNames).toContain('cursor-not-allowed');
     expect(event.classNames).toContain('eq-cal-cancelled');
+    expect(event.classNames).not.toContain('opacity-60');
   });
 });
 

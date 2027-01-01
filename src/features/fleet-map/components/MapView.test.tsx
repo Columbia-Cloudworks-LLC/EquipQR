@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@vitest-harness/utils/test-utils';
+import { act, render, screen, fireEvent, waitFor, within } from '@vitest-harness/utils/test-utils';
 import userEvent from '@testing-library/user-event';
 import { MapView, type EquipmentLocation } from './MapView';
 
@@ -101,9 +101,10 @@ vi.mock('@vis.gl/react-google-maps', async () => {
     const instanceIdRef = React.useRef(`map-${++mapInstanceCounter}`);
 
     React.useEffect(() => {
-      mapMountSpy(instanceIdRef.current);
+      const instanceId = instanceIdRef.current;
+      mapMountSpy(instanceId);
       return () => {
-        mapUnmountSpy(instanceIdRef.current);
+        mapUnmountSpy(instanceId);
       };
     }, []);
 
@@ -184,6 +185,16 @@ vi.mock('@/utils/logger', () => ({
   },
 }));
 
+// Use a constructible observer so the picker can react to its last row.
+let reportLastRow: (ratio: number) => void;
+class MockIntersectionObserver {
+  constructor(onChange: (entries: { intersectionRatio: number }[]) => void) {
+    reportLastRow = ratio => onChange([{ intersectionRatio: ratio }]);
+  }
+  observe = vi.fn();
+  disconnect = vi.fn();
+}
+
 // Mock window.google.maps for any imperative calls that may occur during
 // the tests (e.g. fitAllMarkers if useMap returns a non-null map).
 vi.stubGlobal('google', {
@@ -257,6 +268,7 @@ describe('MapView', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
     mockWithResolvedEquipmentImages.mockImplementation(async (rows: unknown[]) => rows);
     mapInstanceCounter = 0;
   });
@@ -352,6 +364,49 @@ describe('MapView', () => {
 
       const markers = screen.queryAllByTestId('marker');
       expect(markers).toHaveLength(0);
+    });
+
+    it('lets people choose between machines and headquarters at the same point', () => {
+      const point = { lat: 10, lng: 20 };
+      const machines = mockEquipmentLocations.slice(0, 2).map(location => ({ ...location, ...point }));
+      const team = { ...mockTeamHQLocations[0], ...point };
+      const onEquipmentSelectionChange = vi.fn();
+      render(
+        <MapView googleMapsKey="test-api-key" mapId="test-map-id"
+          equipmentLocations={machines} filteredLocations={machines}
+          teamHQLocations={[team]} onEquipmentSelectionChange={onEquipmentSelectionChange} />
+      );
+      expect(screen.getAllByTestId('marker')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: '3 at this location' }));
+      expect(onEquipmentSelectionChange).toHaveBeenLastCalledWith(null);
+      act(() => reportLastRow(0.5));
+      expect(screen.getByText('Scroll ↓')).toBeVisible();
+      act(() => reportLastRow(1));
+      expect(screen.queryByText('Scroll ↓')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Equipment 2.*SN002/ }));
+      expect(onEquipmentSelectionChange).toHaveBeenLastCalledWith('eq-2');
+      expect(screen.getByText('SN002')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'All 3 here' }));
+      expect(onEquipmentSelectionChange).toHaveBeenLastCalledWith(null);
+      fireEvent.click(screen.getByRole('button', { name: /Heavy Equipment Team.*Team HQ/ }));
+      expect(screen.getByRole('button', { name: 'View Team' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Close info window' }));
+      expect(screen.queryByTestId('info-window')).toBeNull();
+      expect(mapMountSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('recalculates shared pins with only the visible equipment after filtering', () => {
+      const machines = mockEquipmentLocations.map(location => ({ ...location, lat: 10, lng: 20 }));
+      render(
+        <MapView googleMapsKey="test-api-key" mapId="test-map-id"
+          equipmentLocations={machines} filteredLocations={machines} />
+      );
+      fireEvent.click(screen.getByRole('button', { name: '3 at this location' }));
+      fireEvent.click(screen.getByRole('option', { name: 'QR Scan GPS' }));
+      expect(screen.getByRole('button', { name: 'Equipment 2' })).toBeVisible();
+      expect(screen.queryByTestId('info-window')).toBeNull();
+      fireEvent.click(screen.getByRole('option', { name: 'All sources' }));
+      expect(screen.queryByTestId('info-window')).toBeNull();
     });
 
     it('anchors equipment and HQ selection without remounting the map instance', () => {
