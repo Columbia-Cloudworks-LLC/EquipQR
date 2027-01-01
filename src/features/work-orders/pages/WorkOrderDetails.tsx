@@ -1,3 +1,5 @@
+import { OfficeReview } from '../components/OfficeReview';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import RequestUpdates from '../components/RequestUpdates';
 import { isOfflineId } from '../types/offlineMergedWorkOrder';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
@@ -401,6 +403,14 @@ const WorkOrderDetails = () => {
     costsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const officeReview = user && currentOrganization.id === workOrder.organization_id &&
+    isOrgAdminRole(currentOrganization.userRole) && currentOrganization.userStatus === 'active' &&
+    !currentOrganization.isSupportAccess && workOrder.status === 'completed' &&
+    !isOfflineId(workOrder.id) && (
+      <OfficeReview key={workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+        open={searchParams.get('billing') === 'review'} />
+    );
+
   const jobTools = (
     <>
       {user && currentOrganization.id === workOrder.organization_id &&
@@ -492,6 +502,7 @@ const WorkOrderDetails = () => {
                   Notes &amp; activity
                 </Button>
               </div>
+              {officeReview}
               {jobTools}
             </>
           )}
@@ -509,6 +520,7 @@ const WorkOrderDetails = () => {
                 </div>
                 <span className="text-muted-foreground">{formatStatus(workOrder.status)}</span>
               </div>
+              {officeReview}
               <WorkOrderDetailsMobileContent
                 workOrder={workOrder}
                 equipment={equipment}

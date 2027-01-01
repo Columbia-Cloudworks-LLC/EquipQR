@@ -113,6 +113,7 @@
     "manage_service_tag",
     "record_work_order_charge",
     "record_work_order_milestone",
+    "record_work_order_office_review",
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
     "request_equipment_access",
@@ -148,6 +149,7 @@
     "pick_locations",
     "receiving_command",
     "manage_rental_returns",
+    "office_review_context",
     "planning_labels",
     "service_lines",
     "add_service_line"
@@ -201,6 +203,7 @@
     "record_historical_once",
     "record_meter_once",
     "record_work_order_milestone",
+    "record_work_order_office_review",
     "request_equipment_access",
     "resolve_service_tag",
     "review_equipment_access",

@@ -19,6 +19,8 @@ An export creates an unsent invoice in QuickBooks Online from a completed work o
 
 <GuidePlayer guide="how-export-work-order-to-quickbooks" />
 
+Use [Review completed work](../work-orders/review-completed-work) to find jobs that still need a review or an invoice. Confirm that someone sent each draft before you close out the job.
+
 ## Before you begin
 
 Finalize the work order before you export, because completion locks the notes, images, and costs. Confirm each of the following conditions:

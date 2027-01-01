@@ -6,6 +6,7 @@ import GettingStartedOnboarding from '@/features/onboarding/pages/GettingStarted
 
 const mockStatus = vi.hoisted(() => vi.fn());
 const mockFollowUps = vi.hoisted(() => vi.fn());
+const mockOffice = vi.hoisted(() => vi.fn());
 const mockPlanning = vi.hoisted(() => vi.fn());
 const mockSubmitted = vi.hoisted(() => vi.fn());
 const mockOrgContext = vi.hoisted(() => ({
@@ -50,6 +51,7 @@ vi.mock('@/hooks/useUnifiedPermissions', () => ({ useUnifiedPermissions: () => (
 vi.mock('@/hooks/useBrowserOnline', () => ({ useBrowserOnline: () => true }));
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({ useTeamMembership: () => ({ getUserTeamIds: () => [] }) }));
 vi.mock('@/features/work-orders/hooks/useSubmittedRequests', () => ({ useSubmittedRequests: mockSubmitted }));
+vi.mock('@/features/work-orders/hooks/useOfficeReview', () => ({ useOfficeQueue: mockOffice }));
 vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({ useWorkPlanningQueue: mockPlanning }));
 vi.mock('@/features/work-orders/hooks/useWorkFollowUpQueue', () => ({ useWorkFollowUpQueue: mockFollowUps }));
 
@@ -121,6 +123,7 @@ describe('GettingStartedOnboarding', () => {
   beforeEach(() => {
     mockStatus.mockReset();
     mockFollowUps.mockReset().mockReturnValue({ data: undefined });
+    mockOffice.mockReset().mockReturnValue({ data: undefined });
     mockPlanning.mockReset().mockReturnValue({ data: undefined });
     mockSubmitted.mockReset().mockReturnValue({ summary: undefined });
     mockOrgContext.userRole = 'owner';
@@ -181,6 +184,7 @@ describe('GettingStartedOnboarding', () => {
       mockStatus.mockReturnValue(existingShop);
       renderWizard();
       expect(mockFollowUps).not.toHaveBeenCalled();
+      expect(mockOffice).not.toHaveBeenCalled();
       expect(mockPlanning).not.toHaveBeenCalled();
       expect(mockSubmitted).not.toHaveBeenCalled();
       expect(screen.queryByRole('region', { name: /Work order follow-ups|Work waiting for review/ })).toBeNull();
@@ -212,6 +216,17 @@ describe('GettingStartedOnboarding', () => {
       expect(notice).toHaveTextContent('1 job needs planning');
       expect(notice).toHaveTextContent('Finish setup, then open Home and select Review planning.');
       expect(notice).not.toHaveTextContent(/Review follow-ups|3 total/);
+    });
+
+    it('keeps pending invoices visible even when all jobs are reviewed', () => {
+      mockStatus.mockReturnValue(existingShop);
+      mockOffice.mockReturnValue({ data: { total: 3, reviews: 0, deliveries: 3 } });
+      renderWizard();
+      expect(mockOffice).toHaveBeenCalledWith(1, false);
+      const notice = screen.getByRole('region', { name: 'Work waiting for review' });
+      expect(notice).toHaveTextContent('Completed work · 0 to review · 3 awaiting invoice delivery');
+      expect(notice).toHaveTextContent('Finish setup, then open Home and select Review completed work.');
+      expect(within(notice).queryByRole('link')).toBeNull();
     });
 
     it('retains available counts on partial failure and retries just the missing ones', () => {
@@ -264,6 +279,7 @@ describe('GettingStartedOnboarding', () => {
     expect(mockFollowUps).not.toHaveBeenCalled();
     expect(mockPlanning).not.toHaveBeenCalled();
     expect(mockSubmitted).not.toHaveBeenCalled();
+    expect(mockOffice).not.toHaveBeenCalled();
     expect(screen.getByText('Set up your first machine')).toBeVisible();
     expect(screen.getByText('Invitations for new-user')).toBeVisible();
     expect(screen.getByTestId('onboarding-step-create-team')).toBeVisible();

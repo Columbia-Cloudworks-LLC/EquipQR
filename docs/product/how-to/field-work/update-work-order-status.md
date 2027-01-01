@@ -38,6 +38,8 @@ Confirm that the status shows **Completed**. You must reopen a completed job to 
 
 <GuidePlayer guide="close" />
 
+Owners and admins can [review completed work and invoices](../work-orders/review-completed-work) after you finish. Completing a job leaves billing to the office.
+
 ::: tip Waiting on parts
 When you wait on parts, select **Put On Hold** to show why the job has paused.
 :::

@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { workOrders } from '@/lib/queryKeys';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useExportToQuickBooks } from '@/hooks/useExportToQuickBooks';
 import { invalidateWorkOrderCaches } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
@@ -245,7 +246,10 @@ export function InvoiceReviewDialog({ workOrderId, open, onOpenChange, onExportS
         <p role="alert">{review.error.message}</p>
         <Button variant="outline" onClick={() => review.refetch()}>Try again</Button>
       </div> : review.data && <InvoiceReviewForm key={review.dataUpdatedAt} review={review.data} workOrderId={workOrderId}
-        onClose={() => onOpenChange(false)} onExportSuccess={onExportSuccess} />}
+        onClose={() => onOpenChange(false)} onExportSuccess={() => {
+          if (currentOrganization?.id) void queryClient.invalidateQueries({ queryKey: workOrders.billing(currentOrganization.id) });
+          onExportSuccess?.();
+        }} />}
     </DialogContent>
   </Dialog>;
 }

@@ -486,6 +486,20 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-review-completed-work": {
+    "title": "Review completed work and invoices",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-completed-work",
+    "steps": [
+      "Find completed work. Open Home or Work Orders. Owners and admins select Review completed work to check the whole shop.",
+      "Open the job. Check the machine, technician notes, labor and parts. Check whether someone already sent an invoice.",
+      "Record the review. If the customer still needs an invoice, choose Reviewed · Invoice still needed and select Save review.",
+      "Check the list again. The job stays visible for billing. A QuickBooks draft still needs someone to send it.",
+      "Confirm delivery. For a copy you handed to a customer, select Invoice sent manually. Enter the invoice reference and select Save review.",
+      "Check the outcome. The job leaves the list once review and billing are complete. Choose No customer invoice and give a reason for a repair without a charge."
+    ]
+  },
   "how-confirm-starts": {
     "title": "Check a visit with no recorded start",
     "device": "All devices",
