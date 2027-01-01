@@ -18,11 +18,12 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
 const order = createWorkOrderFixture({ title: '[PM request] 500 hours', due_date: '2032-04-16' });
 function show(staff: boolean, userId: string, locked = false, status: typeof order.status = 'submitted') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RequestUpdates order={{ ...order, status }} userId={userId} staff={staff} locked={locked} />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -68,7 +69,9 @@ it('records a submitted request opening but requires acceptance before schedulin
 });
 
 it('requires a future visit time and persists the displayed time zone', async () => {
-  show(true, order.created_by, false, 'accepted');
+  const { client } = show(true, order.created_by, false, 'accepted');
+  const planning = ['work-orders', order.organization_id, 'paged', 'planning', 'dispatcher', true, [], 2];
+  client.setQueryData(planning, 1);
   fireEvent.click(screen.getByText('Post shop update'));
   fireEvent.click(screen.getByText('Work scheduled'));
   const submit = screen.getByText('Share update');
@@ -81,6 +84,7 @@ it('requires a future visit time and persists the displayed time zone', async ()
   await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
     p_milestone: 'scheduled', p_scheduled_for: '2032-04-16T13:30:00.000Z',
   })));
+  await waitFor(() => expect(client.getQueryState(planning)?.isInvalidated).toBe(true));
 });
 
 it('keeps part orders and waiting distinct and never confirms a failed update', async () => {

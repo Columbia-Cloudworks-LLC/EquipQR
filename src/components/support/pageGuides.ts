@@ -23,6 +23,7 @@ const tasks = {
   updates: ['equipment/review-manual-updates', 'Review a manual update'],
   passport: ['equipment/release-a-service-passport', 'Release service history'],
   verifyStock: ['inventory/check-a-receipt', 'Verify a receipt'],
+  planning: ['work-orders/review-planning', 'Review accepted work'],
   plan: ['work-orders/plan-a-visit', 'Plan a visit'],
   pm: ['work-orders/request-preventive-maintenance', 'Request preventive maintenance'],
   waiting: ['work-orders/wait-for-parts', 'Record a wait for parts'],
@@ -100,7 +101,7 @@ const privacy = guide('Privacy staff review requests and record how the shop res
 
 export const dashboardGuides: Record<string, Guide> = {
   '/': guide('Shop teams can spot overdue jobs and machines that need attention first.',
-    tasks.welcome, tasks.review, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
+    tasks.welcome, tasks.review, tasks.planning, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
   '/equipment': guide('Crews can find a machine, check its history or start a repair.',
     tasks.find, tasks.addMachine, tasks.manuals, tasks.updates, tasks.sticker, tasks.start, tasks.editMachines),
   '/equipment/bulk': guide('Staff with edit access can update several machines and check which rows saved.', tasks.editMachines),
@@ -116,9 +117,9 @@ export const dashboardGuides: Record<string, Guide> = {
   '/finished-paperwork': guide('Office staff with access can enter finished visits, check parts and prepare invoices.',
     tasks.paperwork, tasks.invoice),
   '/work-orders': guide('Requestors report problems. Managers review requests and assign technicians.',
-    tasks.request, tasks.pm, tasks.track, tasks.phone, tasks.review, tasks.assign, tasks.plan, tasks.drafts, tasks.mobile),
+    tasks.request, tasks.pm, tasks.track, tasks.phone, tasks.review, tasks.planning, tasks.assign, tasks.plan, tasks.drafts, tasks.mobile),
   '/work-orders/:workOrderId': guide('Requestors can follow the repair. Technicians record progress, time and parts here.',
-    tasks.track, tasks.followUp, tasks.status, tasks.plan, tasks.waiting, tasks.photos, tasks.labor, tasks.parts,
+    tasks.track, tasks.followUp, tasks.status, tasks.planning, tasks.plan, tasks.waiting, tasks.photos, tasks.labor, tasks.parts,
     tasks.checklist, tasks.attach, tasks.assign, tasks.estimate, tasks.invoice, tasks.export),
   '/teams': guide('Shop staff can find the crew responsible for each machine and its jobs.', tasks.teams, tasks.newTeam, tasks.members),
   '/teams/:teamId': guide('Team members can check who works on these machines and which jobs are open.',

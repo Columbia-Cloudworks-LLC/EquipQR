@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import type { SelectedTeamId } from '@/contexts/selected-team-context'
-import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope'
+import { dispatchAccess } from '../utils/dispatchAccess'
 import { workOrders } from '@/lib/queryKeys'
 import type { UserContext } from '@/types/permissions'
 import type { SessionOrganization } from '@/types/session'
@@ -18,21 +18,15 @@ type Scope = {
 }
 
 function submittedScope({ organization, user, selectedTeamId, userTeamIds }: Scope): WorkOrderListContract | undefined {
-  if (!organization || organization.userStatus !== 'active' || organization.isSupportAccess ||
-      !user || user.organizationId !== organization.id || user.userRole !== organization.userRole) return
-
-  const isOrgAdmin = isOrgAdminRole(organization.userRole)
-  // Team membership alone may be read-only or for requesting work. Resolve
-  // dispatch scope per team, even when the global picker says All teams.
-  const managed = user.teamMemberships.filter(({ role, teamId }) =>
-    role === 'manager' && userTeamIds.includes(teamId),
-  ).map(({ teamId }) => teamId).sort()
-  if (!isOrgAdmin && (!managed.length || (selectedTeamId && !managed.includes(selectedTeamId)))) return
+  const access = dispatchAccess(organization, user, userTeamIds)
+  if (!access) return
+  const { isOrgAdmin, managed } = access
+  if (!isOrgAdmin && selectedTeamId && !managed.includes(selectedTeamId)) return
 
   return {
     ...parseWorkOrderListContract({
-      organizationId: organization.id,
-      currentUserId: user.userId,
+      organizationId: access.organizationId,
+      currentUserId: access.userId,
       isOrgAdmin,
       userTeamIds: managed,
       selectedTeamId,

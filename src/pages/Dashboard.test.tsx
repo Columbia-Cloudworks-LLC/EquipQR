@@ -8,6 +8,7 @@ import { useSession } from '@/hooks/useSession';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import Dashboard from '@/features/dashboard/pages/Dashboard';
+import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
 
 vi.mock('@/features/reviews/components/GoogleReviewPrompt', () => ({ GoogleReviewPrompt: () => null }));
 import * as useSimpleOrganizationModule from '@/hooks/useSimpleOrganization';
@@ -32,6 +33,11 @@ vi.mock('@/features/work-orders/services/workOrderListService', () => ({
 vi.mock('@/hooks/useNotificationSettings', () => ({
   useNotificationSettings: () => ({ data: [{ team_id: 'team-maintenance', enabled: false, statuses: [] }] }),
   useRealTimeNotifications: () => ({ data: [] }),
+}));
+
+vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({
+  PLANNING_PAGE_SIZE: 5,
+  useWorkPlanningQueue: vi.fn(),
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -322,7 +328,23 @@ function setupPersonaMocks(options: {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useWorkPlanningQueue).mockReturnValue({
+      data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+    });
     vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 0, pm: 0 });
+  });
+
+  it('keeps planning available beside submitted requests even with widgets hidden', async () => {
+    setupPersonaMocks({ hasTeamAccess: true, isManager: true });
+    vi.mocked(useDashboardLayoutModule.useDashboardLayout).mockReturnValue({ ...defaultLayoutMock, activeWidgets: [] });
+    vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 1, pm: 1 });
+    vi.mocked(useWorkPlanningQueue).mockReturnValue({
+      data: { total: 2, rows: [] }, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+    });
+    render(<Dashboard />);
+    expect(await screen.findByRole('region', { name: 'Submitted requests' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Work needing planning' })).toHaveTextContent('2 jobs need planning');
+    expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, true);
   });
 
   describe('submitted requests', () => {

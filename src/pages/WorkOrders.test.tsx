@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import { createWorkOrderFixture } from '@/features/work-orders/utils/createWorkOrderFixture';
 import WorkOrders from '@/features/work-orders/pages/WorkOrders';
+import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
 import { personas } from '@vitest-harness/fixtures/personas';
 import { workOrders as woFixtures, organizations } from '@vitest-harness/fixtures/entities';
 import * as useTeamBasedWorkOrdersModule from '@/features/teams/hooks/useTeamBasedWorkOrders';
@@ -27,6 +28,11 @@ vi.mock('@/hooks/useUnifiedPermissions', () => ({
     hasRole: () => false,
     workOrders: { canCreateAny: access.canCreate, getPermissions: () => ({ canEdit: false }) },
   }),
+}));
+
+vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({
+  PLANNING_PAGE_SIZE: 5,
+  useWorkPlanningQueue: vi.fn(),
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -295,9 +301,37 @@ function setWorkOrders(workOrders: WorkOrder[], extra?: { totalFilteredCount?: n
 describe('WorkOrders Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useWorkPlanningQueue).mockReturnValue({
+      data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+    });
     teamPicker.selectedTeamId = null;
     vi.mocked(useMobileModule.useIsMobile).mockReturnValue(false);
     configureAccess({ hasTeamAccess: true, isManager: false, userTeamIds: ['team-maintenance'] });
+  });
+
+  it('opens planning on mobile without changing the selected team or filtered work orders', () => {
+    vi.mocked(useMobileModule.useIsMobile).mockReturnValue(true);
+    teamPicker.selectedTeamId = 'team-field';
+    const normalList = createWorkOrderFilteringMock();
+    vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue(normalList);
+    vi.mocked(useWorkPlanningQueue).mockReturnValue({
+      data: { total: 1, rows: [{
+        id: 'job', title: 'Hydraulic leak', equipment_name: 'Loader', has_pm: false, created_date: '2026-01-01T00:00:00Z',
+        assignee_id: null, scheduled_for: null, visit_passed: false,
+      }] },
+      managedTeamsOnly: true, isError: false, isPending: false, refetch: vi.fn(),
+    });
+    renderAt('/dashboard/work-orders?view=list&status=completed');
+    normalList.updateFilter.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Review planning' }));
+    expect(screen.getByRole('link', { name: 'Hydraulic leak' })).toHaveAttribute('href', '/dashboard/work-orders/job');
+    expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, false);
+    expect(screen.getByTestId('current-search')).toHaveTextContent('view=list&status=completed');
+    expect(teamPicker.setSelectedTeamId).not.toHaveBeenCalled();
+    expect(normalList.updateFilter).not.toHaveBeenCalled();
+    expect(normalList.reviewSubmitted).not.toHaveBeenCalled();
+    expect(normalList.clearAllFilters).not.toHaveBeenCalled();
+    expect(normalList.setCurrentPage).not.toHaveBeenCalled();
   });
 
   // --------------------------------------------------------

@@ -575,6 +575,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "equipment_last_maintenance_work_order_id_fkey"
+            columns: ["last_maintenance_work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "equipment_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -1665,6 +1672,13 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_transactions_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -3622,6 +3636,13 @@ export type Database = {
             referencedColumns: ["id", "organization_id"]
           },
           {
+            foreignKeyName: "fk_pm_work_order"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
             foreignKeyName: "preventative_maintenance_template_id_fkey"
             columns: ["template_id"]
             isOneToOne: false
@@ -4018,6 +4039,13 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quickbooks_export_logs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -4870,6 +4898,13 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_costs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_equipment: {
@@ -4907,6 +4942,13 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_equipment_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -4966,6 +5008,13 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_images_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_invoice_details: {
@@ -5010,6 +5059,13 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id", "organization_id"]
           },
+          {
+            foreignKeyName: "work_order_invoice_details_work_order_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id", "organization_id"]
+          },
         ]
       }
       work_order_milestones: {
@@ -5043,6 +5099,13 @@ export type Database = {
             columns: ["work_order_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "work_order_milestones_work_order_id_organization_id_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id", "organization_id"]
           },
         ]
@@ -5126,6 +5189,13 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_notes_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_status_history: {
@@ -5188,6 +5258,13 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_status_history_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -5586,6 +5663,50 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: []
+      }
+      work_orders_needing_planning: {
+        Row: {
+          assignee_id: string | null
+          created_date: string | null
+          equipment_name: string | null
+          has_pm: boolean | null
+          id: string | null
+          organization_id: string | null
+          scheduled_for: string | null
+          team_id: string | null
+          title: string | null
+          visit_passed: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "user_entitlements"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "work_orders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Functions: {
