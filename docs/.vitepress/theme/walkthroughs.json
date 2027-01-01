@@ -486,6 +486,20 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-review-holds": {
+    "title": "Follow up on held jobs and parts",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-holds",
+    "steps": [
+      "Find jobs to check. Open Home or Work Orders. At shift change, select Review follow-ups for holds and parts.",
+      "Check with the supplier. Look for No check set or Check due. Open the job and confirm what is missing. Use Back to return.",
+      "Set the next check. Select Set next check. Choose a time in the displayed zone and save it. Only the shop sees this reminder.",
+      "Follow up when due. The job stays on the list. When the time comes, call the supplier again. If needed, change the next check.",
+      "Confirm receipt. When all expected parts arrive, open Post shop update. Select Parts received, then Share update.",
+      "Resume work. The job is still on hold. Confirm the technician can restart, then select Resume work."
+    ]
+  },
   "how-review-planning": {
     "title": "Find accepted work that needs planning",
     "device": "All devices",

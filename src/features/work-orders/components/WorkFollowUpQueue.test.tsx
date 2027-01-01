@@ -1,0 +1,223 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { type FollowUpRow, useWorkFollowUpQueue } from '../hooks/useWorkFollowUpQueue';
+import { WorkFollowUpQueue } from './WorkFollowUpQueue';
+
+vi.mock('../hooks/useWorkFollowUpQueue', () => ({
+  FOLLOW_UP_PAGE_SIZE: 5,
+  useWorkFollowUpQueue: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/hooks/useFormatTimestamp', () => ({
+  useFormatTimestamp: () => ({
+    timeZone: 'America/Chicago',
+    formatDate: (value: string) => value.slice(0, 10),
+    formatDateTime: (value: string) => value,
+  }),
+}));
+
+const job: FollowUpRow = {
+  id: 'job-1', title: 'Inspect valve', equipment_name: 'Loader 8', assignee_id: null, has_pm: true,
+  on_hold: true, parts_state: 'waiting_for_part', since_at: '2026-12-15T12:00:00Z', since_estimated: false,
+  next_check_at: null, needs_check: true, follow_up_key: 'first',
+};
+const future: FollowUpRow = {
+  ...job, id: 'job-2', title: 'New pump', parts_state: 'part_ordered', has_pm: false, on_hold: false,
+  assignee_id: 'tech', needs_check: false, next_check_at: '2032-04-16T13:30:00.000Z', follow_up_key: 'second',
+};
+
+const queue = vi.mocked(useWorkFollowUpQueue);
+const result = {
+  data: { rows: [job], total: 1, due: 1 }, managedTeamsOnly: false, isError: false, isPending: false,
+  refetch: vi.fn(), saveCheck: vi.fn<ReturnType<typeof useWorkFollowUpQueue>['saveCheck']>(),
+};
+
+const region = { name: 'Holds and parts' };
+const button = (name: string) => screen.getByRole('button', { name });
+const input = () => screen.getByLabelText('Next check (America/Chicago)');
+const setTime = (value: string) => fireEvent.change(input(), { target: { value } });
+const openEditor = () => fireEvent.click(button('Set next check for Inspect valve on Loader 8'));
+
+function Location() {
+  return <output data-testid="query">{useLocation().search}</output>;
+}
+
+function show(path = '/dashboard?followUp=1') {
+  return render(<WorkFollowUpQueue onDashboard />, {
+    wrapper: ({ children }) => <MemoryRouter initialEntries={[path]}>{children}<Location /></MemoryRouter>,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  result.saveCheck.mockReset().mockResolvedValue(undefined);
+  queue.mockReturnValue(result);
+});
+
+it('keeps holds, open parts orders and later checks visible with separate action cues', () => {
+  const rows = [
+    job,
+    { ...job, id: 'job-3', title: 'Return to site', parts_state: 'parts_received', since_estimated: true },
+    { ...job, id: 'job-4', title: 'Inspect tires', parts_state: null, next_check_at: '2026-12-16T12:00:00Z' },
+    future,
+  ];
+  queue.mockReturnValue({ ...result, data: { rows, total: 4, due: 3 } });
+  show('/dashboard');
+  const notice = screen.getByRole('region', region);
+  expect(notice).toHaveTextContent('3 of 4 jobs need follow-up');
+  expect(notice).toHaveTextContent('All teams, including equipment without a team.');
+  expect(screen.queryByRole('link')).toBeNull();
+  fireEvent.click(button('Review follow-ups'));
+  expect(notice).toHaveTextContent('post Parts received to clear a parts wait. Resume a held job separately.');
+  const held = screen.getByRole('link', { name: job.title });
+  expect(held).toHaveAttribute('href', '/dashboard/work-orders/job-1');
+  expect(held).toHaveTextContent('Loader 8 · Since 2026-12-15');
+  expect(held).toHaveTextContent('Waiting for a part');
+  expect(held).toHaveTextContent('On hold');
+  expect(held).toHaveTextContent('PM');
+  expect(held).toHaveTextContent('Unassigned');
+  const received = screen.getByRole('link', { name: 'Return to site' });
+  expect(received).toHaveTextContent('Parts received');
+  expect(received).toHaveTextContent('On hold');
+  expect(received).toHaveTextContent('Job created 2026-12-15');
+  expect(received).not.toHaveTextContent('Since');
+  const ordered = screen.getByRole('link', { name: future.title });
+  expect(ordered).toHaveTextContent('Part ordered');
+  expect(ordered).not.toHaveTextContent(/On hold|Unassigned|PM/);
+  expect(within(notice).getAllByText('No check set')).toHaveLength(2);
+  expect(screen.getByText('Check due')).toBeVisible();
+  expect(screen.getByText('Next check')).toBeVisible();
+  expect(result.saveCheck).not.toHaveBeenCalled();
+});
+
+it('keeps a manager’s scheduled checks visible even with no checks due', () => {
+  queue.mockReturnValue({ ...result, managedTeamsOnly: true, data: { rows: [future], total: 1, due: 0 } });
+  show();
+  const notice = screen.getByRole('region', region);
+  expect(notice).toHaveTextContent('1 job · Check scheduled');
+  expect(notice).toHaveTextContent('Teams you manage.');
+  expect(notice).not.toHaveTextContent('All teams');
+  expect(screen.getByRole('link', { name: future.title })).toBeVisible();
+});
+
+it('converts a future time in the displayed zone and rejects past and nonexistent times', async () => {
+  show();
+  openEditor();
+  const save = button('Save check');
+  expect(input()).toHaveFocus();
+  expect(screen.getByRole('form')).toHaveTextContent('Private to the shop.');
+  expect(screen.getByRole('form')).toHaveTextContent('sends no customer notification');
+  expect(save).toBeDisabled();
+  setTime('2000-04-16T08:30');
+  expect(save).toBeDisabled();
+  setTime('2032-03-14T02:30');
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('America/Chicago');
+  expect(result.saveCheck).not.toHaveBeenCalled();
+  setTime('2032-04-16T08:30');
+  fireEvent.click(save);
+  expect(result.saveCheck).toHaveBeenCalledWith(job, '2032-04-16T13:30:00.000Z');
+  await waitFor(() => {
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(button('Set next check for Inspect valve on Loader 8')).toHaveFocus();
+  });
+  expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Next check saved for Loader 8'));
+});
+
+it('explains when a valid check time expires before the dispatcher saves', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2032-04-16T13:29:59Z'));
+  try {
+    show();
+    openEditor();
+    setTime('2032-04-16T08:30');
+    const save = button('Save check');
+    expect(save).toBeEnabled();
+    now.mockReturnValue(Date.parse('2032-04-16T13:30:00Z'));
+    fireEvent.click(save);
+    expect(result.saveCheck).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a future date and time in America/Chicago.');
+    expect(save).toBeDisabled();
+    setTime('2032-04-16T08:31');
+    expect(save).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('prefills an existing time, permits cancel, and retries removing a check explicitly', async () => {
+  queue.mockReturnValue({ ...result, data: { rows: [future], total: 1, due: 0 } });
+  result.saveCheck.mockRejectedValueOnce(new Error('Offline'));
+  show();
+  const change = button('Change next check for New pump on Loader 8');
+  fireEvent.click(change);
+  expect(input()).toHaveValue('2032-04-16T08:30');
+  fireEvent.click(button('Cancel'));
+  expect(result.saveCheck).not.toHaveBeenCalled();
+  fireEvent.click(change);
+  fireEvent.click(button('Remove check'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Review the latest job details and retry.');
+  expect(toast.success).not.toHaveBeenCalled();
+  fireEvent.click(button('Retry removal'));
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  expect(result.saveCheck).toHaveBeenCalledTimes(2);
+  expect(result.saveCheck).toHaveBeenLastCalledWith(future, null);
+  expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Check removed'));
+});
+
+it('keeps a failed draft but blocks a stale write when a different wait replaces the one reviewed', async () => {
+  result.saveCheck.mockRejectedValueOnce(new Error('Unavailable'));
+  const view = show();
+  openEditor();
+  setTime('2032-04-16T08:30');
+  fireEvent.click(button('Save check'));
+  expect(await screen.findByRole('button', { name: 'Retry save' })).toBeEnabled();
+  expect(input()).toHaveValue('2032-04-16T08:30');
+  queue.mockReturnValue({ ...result, data: { rows: [{ ...job, follow_up_key: 'new-wait' }], total: 1, due: 1 } });
+  view.rerender(<WorkFollowUpQueue onDashboard />);
+  expect(screen.getByRole('alert')).toHaveTextContent('This job changed.');
+  expect(button('Retry save')).toBeDisabled();
+  expect(input()).toBeDisabled();
+  expect(result.saveCheck).toHaveBeenCalledOnce();
+});
+
+it('leaves planning and team filters intact and recovers an emptied last page', async () => {
+  queue.mockImplementation(page => page === 1 ? result : { ...result, data: { rows: [], total: 1, due: 1 } });
+  show('/dashboard?team=field&planning=2&followUp=3');
+  expect(queue).toHaveBeenCalledWith(3, true);
+  expect(await screen.findByRole('link', { name: job.title })).toBeVisible();
+  expect(queue).toHaveBeenLastCalledWith(1, true);
+  fireEvent.click(button('Close follow-ups'));
+  expect(screen.getByTestId('query')).toHaveTextContent('?team=field&planning=2');
+});
+
+it('allows the dispatcher to page through scheduled jobs', () => {
+  queue.mockImplementation(page => ({
+    ...result, data: { rows: page === 1 ? [job] : [future], total: 6, due: 1 },
+  }));
+  show();
+  expect(button('Previous follow-up page')).toBeDisabled();
+  fireEvent.click(button('Next follow-up page'));
+  expect(queue).toHaveBeenCalledWith(2, true);
+  expect(screen.getByTestId('query')).toHaveTextContent('?followUp=2');
+  expect(button('Next follow-up page')).toBeDisabled();
+  expect(screen.getByRole('link', { name: future.title })).toBeVisible();
+});
+
+it('offers retry instead of stale job details after a load failure', () => {
+  queue.mockReturnValue({ ...result, isError: true });
+  show();
+  expect(screen.getByRole('region', region)).toHaveTextContent('Could not load holds and parts.');
+  expect(screen.queryByRole('link')).toBeNull();
+  fireEvent.click(button('Retry follow-ups'));
+  expect(result.refetch).toHaveBeenCalledOnce();
+});
+
+it.each([undefined, { rows: [], total: 0, due: 0 }])('hides disabled or empty queues (%j)', data => {
+  queue.mockReturnValue({ ...result, data });
+  show();
+  expect(screen.queryByRole('region', region)).toBeNull();
+});

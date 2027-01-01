@@ -94,7 +94,11 @@ it('refreshes an open review and its PM count on the same broadcast as the bell'
   };
   const planning = ['work-orders', 'org', 'paged', 'planning', 'user', true, [], 1];
   client.setQueryData(planning, 1);
+  const followUp = ['work-orders', 'org', 'paged', 'follow-up', 'user', true, [], 1];
+  client.setQueryData(followUp, 1);
   const unrelated = [
+    ['work-orders', 'org', 'paged', 'follow-up', 'other-user'],
+    ['work-orders', 'other-shop', 'paged', 'follow-up', 'user'],
     ['work-orders', 'org', 'paged', 'planning', 'other-user'],
     ['work-orders', 'other-shop', 'paged', 'planning', 'user'],
     ['work-orders', 'org', 'paged', 'submitted-count', 'other-user'],
@@ -119,12 +123,15 @@ it('refreshes an open review and its PM count on the same broadcast as the bell'
   pm = 2;
   act(() => { broadcast({ payload: { type: 'work_order_request' } }); });
   expect(client.getQueryState(planning)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(followUp)?.isInvalidated).toBe(true);
+  client.setQueryData(followUp, 2);
   client.setQueryData(planning, 2);
   expect(getSubmittedRequestCounts).toHaveBeenCalledOnce();
   expect(getFilteredList).toHaveBeenCalledOnce();
   act(() => { broadcast({ payload: { type: 'work_order_submitted' } }); });
   await waitFor(() => expect(result.current).toEqual([2, 2]));
   expect(client.getQueryState(planning)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(followUp)?.isInvalidated).toBe(true);
   pm = 1;
   act(() => { broadcast({ payload: { type: 'work_order_accepted' } }); });
   await waitFor(() => expect(result.current).toEqual([1, 1]));
