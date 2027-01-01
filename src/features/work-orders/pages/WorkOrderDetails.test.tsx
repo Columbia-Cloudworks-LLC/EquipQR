@@ -54,6 +54,12 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
+vi.mock('@/features/work-orders/components/PaymentFollowUp', () => ({
+  PaymentFollowUp: ({ org, job, open }: { org: string; job: string; open: boolean }) => (
+    <div data-testid="payment-follow-up">{org}/{job}/{open ? 'open' : 'closed'}</div>
+  ),
+}));
+
 vi.mock('@/features/work-orders/components/OfficeReview', () => ({
   OfficeReview: ({ org, job, open }: { org: string; job: string; open: boolean }) => (
     <div data-testid="office-review">{org}/{job}/{open ? 'open' : 'closed'}</div>
@@ -298,6 +304,19 @@ describe('WorkOrderDetails', () => {
     } as unknown as ReturnType<typeof useUnifiedPermissionsModule.useUnifiedPermissions>);
   });
 
+  it.each([true, false])('follows a delivered invoice even after reopening the job (mobile %s)', mobile => {
+    mockUseIsMobile.mockReturnValue(mobile);
+    mockUseSearchParams.mockReturnValue([new URLSearchParams('payments=review'), mockSetSearchParams]);
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue(
+      createWorkOrderDetailsDataMock({
+        workOrder: { id: 'wo-1', organization_id: 'org-1', status: 'in_progress' },
+      }),
+    );
+    render(<WorkOrderDetails />);
+    expect(screen.getByTestId('payment-follow-up')).toHaveTextContent('org-1/wo-1/open');
+    expect(screen.queryByTestId('office-review')).not.toBeInTheDocument();
+  });
+
   it.each([true, false])('opens office review on completed jobs including eligible historical work (mobile %s)', mobile => {
     mockUseIsMobile.mockReturnValue(mobile);
     mockUseSearchParams.mockReturnValue([new URLSearchParams('billing=review'), mockSetSearchParams]);
@@ -310,8 +329,8 @@ describe('WorkOrderDetails', () => {
     expect(screen.getByTestId('office-review')).toHaveTextContent('org-1/wo-1/open');
   });
 
-  it('keeps office review hidden on a direct completed job link for non-admin members', () => {
-    mockUseSearchParams.mockReturnValue([new URLSearchParams('billing=review'), mockSetSearchParams]);
+  it('keeps both private reviews hidden on a direct completed job link for non-admin members', () => {
+    mockUseSearchParams.mockReturnValue([new URLSearchParams('billing=review&payments=review'), mockSetSearchParams]);
     vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue(
       createWorkOrderDetailsDataMock({
         currentOrganization: createMockSessionOrganization({ userRole: 'member' }),
@@ -319,6 +338,7 @@ describe('WorkOrderDetails', () => {
       }),
     );
     render(<WorkOrderDetails />);
+    expect(screen.queryByTestId('payment-follow-up')).not.toBeInTheDocument();
     expect(screen.queryByTestId('office-review')).not.toBeInTheDocument();
   });
 

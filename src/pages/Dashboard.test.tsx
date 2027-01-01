@@ -8,6 +8,7 @@ import { useSession } from '@/hooks/useSession';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import Dashboard from '@/features/dashboard/pages/Dashboard';
+import { usePaymentQueue } from '@/features/work-orders/hooks/usePaymentFollowUp';
 import { useOfficeQueue } from '@/features/work-orders/hooks/useOfficeReview';
 import { useWorkPlanningQueue } from '@/features/work-orders/hooks/useWorkPlanningQueue';
 import { useWorkFollowUpQueue } from '@/features/work-orders/hooks/useWorkFollowUpQueue';
@@ -35,6 +36,11 @@ vi.mock('@/features/work-orders/services/workOrderListService', () => ({
 vi.mock('@/hooks/useNotificationSettings', () => ({
   useNotificationSettings: () => ({ data: [{ team_id: 'team-maintenance', enabled: false, statuses: [] }] }),
   useRealTimeNotifications: () => ({ data: [] }),
+}));
+
+vi.mock('@/features/work-orders/hooks/usePaymentFollowUp', () => ({
+  PAYMENT_PAGE_SIZE: 5,
+  usePaymentQueue: vi.fn(),
 }));
 
 vi.mock('@/features/work-orders/hooks/useOfficeReview', () => ({
@@ -340,6 +346,9 @@ function setupPersonaMocks(options: {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(usePaymentQueue).mockReturnValue({
+      data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
+    });
     vi.mocked(useOfficeQueue).mockReturnValue({
       data: undefined, managedTeamsOnly: false, isError: false, isPending: false, refetch: vi.fn(),
     });
@@ -367,6 +376,7 @@ describe('Dashboard', () => {
     expect(await screen.findByRole('region', { name: 'Submitted requests' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Work needing planning' })).toHaveTextContent('1 start to confirm · 2 jobs need planning');
     expect(useOfficeQueue).toHaveBeenCalledWith(1, true);
+    expect(usePaymentQueue).toHaveBeenCalledWith(1, true);
     expect(useWorkPlanningQueue).toHaveBeenCalledWith(1, true);
     expect(screen.getByRole('region', { name: 'Work order follow-ups' })).toHaveTextContent('1 job · Check scheduled');
     expect(useWorkFollowUpQueue).toHaveBeenCalledWith(1, true);

@@ -46,6 +46,11 @@ describe('page guidance', () => {
     ['/dashboard/work-orders/job-123?note=private', 'Track a service request', 'work-orders/track-a-service-request'],
     ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
     ['/dashboard', 'Review new requests', 'work-orders/triage-submitted-requests'],
+    ['/dashboard?payments=1', 'Follow up on invoices', 'work-orders/follow-up-on-invoices'],
+    ['/dashboard/onboarding/getting-started', 'Follow up on invoices', 'work-orders/follow-up-on-invoices'],
+    ['/dashboard/work-orders/job-123?payments=review', 'Follow up on invoices', 'work-orders/follow-up-on-invoices'],
+    ['/dashboard/work-orders?view=calendar', 'Follow up on invoices', 'work-orders/follow-up-on-invoices'],
+    ['/dashboard/finished-paperwork', 'Follow up on invoices', 'work-orders/follow-up-on-invoices'],
     ['/dashboard?billing=1', 'Review completed work', 'work-orders/review-completed-work'],
     ['/dashboard/onboarding/getting-started', 'Review completed work', 'work-orders/review-completed-work'],
     ['/dashboard/work-orders/job-123?billing=review', 'Review completed work', 'work-orders/review-completed-work'],
@@ -97,6 +102,9 @@ describe('page guidance', () => {
     '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc',
   ])('keeps dispatch tutorials available without forwarding list filters from %s', path => {
     const videos = within(openGuides(path));
+    expect(videos.getByRole('link', { name: 'Follow up on invoices' })).toHaveAttribute(
+      'href', '/dashboard/support?guide=work-orders%2Ffollow-up-on-invoices',
+    );
     expect(videos.getByRole('link', { name: 'Review completed work' })).toHaveAttribute(
       'href', '/dashboard/support?guide=work-orders%2Freview-completed-work',
     );

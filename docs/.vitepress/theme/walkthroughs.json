@@ -486,6 +486,20 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-follow-up-on-invoices": {
+    "title": "Follow up on unpaid invoices",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/follow-up-on-invoices",
+    "steps": [
+      "Find sent invoices. On Home or Work Orders, select Review payments. Owners and admins see every team.",
+      "Check the balance. Match the invoice and verify any payments in your billing records before contacting a customer.",
+      "Set the next check. Choose Set next check, enter a time and a private note for the next shift, then select Save check.",
+      "Return to the list. Scheduled checks stay visible. Look for Check now when the time arrives.",
+      "Verify full payment. For a manual invoice, select Confirm payment and enter a payment reference. Save the confirmation only after checking your records.",
+      "Correct a mistake. Use Correct payment and Reopen payment follow-up to restore the invoice to the list."
+    ]
+  },
   "how-review-completed-work": {
     "title": "Review completed work and invoices",
     "device": "All devices",

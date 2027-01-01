@@ -18,7 +18,7 @@ export type OfficeJob = Pick<OfficeRow, 'has_pm' | 'completion_estimated' | 'inv
 type OfficePage = { rows: OfficeJob[]; total: number; reviews: number; deliveries: number };
 type SaveReview = { action: ReviewAction; key: string; note?: string };
 
-function useOfficeAccess() {
+export function useOfficeAccess() {
   const { currentOrganization: org, isLoading } = useOrganization();
   const { user } = useAuth();
   const { context } = useUnifiedPermissions();
@@ -64,22 +64,27 @@ async function getOfficePage(org: string, page: number): Promise<OfficePage> {
   return { rows, total: count, reviews, deliveries };
 }
 
-const refresh = {
+export const officeRefresh = {
   refetchOnMount: 'always',
   refetchOnWindowFocus: 'always',
   refetchOnReconnect: 'always',
   retry: false,
 } as const;
 
-export function useOfficeQueue(page: number, onDashboard = false) {
+// Both private queues share authorization, billing invalidation and the Dashboard timer.
+export function useBillingQueue<T>(
+  section: 'review' | 'payments', page: number, onDashboard: boolean,
+  load: (org: string, page: number) => Promise<T>,
+) {
   const { access, online } = useOfficeAccess();
   const enabled = online && !!access;
+  const suffix = section === 'payments' ? ['payments', page] : [page];
   const query = useQuery({
-    ...refresh,
-    queryKey: [...workOrders.billing(access?.org ?? 'unknown'), 'queue', access?.user, page],
+    ...officeRefresh,
+    queryKey: [...workOrders.billing(access?.org ?? 'unknown'), 'queue', access?.user, ...suffix],
     queryFn: () => {
       if (!access) throw new Error('Office access unavailable');
-      return getOfficePage(access.org, page);
+      return load(access.org, page);
     },
     enabled,
     refetchInterval: onDashboard ? false : 60_000,
@@ -93,13 +98,25 @@ export function useOfficeQueue(page: number, onDashboard = false) {
   };
 }
 
-export function useOfficeReview(org: string, job: string) {
+export function useOfficeQueue(page: number, onDashboard = false) {
+  return useBillingQueue('review', page, onDashboard, getOfficePage);
+}
+
+export function useBillingMutationOptions(org: string) {
   const client = useQueryClient();
+  return {
+    onSettled: () => client.invalidateQueries({ queryKey: workOrders.billing(org) }),
+    retry: false,
+  };
+}
+
+export function useOfficeReview(org: string, job: string) {
+  const mutationOptions = useBillingMutationOptions(org);
   const { access, online } = useOfficeAccess();
   const allowed = !!access && access.org === org && !!job;
   const enabled = online && allowed;
   const query = useQuery({
-    ...refresh,
+    ...officeRefresh,
     queryKey: [...workOrders.billing(org), 'job', access?.user, job],
     enabled,
     refetchInterval: 60_000,
@@ -115,6 +132,7 @@ export function useOfficeReview(org: string, job: string) {
     },
   });
   const save = useMutation({
+    ...mutationOptions,
     mutationFn: async ({ action, key, note }: SaveReview) => {
       if (!enabled || !navigator.onLine || query.isError || key !== query.data?.review_key) {
         throw new Error('Review unavailable');
@@ -125,8 +143,6 @@ export function useOfficeReview(org: string, job: string) {
       if (error) throw error;
       return data;
     },
-    onSettled: () => client.invalidateQueries({ queryKey: workOrders.billing(org) }),
-    retry: false,
   });
   return { allowed, online, query, save };
 }

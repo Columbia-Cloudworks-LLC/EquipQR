@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useRef, type ReactNode } from 'react';
-import { CalendarClock, ChevronLeft, ChevronRight, Clock3, ReceiptText } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Clock3, ReceiptText, WalletCards } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SimpleOrganizationContext } from '@/contexts/SimpleOrganizationContext';
 import { getListPageCount } from '@/utils/listPagination';
@@ -22,6 +22,10 @@ type Props = {
 };
 
 const cues = {
+  payments: {
+    region: 'Payment follow-up', action: 'payments', pager: 'Payment',
+    subject: 'payment follow-ups', icon: WalletCards,
+  },
   billing: {
     region: 'Completed work', action: 'completed work', pager: 'Billing',
     subject: 'completed jobs', icon: ReceiptText,
@@ -58,7 +62,8 @@ export function WorkQueuePanel({ navigation, query, headline, description, instr
     }
   }, [expanded, isError, isPending, outOfRange, page, showPage]);
 
-  const collapse = kind === 'billing' ? 'Hide ' : 'Close ';
+  const office = kind === 'billing' || kind === 'payments';
+  const collapse = office ? 'Hide ' : 'Close ';
   const loading = isPending || outOfRange;
   if (!isError && !total && !(expanded && loading)) return null;
   const scope = solo ? 'Your shop.'
@@ -71,7 +76,7 @@ export function WorkQueuePanel({ navigation, query, headline, description, instr
   return (
     <section aria-label={region} className="overflow-hidden rounded-lg border bg-card text-sm">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-3">
-        <div className={'flex items-center gap-2 sm:self-end' + (kind === 'billing' ? ' max-sm:col-span-2' : '')}>
+        <div className={'flex items-center gap-2 sm:self-end' + (office ? ' max-sm:col-span-2' : '')}>
           <Icon aria-hidden className="hidden size-5 shrink-0 text-primary sm:block" />
           <p id={id + '-count'} role="status" className="font-semibold">
             {isError ? 'Could not load ' + subject + '.' : loading ? 'Loading ' + subject + '…' : headline}
@@ -79,7 +84,7 @@ export function WorkQueuePanel({ navigation, query, headline, description, instr
         </div>
         <Button
           type="button" variant="outline" size="sm"
-          className={'min-h-11 sm:row-span-2' + (kind === 'billing' ? ' max-sm:col-span-2 max-sm:row-start-3 max-sm:mt-2' : '')}
+          className={'min-h-11 sm:row-span-2' + (office ? ' max-sm:col-span-2 max-sm:row-start-3 max-sm:mt-2' : '')}
           aria-describedby={id + '-count ' + id + '-scope'}
           aria-expanded={isError ? undefined : expanded}
           aria-controls={expanded && !isError ? id : undefined}

@@ -70,6 +70,8 @@ To check and send the invoice, complete the following steps:
 3. Set the payment options that you want. EquipQR creates each invoice with online payments turned off.
 4. Send the invoice from QuickBooks.
 
+After sending, [follow up on unpaid invoices](../work-orders/follow-up-on-invoices) in **Review payments**.
+
 To show service dates next to the service lines, open QuickBooks and select **Manage**, then **Customization**, then **Service date**. The printed column carries the label **Date**. Check your customer view and your printable invoice, because a phone can hide the dates behind the invoice details.
 
 For the field-by-field mapping, see the [QuickBooks invoice mapping](../../reference/quickbooks-invoice-mapping).

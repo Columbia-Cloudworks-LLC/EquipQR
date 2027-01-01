@@ -7,6 +7,7 @@ import GettingStartedOnboarding from '@/features/onboarding/pages/GettingStarted
 const mockStatus = vi.hoisted(() => vi.fn());
 const mockFollowUps = vi.hoisted(() => vi.fn());
 const mockOffice = vi.hoisted(() => vi.fn());
+const mockPayments = vi.hoisted(() => vi.fn());
 const mockPlanning = vi.hoisted(() => vi.fn());
 const mockSubmitted = vi.hoisted(() => vi.fn());
 const mockOrgContext = vi.hoisted(() => ({
@@ -52,6 +53,7 @@ vi.mock('@/hooks/useBrowserOnline', () => ({ useBrowserOnline: () => true }));
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({ useTeamMembership: () => ({ getUserTeamIds: () => [] }) }));
 vi.mock('@/features/work-orders/hooks/useSubmittedRequests', () => ({ useSubmittedRequests: mockSubmitted }));
 vi.mock('@/features/work-orders/hooks/useOfficeReview', () => ({ useOfficeQueue: mockOffice }));
+vi.mock('@/features/work-orders/hooks/usePaymentFollowUp', () => ({ usePaymentQueue: mockPayments }));
 vi.mock('@/features/work-orders/hooks/useWorkPlanningQueue', () => ({ useWorkPlanningQueue: mockPlanning }));
 vi.mock('@/features/work-orders/hooks/useWorkFollowUpQueue', () => ({ useWorkFollowUpQueue: mockFollowUps }));
 
@@ -124,6 +126,7 @@ describe('GettingStartedOnboarding', () => {
     mockStatus.mockReset();
     mockFollowUps.mockReset().mockReturnValue({ data: undefined });
     mockOffice.mockReset().mockReturnValue({ data: undefined });
+    mockPayments.mockReset().mockReturnValue({ data: undefined });
     mockPlanning.mockReset().mockReturnValue({ data: undefined });
     mockSubmitted.mockReset().mockReturnValue({ summary: undefined });
     mockOrgContext.userRole = 'owner';
@@ -185,6 +188,7 @@ describe('GettingStartedOnboarding', () => {
       renderWizard();
       expect(mockFollowUps).not.toHaveBeenCalled();
       expect(mockOffice).not.toHaveBeenCalled();
+      expect(mockPayments).not.toHaveBeenCalled();
       expect(mockPlanning).not.toHaveBeenCalled();
       expect(mockSubmitted).not.toHaveBeenCalled();
       expect(screen.queryByRole('region', { name: /Work order follow-ups|Work waiting for review/ })).toBeNull();
@@ -229,7 +233,20 @@ describe('GettingStartedOnboarding', () => {
       expect(within(notice).queryByRole('link')).toBeNull();
     });
 
+    it('keeps delivered invoices distinct from completed review during setup', () => {
+      mockStatus.mockReturnValue(existingShop);
+      mockPayments.mockReturnValue({ data: { total: 3, due: 1 } });
+      renderWizard();
+      expect(mockPayments).toHaveBeenCalledWith(1, false);
+      const notice = screen.getByRole('region', { name: 'Work waiting for review' });
+      expect(notice).toHaveTextContent('Payment follow-up · 1 to check now · 3 total');
+      expect(notice).toHaveTextContent('Finish setup, then open Home and select Review payments.');
+      expect(within(notice).queryByRole('link')).toBeNull();
+    });
+
     it('retains available counts on partial failure and retries just the missing ones', () => {
+      const retryPayments = vi.fn();
+      mockPayments.mockReturnValue({ isError: true, data: { total: 6, due: 5 }, refetch: retryPayments });
       const retrySubmitted = vi.fn();
       const retryPlanning = vi.fn();
       const retryFollowUps = vi.fn();
@@ -245,6 +262,9 @@ describe('GettingStartedOnboarding', () => {
       expect(notice).not.toHaveTextContent('3 jobs need planning');
       fireEvent.click(within(notice).getByRole('button', { name: 'Retry missing counts' }));
       expect(retrySubmitted).toHaveBeenCalledOnce();
+      expect(retryPayments).toHaveBeenCalledOnce();
+      expect(notice).toHaveTextContent('Could not count payment follow-ups.');
+      expect(notice).not.toHaveTextContent('5 to check now');
       expect(retryPlanning).toHaveBeenCalledOnce();
       expect(retryFollowUps).not.toHaveBeenCalled();
     });
@@ -280,6 +300,7 @@ describe('GettingStartedOnboarding', () => {
     expect(mockPlanning).not.toHaveBeenCalled();
     expect(mockSubmitted).not.toHaveBeenCalled();
     expect(mockOffice).not.toHaveBeenCalled();
+    expect(mockPayments).not.toHaveBeenCalled();
     expect(screen.getByText('Set up your first machine')).toBeVisible();
     expect(screen.getByText('Invitations for new-user')).toBeVisible();
     expect(screen.getByTestId('onboarding-step-create-team')).toBeVisible();
