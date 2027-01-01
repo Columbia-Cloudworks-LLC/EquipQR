@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
+
+export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part';
+type Update = { milestone: ShopUpdate | 'viewed'; scheduledFor?: string };
+
+export function useRequestUpdates(org: string, order: string, userId: string, recordView: boolean) {
+  const client = useQueryClient();
+  const online = useBrowserOnline();
+  const key = ['request-updates', org, order, userId];
+  const updates = useQuery({
+    queryKey: key,
+    enabled: online,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('work_order_milestones')
+        .select('id, milestone, scheduled_for, created_at')
+        .eq('organization_id', org)
+        .eq('work_order_id', order)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: online ? 60_000 : false,
+    refetchOnWindowFocus: true,
+  });
+
+  const write = async ({ milestone, scheduledFor }: Update) => {
+    if (!navigator.onLine) throw new Error('Offline');
+    const { data, error } = await supabase.rpc('record_work_order_milestone', {
+      p_organization_id: org,
+      p_work_order_id: order,
+      p_milestone: milestone,
+      p_scheduled_for: scheduledFor,
+    });
+    if (error) throw error;
+    return data;
+  };
+  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const view = useMutation({ mutationFn: write, onSuccess: refresh, retry: false });
+  const share = useMutation({ mutationFn: write, onSuccess: refresh, retry: false });
+  const { mutate: markViewed, isIdle } = view;
+  const [visible, setVisible] = useState(!document.hidden);
+  useEffect(() => {
+    const change = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, []);
+  const needsView = recordView && visible && online && updates.isSuccess &&
+    !updates.data.some(row => row.milestone === 'viewed');
+  useEffect(() => {
+    if (!needsView || !isIdle) return;
+    // Ignore background tabs, transient routes and React's discarded mount.
+    const timer = window.setTimeout(() => {
+      if (!document.hidden) markViewed({ milestone: 'viewed' });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [needsView, isIdle, markViewed]);
+
+  return { updates, share, online, viewFailed: needsView && view.isError, retryView: view.reset };
+}

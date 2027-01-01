@@ -18,6 +18,7 @@ interface NotificationsToolbarProps {
 }
 
 const typeLabels: Record<string, string> = {
+  work_order_request: 'Shop updates',
   work_order_submitted: 'Submitted',
   work_order_accepted: 'Accepted',
   work_order_assigned: 'Assigned',

@@ -9014,74 +9014,10 @@ ALTER FUNCTION "public"."create_team_with_manager"("p_team" "jsonb") OWNER TO "p
 
 
 CREATE OR REPLACE FUNCTION "public"."create_work_order_notifications"("work_order_uuid" "uuid", "new_status" "text", "changed_by_user_id" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-DECLARE
-  wo_record record;
-  user_id_to_notify uuid;
-  notification_title text;
-  notification_message text;
-BEGIN
-  -- Get work order details
-  -- A work order's team is its equipment's team.
-  SELECT wo.*, e.team_id AS team_id, t.name as team_name, e.name as equipment_name
-  INTO wo_record
-  FROM public.work_orders wo
-  LEFT JOIN public.equipment e ON wo.equipment_id = e.id
-  LEFT JOIN public.teams t ON e.team_id = t.id
-  WHERE wo.id = work_order_uuid;
-  
-  IF NOT FOUND THEN
-    RETURN;
-  END IF;
-  
-  -- Create notification title and message
-  notification_title := 'Work Order ' || REPLACE(INITCAP(new_status), '_', ' ');
-  notification_message := 'Work order "' || wo_record.title || '"';
-  
-  IF wo_record.equipment_name IS NOT NULL THEN
-    notification_message := notification_message || ' for ' || wo_record.equipment_name;
-  END IF;
-  
-  notification_message := notification_message || ' has been ' || REPLACE(new_status, '_', ' ') || '.';
-  
-  -- Find users who should be notified based on their notification settings
-  FOR user_id_to_notify IN
-    SELECT DISTINCT om.user_id
-    FROM public.organization_members om
-    LEFT JOIN public.team_members tm ON tm.user_id = om.user_id AND tm.team_id = wo_record.team_id
-    WHERE om.organization_id = wo_record.organization_id
-      AND om.status = 'active'
-      AND om.user_id != changed_by_user_id
-      AND (
-        -- Organization admins/owners get access to all teams
-        om.role IN ('owner', 'admin') OR
-        -- Team members with appropriate roles
-        tm.role IN ('technician', 'requestor', 'manager')
-      )
-      AND public.should_notify_user_for_work_order(om.user_id, wo_record.team_id, new_status, wo_record.organization_id)
-  LOOP
-    -- Insert notification
-    INSERT INTO public.notifications (
-      organization_id,
-      user_id,
-      type,
-      title,
-      message,
-      data,
-      read
-    ) VALUES (
-      wo_record.organization_id,
-      user_id_to_notify,
-      'work_order_' || new_status,
-      notification_title,
-      notification_message,
-      jsonb_build_object('work_order_id', work_order_uuid, 'team_id', wo_record.team_id),
-      false
-    );
-  END LOOP;
-END;
+  select repair_desk.notify_work_order(work_order_uuid, changed_by_user_id, array[new_status])
 $$;
 
 
@@ -13400,34 +13336,18 @@ ALTER FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id"
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") RETURNS TABLE("organization_id" "uuid", "organization_name" "text", "team_id" "uuid", "team_name" "text", "user_role" "text", "has_access" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-BEGIN
-  RETURN QUERY
-  SELECT 
-    o.id as organization_id,
-    o.name as organization_name,
-    t.id as team_id,
-    t.name as team_name,
-    COALESCE(tm.role::text, om.role) as user_role,
-    CASE 
-      WHEN om.role IN ('owner', 'admin') THEN true
-      WHEN tm.role IN ('technician', 'requestor', 'manager') THEN true
-      ELSE false
-    END as has_access
-  FROM public.organizations o
-  JOIN public.organization_members om ON o.id = om.organization_id
-  JOIN public.teams t ON o.id = t.organization_id
-  LEFT JOIN public.team_members tm ON t.id = tm.team_id AND tm.user_id = user_uuid
-  WHERE om.user_id = user_uuid
-    AND om.status = 'active'
-    AND (
-      om.role IN ('owner', 'admin') OR 
-      tm.role IN ('technician', 'requestor', 'manager')
-    )
-  ORDER BY o.name, t.name;
-END;
+  select o.id, o.name, t.id, t.name,
+    case when om.role in ('owner','admin') then om.role else tm.role::text end, true
+  from public.organization_members om
+  join public.organizations o on o.id = om.organization_id
+  join public.teams t on t.organization_id = o.id
+  left join public.team_members tm on tm.team_id = t.id and tm.user_id = om.user_id
+  where om.user_id = user_uuid and user_uuid = auth.uid() and om.status = 'active'
+    and (om.role in ('owner','admin') or tm.role in ('manager','technician','requestor'))
+  order by o.name, t.name;
 $$;
 
 
@@ -16034,35 +15954,56 @@ CREATE OR REPLACE FUNCTION "public"."log_work_order_status_change"() RETURNS "tr
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-DECLARE
-  changed_by_user uuid;
-BEGIN
-  IF current_setting('equipqr.skip_work_order_status_log', true) = 'true' THEN
-    RETURN NEW;
-  END IF;
+declare
+  actor uuid := auth.uid();
+  events text[] := '{}';
+begin
+  if current_setting('equipqr.skip_work_order_status_log', true) = 'true' then
+    return new;
+  end if;
 
-  changed_by_user := auth.uid();
+  -- Creation is already represented by created_date. Preserve the existing
+  -- status history and historical timeline behavior on changes.
+  if tg_op = 'UPDATE' and old.status is distinct from new.status then
+    if not exists (
+      select 1 from public.work_order_status_history
+      where work_order_id = new.id and old_status is null and new_status = new.status
+    ) then
+      insert into public.work_order_status_history(work_order_id, old_status, new_status, changed_by, reason)
+      values (new.id, old.status, new.status, actor, 'Status updated');
+    end if;
+  end if;
 
-  IF OLD.status IS DISTINCT FROM NEW.status THEN
-    IF NOT EXISTS (
-      SELECT 1
-      FROM public.work_order_status_history
-      WHERE work_order_id = NEW.id
-        AND old_status IS NULL
-        AND new_status = NEW.status
-    ) THEN
-      INSERT INTO public.work_order_status_history (
-        work_order_id, old_status, new_status, changed_by, reason
-      ) VALUES (
-        NEW.id, OLD.status, NEW.status, changed_by_user, 'Status updated'
-      );
-    END IF;
+  if actor is null or new.is_historical
+     or (tg_op = 'INSERT' and new.status in ('completed','cancelled')) then
+    return new;
+  end if;
 
-    PERFORM public.create_work_order_notifications(NEW.id, NEW.status::text, changed_by_user);
-  END IF;
+  if tg_op = 'INSERT' or old.status is distinct from new.status then
+    events := array[new.status::text];
+  end if;
+  if new.assignee_id is not null and new.status not in ('completed','cancelled')
+     and not ('assigned' = any(events))
+     and (tg_op = 'INSERT' or old.assignee_id is distinct from new.assignee_id) then
+    events := array_append(events, 'assigned');
+  end if;
+  -- The editable acceptance_date can be restamped or cleared on reassignment.
+  -- Keep the first transition even when acceptance and assignment are one action.
+  if tg_op = 'UPDATE' and old.status = 'submitted'
+     and (new.status in ('accepted','assigned') or (new.status = 'in_progress' and new.acceptance_date is not null)) then
+    insert into public.work_order_milestones(organization_id, work_order_id, milestone)
+    values (new.organization_id, new.id, 'accepted')
+    on conflict do nothing;
+    if new.status <> 'accepted' then
+      events := array_append(events, 'accepted');
+    end if;
+  end if;
 
-  RETURN NEW;
-END;
+  if cardinality(events) > 0 then
+    perform repair_desk.notify_work_order(new.id, actor, events);
+  end if;
+  return new;
+end;
 $$;
 
 
@@ -19078,6 +19019,17 @@ $$;
 
 
 ALTER FUNCTION "public"."record_work_order_charge"("p_organization_id" "uuid", "p_cost_id" "uuid", "p_work_order_id" "uuid", "p_description" "text", "p_quantity" numeric, "p_unit_price_cents" integer, "p_item_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.record_work_order_milestone(p_organization_id, p_work_order_id, p_milestone, p_scheduled_for)
+$$;
+
+
+ALTER FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") RETURNS integer
@@ -24132,6 +24084,60 @@ end $$;
 ALTER FUNCTION "repair_desk"."match_papers"("org" "uuid", "actor" "uuid", "rights" "jsonb", "config" "jsonb", "params" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "actor" "uuid", "events" "text"[], "milestone" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  with ticket as (
+    select w.id, w.organization_id, w.created_by, w.assignee_id, w.title,
+      (w.has_pm or starts_with(w.title, '[PM request] ')) as is_pm,
+      e.team_id, e.name as machine
+    from public.work_orders w
+    join public.equipment e on e.id = w.equipment_id and e.organization_id = w.organization_id
+    where w.id = job and not w.is_historical and service_passport.is_live_equipment(e.id)
+  )
+  insert into public.notifications(organization_id, user_id, type, title, message, data)
+  select w.organization_id, om.user_id,
+    case when milestone is null then 'work_order_' || chosen.event else 'work_order_request' end,
+    case when w.is_pm then 'PM request' else 'Work order' end || ' ' ||
+      case milestone
+        when 'viewed' then 'viewed by the shop'
+        when 'scheduled' then 'scheduled'
+        when 'part_ordered' then '· Part ordered'
+        when 'waiting_for_part' then '· Waiting for a part'
+        else case
+          when 'accepted' = any(events) and 'assigned' = any(events) then 'accepted and assigned'
+          when chosen.event = 'assigned' and om.user_id = w.assignee_id then 'assigned to you'
+          else replace(chosen.event, '_', ' ') end
+      end,
+    repair_desk.service_text(w.title || ' — ' || w.machine),
+    jsonb_build_object('work_order_id', w.id, 'team_id', w.team_id, 'has_pm', w.is_pm)
+      || case when milestone is null then '{}'::jsonb else jsonb_build_object('milestone', milestone) end
+  from ticket w
+  join public.organization_members om on om.organization_id = w.organization_id and om.status = 'active'
+  left join public.team_members tm on tm.team_id = w.team_id and tm.user_id = om.user_id
+  left join public.notification_settings ns on ns.organization_id = w.organization_id
+    and ns.team_id = w.team_id and ns.user_id = om.user_id
+  cross join lateral (
+    select event from unnest(events) with ordinality as candidates(event, priority)
+    where case
+      when ns.id is not null then ns.enabled and ns.statuses @> to_jsonb(array[event])
+      else om.user_id = w.created_by
+        or (event = 'submitted' and (om.role in ('owner','admin') or tm.role = 'manager'))
+        or (event = 'assigned' and om.user_id = w.assignee_id)
+      end
+    order by priority limit 1
+  ) chosen
+  where actor is not null and om.user_id <> actor
+    and (om.role in ('owner','admin') or tm.role in ('manager','technician')
+      or (tm.role = 'requestor' and om.user_id = w.created_by))
+    and (milestone is null or om.user_id = w.created_by);
+$$;
+
+
+ALTER FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "actor" "uuid", "events" "text"[], "milestone" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."observe_invoice_amounts"("org" "uuid", "job" "uuid", "realm" "text", "invoice" "text", "snapshot" "jsonb") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -24825,6 +24831,66 @@ end $$;
 
 
 ALTER FUNCTION "repair_desk"."record_paper"("s" "repair_desk"."slips", "actor" "uuid", "config" "jsonb", "rights" "jsonb", "stock_only" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  actor uuid := auth.uid();
+  author uuid;
+  awaiting_acceptance boolean;
+  previous public.work_order_milestones;
+begin
+  select w.created_by, w.status = 'submitted' into author, awaiting_acceptance
+  from public.work_orders w
+  join public.equipment e on e.id = w.equipment_id and e.organization_id = w.organization_id
+  where w.id = p_work_order_id and w.organization_id = p_organization_id
+    and w.status not in ('completed','cancelled') and not w.is_historical
+    and service_passport.is_live_equipment(e.id)
+    and exists (
+      select 1 from public.organization_members om
+      left join public.team_members tm on tm.team_id = e.team_id and tm.user_id = om.user_id
+      where om.user_id = actor and om.organization_id = w.organization_id and om.status = 'active'
+        and (om.role in ('owner','admin') or tm.role in ('manager','technician'))
+    )
+  for update of w;
+  if not found then
+    raise exception 'Work order unavailable' using errcode = '42501';
+  end if;
+
+  if p_milestone is null or p_milestone not in ('viewed','scheduled','part_ordered','waiting_for_part')
+    or (p_milestone = 'scheduled') <> (p_scheduled_for is not null)
+    or not isfinite(p_scheduled_for) or p_scheduled_for <= clock_timestamp() then
+    raise exception 'Invalid work order update' using errcode = '22023';
+  end if;
+  if awaiting_acceptance and p_milestone <> 'viewed' then
+    raise exception 'Accept or assign this request before sharing an update' using errcode = '22023';
+  end if;
+  if p_milestone = 'viewed' and actor = author then
+    return false;
+  end if;
+
+  select m.* into previous from public.work_order_milestones m
+  where m.organization_id = p_organization_id and m.work_order_id = p_work_order_id
+    and (m.milestone = p_milestone or
+      (m.milestone in ('part_ordered','waiting_for_part') and p_milestone in ('part_ordered','waiting_for_part')))
+  order by m.created_at desc limit 1;
+  if previous.milestone = p_milestone and previous.scheduled_for is not distinct from p_scheduled_for then
+    return false;
+  end if;
+
+  insert into public.work_order_milestones(organization_id, work_order_id, milestone, scheduled_for)
+  values (p_organization_id, p_work_order_id, p_milestone, p_scheduled_for);
+
+  perform repair_desk.notify_work_order(p_work_order_id, actor, array['updates'], p_milestone);
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
@@ -31321,6 +31387,22 @@ COMMENT ON COLUMN "public"."work_order_invoice_details"."qb_line_ids" IS 'Server
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."work_order_milestones" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "milestone" "text" NOT NULL,
+    "scheduled_for" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "work_order_milestones_check" CHECK ((("milestone" = 'scheduled'::"text") = ("scheduled_for" IS NOT NULL))),
+    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text"]))),
+    CONSTRAINT "work_order_milestones_scheduled_for_check" CHECK ("isfinite"("scheduled_for"))
+);
+
+
+ALTER TABLE "public"."work_order_milestones" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."work_order_notes" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "work_order_id" "uuid" NOT NULL,
@@ -32461,6 +32543,11 @@ ALTER TABLE ONLY "public"."work_order_images"
 
 ALTER TABLE ONLY "public"."work_order_invoice_details"
     ADD CONSTRAINT "work_order_invoice_details_pkey" PRIMARY KEY ("work_order_id");
+
+
+
+ALTER TABLE ONLY "public"."work_order_milestones"
+    ADD CONSTRAINT "work_order_milestones_pkey" PRIMARY KEY ("id");
 
 
 
@@ -33873,6 +33960,14 @@ CREATE UNIQUE INDEX "uq_tickets_github_url" ON "public"."tickets" USING "btree" 
 
 
 
+CREATE UNIQUE INDEX "work_order_first_milestones" ON "public"."work_order_milestones" USING "btree" ("work_order_id", "milestone") WHERE ("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text"]));
+
+
+
+CREATE INDEX "work_order_milestones_timeline" ON "public"."work_order_milestones" USING "btree" ("work_order_id", "organization_id", "created_at" DESC);
+
+
+
 CREATE INDEX "work_order_notes_last_modified_by_idx" ON "public"."work_order_notes" USING "btree" ("last_modified_by");
 
 
@@ -34605,7 +34700,7 @@ CREATE OR REPLACE TRIGGER "work_order_images_storage_trigger" AFTER INSERT OR DE
 
 
 
-CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER UPDATE ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."log_work_order_status_change"();
+CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER INSERT OR UPDATE OF "status", "assignee_id" ON "public"."work_orders" FOR EACH ROW EXECUTE FUNCTION "public"."log_work_order_status_change"();
 
 
 
@@ -35701,6 +35796,11 @@ ALTER TABLE ONLY "public"."work_order_images"
 
 ALTER TABLE ONLY "public"."work_order_invoice_details"
     ADD CONSTRAINT "work_order_invoice_details_work_order_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."work_order_milestones"
+    ADD CONSTRAINT "work_order_milestones_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -37236,6 +37336,12 @@ CREATE POLICY "read_machine_classification" ON "public"."equipment_classificatio
 
 
 
+CREATE POLICY "read_work_order_milestones" ON "public"."work_order_milestones" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM "public"."work_orders" "w"
+  WHERE (("w"."id" = "work_order_milestones"."work_order_id") AND ("w"."organization_id" = "work_order_milestones"."organization_id") AND (("w"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."can_access_work_order_costs"("w"."id", ( SELECT "auth"."uid"() AS "uid")))))));
+
+
+
 ALTER TABLE "public"."record_export_artifacts" ENABLE ROW LEVEL SECURITY;
 
 
@@ -37566,6 +37672,9 @@ COMMENT ON POLICY "work_order_images_delete_own" ON "public"."work_order_images"
 ALTER TABLE "public"."work_order_invoice_details" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."work_order_milestones" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."work_order_notes" ENABLE ROW LEVEL SECURITY;
 
 
@@ -37743,6 +37852,10 @@ ALTER TABLE "warehouse"."units" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
+
+
+
+
 
 
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."organization_members";
@@ -40251,6 +40364,12 @@ GRANT ALL ON FUNCTION "public"."record_work_order_charge"("p_organization_id" "u
 
 
 
+REVOKE ALL ON FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") TO "service_role";
 
@@ -40796,6 +40915,10 @@ REVOKE ALL ON FUNCTION "repair_desk"."match_papers"("org" "uuid", "actor" "uuid"
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "actor" "uuid", "events" "text"[], "milestone" "text") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."observe_invoice_amounts"("org" "uuid", "job" "uuid", "realm" "text", "invoice" "text", "snapshot" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "repair_desk"."observe_invoice_amounts"("org" "uuid", "job" "uuid", "realm" "text", "invoice" "text", "snapshot" "jsonb") TO "service_role";
 
@@ -40842,6 +40965,11 @@ REVOKE ALL ON FUNCTION "repair_desk"."protect_invoice_check"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."record_paper"("s" "repair_desk"."slips", "actor" "uuid", "config" "jsonb", "rights" "jsonb", "stock_only" boolean) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) TO "authenticated";
 
 
 
@@ -41715,6 +41843,11 @@ GRANT INSERT("payment_term_id"),UPDATE("payment_term_id") ON TABLE "public"."wor
 
 
 GRANT INSERT("service_dates"),UPDATE("service_dates") ON TABLE "public"."work_order_invoice_details" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."work_order_milestones" TO "service_role";
+GRANT SELECT ON TABLE "public"."work_order_milestones" TO "authenticated";
 
 
 

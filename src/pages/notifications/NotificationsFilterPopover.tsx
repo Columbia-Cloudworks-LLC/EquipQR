@@ -41,6 +41,7 @@ const NotificationsFilterPopover: React.FC<NotificationsFilterPopoverProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="work_order_request">Shop updates</SelectItem>
                 <SelectItem value="work_order_submitted">Submitted</SelectItem>
                 <SelectItem value="work_order_accepted">Accepted</SelectItem>
                 <SelectItem value="work_order_assigned">Assigned</SelectItem>
