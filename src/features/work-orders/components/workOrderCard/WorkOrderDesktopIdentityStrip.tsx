@@ -3,7 +3,7 @@ import { serviceText } from '../../utils/fieldService';
 import React from 'react';
 import { CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { formatWorkOrderMachineHours, formatWorkOrderPriorityLabel } from '@/features/work-orders/utils/workOrderEquipmentVisuals';
+import { additionalEquipmentModel, formatWorkOrderMachineHours, formatWorkOrderPriorityLabel } from '@/features/work-orders/utils/workOrderEquipmentVisuals';
 import { cn } from '@/lib/utils';
 import { getWorkOrderStatusColor, formatStatus } from '@/features/work-orders/utils/workOrderHelpers';
 import { getPriorityBadgeClass } from '@/lib/status-colors';
@@ -26,7 +26,8 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
   const machineHours = formatWorkOrderMachineHours(workOrder.equipmentWorkingHours);
   const canViewCosts = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const showDescription = workOrder.description && workOrder.description !== workOrder.title;
-  const equipmentLine = [workOrder.equipmentModel, machineHours].filter(Boolean).join(' \u2022 ');
+  const model = additionalEquipmentModel(workOrder.equipmentName, workOrder.equipmentModel);
+  const equipmentLine = [model, machineHours].filter(Boolean).join(' \u2022 ');
 
   return (
     <div className="flex flex-wrap items-start gap-3">

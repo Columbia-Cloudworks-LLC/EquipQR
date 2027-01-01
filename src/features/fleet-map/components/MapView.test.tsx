@@ -354,6 +354,44 @@ describe('MapView', () => {
       expect(markers).toHaveLength(0);
     });
 
+    it('lets people choose between machines and headquarters at the same point', () => {
+      const point = { lat: 10, lng: 20 };
+      const machines = mockEquipmentLocations.slice(0, 2).map(location => ({ ...location, ...point }));
+      const team = { ...mockTeamHQLocations[0], ...point };
+      const onMarkerClick = vi.fn();
+      render(
+        <MapView googleMapsKey="test-api-key" mapId="test-map-id"
+          equipmentLocations={machines} filteredLocations={machines}
+          teamHQLocations={[team]} onMarkerClick={onMarkerClick} />
+      );
+      expect(screen.getAllByTestId('marker')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: '3 at this location' }));
+      expect(onMarkerClick).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /Equipment 2.*SN002/ }));
+      expect(onMarkerClick).toHaveBeenCalledWith('eq-2');
+      expect(screen.getByText('SN002')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'All 3 here' }));
+      fireEvent.click(screen.getByRole('button', { name: /Heavy Equipment Team.*Team HQ/ }));
+      expect(screen.getByRole('button', { name: 'View Team' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Close info window' }));
+      expect(screen.queryByTestId('info-window')).toBeNull();
+      expect(mapMountSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('recalculates shared pins with only the visible equipment after filtering', () => {
+      const machines = mockEquipmentLocations.map(location => ({ ...location, lat: 10, lng: 20 }));
+      render(
+        <MapView googleMapsKey="test-api-key" mapId="test-map-id"
+          equipmentLocations={machines} filteredLocations={machines} />
+      );
+      fireEvent.click(screen.getByRole('button', { name: '3 at this location' }));
+      fireEvent.click(screen.getByRole('option', { name: 'QR Scan GPS' }));
+      expect(screen.getByRole('button', { name: 'Equipment 2' })).toBeVisible();
+      expect(screen.queryByTestId('info-window')).toBeNull();
+      fireEvent.click(screen.getByRole('option', { name: 'All sources' }));
+      expect(screen.queryByTestId('info-window')).toBeNull();
+    });
+
     it('anchors equipment and HQ selection without remounting the map instance', () => {
       render(
         <MapView

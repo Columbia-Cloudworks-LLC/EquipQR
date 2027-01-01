@@ -73,20 +73,20 @@ export function EstimateDraft({ costs, previous, busy, onClose, onIssue }: {
           <DialogDescription>Only the scope and items you review here go to the customer. This does not change stock or record charges.</DialogDescription>
         </DialogHeader>
         <fieldset className="min-w-0 space-y-4" disabled={busy}>
-          <label htmlFor="repair-scope" className="block space-y-1 text-sm font-medium">Scope of work
+          <label htmlFor="repair-scope" className="grid min-w-0 gap-2 text-sm font-medium">Scope of work
             <Textarea id="repair-scope" placeholder="Describe the unit and the work to authorize" maxLength={1500} value={scope}
               onChange={event => { setScope(event.target.value); setChecked(false); }} />
           </label>
           {rows.map((row, i) => (
             <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto]">
-              <label htmlFor={'repair-line-' + i} className="col-span-3 space-y-1 text-xs font-medium sm:col-span-1">Item {i + 1}
+              <label htmlFor={'repair-line-' + i} className="col-span-3 grid min-w-0 gap-2 text-xs font-medium sm:col-span-1">Item {i + 1}
                 <Input id={'repair-line-' + i} value={row.description} maxLength={300} placeholder="Part or labor"
                   onChange={event => patch(i, { description: event.target.value })} />
               </label>
-              <label htmlFor={'repair-quantity-' + i} className="space-y-1 text-xs font-medium">Qty / hours
+              <label htmlFor={'repair-quantity-' + i} className="grid min-w-0 gap-2 text-xs font-medium">Qty / hours
                 <Input id={'repair-quantity-' + i} inputMode="decimal" value={row.quantity} onChange={event => patch(i, { quantity: event.target.value })} />
               </label>
-              <label htmlFor={'repair-price-' + i} className="space-y-1 text-xs font-medium">Unit price ($)
+              <label htmlFor={'repair-price-' + i} className="grid min-w-0 gap-2 text-xs font-medium">Unit price ($)
                 <Input id={'repair-price-' + i} inputMode="decimal" placeholder="0.00" value={row.price} onChange={event => patch(i, { price: event.target.value })} />
               </label>
               <Button variant="ghost" size="icon" aria-label={'Remove item ' + (i + 1)} disabled={rows.length === 1}

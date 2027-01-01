@@ -130,7 +130,7 @@ export function StackActions({ org, desk, update, refresh }: Props) {
                 <Link className="font-medium underline" to={orgLinks.integrations}>Check integrations</Link>
               </>
             ) : (
-              <>The invoice check didn’t finish. Ask this shop’s owner or administrator to check QuickBooks settings.</>
+              <>The invoice check didn’t finish. Ask the shop owner or an admin with QuickBooks access to check the connection.</>
             )}
           </p>
         )

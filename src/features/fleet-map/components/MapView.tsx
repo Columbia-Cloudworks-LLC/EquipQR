@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ExternalLink, Clock, Wrench, Users, Navigation, Star, Maximize2 } from 'lucide-react';
+import { ExternalLink, Clock, Wrench, Users, Navigation, Star, Maximize2, ArrowLeft, ChevronRight } from 'lucide-react';
 import { MapsAuthFailureCard } from '@/features/fleet-map/components/MapsAuthFailureCard';
 import {
   buildMapsAuthFailureFromLocation,
@@ -223,253 +223,288 @@ interface MapViewProps {
   sourceControl?: { value: SourceType | 'all'; onChange: (value: SourceType | 'all') => void };
 }
 
-interface EquipmentMarkerProps {
-  location: EquipmentLocation;
-  colors: MarkerColor;
-  isSelected: boolean;
-  onSelect: () => void;
-  onClose: () => void;
-  onMarkerClick?: (id: string) => void;
-}
-
-const EquipmentMarker: React.FC<EquipmentMarkerProps> = ({
-  location,
-  colors,
-  isSelected,
-  onSelect,
-  onClose,
-  onMarkerClick,
-}) => {
+function EquipmentPopup({ location }: { location: EquipmentLocation }) {
   const navigate = useNavigate();
-  const [markerRef, marker] = useAdvancedMarkerRef();
   const sourceType: SourceType = location.source;
   const sourceConfig = SOURCE_TOKEN_CONFIG[sourceType];
   const sourceClasses = SOURCE_TOKEN_CLASSES[sourceType];
   const popupImageSrc = displayableImageSrc(location.image_url);
 
   return (
-    <>
-      <AdvancedMarker
-        ref={markerRef}
-        position={{ lat: location.lat, lng: location.lng }}
-        onClick={() => {
-          onSelect();
-          onMarkerClick?.(location.id);
-        }}
-        title={location.name}
-      >
-        {/* Inline SVG glyph; the vis.gl AdvancedMarker accepts arbitrary
-            children that are rendered as the marker content. */}
-        <div
-          style={{ transform: 'translateY(-18px)', pointerEvents: 'none' }}
-          dangerouslySetInnerHTML={{ __html: buildMarkerSvg(colors.fill, colors.stroke, sourceType) }}
-        />
-      </AdvancedMarker>
-
-      {isSelected && marker && (
-        // Anchor the popup to the live marker instance. Using raw lat/lng here
-        // can cause Google Maps to rebuild marker overlays while opening the
-        // popup, which is the remount bug class behind fleet-map HQ clicks.
-        <InfoWindow anchor={marker} onClose={onClose}>
-          <div className="w-[min(92vw,350px)] p-3">
-            {/* Header */}
-            <div className="flex gap-3 mb-3">
-              {popupImageSrc && (
-                <img
-                  src={popupImageSrc}
-                  alt={location.name}
-                  className="w-14 h-14 object-cover rounded-lg border flex-shrink-0"
-                  loading="lazy"
-                  decoding="async"
-                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                />
+    <div className="min-w-0">
+      {/* Header */}
+      <div className="flex flex-wrap gap-2 mb-3">
+        {popupImageSrc && (
+          <img
+            src={popupImageSrc}
+            alt={location.name}
+            className="w-14 h-14 object-cover rounded-lg border flex-shrink-0"
+            loading="lazy"
+            decoding="async"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+          />
+        )}
+        <div className="min-w-0 flex-1 basis-36">
+          <h3 className="font-semibold text-sm text-foreground wrap-anywhere">{location.name}</h3>
+          <p className="wrap-anywhere text-xs text-muted-foreground" title={`${location.manufacturer} ${location.model}`}>
+            {location.manufacturer} {location.model}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                sourceClasses.badge
               )}
-              <div className="flex-1 min-w-0">
-                <h3 className="font-semibold text-sm text-foreground truncate">{location.name}</h3>
-                <p className="truncate text-xs text-muted-foreground" title={`${location.manufacturer} ${location.model}`}>
-                  {location.manufacturer} {location.model}
-                </p>
-                <div className="flex items-center gap-1.5 mt-1">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                      sourceClasses.badge
-                    )}
-                  >
-                    {sourceConfig.label}
-                  </span>
-                  {location.team_name && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground">
-                      <Users className="h-2.5 w-2.5" />
-                      {location.team_name}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Details */}
-            <div className="space-y-1.5 text-xs mb-3">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Serial:</span>
-                <span className="font-mono truncate ml-2 text-foreground">{location.serial_number}</span>
-              </div>
-              {location.working_hours != null && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" />Hours:</span>
-                  <span className="text-foreground">{location.working_hours.toLocaleString()}</span>
-                </div>
-              )}
-              {location.last_maintenance && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground flex items-center gap-1"><Wrench className="h-3 w-3" />Maintenance:</span>
-                  <span className="text-foreground">{formatDate(location.last_maintenance)}</span>
-                </div>
-              )}
-              {location.formatted_address && (
-                <div className="pt-1">
-                  <ClickableAddress
-                    address={location.formatted_address}
-                    lat={location.lat}
-                    lng={location.lng}
-                    className="text-xs"
-                  />
-                </div>
-              )}
-              {location.location_updated_at && (
-                <div className="text-[10px] text-muted-foreground">
-                  Updated {getRelativeTime(location.location_updated_at)}
-                </div>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button
-                size="sm"
-                className="flex-1 min-h-11 text-sm sm:h-8 sm:min-h-0 sm:text-xs"
-                onClick={() => navigate(`/dashboard/equipment/${location.id}`)}
-              >
-                <ExternalLink className="h-3 w-3 mr-1" />
-                Details
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="flex-1 min-h-11 text-sm sm:h-8 sm:min-h-0 sm:text-xs"
-                onClick={() => {
-                  window.open(buildGoogleMapsUrlFromCoords(location.lat, location.lng), '_blank');
-                }}
-              >
-                <Navigation className="h-3 w-3 mr-1" />
-                Directions
-              </Button>
-            </div>
+            >
+              {sourceConfig.label}
+            </span>
+            {location.team_name && (
+              <span className="inline-flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground wrap-anywhere">
+                <Users className="h-2.5 w-2.5" />
+                {location.team_name}
+              </span>
+            )}
           </div>
-        </InfoWindow>
-      )}
-    </>
-  );
-};
+        </div>
+      </div>
 
-interface TeamHQMarkerProps {
-  hq: TeamHQLocation;
-  teamHQColor: MarkerColor;
-  isSelected: boolean;
-  onSelect: () => void;
-  onClose: () => void;
+      {/* Details */}
+      <div className="space-y-1.5 text-xs mb-3">
+        <div className="flex flex-wrap justify-between gap-x-2">
+          <span className="text-muted-foreground">Serial:</span>
+          <span className="min-w-0 font-mono text-foreground wrap-anywhere">{location.serial_number}</span>
+        </div>
+        {location.working_hours != null && (
+          <div className="flex justify-between">
+            <span className="text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" />Hours:</span>
+            <span className="text-foreground">{location.working_hours.toLocaleString()}</span>
+          </div>
+        )}
+        {location.last_maintenance && (
+          <div className="flex justify-between">
+            <span className="text-muted-foreground flex items-center gap-1"><Wrench className="h-3 w-3" />Maintenance:</span>
+            <span className="text-foreground">{formatDate(location.last_maintenance)}</span>
+          </div>
+        )}
+        {location.formatted_address && (
+          <div className="pt-1">
+            <ClickableAddress
+              address={location.formatted_address}
+              lat={location.lat}
+              lng={location.lng}
+              className="text-xs"
+            />
+          </div>
+        )}
+        {location.location_updated_at && (
+          <div className="text-[10px] text-muted-foreground">
+            Updated {getRelativeTime(location.location_updated_at)}
+          </div>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          className="min-h-11 flex-1 basis-32 text-sm"
+          onClick={() => navigate(`/dashboard/equipment/${location.id}`)}
+        >
+          <ExternalLink className="h-3 w-3 mr-1" />
+          Details
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11 flex-1 basis-32 text-sm"
+          onClick={() => {
+            window.open(buildGoogleMapsUrlFromCoords(location.lat, location.lng), '_blank');
+          }}
+        >
+          <Navigation className="h-3 w-3 mr-1" />
+          Directions
+        </Button>
+      </div>
+    </div>
+  );
 }
 
-const TeamHQMarker: React.FC<TeamHQMarkerProps> = ({
-  hq,
-  teamHQColor,
-  isSelected,
-  onSelect,
-  onClose,
-}) => {
+function TeamPopup({ hq }: { hq: TeamHQLocation }) {
   const navigate = useNavigate();
+  return (
+    <div className="min-w-0">
+      {/* Header */}
+      <div className="flex items-center gap-2 mb-2">
+        <div
+          className={cn("p-1.5 rounded-full flex-shrink-0", TEAM_HQ_CLASSES.subtle)}
+        >
+          <Star className={cn("h-4 w-4", TEAM_HQ_CLASSES.icon)} />
+        </div>
+        <div className="min-w-0">
+          <h3 className="font-semibold text-sm text-foreground wrap-anywhere">{hq.name}</h3>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+              TEAM_HQ_CLASSES.badge
+            )}
+          >
+            {TEAM_HQ_TOKEN.label}
+          </span>
+        </div>
+      </div>
+
+      {/* Address */}
+      {hq.formatted_address && (
+        <div className="mb-3">
+          <ClickableAddress
+            address={hq.formatted_address}
+            lat={hq.lat}
+            lng={hq.lng}
+            className="text-xs"
+          />
+        </div>
+      )}
+
+      {/* Actions */}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          className="min-h-11 flex-1 basis-32 text-sm"
+          onClick={() => navigate(`/dashboard/teams/${hq.id}`)}
+        >
+          <ExternalLink className="h-3 w-3 mr-1" />
+          View Team
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-11 flex-1 basis-32 text-sm"
+          onClick={() => {
+            window.open(buildGoogleMapsUrlFromCoords(hq.lat, hq.lng), '_blank');
+          }}
+        >
+          <Navigation className="h-3 w-3 mr-1" />
+          Directions
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type Place =
+  | { kind: 'equipment'; location: EquipmentLocation }
+  | { kind: 'hq'; location: TeamHQLocation };
+
+interface MarkerGroup {
+  key: string;
+  places: Place[];
+}
+
+const placeKey = (place: Place) => `${place.kind}:${place.location.id}`;
+
+// Only group exact matches. Nearby pins still separate as the user zooms.
+function groupPlaces(equipment: EquipmentLocation[], teams: TeamHQLocation[]): MarkerGroup[] {
+  const groups = new globalThis.Map<string, MarkerGroup>();
+  const add = (place: Place) => {
+    const { lat, lng } = place.location;
+    const key = `point:${lat},${lng}`;
+    const group = groups.get(key);
+    if (group) group.places.push(place);
+    else groups.set(key, { key, places: [place] });
+  };
+  equipment.forEach(location => add({ kind: 'equipment', location }));
+  teams.forEach(location => add({ kind: 'hq', location }));
+  return [...groups.values()];
+}
+
+function FleetMarker({
+  group, selection, onSelect, onClose, sourceColors, teamHQColor,
+}: {
+  group: MarkerGroup;
+  selection: string | null;
+  onSelect: (place?: Place) => void;
+  onClose: () => void;
+  sourceColors: Record<SourceType, MarkerColor>;
+  teamHQColor: MarkerColor;
+}) {
   const [markerRef, marker] = useAdvancedMarkerRef();
+  const { places, key } = group;
+  const first = places[0];
+  const shared = places.length > 1;
+  const selected = places.find(place => placeKey(place) === selection);
+  const showList = shared && selection === key;
+  const title = shared ? `${places.length} at this location` : first.location.name;
+  const colors = first.kind === 'hq' ? teamHQColor : sourceColors[first.location.source];
 
   return (
     <>
       <AdvancedMarker
         ref={markerRef}
-        position={{ lat: hq.lat, lng: hq.lng }}
-        onClick={() => {
-          onSelect();
-        }}
-        title={hq.name}
-        zIndex={1000}
+        position={{ lat: first.location.lat, lng: first.location.lng }}
+        onClick={() => onSelect(shared ? undefined : first)}
+        title={title}
+        zIndex={shared || first.kind === 'hq' ? 1000 : undefined}
       >
-        <div
-          style={{ transform: 'translateY(-20px)', pointerEvents: 'none' }}
-          dangerouslySetInnerHTML={{ __html: buildStarMarkerSvg(teamHQColor.fill, teamHQColor.stroke) }}
-        />
+        {shared ? (
+          <div className="grid h-11 min-w-11 place-items-center rounded-full border-2 border-background bg-primary px-2 text-base font-bold text-primary-foreground shadow-lg">
+            {places.length}
+          </div>
+        ) : (
+          <div
+            style={{ transform: first.kind === 'hq' ? 'translateY(-20px)' : 'translateY(-18px)', pointerEvents: 'none' }}
+            dangerouslySetInnerHTML={{ __html: first.kind === 'hq'
+              ? buildStarMarkerSvg(colors.fill, colors.stroke)
+              : buildMarkerSvg(colors.fill, colors.stroke, first.location.source) }}
+          />
+        )}
       </AdvancedMarker>
-
-      {isSelected && marker && (
-        <InfoWindow anchor={marker} onClose={onClose}>
-          <div className="w-[min(88vw,300px)] p-3">
-            {/* Header */}
-            <div className="flex items-center gap-2 mb-2">
-              <div
-                className={cn("p-1.5 rounded-full flex-shrink-0", TEAM_HQ_CLASSES.subtle)}
-              >
-                <Star className={cn("h-4 w-4", TEAM_HQ_CLASSES.icon)} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-semibold text-sm text-foreground truncate">{hq.name}</h3>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                    TEAM_HQ_CLASSES.badge
-                  )}
-                >
-                  {teamHQColor.label}
-                </span>
-              </div>
-            </div>
-
-            {/* Address */}
-            {hq.formatted_address && (
-              <div className="mb-3">
-                <ClickableAddress
-                  address={hq.formatted_address}
-                  lat={hq.lat}
-                  lng={hq.lng}
-                  className="text-xs"
-                />
-              </div>
+      {marker && (showList || selected) && (
+        <InfoWindow anchor={marker} onClose={onClose} className="w-80 max-w-full">
+          <div className="min-w-0 px-2 pb-2">
+            {showList ? (
+              <>
+                <h3 className="mb-2 text-base font-semibold text-foreground">{title}</h3>
+                <ul className="divide-y">
+                  {places.map(place => (
+                    <li key={placeKey(place)}>
+                      <button
+                        type="button"
+                        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md p-2 text-left text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        onClick={() => onSelect(place)}
+                      >
+                        <span className="min-w-0 wrap-anywhere">
+                          <span className="block text-sm font-semibold">{place.location.name}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {place.kind === 'hq' ? 'Team HQ' : [
+                              place.location.serial_number && `S/N ${place.location.serial_number}`,
+                              place.location.team_name,
+                            ].filter(Boolean).join(' · ') || 'Equipment'}
+                          </span>
+                        </span>
+                        <ChevronRight className="size-4 shrink-0" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : selected && (
+              <>
+                {shared && (
+                  <Button variant="ghost" className="mb-2 min-h-11 w-full justify-start px-1" onClick={() => onSelect()}>
+                    <ArrowLeft aria-hidden /> All {places.length} here
+                  </Button>
+                )}
+                {selected.kind === 'equipment'
+                  ? <EquipmentPopup location={selected.location} />
+                  : <TeamPopup hq={selected.location} />}
+              </>
             )}
-
-            {/* Actions */}
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button
-                size="sm"
-                className="flex-1 min-h-11 text-sm sm:h-8 sm:min-h-0 sm:text-xs"
-                onClick={() => navigate(`/dashboard/teams/${hq.id}`)}
-              >
-                <ExternalLink className="h-3 w-3 mr-1" />
-                View Team
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="flex-1 min-h-11 text-sm sm:h-8 sm:min-h-0 sm:text-xs"
-                onClick={() => {
-                  window.open(buildGoogleMapsUrlFromCoords(hq.lat, hq.lng), '_blank');
-                }}
-              >
-                <Navigation className="h-3 w-3 mr-1" />
-                Directions
-              </Button>
-            </div>
           </div>
         </InfoWindow>
       )}
     </>
   );
-};
+}
 
 // ── Component ─────────────────────────────────────────────────
 
@@ -493,8 +528,7 @@ const MapContent: React.FC<{
   sourceControl,
 }) => {
   const map = useMap();
-  const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
-  const [selectedHQId, setSelectedHQId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<string | null>(null);
   const [localSource, setLocalSource] = useState<SourceType | 'all'>('all');
   const sourceFilter = sourceControl?.value ?? localSource;
   const setSourceFilter = sourceControl?.onChange ?? setLocalSource;
@@ -545,6 +579,11 @@ const MapContent: React.FC<{
     }
     return resolvedLocations.filter((location) => location.source === sourceFilter);
   }, [resolvedLocations, sourceFilter]);
+
+  const groups = useMemo(
+    () => groupPlaces(visibleLocations, teamHQLocations),
+    [visibleLocations, teamHQLocations],
+  );
 
   const sourceColors = useMemo<Record<SourceType, MarkerColor>>(() => {
     return (Object.keys(SOURCE_TOKEN_CONFIG) as SourceType[]).reduce((accumulator, sourceType) => {
@@ -636,55 +675,31 @@ const MapContent: React.FC<{
     if (target) {
       map.panTo({ lat: target.lat, lng: target.lng });
       map.setZoom(15);
-      setSelectedHQId(null);
-      setSelectedMarkerId(target.id);
+      setSelection(`equipment:${target.id}`);
     }
   }, [focusEquipmentId, filteredLocations, map]);
 
   useEffect(() => {
-    if (selectedMarkerId && !visibleLocations.some((location) => location.id === selectedMarkerId)) {
-      setSelectedMarkerId(null);
-    }
-  }, [selectedMarkerId, visibleLocations]);
-
-  useEffect(() => {
-    if (selectedHQId && !teamHQLocations.some((hq) => hq.id === selectedHQId)) {
-      setSelectedHQId(null);
-    }
-  }, [selectedHQId, teamHQLocations]);
+    if (selection && !groups.some(group =>
+      (group.key === selection && group.places.length > 1) ||
+      group.places.some(place => placeKey(place) === selection)
+    )) setSelection(null);
+  }, [selection, groups]);
 
   return (
     <>
-      {visibleLocations.map((location) => {
-        const colors = sourceColors[location.source];
-        return (
-          <EquipmentMarker
-            key={location.id}
-            location={location}
-            colors={colors}
-            isSelected={selectedMarkerId === location.id}
-            onSelect={() => {
-              setSelectedHQId(null);
-              setSelectedMarkerId(location.id);
-            }}
-            onClose={() => setSelectedMarkerId(null)}
-            onMarkerClick={onMarkerClick}
-          />
-        );
-      })}
-
-      {/* Team HQ star markers */}
-      {teamHQLocations.map((hq) => (
-        <TeamHQMarker
-          key={`hq-${hq.id}`}
-          hq={hq}
+      {groups.map(group => (
+        <FleetMarker
+          key={group.key}
+          group={group}
+          selection={selection}
+          sourceColors={sourceColors}
           teamHQColor={teamHQColor}
-          isSelected={selectedHQId === hq.id}
-          onSelect={() => {
-            setSelectedMarkerId(null);
-            setSelectedHQId(hq.id);
+          onSelect={place => {
+            setSelection(place ? placeKey(place) : group.key);
+            if (place?.kind === 'equipment') onMarkerClick?.(place.location.id);
           }}
-          onClose={() => setSelectedHQId(null)}
+          onClose={() => setSelection(current => current === selection ? null : current)}
         />
       ))}
 
@@ -696,8 +711,7 @@ const MapContent: React.FC<{
           disabled={!map || !(visibleLocations.length || teamHQLocations.length)}
           onClick={() => {
             fitControl.reveal();
-            setSelectedMarkerId(null);
-            setSelectedHQId(null);
+            setSelection(null);
             fitAllMarkers();
           }}
         >
@@ -738,7 +752,7 @@ const MapContent: React.FC<{
           {teamHQLocations.length > 0 && (
             <div className="flex items-center gap-2.5 pt-1.5 border-t border-border/40 mt-0.5">
               <Star className={cn("w-3 h-3 flex-shrink-0 fill-current", TEAM_HQ_CLASSES.dot)} />
-              <span className="text-[11px] text-muted-foreground leading-none">{teamHQColor.label}</span>
+              <span className="text-[11px] text-muted-foreground leading-none">{TEAM_HQ_TOKEN.label}</span>
             </div>
           )}
         </div>

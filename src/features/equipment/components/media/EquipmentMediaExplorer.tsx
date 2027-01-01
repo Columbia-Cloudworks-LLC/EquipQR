@@ -18,6 +18,7 @@ import {
   type EquipmentMediaFiltersState,
 } from '@/features/equipment/utils/equipmentMediaFilters';
 import type { EquipmentMediaFilterHandlers } from '@/features/equipment/components/media/equipmentMediaFilterHandlers';
+import { EquipmentThumbnail } from './EquipmentThumbnail';
 import { displayableImageSrc } from '@/services/imageUploadService';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { cn } from '@/lib/utils';
@@ -134,13 +135,7 @@ export function EquipmentMediaExplorer({
                       aria-pressed={isSelected}
                     >
                       {kind === 'image' && src ? (
-                        <img
-                          src={src}
-                          alt=""
-                          className="h-full w-full object-cover transition-transform group-hover:scale-[1.03]"
-                          loading="lazy"
-                          decoding="async"
-                        />
+                        <EquipmentThumbnail src={src} className="transition-transform group-hover:scale-[1.03]" />
                       ) : (
                         <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-2">
                           <FileText className="h-6 w-6 text-muted-foreground" aria-hidden />

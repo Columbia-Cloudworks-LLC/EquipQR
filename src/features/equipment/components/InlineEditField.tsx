@@ -36,6 +36,8 @@ interface InlineEditFieldProps {
   onSave: (newValue: string) => void | Promise<void>;
   canEdit: boolean;
   fieldId?: string;
+  /** Keep a draft on blur until the user saves or cancels a text or number edit. */
+  confirmChanges?: boolean;
   type?: 'text' | 'textarea' | 'date' | 'select' | 'number';
   selectOptions?: { value: string; label: string }[];
   placeholder?: string;
@@ -61,6 +63,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   onSave,
   canEdit,
   fieldId,
+  confirmChanges = false,
   type = 'text',
   selectOptions,
   placeholder,
@@ -99,7 +102,14 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
     setOptimisticValue(null);
   }, [value]);
 
+  const needsConfirmation = confirmChanges && type !== 'select';
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = () => {
+    if (needsConfirmation) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  };
+
   const startEditing = () => {
+    if (needsConfirmation && isSaving) return;
     skipBlurSaveRef.current = false;
     setEditValue(optimisticValue ?? value);
     setIsEditing(true);
@@ -108,6 +118,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   /** Leaves edit mode immediately and saves in the background; reverts if the save fails. */
   const commit = async (nextValue: string) => {
     setIsEditing(false);
+    restoreFocus();
     if (nextValue === value) {
       return;
     }
@@ -135,6 +146,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
     skipBlurSaveRef.current = true;
     setEditValue(value);
     setIsEditing(false);
+    restoreFocus();
   };
 
   const handleBlur = () => {
@@ -142,7 +154,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
       skipBlurSaveRef.current = false;
       return;
     }
-    void commit(editValue);
+    if (!needsConfirmation) void commit(editValue);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -158,6 +170,10 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
       e.stopPropagation();
       handleCancel();
     }
+  };
+
+  const cancelOnEscape = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') handleKeyDown(event);
   };
 
   // Format display value based on type
@@ -227,6 +243,9 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           variant="ghost"
           size="sm"
           className={isMobile ? inlineEditIconClassName : desktopHoverEditIconClassName}
+          ref={editButton}
+          type="button"
+          aria-disabled={needsConfirmation && isSaving || undefined}
           onClick={startEditing}
           aria-label={editLabel}
         >
@@ -237,7 +256,9 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   }
 
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
+    <div
+      className={cn(needsConfirmation ? 'grid min-w-0 gap-2' : 'flex items-center gap-2', className)}
+    >
       {type === 'textarea' ? (
         <Textarea
           ref={textareaRef}
@@ -310,6 +331,22 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           onBlur={handleBlur}
           placeholder={placeholder}
         />
+      )}
+      {needsConfirmation && (
+        <div className="flex flex-wrap justify-end gap-2 font-sans">
+          <Button type="button" variant="outline" className="min-h-11" onClick={handleCancel} onKeyDown={cancelOnEscape}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11"
+            onKeyDown={cancelOnEscape}
+            disabled={isSaving || editValue === value}
+            onClick={() => void commit(editValue)}
+          >
+            Save
+          </Button>
+        </div>
       )}
     </div>
   );

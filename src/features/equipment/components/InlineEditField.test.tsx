@@ -20,6 +20,52 @@ describe('InlineEditField', () => {
     mockUseIsMobile.mockReturnValue(false);
   });
 
+  describe('Confirmed inventory edits', () => {
+    it.each([false, true])('keeps focus changes local and supports discard on mobile=%s', (mobile) => {
+      mockUseIsMobile.mockReturnValue(mobile);
+      render(<InlineEditField value="86" type="number" onSave={mockOnSave} canEdit confirmChanges />);
+      fireEvent.click(screen.getByText('86'));
+      const input = screen.getByRole('spinbutton');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      fireEvent.change(input, { target: { value: '90' } });
+      fireEvent.blur(input);
+      expect(input).toHaveValue(90);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByText('86')).toBeVisible();
+      expect(mockOnSave).not.toHaveBeenCalled();
+    });
+
+    it('saves a draft once by explicit button or Enter, and cancels on Escape', async () => {
+      const Field = () => {
+        const [value, setValue] = React.useState('2');
+        return <InlineEditField value={value} type="number" canEdit confirmChanges onSave={async (next) => {
+          await mockOnSave(next);
+          setValue(next);
+        }} />;
+      };
+      render(<Field />);
+      fireEvent.click(screen.getByText('2'));
+      let input = screen.getByRole('spinbutton');
+      fireEvent.change(input, { target: { value: '9' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(mockOnSave).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('2'));
+      input = screen.getByRole('spinbutton');
+      fireEvent.change(input, { target: { value: '3' } });
+      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByText('3')).toBeVisible());
+      expect(mockOnSave).toHaveBeenCalledWith('3');
+      fireEvent.click(screen.getByText('3'));
+      input = screen.getByRole('spinbutton');
+      fireEvent.change(input, { target: { value: '4' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(screen.getByText('4')).toBeVisible());
+      expect(mockOnSave).toHaveBeenCalledTimes(2);
+      expect(mockOnSave).toHaveBeenLastCalledWith('4');
+    });
+  });
+
   describe('Display Mode', () => {
     it('keeps the same calendar day when a date is opened for editing', () => {
       render(<InlineEditField value="2023-03-15" type="date" onSave={mockOnSave} canEdit />);

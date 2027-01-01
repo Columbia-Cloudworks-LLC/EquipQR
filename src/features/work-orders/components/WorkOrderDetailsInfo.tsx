@@ -86,7 +86,7 @@ const WorkOrderDetailsInfo: React.FC<WorkOrderDetailsInfoProps> = ({
               editAriaLabel="Edit description"
             />
           ) : (
-            <p className="text-muted-foreground leading-relaxed text-sm">
+            <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground leading-relaxed text-sm">
               {workOrder.description}
             </p>
           )}

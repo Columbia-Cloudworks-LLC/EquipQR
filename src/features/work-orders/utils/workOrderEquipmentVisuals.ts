@@ -9,6 +9,21 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+/** Keep a distinct model, including when it is only a prefix of a longer code. */
+export function additionalEquipmentModel(name?: string, model?: string): string | undefined {
+  const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!model?.trim()) return undefined;
+  const equipment = normalized(name ?? '');
+  const code = normalized(model);
+  const start = equipment.indexOf(code);
+  if (start < 0) return model.trim();
+  const isPart = (char?: string) => !!char && /[\p{L}\p{N}-]/u.test(char);
+  for (let i = start; i !== -1; i = equipment.indexOf(code, i + 1)) {
+    if (!isPart(equipment[i - 1]) && !isPart(equipment[i + code.length])) return undefined;
+  }
+  return model.trim();
+}
+
 export function getWorkOrderEquipmentFallbackIcon(equipmentName?: string): LucideIcon {
   const name = equipmentName?.toLowerCase() ?? '';
   if (name.includes('excavator')) return Shovel;

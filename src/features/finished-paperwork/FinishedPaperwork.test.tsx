@@ -1497,7 +1497,7 @@ describe('Sales tax evidence', () => {
       vi.mocked(getDesk).mockResolvedValue({ ...data, sync: { issue } });
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(await screen.findByText(/The invoice check didn’t finish/)).toHaveTextContent(
-        /Ask this shop’s owner or administrator/,
+        /Ask the shop owner or an admin with QuickBooks access to check the connection/,
       );
       expect(screen.queryByText(/Check the invoice sync settings/)).toBeNull();
       expect(screen.queryByRole('link', { name: 'Check integrations' })).toBeNull();

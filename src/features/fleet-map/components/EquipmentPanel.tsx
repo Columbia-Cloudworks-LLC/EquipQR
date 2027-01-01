@@ -73,6 +73,18 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [showUnlocated, setShowUnlocated] = useState(false);
+  const unlocatedList = React.useRef<HTMLDivElement>(null);
+
+  // The toggle sits at the old end of the scroll area. Reveal the first result
+  // without moving keyboard focus, including when motion is disabled.
+  const revealFirstMachine = React.useCallback(() => {
+    unlocatedList.current?.firstElementChild?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  React.useEffect(() => {
+    if (!showUnlocated) return;
+    const frame = requestAnimationFrame(revealFirstMachine);
+    return () => cancelAnimationFrame(frame);
+  }, [showUnlocated, revealFirstMachine]);
 
   const lowerSearch = search.toLowerCase();
 
@@ -254,7 +266,11 @@ const EquipmentPanel: React.FC<EquipmentPanelProps> = ({
                       </span>
                       <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', showUnlocated ? 'rotate-180' : '')} />
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-1 space-y-1">
+                    <CollapsibleContent
+                      ref={unlocatedList}
+                      className="mt-1 space-y-1"
+                      onAnimationEnd={showUnlocated ? revealFirstMachine : undefined}
+                    >
                       {filteredUnlocated.map((equip) => (
                         <div
                           key={equip.id}
