@@ -1,6 +1,6 @@
 -- Contract tests for the internal tables and their foreign-key lookups.
 BEGIN;
-SELECT plan(4);
+SELECT plan(10);
 
 SELECT is((
   SELECT count(*) FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid
@@ -45,6 +45,19 @@ SELECT is_empty($$
     AND NOT EXISTS (SELECT FROM pg_index i WHERE i.indrelid = c.oid
       AND i.indisvalid AND i.indpred IS NULL AND i.indkey[0] = f.conkey[1]))
 $$, 'retiring overlapping indexes retains non-partial foreign key coverage');
+
+SELECT has_index('public', 'organization_members', 'idx_organization_members_user_org_status_active',
+  ARRAY['user_id', 'organization_id', 'status'], 'active member lookups remain covered by user');
+SELECT has_index('public', 'organization_invitations', 'idx_org_invitations_pending_unique',
+  'pending invitations retain the organization and email lookup');
+SELECT index_is_unique('public', 'organization_invitations', 'idx_org_invitations_pending_unique',
+  'a shop cannot send duplicate pending invitations for the same address');
+SELECT hasnt_index('public', 'organization_members', 'idx_organization_members_user_status',
+  'no duplicate active user lookup');
+SELECT hasnt_index('public', 'organization_invitations', 'idx_org_invitations_org_status_optimized',
+  'no duplicate pending organization lookup');
+SELECT hasnt_index('public', 'organization_invitations', 'idx_invitations_offers_account_creation',
+  'the legacy account creation flag has no write-time index cost');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -35129,10 +35129,6 @@ CREATE INDEX "idx_inventory_transactions_work_order_id" ON "public"."inventory_t
 
 
 
-CREATE INDEX "idx_invitations_offers_account_creation" ON "public"."organization_invitations" USING "btree" ("offers_account_creation") WHERE ("offers_account_creation" = true);
-
-
-
 CREATE INDEX "idx_notes_author_id" ON "public"."notes" USING "btree" ("author_id");
 
 
@@ -35174,10 +35170,6 @@ CREATE UNIQUE INDEX "idx_operator_checklist_templates_id_org" ON "public"."opera
 
 
 CREATE INDEX "idx_operator_checklist_templates_org" ON "public"."operator_checklist_templates" USING "btree" ("organization_id");
-
-
-
-CREATE INDEX "idx_org_invitations_org_status_optimized" ON "public"."organization_invitations" USING "btree" ("organization_id", "status") WHERE ("status" = 'pending'::"text");
 
 
 
@@ -35310,10 +35302,6 @@ CREATE INDEX "idx_organization_members_user_id" ON "public"."organization_member
 
 
 CREATE INDEX "idx_organization_members_user_org_status_active" ON "public"."organization_members" USING "btree" ("user_id", "organization_id", "status") WHERE ("status" = 'active'::"text");
-
-
-
-CREATE INDEX "idx_organization_members_user_status" ON "public"."organization_members" USING "btree" ("user_id", "status") WHERE ("status" = 'active'::"text");
 
 
 
