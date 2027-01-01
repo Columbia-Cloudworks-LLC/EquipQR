@@ -21,6 +21,8 @@ it('gives each how-to task a tutorial and keeps all chapter links and media toge
     expect(guide.seconds, id).toBeGreaterThan(0);
     const folder = join(walkthroughs, id);
     expect(existsSync(join(folder, '01.png')), id).toBe(true);
-    expect(statSync(join(folder, 'walkthrough.mp4')).size, id).toBeGreaterThan(0);
+    const size = statSync(join(folder, 'walkthrough.mp4')).size;
+    expect(size, id).toBeGreaterThan(0);
+    expect(size, id).toBeLessThan(4 * 1024 * 1024);
   }
 });

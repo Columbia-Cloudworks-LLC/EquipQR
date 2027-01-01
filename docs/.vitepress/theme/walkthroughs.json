@@ -657,11 +657,11 @@
   "how-plan-a-visit": {
     "title": "Plan a visit and set the deadline",
     "device": "All devices",
-    "seconds": 31,
+    "seconds": 32,
     "article": "work-orders/plan-a-visit",
     "steps": [
       "Open Work Orders. Check Calendar on desktop or Agenda on your phone. Review due dates and ask the technician when the visit can start.",
-      "Agree on a visit time with the customer. Open the work order. Select Post shop update and choose Work scheduled.",
+      "Agree on the visit. Accept or assign the submitted job first. On the job, select Post shop update and choose Work scheduled.",
       "Enter the agreed start in the displayed time zone. Select Share update. Check Request updates and leave the deadline unchanged unless the completion target also changed."
     ]
   },
@@ -683,7 +683,7 @@
     "seconds": 32,
     "article": "work-orders/wait-for-parts",
     "steps": [
-      "Order the part through your supplier. Once they confirm, open the job, select Post shop update and choose Part ordered. Select Share update.",
+      "Accept or assign the job. Once the supplier confirms, select Post shop update on the job. Choose Part ordered, then Share update.",
       "If delivery blocks work, share Waiting for a part. Change the job to On Hold separately when appropriate. An update alone does not change status.",
       "Add a customer-visible note with confirmed details when the part arrives. Resume work when ready. If a new visit is agreed, post the scheduled start."
     ]

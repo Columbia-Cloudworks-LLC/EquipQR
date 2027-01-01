@@ -1,3 +1,4 @@
+import { tutorialMedia } from './dev/tutorial-media';
 import { documentOcrAssets } from './dev/document-ocr-assets';
 import { defineConfig, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
@@ -125,6 +126,7 @@ export default defineConfig(({ mode, command }) => ({
       },
     },
     documentOcrAssets(),
+    tutorialMedia(),
     mode === 'development' && httpLogger(),
     react(),
     marketingPrerenderPlugin(),

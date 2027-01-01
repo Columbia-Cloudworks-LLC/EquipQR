@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { findWorkflowVideo, workflowVideos } from '@/lib/workflowVideos';
 import WorkflowVideos from './WorkflowVideos';
 
-it('resolves every clip to the bundled video and keeps a selected clip inside its topic', () => {
+it('resolves every clip to its on-demand video and keeps a selected clip inside its topic', () => {
   for (const item of workflowVideos) {
     expect(item.src, item.id).toMatch(/\.mp4/);
     expect(findWorkflowVideo(item.article, 'Mobile', item.id)?.id).toBe(item.id);
