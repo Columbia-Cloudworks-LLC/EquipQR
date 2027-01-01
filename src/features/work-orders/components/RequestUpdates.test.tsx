@@ -58,7 +58,8 @@ it('acknowledges an actual staff view once and skips self-views and locked work'
 
 it('records a submitted request opening but requires acceptance before scheduling or sharing parts updates', async () => {
   show(true, 'staff');
-  expect(screen.getByText(/Accept or assign this request before sharing/i)).toBeVisible();
+  expect(screen.getByText(/needs acceptance before you can share/i)).toBeVisible();
+  expect(screen.getByText(/If Accept is unavailable, ask a shop owner or admin to accept it/i)).toBeVisible();
   expect(screen.queryByText('Post shop update')).toBeNull();
   await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
     p_milestone: 'viewed', p_work_order_id: order.id,

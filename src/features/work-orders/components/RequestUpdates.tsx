@@ -140,7 +140,7 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
       )}
       <p className="text-xs text-muted-foreground">
         {active && awaitingAcceptance && (staff
-          ? 'Accept or assign this request before sharing a schedule or parts update. '
+          ? 'This request needs acceptance before you can share a schedule or parts update. If Accept is unavailable, ask a shop owner or admin to accept it. '
           : 'Waiting for the shop to accept this job. ')}
         Times shown in {timeZone}. A due date is a deadline. Scheduled visits appear here.
       </p>

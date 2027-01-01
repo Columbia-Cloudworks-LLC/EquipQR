@@ -4,9 +4,10 @@ import NotificationSettings from './NotificationSettings';
 
 const mutate = vi.fn();
 const team = { organization_id: 'org', team_id: 'team', team_name: 'Shop', user_role: 'manager', has_access: true };
+const teams = vi.fn(() => [team]);
 let settings: { organization_id: string; team_id: string; enabled: boolean; statuses: string[] }[] = [];
 vi.mock('@/hooks/useNotificationSettings', () => ({
-  useUserTeamsForNotifications: () => ({ data: [team] }),
+  useUserTeamsForNotifications: () => ({ data: teams() }),
   useNotificationSettings: () => ({ data: settings }),
   useUpdateNotificationSettings: () => ({ mutate, isPending: false }),
 }));
@@ -60,4 +61,14 @@ it.each([true, false])('can restore standard alerts with saved choices (enabled 
   rerender(<NotificationSettings />);
   expect(screen.getByText(/plus new submissions/)).toBeVisible();
   expect(screen.getByRole('switch')).toBeChecked();
+});
+
+it('explains why viewer-only teams have no work order alert choices', () => {
+  teams.mockReturnValueOnce([]);
+  render(<NotificationSettings />);
+  expect(screen.getByText('No teams with notification settings')).toBeVisible();
+  expect(screen.getByText(/only Viewer access do not receive work order alerts/)).toHaveTextContent(
+    'Owners, admins, team managers, technicians and requestors',
+  );
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
 });

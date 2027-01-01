@@ -142,7 +142,7 @@ export const dashboardGuides: Record<string, Guide> = {
     tasks.account, tasks.alerts, tasks.security, tasks.removeAccount),
   '/onboarding/workspace': guide('People with a work Google account can find or set up their shop.', tasks.google, tasks.join),
   '/onboarding/getting-started': guide('New shop owners can add a machine and invite the crew to start the first job.',
-    tasks.welcome, tasks.addMachine, tasks.invite),
+    tasks.welcome, tasks.newTeam, tasks.addMachine, tasks.invite),
   '/reports': guide('Owners and admins export shop records. Viewers and requestors can download the work order summary they can access.', tasks.reports, tasks.export),
   '/operator-check-ins': guide('Shop admins can review daily inspections and spot issues operators reported.', tasks.checkIn),
   '/quick-forms': guide('Shop admins can share a QR form and review updates from the field.', tasks.forms),
