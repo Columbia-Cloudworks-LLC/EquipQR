@@ -47,6 +47,8 @@ describe('page guidance', () => {
     ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
     ['/dashboard', 'Review new requests', 'work-orders/triage-submitted-requests'],
     ['/dashboard?planning=1', 'Review accepted work', 'work-orders/review-planning'],
+    ['/dashboard?followUp=2', 'Follow up on held jobs', 'work-orders/review-holds'],
+    ['/dashboard/work-orders/job-123', 'Follow up on held jobs', 'work-orders/review-holds'],
     ['/dashboard/work-orders/job-123', 'Review accepted work', 'work-orders/review-planning'],
     ['/dashboard/work-orders', 'Request preventive maintenance', 'work-orders/request-preventive-maintenance'],
     ['/dashboard/work-orders/job-123', 'Record a wait for parts', 'work-orders/wait-for-parts'],
@@ -80,10 +82,14 @@ describe('page guidance', () => {
     '/dashboard/work-orders?view=calendar&status=completed&date=overdue&planning=2',
     '/dashboard/work-orders?view=calendar',
     '/dashboard/work-orders?planning=2',
+    '/dashboard/work-orders?view=calendar&followUp=2',
     '/dashboard/work-orders?view=list&status=completed&date=overdue',
     '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc',
-  ])('keeps both queue tutorials available without forwarding list filters from %s', path => {
+  ])('keeps dispatch tutorials available without forwarding list filters from %s', path => {
     const videos = within(openGuides(path));
+    expect(videos.getByRole('link', { name: 'Follow up on held jobs' })).toHaveAttribute(
+      'href', '/dashboard/support?guide=work-orders%2Freview-holds',
+    );
     expect(videos.getByRole('link', { name: 'Review new requests' })).toHaveAttribute(
       'href', '/dashboard/support?guide=work-orders%2Ftriage-submitted-requests',
     );

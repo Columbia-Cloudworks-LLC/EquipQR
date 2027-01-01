@@ -100,3 +100,36 @@ it('keeps part orders and waiting distinct and never confirms a failed update', 
   }));
   expect(screen.getByText('Request received')).toBeVisible();
 });
+
+const ordered = { id: 'ordered', milestone: 'part_ordered', scheduled_for: null, created_at: '2032-02-01T00:00:00Z' };
+const received = { ...ordered, id: 'received', milestone: 'parts_received', created_at: '2032-02-08T00:00:00Z' };
+
+it('offers a receipt only for an outstanding order or wait and refreshes dispatch after sharing it', async () => {
+  read.mockResolvedValue({ data: [
+    { ...ordered, id: 'scheduled', milestone: 'scheduled', scheduled_for: '2032-02-05T11:00:00Z' },
+    ordered,
+  ], error: null });
+  const { client } = show(true, order.created_by, false, 'on_hold');
+  const key = ['work-orders', order.organization_id, 'paged', 'follow-up', 'dispatcher', true, [], 2];
+  client.setQueryData(key, 1);
+  expect(await screen.findByText(/When all the parts arrive/)).toBeVisible();
+  fireEvent.click(screen.getByText('Post shop update'));
+  fireEvent.click(screen.getByRole('button', { name: 'Parts received' }));
+  expect(screen.getByText(/Resume a held job separately/)).toBeVisible();
+  read.mockResolvedValue({ data: [received, ordered], error: null });
+  fireEvent.click(screen.getByText('Share update'));
+  await waitFor(() => expect(write).toHaveBeenCalledWith('record_work_order_milestone', expect.objectContaining({
+    p_milestone: 'parts_received', p_work_order_id: order.id, p_scheduled_for: undefined,
+  })));
+  await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true));
+  fireEvent.click(await screen.findByText('Post shop update'));
+  expect(screen.queryByRole('button', { name: 'Parts received' })).toBeNull();
+});
+
+it('shows the requestor a receipt without shop-only controls or changes to the hold', async () => {
+  read.mockResolvedValue({ data: [received, ordered], error: null });
+  show(false, order.created_by, false, 'on_hold');
+  expect(await screen.findByText('Parts received')).toBeVisible();
+  expect(screen.queryByText('Post shop update')).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});

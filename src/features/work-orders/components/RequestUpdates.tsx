@@ -14,13 +14,14 @@ const labels: Record<ShopUpdate, string> = {
   scheduled: 'Work scheduled',
   part_ordered: 'Part ordered',
   waiting_for_part: 'Waiting for a part',
+  parts_received: 'Parts received',
 };
 
 function eventName(name: string) {
   switch (name) {
     case 'accepted': return 'Accepted';
     case 'viewed': return 'Opened by the shop';
-    case 'scheduled': case 'part_ordered': case 'waiting_for_part': return labels[name];
+    case 'scheduled': case 'part_ordered': case 'waiting_for_part': case 'parts_received': return labels[name];
     default: return 'Shop update';
   }
 }
@@ -43,6 +44,10 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
   const { updates, share, online, viewFailed, retryView } = useRequestUpdates(
     order.organization_id, order.id, userId, staff && active && userId !== order.created_by,
   );
+  const latestParts = updates.data?.find(({ milestone }) =>
+    milestone === 'part_ordered' || milestone === 'waiting_for_part' || milestone === 'parts_received',
+  );
+  const awaitingParts = latestParts && latestParts.milestone !== 'parts_received';
   const events = (updates.data ?? []).map(entry => ({
     id: entry.id,
     when: entry.created_at,
@@ -60,7 +65,8 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
   const when = choice === 'scheduled' && appointment ? fromZonedTime(appointment, timeZone) : null;
   const validTime = when && when.getTime() > Date.now() &&
     formatInTimeZone(when, timeZone, "yyyy-MM-dd'T'HH:mm") === appointment;
-  const ready = canShare && online && choice && (choice !== 'scheduled' || validTime) && !share.isPending;
+  const ready = canShare && online && choice && (choice !== 'scheduled' || validTime) &&
+    (choice !== 'parts_received' || awaitingParts) && !share.isPending;
   const submit = () => {
     if (!ready || !choice) return;
     share.mutate({ milestone: choice, scheduledFor: when?.toISOString() }, {
@@ -92,11 +98,17 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
             : 'Preventive maintenance requested. The shop still needs to choose a checklist.'}
         </p>
       )}
+      {canShare && !editing && (awaitingParts || order.status === 'on_hold') && (
+        <p className="text-muted-foreground">
+          {awaitingParts && 'When all the parts arrive, post Parts received. '}
+          {order.status === 'on_hold' && 'The job stays on hold until the shop changes its status.'}
+        </p>
+      )}
       {canShare && editing && (
         <div className="space-y-3 rounded-md bg-muted/50 p-3">
           <p>Share a confirmed update with the requestor. This leaves the job status and due date unchanged.</p>
           <div role="group" aria-label="Shop update" className="flex flex-wrap gap-2">
-            {(Object.keys(labels) as ShopUpdate[]).map(value => (
+            {(Object.keys(labels) as ShopUpdate[]).filter(value => value !== 'parts_received' || awaitingParts).map(value => (
               <Button type="button" key={value} size="sm" disabled={share.isPending}
                 variant={choice === value ? 'default' : 'outline'} aria-pressed={choice === value}
                 onClick={() => { setChoice(value); share.reset(); }}>
@@ -104,6 +116,11 @@ export default function RequestUpdates({ order, userId, staff, locked }: Props) 
               </Button>
             ))}
           </div>
+          {choice === 'parts_received' && (
+            <p>{awaitingParts
+              ? 'Share this when all expected parts have arrived. This clears the parts follow-up. Resume a held job separately.'
+              : 'The parts update changed. Check the latest update before continuing.'}</p>
+          )}
           {choice === 'scheduled' && (
             <div className="min-w-0 space-y-2">
               <Label htmlFor="visit-time">Scheduled start ({timeZone})</Label>

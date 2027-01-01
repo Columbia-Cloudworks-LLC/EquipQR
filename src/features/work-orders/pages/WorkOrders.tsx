@@ -24,6 +24,7 @@ import PageHeader from '@/components/layout/PageHeader';
 import WorkOrderForm from '@/features/work-orders/components/WorkOrderForm';
 import { SubmittedRequestsNotice } from '../components/SubmittedRequestsNotice';
 import { WorkPlanningQueue } from '../components/WorkPlanningQueue';
+import { WorkFollowUpQueue } from '../components/WorkFollowUpQueue';
 import { AutoAssignmentBanner } from '@/features/work-orders/components/AutoAssignmentBanner';
 import { WorkOrderFilters } from '@/features/work-orders/components/WorkOrderFilters';
 import { WorkOrdersList } from '@/features/work-orders/components/WorkOrdersList';
@@ -512,6 +513,7 @@ const WorkOrders = () => {
         )}
 
         <WorkPlanningQueue />
+        <WorkFollowUpQueue />
 
         {assignmentFailed && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">

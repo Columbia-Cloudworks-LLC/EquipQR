@@ -20,6 +20,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 ### Changed
 
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
+- **Parts follow-up** — See held jobs and outstanding parts, set a private time to check again and tell the requestor when all parts arrive.
 - **Dispatch** — See submitted repairs and preventive maintenance on the dashboard and in Work Orders, even with alerts muted or a different team selected. Review the oldest requests first. After acceptance, see which jobs need a technician, a visit or a check on a past visit.
 - **Private documents** — Save unmatched files to your own drafts and split mixed approvals between jobs.
 - **Rental returns** — Receive disputed equipment and review deposit and rental holds separately.

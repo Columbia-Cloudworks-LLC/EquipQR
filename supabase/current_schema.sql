@@ -21377,6 +21377,17 @@ $$;
 ALTER FUNCTION "public"."set_rls_context"("context_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.set_work_order_follow_up(p_organization_id,p_work_order_id,p_follow_up_key,p_next_check_at)
+$$;
+
+
+ALTER FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."should_notify_user_for_work_order"("user_uuid" "uuid", "work_order_team_id" "uuid", "work_order_status" "text", "organization_uuid" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -24105,6 +24116,7 @@ CREATE OR REPLACE FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "acto
         when 'scheduled' then 'scheduled'
         when 'part_ordered' then '· Part ordered'
         when 'waiting_for_part' then '· Waiting for a part'
+        when 'parts_received' then '· Parts received'
         else case
           when 'accepted' = any(events) and 'assigned' = any(events) then 'accepted and assigned'
           when chosen.event = 'assigned' and om.user_id = w.assignee_id then 'assigned to you'
@@ -24884,7 +24896,7 @@ begin
     raise exception 'Work order unavailable' using errcode = '42501';
   end if;
 
-  if p_milestone is null or p_milestone not in ('viewed','scheduled','part_ordered','waiting_for_part')
+  if p_milestone is null or p_milestone not in ('viewed','scheduled','part_ordered','waiting_for_part','parts_received')
     or (p_milestone = 'scheduled') <> (p_scheduled_for is not null)
     or not isfinite(p_scheduled_for) or p_scheduled_for <= clock_timestamp() then
     raise exception 'Invalid work order update' using errcode = '22023';
@@ -24899,10 +24911,16 @@ begin
   select m.* into previous from public.work_order_milestones m
   where m.organization_id = p_organization_id and m.work_order_id = p_work_order_id
     and (m.milestone = p_milestone or
-      (m.milestone in ('part_ordered','waiting_for_part') and p_milestone in ('part_ordered','waiting_for_part')))
-  order by m.created_at desc limit 1;
+      (m.milestone in ('part_ordered','waiting_for_part','parts_received') and p_milestone in ('part_ordered','waiting_for_part','parts_received')))
+  order by m.created_at desc,m.id desc limit 1;
   if previous.milestone = p_milestone and previous.scheduled_for is not distinct from p_scheduled_for then
     return false;
+  end if;
+
+  -- A second confirmation is a harmless retry above. With no earlier
+  -- parts order or wait there is nothing to receive.
+  if p_milestone='parts_received' and previous.id is null then
+    raise exception 'Record a parts order or wait before confirming receipt' using errcode='22023';
   end if;
 
   insert into public.work_order_milestones(organization_id, work_order_id, milestone, scheduled_for)
@@ -25365,6 +25383,45 @@ $_$;
 
 
 ALTER FUNCTION "repair_desk"."service_text"("input" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  current_key text;
+  current_check timestamptz;
+begin
+  perform 1 from public.work_orders w
+  cross join lateral repair_desk.planning_labels(w.organization_id,w.equipment_id,w.title) labels
+  where w.organization_id=p_organization_id and w.id=p_work_order_id and not w.is_historical
+  for update of w;
+  if not found then
+    raise exception 'Work order unavailable' using errcode='42501';
+  end if;
+  select f.follow_up_key,f.next_check_at into current_key,current_check
+  from public.work_orders_needing_follow_up f
+  where f.organization_id=p_organization_id and f.id=p_work_order_id;
+  if not found or current_key is distinct from p_follow_up_key then
+    raise exception 'Follow-up changed. Refresh and try again.' using errcode='40001';
+  end if;
+  if p_next_check_at is not null and (not isfinite(p_next_check_at) or p_next_check_at <= clock_timestamp()) then
+    raise exception 'Choose a future check time' using errcode='22023';
+  end if;
+  if current_check is not distinct from p_next_check_at then
+    return false;
+  end if;
+  insert into repair_desk.work_order_follow_up_checks(work_order_id,organization_id,episode,next_check_at)
+  values (p_work_order_id,p_organization_id,split_part(current_key,'|',1),p_next_check_at)
+  on conflict (work_order_id, organization_id) do update set
+    episode=excluded.episode, next_check_at=excluded.next_check_at, revision=excluded.revision;
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
@@ -31419,7 +31476,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_order_milestones" (
     "scheduled_for" timestamp with time zone,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
     CONSTRAINT "work_order_milestones_check" CHECK ((("milestone" = 'scheduled'::"text") = ("scheduled_for" IS NOT NULL))),
-    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text"]))),
+    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"]))),
     CONSTRAINT "work_order_milestones_scheduled_for_check" CHECK ("isfinite"("scheduled_for"))
 );
 
@@ -31470,6 +31527,109 @@ ALTER TABLE "public"."work_order_status_history" OWNER TO "postgres";
 
 COMMENT ON COLUMN "public"."work_order_status_history"."changed_by_name" IS 'Denormalized name of user who changed status. Populated when user leaves organization.';
 
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."work_order_follow_up_checks" (
+    "work_order_id" "uuid" NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "episode" "text" NOT NULL,
+    "revision" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "next_check_at" timestamp with time zone,
+    CONSTRAINT "work_order_follow_up_checks_next_check_at_check" CHECK ("isfinite"("next_check_at"))
+);
+
+
+ALTER TABLE "repair_desk"."work_order_follow_up_checks" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_invoker"='true') AS
+ WITH "active" AS (
+         SELECT "w"."organization_id",
+            "e"."team_id",
+            "w"."id",
+            "labels"."title",
+            "labels"."equipment_name",
+            "w"."assignee_id",
+            ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
+            ("w"."status" = 'on_hold'::"public"."work_order_status") AS "on_hold",
+                CASE
+                    WHEN (("parts"."milestone" = 'parts_received'::"text") AND ("parts"."created_at" < "held"."changed_at")) THEN NULL::"text"
+                    ELSE "parts"."milestone"
+                END AS "parts_state",
+            LEAST("parts"."opened_at",
+                CASE
+                    WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE("held"."changed_at", "w"."created_date")
+                    ELSE NULL::timestamp with time zone
+                END) AS "since_at",
+            (("w"."status" = 'on_hold'::"public"."work_order_status") AND ("held"."id" IS NULL)) AS "since_estimated",
+            "concat_ws"(':'::"text", "w"."id", "e"."id", COALESCE(("e"."team_id")::"text", '-'::"text"),
+                CASE
+                    WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE(("held"."id")::"text", 'initial'::"text")
+                    ELSE '-'::"text"
+                END, COALESCE("held"."occurrences", (0)::bigint), COALESCE(("parts"."id")::"text", '-'::"text")) AS "episode"
+           FROM (((("public"."work_orders" "w"
+             JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
+             CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
+             LEFT JOIN LATERAL ( SELECT "h"."id",
+                    "h"."changed_at",
+                    "count"(*) OVER () AS "occurrences"
+                   FROM "public"."work_order_status_history" "h"
+                  WHERE (("h"."work_order_id" = "w"."id") AND ("h"."new_status" = 'on_hold'::"public"."work_order_status"))
+                  ORDER BY "h"."changed_at" DESC, "h"."id" DESC
+                 LIMIT 1) "held" ON (true))
+             LEFT JOIN LATERAL ( SELECT "p"."id",
+                    "p"."milestone",
+                    "p"."created_at",
+                    "min"("p"."created_at") FILTER (WHERE ("p"."receipts" = 0)) OVER () AS "opened_at"
+                   FROM ( SELECT "m"."id",
+                            "m"."milestone",
+                            "m"."created_at",
+                            "count"(*) FILTER (WHERE ("m"."milestone" = 'parts_received'::"text")) OVER (ORDER BY "m"."created_at" DESC, "m"."id" DESC) AS "receipts"
+                           FROM "public"."work_order_milestones" "m"
+                          WHERE (("m"."organization_id" = "w"."organization_id") AND ("m"."work_order_id" = "w"."id") AND ("m"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"])))) "p"
+                  ORDER BY "p"."created_at" DESC, "p"."id" DESC
+                 LIMIT 1) "parts" ON (true))
+          WHERE ((NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"])) AND (("w"."status" = 'on_hold'::"public"."work_order_status") OR ("parts"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text"]))))
+        ), "checks" AS (
+         SELECT "a"."organization_id",
+            "a"."team_id",
+            "a"."id",
+            "a"."title",
+            "a"."equipment_name",
+            "a"."assignee_id",
+            "a"."has_pm",
+            "a"."on_hold",
+            "a"."parts_state",
+            "a"."since_at",
+            "a"."since_estimated",
+            "c"."next_check_at",
+            (("c"."next_check_at" IS NULL) OR ("c"."next_check_at" <= "now"())) AS "needs_check",
+            COALESCE("c"."next_check_at", "a"."since_at") AS "sort_at",
+            (("a"."episode" || '|'::"text") || COALESCE(("c"."revision")::"text", 'new'::"text")) AS "follow_up_key"
+           FROM ("active" "a"
+             LEFT JOIN "repair_desk"."work_order_follow_up_checks" "c" ON ((("c"."work_order_id" = "a"."id") AND ("c"."organization_id" = "a"."organization_id") AND ("c"."episode" = "a"."episode"))))
+        )
+ SELECT "organization_id",
+    "team_id",
+    "id",
+    "title",
+    "equipment_name",
+    "assignee_id",
+    "has_pm",
+    "on_hold",
+    "parts_state",
+    "since_at",
+    "since_estimated",
+    "next_check_at",
+    "needs_check",
+    "sort_at",
+    "follow_up_key",
+    "count"(*) FILTER (WHERE "needs_check") OVER (PARTITION BY "organization_id") AS "due_count"
+   FROM "checks"
+  ORDER BY "sort_at", "id";
+
+
+ALTER VIEW "public"."work_orders_needing_follow_up" OWNER TO "postgres";
 
 
 CREATE OR REPLACE VIEW "public"."work_orders_needing_planning" WITH ("security_invoker"='true') AS
@@ -32703,6 +32863,11 @@ ALTER TABLE ONLY "repair_desk"."sync_challenges"
 
 ALTER TABLE ONLY "repair_desk"."sync_checks"
     ADD CONSTRAINT "sync_checks_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."work_order_follow_up_checks"
+    ADD CONSTRAINT "work_order_follow_up_checks_pkey" PRIMARY KEY ("work_order_id", "organization_id");
 
 
 
@@ -35994,6 +36159,11 @@ ALTER TABLE ONLY "repair_desk"."sync_checks"
 
 
 
+ALTER TABLE ONLY "repair_desk"."work_order_follow_up_checks"
+    ADD CONSTRAINT "work_order_follow_up_checks_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "service_passport"."requests"
     ADD CONSTRAINT "requests_equipment_id_fkey" FOREIGN KEY ("equipment_id") REFERENCES "public"."equipment"("id") ON DELETE CASCADE;
 
@@ -37839,6 +38009,13 @@ ALTER TABLE "repair_desk"."paper_settings" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repair_desk"."pricing" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "read_dispatch_checks" ON "repair_desk"."work_order_follow_up_checks" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM ("public"."work_orders" "w"
+     CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "w"."equipment_id", "w"."title") "labels"("title", "equipment_name"))
+  WHERE (("w"."organization_id" = "work_order_follow_up_checks"."organization_id") AND ("w"."id" = "work_order_follow_up_checks"."work_order_id") AND (NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"]))))));
+
+
+
 ALTER TABLE "repair_desk"."scope_reviews" ENABLE ROW LEVEL SECURITY;
 
 
@@ -37849,6 +38026,9 @@ ALTER TABLE "repair_desk"."sync_challenges" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."sync_checks" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."work_order_follow_up_checks" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "service_passport"."custody" ENABLE ROW LEVEL SECURITY;
@@ -40640,6 +40820,11 @@ GRANT ALL ON FUNCTION "public"."set_rls_context"("context_name" "text") TO "serv
 
 
 
+REVOKE ALL ON FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."should_notify_user_for_work_order"("user_uuid" "uuid", "work_order_team_id" "uuid", "work_order_status" "text", "organization_uuid" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."should_notify_user_for_work_order"("user_uuid" "uuid", "work_order_team_id" "uuid", "work_order_status" "text", "organization_uuid" "uuid") TO "service_role";
 
@@ -41068,6 +41253,11 @@ GRANT ALL ON FUNCTION "repair_desk"."service_lines"("org" "uuid", "job" "uuid") 
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."service_text"("input" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
 
 
 
@@ -41915,6 +42105,14 @@ GRANT ALL ON TABLE "public"."work_order_notes" TO "service_role";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "anon";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "repair_desk"."work_order_follow_up_checks" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."work_orders_needing_follow_up" TO "authenticated";
 
 
 

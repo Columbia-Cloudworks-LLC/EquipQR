@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { workOrders } from '@/lib/queryKeys';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
-export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part';
+export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part' | 'parts_received';
 type Update = { milestone: ShopUpdate | 'viewed'; scheduledFor?: string };
 
 export function useRequestUpdates(org: string, order: string, userId: string, recordView: boolean) {
@@ -45,6 +45,8 @@ export function useRequestUpdates(org: string, order: string, userId: string, re
     onSuccess: (_, update) => {
       if (update.milestone === 'scheduled') {
         void client.invalidateQueries({ queryKey: workOrders.planning(org) });
+      } else if (update.milestone !== 'viewed') {
+        void client.invalidateQueries({ queryKey: workOrders.followUp(org) });
       }
       return refresh();
     },
