@@ -26643,6 +26643,7 @@ CREATE OR REPLACE FUNCTION "shop_floor"."search_shop"("p_org" "uuid", "p_query" 
 declare
   term text := btrim(p_query);
   pattern text;
+  prefix_pattern text;
   part_pattern text;
   admin boolean := public.is_org_admin(auth.uid(), p_org);
   results jsonb;
@@ -26652,6 +26653,7 @@ begin
 
   -- Only * is a wildcard. Keep SQL LIKE metacharacters literal.
   pattern := '%' || replace(replace(replace(replace(term, E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_'), '*', '%') || '%';
+  prefix_pattern := substr(pattern, 2);
   part_pattern := regexp_replace(pattern, '[-[:space:]]', '', 'g');
   if length(replace(part_pattern,'%','')) < 2 then part_pattern := null; end if;
 
@@ -26659,7 +26661,16 @@ begin
     select 'equipment' as kind, e.id, e.name as label,
       concat_ws(' · ', 'Unit ' || nullif(e.custom_attributes->>'unit_number',''),
         nullif(e.serial_number,''), concat_ws(' ', e.manufacturer, e.model)) as detail,
-      case when lower(term) in (lower(e.serial_number),lower(e.custom_attributes->>'unit_number'),lower(e.name)) then 0 else 1 end as rank
+      -- Rank the full match set before the six-row cap. A search for CAT
+      -- should surface CAT equipment even when six Bobcats sort ahead of it.
+      case
+        when lower(term) in (lower(e.serial_number),lower(e.custom_attributes->>'unit_number'),lower(e.name)) then 0
+        when e.name ilike prefix_pattern or e.serial_number ilike prefix_pattern
+          or e.custom_attributes->>'unit_number' ilike prefix_pattern
+          or concat_ws(' ',e.manufacturer,e.model) ilike prefix_pattern then 1
+        when e.name ilike '% ' || prefix_pattern then 2
+        else 3
+      end as rank
     from public.equipment e
     where e.organization_id=p_org and (
       e.name ilike pattern or e.serial_number ilike pattern
