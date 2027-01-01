@@ -1,4 +1,4 @@
-import { within } from '@testing-library/react';
+import { fireEvent, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import React from 'react';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
@@ -14,7 +14,9 @@ import * as useSimpleOrganizationModule from '@/hooks/useSimpleOrganization';
 import * as useTeamBasedDashboardModule from '@/features/teams/hooks/useTeamBasedDashboard';
 import * as useDashboardLayoutModule from '@/features/dashboard/hooks/useDashboardLayout';
 import * as useMobileModule from '@/hooks/use-mobile';
-import { personas } from '@vitest-harness/fixtures/personas';
+import { personas, type UserPersona } from '@vitest-harness/fixtures/personas';
+import { createMockSessionForPersona, createMockSimpleOrgForPersona } from '@vitest-harness/utils/mock-provider-values';
+import { getSubmittedRequestCounts } from '@/features/work-orders/services/workOrderListService';
 import { organizations, equipment as eqFixtures, workOrders as woFixtures } from '@vitest-harness/fixtures/entities';
 
 // Mock query result type for testing
@@ -23,6 +25,15 @@ import { organizations, equipment as eqFixtures, workOrders as woFixtures } from
 type MockQueryResult = any;
 
 // Mock all context dependencies first
+vi.mock('@/features/work-orders/services/workOrderListService', () => ({
+  getSubmittedRequestCounts: vi.fn(),
+}));
+
+vi.mock('@/hooks/useNotificationSettings', () => ({
+  useNotificationSettings: () => ({ data: [{ team_id: 'team-maintenance', enabled: false, statuses: [] }] }),
+  useRealTimeNotifications: () => ({ data: [] }),
+}));
+
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: vi.fn(() => ({
     user: { id: 'user-1', email: 'test@test.com' },
@@ -311,6 +322,154 @@ function setupPersonaMocks(options: {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 0, pm: 0 });
+  });
+
+  describe('submitted requests', () => {
+    const inbox = { name: 'Submitted requests' };
+    const review = { name: 'Review oldest first' };
+
+    beforeEach(() => {
+      const session = useSession();
+      const team = useSelectedTeam();
+      return () => {
+        vi.mocked(useSession).mockReturnValue(session);
+        vi.mocked(useSelectedTeam).mockReturnValue(team);
+        vi.mocked(useMobileModule.useIsMobile).mockReturnValue(false);
+      };
+    });
+
+    function setDispatcher(persona: UserPersona, selectedTeamId: string | null) {
+      vi.mocked(useSession).mockReturnValue(createMockSessionForPersona(persona));
+      vi.mocked(useSimpleOrganizationModule.useSimpleOrganization).mockReturnValue(createMockSimpleOrgForPersona(persona));
+      const setSelectedTeamId = vi.fn();
+      vi.mocked(useSelectedTeam).mockReturnValue({ selectedTeamId, selectedTeam: null, setSelectedTeamId });
+      return setSelectedTeamId;
+    }
+
+    it.each([
+      { role: 'owner', mobile: false, limit: 5, selection: 'team-field' },
+      { role: 'admin', mobile: true, limit: 3, selection: 'unassigned' },
+    ] as const)('keeps a full inbox above the top $limit for an $role with a team filter', async ({ role, mobile, limit, selection }) => {
+      vi.mocked(useMobileModule.useIsMobile).mockReturnValue(mobile);
+      setupPersonaMocks({
+        hasTeamAccess: true, isManager: true, userTeamIds: [],
+        workOrders: Array.from({ length: 6 }, (_, i) => ({
+          id: String(i), title: 'Urgent ' + i, priority: 'high', assigneeName: null, status: 'in_progress',
+        })),
+      });
+      const changeTeam = setDispatcher({ ...personas[role], teamMemberships: [] }, selection);
+      vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 8, pm: 2 });
+      render(<Dashboard />);
+
+      const notice = await screen.findByRole('region', inbox);
+      expect(getSubmittedRequestCounts).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'submitted', submittedReview: true, team: { kind: 'all' }, access: { kind: 'org_admin' },
+      }));
+      expect(notice).toHaveTextContent('8 submitted requests · 2 PM');
+      expect(notice).toHaveTextContent('All teams, including equipment without a team');
+      expect(notice).toHaveTextContent('Review switches the team filter to All teams');
+      expect(within(notice).getByRole('link', review)).toHaveAttribute('href',
+        '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc');
+      const queue = screen.getByRole('region', { name: 'Priority open work' });
+      expect(within(queue).getAllByRole('listitem')).toHaveLength(limit);
+      expect(queue).not.toHaveTextContent('submitted');
+      expect(changeTeam).not.toHaveBeenCalled();
+    });
+
+    it('finds managed teams even with a technician-only team selected and a muted bell', async () => {
+      setupPersonaMocks({ hasTeamAccess: true, userTeamIds: ['team-maintenance', 'team-field', 'shop'] });
+      const changeTeam = setDispatcher({
+        ...personas.teamManager,
+        teamMemberships: [
+          { teamId: 'team-maintenance', role: 'manager' },
+          { teamId: 'team-field', role: 'technician' },
+          { teamId: 'shop', role: 'manager' },
+        ],
+      }, 'team-field');
+      vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 1, pm: 1 });
+      render(<Dashboard />);
+      const notice = await screen.findByRole('region', inbox);
+      expect(notice).toHaveTextContent('1 submitted request · 1 PM');
+      expect(notice).toHaveTextContent('Teams you manage');
+      expect(getSubmittedRequestCounts).toHaveBeenCalledWith(expect.objectContaining({
+        team: { kind: 'all' }, access: { kind: 'teams', teamIds: ['shop', 'team-maintenance'] },
+      }));
+      expect(changeTeam).not.toHaveBeenCalled();
+    });
+
+    it.each(['technician', 'requestor', 'viewer'] as const)('never asks for a count for a %s', role => {
+      setupPersonaMocks({ hasTeamAccess: true });
+      setDispatcher({ ...personas.technician, teamMemberships: [{ teamId: 'team-maintenance', role }] }, null);
+      render(<Dashboard />);
+      expect(getSubmittedRequestCounts).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', inbox)).not.toBeInTheDocument();
+    });
+
+    it('waits for team access and drops a cached inbox when management access ends', async () => {
+      setupPersonaMocks({ hasTeamAccess: true });
+      setDispatcher(personas.teamManager, null);
+      vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 1, pm: 0 });
+      const access = vi.mocked(useTeamBasedDashboardModule.useTeamBasedDashboardAccess);
+      const ready = access();
+      access.mockReturnValue({ ...ready, isLoading: true });
+      const { rerender } = render(<Dashboard />);
+      expect(getSubmittedRequestCounts).not.toHaveBeenCalled();
+      access.mockReturnValue(ready);
+      rerender(<Dashboard />);
+      expect(await screen.findByRole('region', inbox)).toHaveTextContent('1 submitted request · 0 PM');
+      setDispatcher(personas.technician, null);
+      rerender(<Dashboard />);
+      expect(screen.queryByRole('region', inbox)).not.toBeInTheDocument();
+      expect(getSubmittedRequestCounts).toHaveBeenCalledOnce();
+    });
+
+    it('hides the cached count offline and skips manual inbox refresh until reconnected', async () => {
+      setupPersonaMocks({ hasTeamAccess: true, isManager: true });
+      vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 2, pm: 1 });
+      render(<Dashboard />);
+      expect(await screen.findByRole('region', inbox)).toBeVisible();
+      try {
+        fireEvent(window, new Event('offline'));
+        expect(screen.queryByRole('region', inbox)).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+        expect(getSubmittedRequestCounts).toHaveBeenCalledOnce();
+      } finally {
+        fireEvent(window, new Event('online'));
+      }
+      expect(await screen.findByRole('region', inbox)).toBeVisible();
+    });
+
+    it.each([
+      { before: 0, after: 'partial', message: '1 submitted request · PM count unavailable' },
+      { before: 1, after: 'error', message: 'Could not count submitted requests.' },
+      { before: 1, after: 'empty', message: '' },
+    ])('refreshes independently of widgets when counts become $after', async ({ before, after, message }) => {
+      setupPersonaMocks({ hasTeamAccess: true, isManager: true });
+      vi.mocked(useDashboardLayoutModule.useDashboardLayout).mockReturnValue({ ...defaultLayoutMock, activeWidgets: [] });
+      vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: before, pm: before });
+      render(<Dashboard />);
+      if (before) {
+        expect(await screen.findByRole('region', inbox)).toHaveTextContent('1 submitted request · 1 PM');
+      } else {
+        await waitFor(() => expect(getSubmittedRequestCounts).toHaveBeenCalledOnce());
+        expect(screen.queryByRole('region', inbox)).not.toBeInTheDocument();
+      }
+
+      if (after === 'error') vi.mocked(getSubmittedRequestCounts).mockRejectedValue(new Error('Unavailable'));
+      else if (after === 'partial') vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 1, pm: undefined });
+      else vi.mocked(getSubmittedRequestCounts).mockResolvedValue({ total: 0, pm: 0 });
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+      await waitFor(() => expect(getSubmittedRequestCounts).toHaveBeenCalledTimes(2));
+      if (message) {
+        await waitFor(() => expect(screen.getByRole('region', inbox)).toHaveTextContent(message));
+        const notice = screen.getByRole('region', inbox);
+        expect(notice).not.toHaveTextContent('switches');
+        expect(within(notice).getByRole('link', review)).toBeVisible();
+      } else {
+        await waitFor(() => expect(screen.queryByRole('region', inbox)).not.toBeInTheDocument());
+      }
+    });
   });
 
   it('forces a fresh session on explicit team membership retry', async () => {

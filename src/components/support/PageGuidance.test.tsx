@@ -44,6 +44,7 @@ describe('page guidance', () => {
     ['/dashboard/work-orders?team=private', 'Take a service call', 'work-orders/take-a-service-call'],
     ['/dashboard/work-orders/job-123?note=private', 'Track a service request', 'work-orders/track-a-service-request'],
     ['/dashboard/work-orders?view=calendar', 'Plan a visit', 'work-orders/plan-a-visit'],
+    ['/dashboard', 'Review new requests', 'work-orders/triage-submitted-requests'],
     ['/dashboard/work-orders', 'Request preventive maintenance', 'work-orders/request-preventive-maintenance'],
     ['/dashboard/work-orders/job-123', 'Record a wait for parts', 'work-orders/wait-for-parts'],
     ['/dashboard/inventory/receiving?view=Report&job=private', 'Verify a receipt', 'inventory/check-a-receipt'],

@@ -1,3 +1,5 @@
+import { setCookieConsentDecision, setPreferenceLocalStorage } from '@/lib/cookieConsent';
+import { WORK_ORDERS_VIEW_MODE_KEY } from '@/features/work-orders/calendar/url';
 import { useLocation } from 'react-router-dom';
 import React from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -88,13 +90,12 @@ vi.mock('@/features/teams/hooks/useTeamManagement', () => ({
   }))
 }));
 
-vi.mock('@/hooks/useSelectedTeam', () => ({
-  useSelectedTeam: () => ({
-    selectedTeamId: null,
-    selectedTeam: null,
-    setSelectedTeamId: vi.fn(),
-  }),
+const teamPicker = vi.hoisted(() => ({
+  selectedTeamId: null as string | null,
+  selectedTeam: null,
+  setSelectedTeamId: vi.fn(),
 }));
+vi.mock('@/hooks/useSelectedTeam', () => ({ useSelectedTeam: () => teamPicker }));
 
 vi.mock('@/features/work-orders/hooks/useWorkOrderStatusUpdate', () => ({
   useWorkOrderStatusUpdate: vi.fn(() => ({
@@ -148,6 +149,7 @@ const { createWorkOrderFilteringMock } = vi.hoisted(() => ({
     retryList: vi.fn(),
     hasActiveFilters: false,
     submittedSummary: undefined,
+    submittedAcrossTeams: undefined,
     reviewSubmitted: vi.fn(),
     assignmentBatch: undefined,
     assignmentFailed: false,
@@ -293,6 +295,7 @@ function setWorkOrders(workOrders: WorkOrder[], extra?: { totalFilteredCount?: n
 describe('WorkOrders Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    teamPicker.selectedTeamId = null;
     vi.mocked(useMobileModule.useIsMobile).mockReturnValue(false);
     configureAccess({ hasTeamAccess: true, isManager: false, userTeamIds: ['team-maintenance'] });
   });
@@ -592,6 +595,106 @@ describe('WorkOrders Page', () => {
       render(<WorkOrders />);
       expect(screen.getByText('Could not count submitted requests.')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Review submitted' })).toBeEnabled();
+    });
+
+    it.each([true, false])('requires an explicit switch to a wider submitted queue (managed only %s)', managedTeamsOnly => {
+      teamPicker.selectedTeamId = 'team-1';
+      vi.mocked(useMobileModule.useIsMobile).mockReturnValue(managedTeamsOnly);
+      const filters = createWorkOrderFilteringMock();
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue({
+        ...filters, sortDirection: 'asc',
+        submittedSummary: { counts: { total: 1, pm: 0 }, managedTeamsOnly },
+        submittedAcrossTeams: { counts: { total: 3, pm: 1 }, managedTeamsOnly, outside: 2 },
+      });
+      renderAt('/dashboard/work-orders?view=calendar&date=2027-01-01&range=week&status=completed');
+      expect(teamPicker.setSelectedTeamId).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Review submitted' })).toHaveAccessibleDescription(/Selected team/);
+      expect(screen.getByText('1 submitted request')).toHaveTextContent('0 PM');
+      expect(screen.getByText('3 submitted requests')).toHaveTextContent('1 PM');
+      const action = screen.getByRole('button', { name: managedTeamsOnly ? 'Review managed teams' : 'Review all teams' });
+      expect(action).toHaveAccessibleDescription(managedTeamsOnly ? /Teams you manage/ : /including equipment without a team/);
+      expect(action).toHaveAccessibleDescription(/2 outside this selection.*Switch to All teams/);
+      fireEvent.click(action);
+      expect(teamPicker.setSelectedTeamId).toHaveBeenCalledExactlyOnceWith(null);
+      expect(filters.reviewSubmitted).toHaveBeenCalledOnce();
+      const params = new URLSearchParams(screen.getByTestId('current-search').textContent ?? '');
+      expect(Object.fromEntries(params)).toEqual({
+        team: 'all', view: 'list', status: 'submitted', review: 'submitted', sort: 'created:asc',
+      });
+      expect(screen.getByRole('region', { name: 'Work order results' })).toHaveFocus();
+    });
+
+    it('keeps the selected review separate when an all-team count is unavailable', () => {
+      teamPicker.selectedTeamId = 'team-1';
+      const filters = createWorkOrderFilteringMock();
+      vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering).mockReturnValue({
+        ...filters, submittedSummary: { counts: { total: 2, pm: undefined }, managedTeamsOnly: false },
+        submittedAcrossTeams: { counts: undefined, managedTeamsOnly: false, outside: undefined },
+      });
+      renderAt('/dashboard/work-orders');
+      expect(screen.getByText('2 submitted requests')).toHaveTextContent('PM count unavailable');
+      expect(screen.getByRole('button', { name: 'Review all teams' })).toHaveAccessibleDescription(/Could not count/);
+      expect(screen.queryByText(/outside this selection/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Review submitted' }));
+      expect(teamPicker.setSelectedTeamId).not.toHaveBeenCalled();
+      expect(filters.reviewSubmitted).toHaveBeenCalledOnce();
+    });
+
+    it('opens the Dashboard review link across teams over a saved calendar and previously selected team', () => {
+      teamPicker.selectedTeamId = 'team-1';
+      setCookieConsentDecision('accepted');
+      setPreferenceLocalStorage(WORK_ORDERS_VIEW_MODE_KEY, 'calendar');
+      try {
+        const filters = createWorkOrderFilteringMock();
+        const filtering = vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering);
+        const path = '/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc';
+        const params = () => new URLSearchParams(screen.getByTestId('current-search').textContent ?? '');
+        const expected = { team: 'all', view: 'list', status: 'submitted', review: 'submitted', sort: 'created:asc' };
+
+        // The first render still holds the default descending sort. It must
+        // never write that default over the inbound link, even for one render.
+        filtering.mockReturnValue(filters);
+        const first = renderAt(path);
+        expect(Object.fromEntries(params())).toEqual(expected);
+        expect(teamPicker.setSelectedTeamId).toHaveBeenCalledExactlyOnceWith(null);
+        expect(filters.updateFilter).toHaveBeenCalledWith('statusFilter', 'submitted');
+        expect(filters.updateSort).toHaveBeenCalledWith('created', 'asc');
+        const applied = {
+          ...filters, sortDirection: 'asc' as const, filters: { ...filters.filters, statusFilter: 'submitted' },
+          getActiveFilterCount: () => 1,
+        };
+        filtering.mockReturnValue(applied);
+        first.rerender(<WorkOrders />);
+        expect(screen.getByRole('region', { name: 'Submitted requests' })).toBeVisible();
+        expect(screen.queryByTestId('work-order-calendar')).toBeNull();
+        expect(localStorage.getItem(WORK_ORDERS_VIEW_MODE_KEY)).toBe('calendar');
+
+        const saved = '/dashboard/work-orders?' + params();
+        first.unmount();
+        filtering.mockReturnValue(filters);
+        const reload = renderAt(saved);
+        expect(Object.fromEntries(params())).toEqual(expected);
+        expect(filters.updateSort).toHaveBeenCalledTimes(2);
+        filtering.mockReturnValue(applied);
+        reload.rerender(<WorkOrders />);
+        filtering.mockReturnValue({ ...applied, sortDirection: 'desc' });
+        reload.rerender(<WorkOrders />);
+        expect(params().has('sort')).toBe(false);
+      } finally {
+        localStorage.clear();
+      }
+    });
+
+    it('rejects a malformed URL sort without blocking later interactive sorting', () => {
+      const filters = createWorkOrderFilteringMock();
+      const filtering = vi.mocked(useWorkOrderFilteringModule.useWorkOrderFiltering);
+      filtering.mockReturnValue(filters);
+      const page = renderAt('/dashboard/work-orders?sort=created:asc:extra');
+      expect(filters.updateSort).not.toHaveBeenCalled();
+      filtering.mockReturnValue({ ...filters, sortDirection: 'asc' });
+      page.rerender(<WorkOrders />);
+      const params = new URLSearchParams(screen.getByTestId('current-search').textContent ?? '');
+      expect(params.get('sort')).toBe('created:asc');
     });
 
     it('keeps the calendar read-only for a viewer', async () => {

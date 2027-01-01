@@ -100,7 +100,7 @@ const privacy = guide('Privacy staff review requests and record how the shop res
 
 export const dashboardGuides: Record<string, Guide> = {
   '/': guide('Shop teams can spot overdue jobs and machines that need attention first.',
-    tasks.welcome, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
+    tasks.welcome, tasks.review, tasks.find, tasks.request, tasks.pm, tasks.phone, tasks.offline),
   '/equipment': guide('Crews can find a machine, check its history or start a repair.',
     tasks.find, tasks.addMachine, tasks.manuals, tasks.updates, tasks.sticker, tasks.start, tasks.editMachines),
   '/equipment/bulk': guide('Staff with edit access can update several machines and check which rows saved.', tasks.editMachines),
