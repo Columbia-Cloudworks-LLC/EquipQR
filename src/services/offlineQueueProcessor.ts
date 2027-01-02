@@ -39,6 +39,7 @@ import type {
   OfflineQueuePMDeleteItem,
   OfflineQueueEquipmentScanItem,
   OfflineQueueTeamCreateItem,
+  MeterReceipt,
   OfflineQueueInventoryCreateItem,
   OfflineQueueInventoryUpdateItem,
   OfflineQueueInventoryAdjustItem,
@@ -286,6 +287,7 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   conflict?: ConflictInfo;
   followUpItems?: OfflineQueueEnqueueInput[];
   revision?: string;
+  meter?: MeterReceipt;
 }>;
 
 const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | OfflineQueueEquipmentCreateFullItem> =
@@ -349,11 +351,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       }
 
       workOrderId = response.data.id;
-      replay.registerWorkOrder(item.id, workOrderId, queueService, response.data.updated_at);
-      queueService.updatePayload(item.id, { syncedWorkOrderId: workOrderId }, { syncBookkeeping: true });
-      item.payload.syncedWorkOrderId = workOrderId;
-    } else {
-      replay.registerWorkOrder(item.id, workOrderId, queueService);
+      savePhotoProgress(item, queueService, {
+        syncedWorkOrderId: workOrderId, creationRevision: response.data.updated_at,
+      });
     }
 
     if (payload.imageRefs?.length && !payload.creationImagesSynced) {
@@ -372,15 +372,17 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       await uploadPendingPhotos(item, queueService, (file, photoId) =>
         uploadWorkOrderNoteImage(creationWorkOrderId, noteId, file, item.organizationId, photoId),
       );
-      if (item.payload.creationPrimaryImageId) {
-        await setWorkOrderPrimaryImage(
-          creationWorkOrderId,
-          item.organizationId,
-          item.payload.creationPrimaryImageId,
-        );
-      }
-      savePhotoProgress(item, queueService, { creationImagesSynced: true });
+      const revision = item.payload.creationPrimaryImageId
+        ? await setWorkOrderPrimaryImage(
+            creationWorkOrderId, item.organizationId, item.payload.creationPrimaryImageId, payload.creationRevision,
+          )
+        : undefined;
+      savePhotoProgress(item, queueService, {
+        creationImagesSynced: true, creationRevision: revision ?? payload.creationRevision,
+      });
     }
+    // Keep dependents on the placeholder until the primary image write is acknowledged.
+    replay.registerWorkOrder(item.id, workOrderId, queueService, payload.creationRevision);
 
     // A template failure retries the checklist without creating the order twice.
     if (payload.hasPM && resolvedEquipmentId) {
@@ -552,10 +554,17 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   }) as QueueItemHandler<never>,
 
   equipment_hours: (async (item: OfflineQueueEquipmentHoursItem, replay) => {
-    await updateEquipmentWorkingHours({
+    const receipt = await updateEquipmentWorkingHours({
       ...item.payload, requestId: item.payload.requestId ?? item.id,
       equipmentId: replay.resolveEquipmentId(item.payload.equipmentId),
     }, item.organizationId);
+    if (receipt && typeof receipt.previousRevision === 'string' && typeof receipt.savedRevision === 'string' &&
+        (typeof receipt.previousHours === 'number' || receipt.previousHours === null) &&
+        typeof receipt.savedHours === 'number') {
+      const { previousRevision, savedRevision, previousHours, savedHours } = receipt;
+      return { success: true, meter: { previousRevision, savedRevision, previousHours, savedHours } };
+    }
+    // Legacy receipts only confirm success. Never infer the version from a later read.
     return { success: true };
   }) as QueueItemHandler<never>,
 
@@ -889,6 +898,14 @@ export class OfflineQueueProcessor {
             isPMTemplateReset(earlier.payload)) return earlier;
       }
     }
+    if (item.type === 'equipment_update' || item.type === 'equipment_hours') {
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (earlier.type === 'equipment_hours' && earlier.payload.equipmentId === item.payload.equipmentId) {
+          return earlier;
+        }
+      }
+    }
     if (item.type === 'inventory_update' && item.payload.version) {
       // Do not submit a dependent edit while its predecessor is retrying.
       for (const earlier of this.queueService.getAll()) {
@@ -971,7 +988,9 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if (result.revision &&
+      if (result.meter && item.type === 'equipment_hours') {
+        this.queueService.acknowledgeMeter(item, result.meter);
+      } else if (result.revision &&
           (item.type === 'pm_update' || item.type === 'work_order_status' ||
            item.type === 'work_order_update' || item.type === 'inventory_update')) {
         this.queueService.acknowledgeRevision(item, result.revision);

@@ -2,6 +2,7 @@ import { logger } from '@/utils/logger';
 
 import { supabase } from '@/integrations/supabase/client';
 import { resolveWorkOrderOrganizationId } from '@/features/work-orders/services/workOrderOrganizationService';
+import { SyncConflictError } from '@/services/SyncConflictError';
 import { validateStorageQuota } from '@/utils/storageQuota';
 import { requireAuthUserIdFromClaims } from '@/lib/authClaims';
 import {
@@ -231,7 +232,18 @@ export async function setWorkOrderPrimaryImage(
   workOrderId: string,
   organizationId: string,
   imageId: string,
-): Promise<void> {
+  creationRevision?: string,
+): Promise<string | undefined> {
+  if (creationRevision) {
+    const { data, error } = await supabase.rpc('set_work_order_creation_image', {
+      p_org: organizationId, p_order: workOrderId, p_image: imageId, p_version: creationRevision,
+    });
+    if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+    if (error) throw error;
+    if (!data) throw new SyncConflictError('Missing creation photo revision. Review this work order.');
+    return data;
+  }
+  // Older queues already remapped the order and did not store its insert revision.
   const { error } = await supabase
     .from('work_orders')
     .update({ primary_image_id: imageId })

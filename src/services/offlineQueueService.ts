@@ -139,6 +139,8 @@ export type OfflineQueuedWorkOrderCreatePayload = Omit<CreateWorkOrderData, 'ima
   imageRefs?: OfflineQueueImageRef[];
   /** Set after server create succeeds so retries skip duplicate creates. */
   syncedWorkOrderId?: string;
+  /** Last confirmed version before remapping children, including the first photo. */
+  creationRevision?: string;
   /** Set after creation photos upload succeeds during replay. */
   creationImagesSynced?: boolean;
 } & OfflineQueuePhotoSyncProgress & {
@@ -242,6 +244,13 @@ export interface OfflineQueueEquipmentUpdateItem extends OfflineQueueItemBase {
     /** Snapshot of equipment updated_at when the edit was made. */
     serverUpdatedAt?: string;
   };
+}
+
+export interface MeterReceipt {
+  previousRevision: string;
+  savedRevision: string;
+  previousHours: number | null;
+  savedHours: number;
 }
 
 export interface OfflineQueueEquipmentHoursItem extends OfflineQueueItemBase {
@@ -881,6 +890,26 @@ export class OfflineQueueService {
   /** Remove a single item by id. */
   remove(id: string): void {
     const queue = this.getAll().filter(i => i.id !== id);
+    this.persist(queue);
+  }
+
+  /** Advance only dependent reads of the exact values locked by this meter operation. */
+  acknowledgeMeter(item: OfflineQueueEquipmentHoursItem, receipt: MeterReceipt): void {
+    const queue = this.getAll();
+    const index = queue.findIndex(entry => entry.id === item.id);
+    if (index < 0) return;
+    queue.splice(index, 1);
+    for (const entry of queue.slice(index)) {
+      if (entry.status !== 'pending' ||
+          (entry.type !== 'equipment_update' && entry.type !== 'equipment_hours') ||
+          entry.payload.equipmentId !== item.payload.equipmentId) continue;
+      if (entry.type === 'equipment_update' && entry.payload.serverUpdatedAt === receipt.previousRevision) {
+        entry.payload.serverUpdatedAt = receipt.savedRevision;
+      } else if (entry.type === 'equipment_hours' && entry.payload.expectedHours === receipt.previousHours) {
+        entry.payload.expectedHours = receipt.savedHours;
+      } else continue;
+      entry.payloadSizeBytes = payloadSizeBytes(entry);
+    }
     this.persist(queue);
   }
 

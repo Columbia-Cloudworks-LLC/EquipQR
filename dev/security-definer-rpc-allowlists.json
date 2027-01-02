@@ -257,6 +257,7 @@
     "save_inventory_grid_row",
     "search_shop",
     "service_file",
+    "set_work_order_creation_image",
     "set_work_order_follow_up",
     "work_order_service_lines"
   ]
