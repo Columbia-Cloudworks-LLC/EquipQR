@@ -19,6 +19,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Changed
 
+- **Parts receiving** — Find receipts faster by part number, lot tag or serial number in shops with large inventories.
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
 - **Payment follow-up** — Owners and admins can find sent invoices, schedule a private check and confirm full payment on a manual invoice.
 - **Completed work** — Owners and admins can find jobs still awaiting review or an invoice, confirm manual delivery and record why a customer owes nothing.
