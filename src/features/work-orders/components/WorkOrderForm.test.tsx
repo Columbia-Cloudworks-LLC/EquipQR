@@ -2,6 +2,7 @@ vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
   useCanViewWorkOrderCostsForWorkOrder: () => true,
 }));
 
+import { mockFilePreview } from '@vitest-harness/utils/mockFilePreview';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -203,6 +204,7 @@ describe('WorkOrderForm', () => {
   describe('New Work Order mode', () => {
     it('asks before discarding a photo even when no fields have changed', () => {
       const { onClose } = renderForm();
+      mockFilePreview();
       const file = new File(['picture'], 'repair.jpg', { type: 'image/jpeg' });
       const input = document.querySelector<HTMLInputElement>('input[type="file"]');
       if (!input) throw new Error('Missing photo upload input');

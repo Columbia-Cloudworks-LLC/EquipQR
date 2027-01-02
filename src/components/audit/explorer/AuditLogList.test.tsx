@@ -226,8 +226,8 @@ describe('AuditLogList', () => {
     renderList({ entries });
 
     const stripes = screen.getAllByTestId('audit-log-severity-stripe');
-    expect(stripes[0]).toHaveStyle({ backgroundColor: ACTION_SEVERITY_COLOR.DELETE });
-    expect(stripes[1]).toHaveStyle({ backgroundColor: ACTION_SEVERITY_COLOR.INSERT });
+    expect(stripes[0].style.backgroundColor).toBe(ACTION_SEVERITY_COLOR.DELETE);
+    expect(stripes[1].style.backgroundColor).toBe(ACTION_SEVERITY_COLOR.INSERT);
   });
 
   it('renders the static (non-virtualized) variant below the threshold', () => {

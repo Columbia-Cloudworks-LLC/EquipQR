@@ -81,6 +81,8 @@ describe('Public shop walkthrough', () => {
 
   it('offers the feature directory, five guides and account access in the mobile menu', async () => {
     const user = renderHome();
+    // jsdom uses a fixed 1024px viewport, just above the mobile breakpoint.
+    render(<style>{'.shop-header .shop-menu { display: flex; }'}</style>);
     await user.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     const menu = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
     expect(menu.getAllByRole('link')).toHaveLength(8);
