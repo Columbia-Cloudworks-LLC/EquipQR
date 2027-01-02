@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { shopPages } from '@/lib/shopPages';
 import { MARKETING_ROUTES } from '@/lib/marketingRoutes';
@@ -19,6 +19,15 @@ describe('Shop guides', () => {
       expect(link).toHaveAttribute('href', '/auth?tab=signup');
     }
     expect(document.body).not.toHaveTextContent(/vibe-coded|AI-powered|revolutionary|next-gen|contact sales|book a demo/i);
+  });
+
+  it('links the paperwork guide to offline and record export instructions', () => {
+    const page = shopPages.find(item => item.path === '/how-it-works')!;
+    render(<MemoryRouter initialEntries={[page.path]}><ShopGuide page={page} /></MemoryRouter>);
+    const guide = screen.getByRole('region', { name: 'What paperwork can EquipQR replace?' });
+    expect(guide).toHaveAttribute('id', 'paperwork');
+    expect(within(guide).getByRole('link', { name: 'Working offline' })).toHaveAttribute('href', '/how-it-works#offline');
+    expect(within(guide).getByRole('link', { name: 'How to keep your records' })).toHaveAttribute('href', '/security-and-data#export');
   });
 
   it('publishes the same seven questions to search engines and visitors', () => {
