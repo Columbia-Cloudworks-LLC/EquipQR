@@ -100,8 +100,8 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
             <Button type="button" variant="outline" disabled={createTeamWithCreator.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createTeamWithCreator.isPending}>
-              {createTeamWithCreator.isPending ? 'Creating...' : 'Create Team'}
+            <Button type="submit" disabled={createTeamWithCreator.isPending || (fields.showNewAccount && !fields.newAccountName.trim())}>
+              {createTeamWithCreator.isPending ? 'Creating...' : fields.showNewAccount ? 'Create team and customer' : 'Create Team'}
             </Button>
           </DialogFooter>
         </form>

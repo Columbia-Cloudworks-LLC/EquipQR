@@ -90,3 +90,24 @@ describe('legacy public image redirects', () => {
     }
   });
 });
+
+it('keeps each original logo URL mapped to one published PNG before SPA fallback', () => {
+  const { rewrites } = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  const netlify = parseNetlifyRedirects(readFileSync('netlify.toml', 'utf8'));
+  const published = parsePublishedRedirects(readFileSync('public/_redirects', 'utf8'));
+  for (const [name, variant] of [
+    ['black', 'Black'],
+    ['grayscale', 'Grey'],
+    ['inverse', 'Purple-White-Text'],
+    ['transparent', 'Purple-Dark-Text'],
+  ]) {
+    const from = `/images/brand/eqr-logo/${name}.png`;
+    const to = `/images/brand/logos/EquipQR-Logo-${variant}.png`;
+    expect(rewrites).toContainEqual({ source: from, destination: to });
+    expectRuleAheadOfCatchAll(netlify, { from, to, status: 200 });
+    expectRuleAheadOfCatchAll(published, { from, to, status: 200 });
+    expect(readFileSync('public' + to).subarray(1, 4).toString()).toBe('PNG');
+  }
+});
