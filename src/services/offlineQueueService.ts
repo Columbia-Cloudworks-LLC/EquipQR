@@ -194,6 +194,8 @@ export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
 
 export interface OfflineQueueStatusItem extends OfflineQueueItemBase {
   type: 'work_order_status';
+  /** A previous sync ended before the server response reached this device. */
+  interruptedWrite?: boolean;
   payload: {
     workOrderId: string;
     newStatus: WorkOrderStatus;
@@ -717,6 +719,12 @@ export function reviewableStatus(items: readonly OfflineQueueItem[]): OfflineQue
   }
 }
 
+function resumeInterrupted(item: OfflineQueueItem): OfflineQueueItem {
+  return item.type === 'work_order_status'
+    ? { ...item, status: 'pending', interruptedWrite: true }
+    : { ...item, status: 'pending' };
+}
+
 export class OfflineQueueService {
   private storageKey: string;
 
@@ -1061,7 +1069,7 @@ export class OfflineQueueService {
     const interrupted = queue.filter(i => i.status === 'processing').length;
     if (interrupted === 0) return 0;
     this.persist(
-      queue.map(i => (i.status === 'processing' ? { ...i, status: 'pending' as const } : i)),
+      queue.map(i => (i.status === 'processing' ? resumeInterrupted(i) : i)),
     );
     return interrupted;
   }
@@ -1069,7 +1077,7 @@ export class OfflineQueueService {
   /** Put an item back to `pending` without counting a retry (network dropped mid-sync). */
   releaseToPending(id: string): void {
     this.persist(
-      this.getAll().map(i => (i.id === id ? { ...i, status: 'pending' as const } : i)),
+      this.getAll().map(i => (i.id === id ? resumeInterrupted(i) : i)),
     );
   }
 

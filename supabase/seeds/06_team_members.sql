@@ -12,6 +12,9 @@ INSERT INTO public.team_members (
   joined_date
 ) VALUES 
   -- Heavy Equipment Team (Apex)
+  -- Irene owns Industrial Rentals but is a regular member at Apex. This
+  -- manager fixture leaves Tom's technician role and the hosted seed intact.
+  ('dd0e8400-e29b-41d4-a716-446655440016'::uuid, '880e8400-e29b-41d4-a716-446655440000'::uuid, 'bb0e8400-e29b-41d4-a716-446655440007'::uuid, 'manager', '2024-01-10 00:00:00+00'),
   ('dd0e8400-e29b-41d4-a716-446655440001'::uuid, '880e8400-e29b-41d4-a716-446655440000'::uuid, 'bb0e8400-e29b-41d4-a716-446655440001'::uuid, 'manager', '2024-01-01 00:00:00+00'),
   ('dd0e8400-e29b-41d4-a716-446655440002'::uuid, '880e8400-e29b-41d4-a716-446655440000'::uuid, 'bb0e8400-e29b-41d4-a716-446655440003'::uuid, 'technician', '2024-01-03 00:00:00+00'),
   ('dd0e8400-e29b-41d4-a716-446655440013'::uuid, '880e8400-e29b-41d4-a716-446655440000'::uuid, 'bb0e8400-e29b-41d4-a716-446655440002'::uuid, 'requestor', '2024-01-05 00:00:00+00'),

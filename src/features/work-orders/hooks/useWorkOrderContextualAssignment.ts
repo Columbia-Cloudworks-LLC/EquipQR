@@ -8,6 +8,7 @@
  * - If equipment has NO team: org admins/owners only (with equipmentHasNoTeam flag set)
  */
 
+import { workOrders } from '@/lib/queryKeys/workOrders';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
@@ -34,7 +35,11 @@ export interface AssignmentWorkOrderContext {
 
 export function useWorkOrderContextualAssignment(workOrder?: AssignmentWorkOrderContext) {
   const { data, isLoading, error } = useQuery({
-    queryKey: ['workOrderContextualAssignment', workOrder?.organization_id || workOrder?.organizationId, workOrder?.id, workOrder?.equipment_id || workOrder?.equipmentId],
+    queryKey: workOrders.assignmentOptions(
+      workOrder?.organization_id || workOrder?.organizationId,
+      workOrder?.id,
+      workOrder?.equipment_id || workOrder?.equipmentId,
+    ),
     queryFn: async (): Promise<ContextualAssignmentResult> => {
       // Handle both snake_case and camelCase field names
       const equipmentId = workOrder?.equipment_id || workOrder?.equipmentId;

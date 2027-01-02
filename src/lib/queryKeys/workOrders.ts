@@ -2,6 +2,8 @@ import type { WorkOrderPagedListKeySpec } from '@/features/work-orders/utils/wor
 
 // Work Order keys
 export const workOrders = {
+  assignmentOptions: (orgId?: string, workOrderId?: string, equipmentId?: string) =>
+    ['workOrderContextualAssignment', orgId, workOrderId, equipmentId] as const,
   root: ['work-orders'] as const,
   list: (orgId: string, filters?: Record<string, unknown>) =>
     filters ? ['work-orders', orgId, 'filtered', filters] as const
