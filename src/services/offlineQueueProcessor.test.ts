@@ -897,6 +897,48 @@ describe('OfflineQueueProcessor', () => {
     expect(mockUpdateWorkingHours).toHaveBeenCalledWith({ ...payload, requestId: item.id }, ORG_ID);
   });
 
+  it('chains cached meter readings and advances only edits that saw the pre-meter equipment revision', async () => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    for (const newHours of [110, 120]) {
+      queueService.enqueue({ ...scope, type: 'equipment_hours', payload: {
+        equipmentId: 'eq-1', expectedHours: 100, newHours, requestId: crypto.randomUUID(),
+      } });
+    }
+    for (const [equipmentId, serverUpdatedAt] of [['eq-1', 'v1'], ['eq-2', 'v1'], ['eq-3', 'stale']]) {
+      queueService.enqueue({ ...scope, type: 'equipment_update', payload: {
+        equipmentId, data: { location: 'Garage' }, serverUpdatedAt,
+      } });
+    }
+    mockUpdateWorkingHours
+      .mockResolvedValueOnce({ success: true, previousHours: 100, savedHours: 110, previousRevision: 'v1', savedRevision: 'v2' })
+      .mockResolvedValueOnce({ success: true, previousHours: 110, savedHours: 120, previousRevision: 'v2', savedRevision: 'v3' });
+    const first = new OfflineQueueProcessor(queueService, queryClient, () => !mockUpdateWorkingHours.mock.calls.length);
+    await first.processAll();
+    const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+    expect(reopened.getAll()[0].payload).toMatchObject({ expectedHours: 110, newHours: 120 });
+    mockEquipmentUpdate.mockResolvedValue({ success: true, data: { id: 'eq-1' } });
+    await new OfflineQueueProcessor(reopened, queryClient).processAll();
+    expect(mockUpdateWorkingHours.mock.calls[1][0]).toMatchObject({ expectedHours: 110, newHours: 120 });
+    expect(mockEquipmentUpdate.mock.calls.map(call => [call[1], call[3]]))
+      .toEqual([['eq-1', 'v3'], ['eq-2', 'v1'], ['eq-3', 'stale']]);
+  });
+
+  it('keeps an unrelated equipment change visible to the conflict check after a meter update', async () => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    queueService.enqueue({ ...scope, type: 'equipment_hours', payload: {
+      equipmentId: 'eq-1', expectedHours: 100, newHours: 110, requestId: crypto.randomUUID(),
+    } });
+    queueService.enqueue({ ...scope, type: 'equipment_update', payload: {
+      equipmentId: 'eq-1', data: { location: 'Garage' }, serverUpdatedAt: 'v1',
+    } });
+    mockUpdateWorkingHours.mockResolvedValueOnce({
+      success: true, previousHours: 100, savedHours: 110, previousRevision: 'other', savedRevision: 'v3',
+    });
+    mockEquipmentUpdate.mockResolvedValueOnce({ success: false, error: 'Equipment changed or unavailable' });
+    expect(await processor.processAll()).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(mockEquipmentUpdate.mock.calls[0][3]).toBe('v1');
+  });
+
   it('M2 retains a rejected meter reading for immediate review', async () => {
     const item = createPendingItem({
       type: 'equipment_hours',
@@ -1554,6 +1596,29 @@ describe('OfflineQueueProcessor', () => {
     });
   });
 
+  it('persists the creation photo revision for a queued Start even after an interrupted upload', async () => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    const parent = queueService.enqueue({ ...scope, type: 'work_order_create', payload: {
+      title: 'Fix pump', description: 'Broken', equipmentId: 'equip-1', priority: 'high',
+      imageRefs: makeImageRefs(1),
+    } });
+    const start = queueService.enqueue({ ...scope, type: 'work_order_status', payload: {
+      workOrderId: `offline-${parent.id}`, newStatus: 'in_progress', serverUpdatedAt: 'device',
+    } });
+    mockCreate.mockResolvedValueOnce({ success: true, data: { id: 'server-wo-1', updated_at: 'created' } });
+    mockCreateWorkOrderNote.mockResolvedValueOnce({ id: 'note-1' });
+    mockUploadWorkOrderNoteImage.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ id: 'img-1' });
+    mockSetWorkOrderPrimaryImage.mockResolvedValueOnce('with-photo');
+    expect((await processor.processAll()).interrupted).toBe(true);
+    const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+    const resumed = new OfflineQueueProcessor(reopened, queryClient, () => !mockSetWorkOrderPrimaryImage.mock.calls.length);
+    await resumed.processAll();
+    expect(mockSetWorkOrderPrimaryImage).toHaveBeenCalledWith('server-wo-1', ORG_ID, 'img-1', 'created');
+    expect(new OfflineQueueService(USER_ID, ORG_ID).getById(start.id)?.payload)
+      .toMatchObject({ workOrderId: 'server-wo-1', serverUpdatedAt: 'with-photo' });
+  });
+
   it('resumes work order creation photos and sets the main image once', async () => {
     const item = queueService.enqueue({
       type: 'work_order_create',
@@ -1593,6 +1658,6 @@ describe('OfflineQueueProcessor', () => {
     expect(mockCreateWorkOrderNote).toHaveBeenCalledTimes(1);
     expect(mockUploadWorkOrderNoteImage).toHaveBeenCalledTimes(4);
     expect(mockSetWorkOrderPrimaryImage).toHaveBeenCalledTimes(1);
-    expect(mockSetWorkOrderPrimaryImage).toHaveBeenCalledWith('server-wo-1', ORG_ID, 'img-1');
+    expect(mockSetWorkOrderPrimaryImage).toHaveBeenCalledWith('server-wo-1', ORG_ID, 'img-1', undefined);
   });
 });

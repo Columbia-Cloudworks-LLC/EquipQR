@@ -15,7 +15,7 @@ const common = z.object({
   lastError: text.optional(), interruptedWrite: z.boolean().optional(), payload: z.looseObject({
     imageRefs: z.array(photo).max(100).optional(), uploadedBlobKeys: z.array(text).optional(),
     changedFields: z.array(id).optional(), serverUpdatedAt: text.optional(),
-    syncedWorkOrderId: id.optional(), syncedEquipmentId: id.optional(), syncedNoteId: id.optional(),
+    creationRevision: text.optional(), syncedWorkOrderId: id.optional(), syncedEquipmentId: id.optional(), syncedNoteId: id.optional(),
   }),
 });
 const note = { content: text, hoursWorked: z.number().optional(), machineHours: z.number().optional(),
@@ -118,7 +118,7 @@ export function decodeOfflineQueue(raw: string | null, user: string, org: string
     if (bytes > itemLimit + 8192) return false;
     const payloadOnly = { ...item.payload };
     for (const key of ['uploadedBlobKeys', 'syncedNoteId', 'syncedWorkOrderId', 'syncedEquipmentId',
-      'creationImagesSynced', 'creationPrimaryImageId', 'submitted']) delete payloadOnly[key];
+      'creationImagesSynced', 'creationPrimaryImageId', 'creationRevision', 'submitted']) delete payloadOnly[key];
     const contentBytes = encoder.encode(JSON.stringify(payloadOnly)).length;
     if (contentBytes > itemLimit || total + contentBytes > queueLimit) return false;
     seen.add(item.id);

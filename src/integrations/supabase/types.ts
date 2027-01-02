@@ -7983,6 +7983,15 @@ export type Database = {
       }
       set_bypass_triggers: { Args: { bypass?: boolean }; Returns: undefined }
       set_rls_context: { Args: { context_name: string }; Returns: undefined }
+      set_work_order_creation_image: {
+        Args: {
+          p_image: string
+          p_order: string
+          p_org: string
+          p_version: string
+        }
+        Returns: string
+      }
       set_work_order_follow_up: {
         Args: {
           p_follow_up_key: string

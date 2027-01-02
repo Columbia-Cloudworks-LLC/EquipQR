@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline photos and meters** — Start a new work order with a photo, record consecutive meter readings or edit equipment after recording hours. Changes sync in order when you reconnect.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

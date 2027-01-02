@@ -50,6 +50,21 @@ select is(public.record_meter_once(:'org',:'eq',:'meter')->>'success','true','M1
 select is(public.record_meter_once(:'org',:'eq',:'meter')->>'success','true','M1 replay');
 select throws_ok(format('select public.record_meter_once(%L,%L,%L)',:'org',:'other',:'meter'),'P0001','Meter changed. Review the latest reading.','M1 stale baseline');
 select is((select count(*) from public.equipment_working_hours_history where equipment_id=:'eq' and new_hours=110),1::bigint,'M1 one ledger entry');
+select ok((public.record_meter_once(:'org',:'eq',:'meter') @> '{"previousHours":100,"savedHours":110}'::jsonb)
+  and (public.record_meter_once(:'org',:'eq',:'meter')->>'savedRevision')::timestamptz =
+    (select updated_at from public.equipment where id=:'eq'),'M2 replay returns the saved meter transition');
+reset role;
+insert into public.work_order_images(id,work_order_id,uploaded_by,file_name,file_url)
+  values (:'job',:'job',:'u','repair.jpg','repair.jpg');
+select updated_at as original_revision from public.work_orders where id=:'job' \gset
+set local role authenticated;
+select throws_ok(format('select public.set_work_order_creation_image(%L,%L,%L,%L)',:'org',:'job',:'job','2000-01-01'),
+  'P0001','Work order changed. Review the creation photo.','Photo cannot bypass a later edit');
+select public.set_work_order_creation_image(:'org',:'job',:'job',:'original_revision') as photo_revision \gset
+select is(public.set_work_order_creation_image(:'org',:'job',:'job',:'original_revision'),
+  :'photo_revision'::timestamptz,'Photo replay returns the original saved version');
+select ok((select primary_image_id=:'job' and updated_at=:'photo_revision'::timestamptz
+  from public.work_orders where id=:'job'),'Photo version belongs to the updated order');
 select jsonb_build_object('job',:'job','version',w.updated_at,'patch',jsonb_build_object('title','Changed'),
   'pm',jsonb_build_object('action','remove','id',:'pm','version',p.updated_at,'status',p.status)) as edit
   from public.work_orders w join public.preventative_maintenance p on w.id=p.work_order_id where p.id=:'pm' \gset
