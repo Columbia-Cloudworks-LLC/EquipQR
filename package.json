@@ -142,7 +142,7 @@
     "test:linux": "bash dev/tests/workflows.sh"
   },
   "dependencies": {
-    "@fontsource/jetbrains-mono": "5.2.8",
+    "@fontsource/jetbrains-mono": "6.0.1",
     "@fullcalendar/react": "7.2.0",
     "@gsap/react": "2.1.2",
     "@hookform/resolvers": "^7.1.0",
