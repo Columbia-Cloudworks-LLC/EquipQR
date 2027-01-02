@@ -60,15 +60,18 @@ Retired: `preview-domain-alias.yml` (fast-forward `preview` from `main` + deploy
 
 ## Supabase
 
-Supabase serves each surface as follows:
+**Stable preview** uses the [persistent preview branch](./preview-persistent-branch.md)
+for Auth and data. Before a seeded sign-in, verify that the client at
+`preview.equipqr.app` points to the approved preview project. Follow
+**Sign in to seeded preview accounts** in the repository's `AGENTS.md`.
 
-- **Cloud app (`preview.equipqr.app` and `equipqr.app`):** current live state is a
-  single production project (`https://supabase.equipqr.app`). The approved
-  target is to move `preview.equipqr.app` to a new persistent dataless branch
-  per `docs/operations/concepts/preview-persistent-branch.md`; do not assume that cutover is
-  live yet.
-- **PR branches:** ephemeral Supabase branches when `supabase/**` changes (schema/RLS validation only).
-- **OAuth:** vendor callbacks stay on production edge URLs; test integrations on the **local stack** before merge.
+**Production** uses the production project at `https://supabase.equipqr.app`.
+Keep preview accounts and tests on the preview branch.
+
+**PR validation** uses [ephemeral branches](./supabase-branching.md) for schema
+and policy checks when `supabase/**` changes. A PR URL alone cannot identify
+its backend. Check each provider's OAuth callback configuration and test
+external integrations on the local stack before merging.
 
 ## Release / version tags
 

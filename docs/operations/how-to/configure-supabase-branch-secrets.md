@@ -1,15 +1,10 @@
 # Supabase branch secrets configuration
 
-> **Current live vs target:** `preview.equipqr.app` still uses the **production**
-> Supabase project (`supabase.equipqr.app`) today. The approved target is a
-> **new persistent preview branch** with secrets restored from
-> the GitHub `preview` environment secrets; see `docs/operations/concepts/preview-persistent-branch.md`.
-> This guide should be read as the branch-secrets runbook for that target
-> cutover, not as proof that the cutover is already live.
-
-This guide documents the Edge Function secrets that must be configured for each
-Supabase branch (production, the planned persistent preview branch, and any
-other branch that intentionally serves Edge traffic).
+Stable preview uses its own [persistent Supabase branch](../concepts/preview-persistent-branch.md).
+Keep its Edge Function secrets in the GitHub `preview` environment. **Sync
+deployment configuration** applies them to the preview branch when
+`SYNC_PREVIEW_EDGE=true`. Confirm the preview project reference before applying
+changes. Production uses its own environment and release workflow.
 
 ## Overview
 
@@ -29,8 +24,7 @@ Secrets are configured in the Supabase Dashboard:
 
 ## Required secrets for the persistent preview branch
 
-The persistent preview branch requires the following secrets to be configured
-once the cutover in `preview-persistent-branch.md` begins.
+Check the following settings for the preview branch and the integrations it runs.
 
 ### Core Supabase configuration
 

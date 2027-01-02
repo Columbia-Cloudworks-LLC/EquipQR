@@ -65,10 +65,12 @@ To rotate and verify a value, complete the following steps:
 
 ### Preview OAuth alignment checklist
 
-Google Workspace OAuth requires the **same client ID** in:
-
-1. The `preview` / `production` variable `GOOGLE_WORKSPACE_CLIENT_ID`, baked into Vite as `VITE_GOOGLE_WORKSPACE_CLIENT_ID`
-2. The `production` Edge secrets `GOOGLE_WORKSPACE_CLIENT_ID` + `GOOGLE_WORKSPACE_CLIENT_SECRET` (cloud preview and production share the production edge after #1033)
+For each environment that supports Google Workspace OAuth, match the client ID
+in the browser build to the client ID on that environment's Edge Functions.
+The GitHub environment variable `GOOGLE_WORKSPACE_CLIENT_ID` supplies
+`VITE_GOOGLE_WORKSPACE_CLIENT_ID`. Keep the matching `GOOGLE_WORKSPACE_CLIENT_SECRET`
+on the server. Verify the callback for the chosen backend separately.
+See [preview branch secrets](../how-to/configure-supabase-branch-secrets.md).
 
 ## Local-only credentials
 

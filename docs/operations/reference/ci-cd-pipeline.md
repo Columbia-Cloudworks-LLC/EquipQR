@@ -27,9 +27,9 @@ This document provides a comprehensive overview of EquipQR's entire CI/CD pipeli
 │  │           │                                                              ││
 │  │           ▼                                                              ││
 │  │  ┌──────────────────┐    ┌─────────────────────────────────────────┐   ││
-│  │  │   Live Site      │    │   Current live: shared production       │   ││
-│  │  │ equipqr.app or   │    │   Supabase + ephemeral PR branches      │   ││
-│  │  │ preview.equipqr  │    │   Target: persistent preview branch     │   ││
+│  │  │   Live Site      │    │   Production Supabase                   │   ││
+│  │  │ equipqr.app or   │    │   Persistent preview branch             │   ││
+│  │  │ preview.equipqr  │    │   Ephemeral PR branches                 │   ││
 │  │  └──────────────────┘    └─────────────────────────────────────────┘   ││
 │  └─────────────────────────────────────────────────────────────────────────┘│
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -42,15 +42,12 @@ The pipeline deploys to the following environments:
 | Environment | Git trigger | Frontend URL | Supabase API |
 |-------------|-------------|--------------|--------------|
 | **Production** | Push to `main` (auto-promote via Production Release Readiness) | `<https://equipqr.app>` | `https://supabase.equipqr.app` (`ymxkzronkhwxzcdcbnwq`) |
-| **Integration preview** | Push/merge to git **`preview`** | `<https://preview.equipqr.app>` | **Current live:** production API (`supabase.equipqr.app`). **Approved target:** persistent dataless branch per `docs/operations/concepts/preview-persistent-branch.md` |
-| **PR Preview** | Feature PRs / work-branch pushes | Commit-specific `*.vercel.app` | Prod API by default; ephemeral Supabase when `supabase/**` changes |
+| **Integration preview** | Merge or push to `preview` | `https://preview.equipqr.app` | Persistent preview branch with isolated Auth and test data |
+| **PR preview** | Work branch or pull request | Commit-specific `*.vercel.app` | Check the build configuration. Supabase also creates a temporary validation branch for changes under `supabase/**`. |
 
 > **Train (#1282):** feat → preview → main. Authoritative loop: **`docs/operations/concepts/git-and-deploy.md`**. A stacked pull request is a chain of work branches (bottom PR base `preview`, each next base is the parent branch), and each branch still gets its own PR Preview. A stack is not one multi-commit PR and not the `preview` → `main` promote. See **`docs/engineering/concepts/stacked-pull-requests.md`**. Retired: `preview-domain-alias.yml`, Vercel custom **`staging`**, persistent Supabase **`olsdirkvvfegvclbpgrg`**. History: `docs/archive/preview-architecture-migration.md`.
 >
-> **Target decision (not yet live):** `docs/operations/concepts/preview-persistent-branch.md`
-> records the approved move away from production Supabase for
-> `preview.equipqr.app`. Do not document that cutover as complete until the
-> preview env and branch checklist have been executed.
+> [Verify the deployed client](../concepts/preview-persistent-branch.md#verify-the-deployed-client) before using seeded accounts on stable preview.
 
 ## GitHub Actions workflows
 
@@ -65,8 +62,8 @@ The pipeline deploys to the following environments:
 | Job | Runner | Purpose |
 |-----|--------|---------|
 | `lint-and-typecheck` | Linux | ESLint and TypeScript checks |
-| `test` | Linux | Four Vitest shards with two isolated file workers each |
-| `coverage-merge` | GitHub-hosted | Merge all four reports and enforce coverage thresholds |
+| `test` | Linux | Eight Vitest shards with two isolated file workers each |
+| `coverage-merge` | GitHub-hosted | Merge all eight reports and enforce coverage thresholds |
 | `security` | GitHub-hosted | npm audit and CodeQL security scan |
 | `build` | Linux | Build the app and check routing, scripts and bundle sizes |
 | `quality-gates` | Linux | Require lint, edge and script tests, merged coverage, security and build checks to pass |
@@ -78,7 +75,7 @@ The build runs alongside lint and tests and checks the files it uploads.
 The total limit is 13 MiB. Each JavaScript bundle must fit within 500 KiB after gzip compression.
 
 The first shard publishes the Istanbul packages from its locked installation.
-The merge job downloads those packages and all four coverage reports.
+The merge job downloads those packages and all eight coverage reports.
 Minimum coverage is 47% for branches, 50% for functions, 55% for lines and 54% for statements.
 
 #### Test distribution
@@ -89,7 +86,7 @@ first to the shard with the least estimated work. Every file includes a setup
 estimate for its test environment. New files run even when they have no recorded duration.
 
 The initial estimates come from [preview run 52576700087](https://github.com/Columbia-Cloudworks-LLC/EquipQR/actions/runs/52576700087).
-If shard times drift apart, refresh the estimates from one successful run with all four artifacts.
+If shard times drift apart, refresh the estimates from one successful run with all eight artifacts.
 Use the Actions run ID for `RUN_ID`. Review the resulting change before committing it.
 
 ```bash
@@ -210,26 +207,16 @@ Local preview: from repo root, `npm run docs:dev` or `npm run docs:preview` afte
 
 **Configuration File:** `supabase/config.toml`
 
-**Projects:**
-- **Production:** `ymxkzronkhwxzcdcbnwq` — API `https://supabase.equipqr.app`
-- **Current live preview app:** still uses the production project above
-- **Approved target preview backend:** a new persistent dataless branch for `preview.equipqr.app` (not yet cut over; see `preview-persistent-branch.md`)
-- **Ephemeral PR branches:** Created automatically when `supabase/**` changes on a PR (schema validation only)
-- **Retired persistent preview branch:** `olsdirkvvfegvclbpgrg` — decommission after #1033 cutover (see `preview-architecture-migration.md`)
+The production site uses the production project. Stable preview has a
+[persistent Supabase branch](../concepts/preview-persistent-branch.md).
+[Temporary PR branches](../concepts/supabase-branching.md) validate schema
+and policy changes independently.
 
-#### Auth site URL (current live vs target)
+#### Auth site URL
 
-Current live preview uses the **same** Supabase project as production, so
-production Auth `site_url` and redirect URIs should include:
-
-- `https://preview.equipqr.app/**`
-- `https://equipqr.app/**`
-- Local dev URLs (`http://localhost:8080/**`, and so on)
-
-The approved target is different: once the persistent preview branch cutover in
-`preview-persistent-branch.md` lands, branch Auth should carry
-`site_url=https://preview.equipqr.app` and the preview-specific redirect
-allowlist, while production Auth remains unchanged.
+Set the preview branch Auth site URL to `https://preview.equipqr.app`.
+Keep the required preview redirect URLs on that branch. A preview redirect
+failure does not require a change to production Auth.
 
 ---
 
@@ -266,51 +253,30 @@ When you merge a promote to **`main`**:
 
 ## Runner configuration
 
-EquipQR uses a hybrid runner strategy for optimal performance and security.
+The app lint, test and build jobs use GitHub-hosted Ubuntu 24.04 by default.
+When the repository variable `USE_SELF_HOSTED` equals `true`, these jobs
+require a runner with both the `self-hosted` and `Linux` labels.
+Other jobs, including coverage merge and CodeQL, use GitHub-hosted Linux.
 
-**Current Configuration:** Self-hosted (Windows)
-
-**Toggle Method:**
-```bash
-# Switch to self-hosted
-bash dev/ops/runner-type.sh -RunnerType self-hosted
-
-# Switch to GitHub-hosted
-bash dev/ops/runner-type.sh -RunnerType github-hosted
-```
-
-**Runner Assignment:**
-
-| Job Type | Runner | Reason |
-|----------|--------|--------|
-| Lint, Test, Build | Self-hosted | Faster with local resources |
-| Security Scan | GitHub-hosted | Isolation for security scans |
-| Coverage Report | GitHub-hosted | Simple, doesn't need local resources |
-
-**Benefits of Self-hosted:**
-- 30-50% faster builds
-- No queue time
-- Persistent cache
-- No GitHub Actions minutes consumed
-
-See [Deployment Guide - Self-Hosted Runner Setup](../how-to/deploy-equipqr.md#self-hosted-runner-setup) for detailed configuration.
+See [Linux CI runners](../how-to/deploy-equipqr.md#linux-ci-runners) for
+setup and the supported arguments to `dev/ops/runner-type.sh`. The script
+changes a repository variable, so use it only for an approved runner change.
 
 ---
 
 ## Secrets required
 
-### GitHub repository secrets
+### GitHub environments
 
-The workflows read the following GitHub repository secrets:
+Use the [configuration inventory](./agent-secrets-and-access.md) for the
+current variable and secret names. The deployment workflow reads
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` from the target environment's public
+variables. The sync script adds the `VITE_` prefix for the browser build.
 
-| Secret | Purpose | Where to Obtain |
-|--------|---------|-----------------|
-| `VITE_SUPABASE_URL` | Supabase project URL | Supabase Dashboard → Settings → API |
-| `VITE_SUPABASE_ANON_KEY` | Supabase anonymous key | Supabase Dashboard → Settings → API |
-| `SUPABASE_ACCESS_TOKEN` | Management API auth | Supabase Dashboard → Account → Access Tokens |
-| `PREVIEW_DATABASE_URL` | Preview DB connection for schema export | Supabase Dashboard → Preview Project → Settings → Database → Connection string (URI) |
-| `CODECOV_TOKEN` | Coverage reporting | Codecov dashboard |
-| `GITHUB_TOKEN` | Auto-provided by GitHub | N/A |
+Keep management credentials such as `SUPABASE_ACCESS_TOKEN` in environment
+secrets. The schema export workflow uses a separate database connection,
+`PREVIEW_DATABASE_URL`. Its historical name does not identify the backend
+of the deployed preview application.
 
 ### Vercel environment variables
 
@@ -329,21 +295,19 @@ The Vercel project reads the following environment variables:
 
 **Symptom:** Google OAuth redirects to a per-commit Vercel URL instead of `preview.equipqr.app`
 
-**Checks:**
-1. Confirm the latest Vercel Preview deployment for git branch **`preview`** is READY and aliased to `preview.equipqr.app`.
-2. Confirm the Vercel Preview env matches the currently active design:
-   - **Today:** `VITE_SUPABASE_URL=https://supabase.equipqr.app`
-   - **After the approved cutover:** the persistent preview branch URL from `preview-persistent-branch.md`
-3. Confirm Supabase Auth redirect URIs include `https://preview.equipqr.app/**` on the backend currently serving preview:
-   - **Today:** production project `ymxkzronkhwxzcdcbnwq`
-   - **After the approved cutover:** the persistent preview branch Auth config
+Confirm the latest Vercel deployment for git branch `preview` serves
+`preview.equipqr.app`. [Check the deployed client](../concepts/preview-persistent-branch.md#verify-the-deployed-client)
+against the approved preview backend. A build uses the URL available at build time.
+
+Check the preview branch Auth site URL and allowed redirects for
+`https://preview.equipqr.app/auth`. Verify the OAuth provider callback for
+this environment before attempting an integration test.
 
 ### CI failing on self-hosted runner
 
-**Check:**
-1. Runner service is running: `Get-Service -Name "actions.runner.*"`
-2. Disk space: Should have > 10GB free
-3. Node.js: Install **Node 24.x LTS** (must satisfy `engines.node` in root `package.json`).
+Check the runner labels and the systemd service on the Linux host. Read
+the service logs with `journalctl`. Confirm free disk space and compare
+the Node.js version with `.node-version` before retrying the job.
 
 ### Version tag not created
 
