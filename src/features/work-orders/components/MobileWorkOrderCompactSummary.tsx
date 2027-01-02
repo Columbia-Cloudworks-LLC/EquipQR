@@ -384,6 +384,7 @@ export const MobileWorkOrderCompactSummary: React.FC<MobileWorkOrderCompactSumma
                   assignee_id: workOrder.assignee_id,
                   assigneeName: assignee?.name ?? null,
                   status: workOrder.status,
+                  updated_at: workOrder.updated_at,
                 }}
                 organizationId={organizationId}
                 canEdit={canEditAssignment}

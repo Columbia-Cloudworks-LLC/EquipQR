@@ -32,6 +32,7 @@ import {
 import { OfflineQueueService } from '@/services/offlineQueueService';
 import { OfflineQueueProcessor } from '@/services/offlineQueueProcessor';
 import { toast } from 'sonner';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import { SessionContext } from '@/contexts/SessionContext';
 
 function PendingCount() {
@@ -39,9 +40,9 @@ function PendingCount() {
   return <><p>pending: {pendingCount}</p><button onClick={() => void syncNow()}>Sync now</button></>;
 }
 
-function renderForOrganization(organizationId: string | null) {
+function renderForOrganization(organizationId: string | null, client = new QueryClient()) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <OfflineQueueProviderForOrganization organizationId={organizationId}>
         <PendingCount />
       </OfflineQueueProviderForOrganization>
@@ -97,6 +98,70 @@ describe('OfflineQueueProviderForOrganization', () => {
     });
 
     await waitFor(() => expect(screen.getByText('pending: 1')).toBeInTheDocument());
+  });
+
+  it('waits for the sync lock and retries an interrupted item after the other tab closes', async () => {
+    const queue = new OfflineQueueService('user-1', 'org-1');
+    const item = queue.enqueue({
+      type: 'equipment_hours',
+      payload: { equipmentId: 'eq-1', newHours: 125 },
+      organizationId: 'org-1',
+      userId: 'user-1',
+    });
+    queue.updateStatus(item.id, 'processing');
+    let busy = true;
+    const request = vi.fn((_name: string, _options: object, run: (lock: object | null) => Promise<unknown>) =>
+      run(busy ? null : {}));
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { ...navigator, locks: { request } });
+    vi.mocked(useBrowserOnline).mockReturnValue(true);
+    const process = vi.spyOn(OfflineQueueProcessor.prototype, 'processAll');
+    try {
+      renderForOrganization('org-1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(process).not.toHaveBeenCalled();
+      expect(queue.getAll()[0].status).toBe('processing');
+      busy = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+      expect(process).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(process).toHaveBeenCalledTimes(1);
+      expect(queue.getCount()).toBe(0);
+    } finally {
+      process.mockRestore();
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('updates pending work and the saved equipment view after another tab syncs', async () => {
+    const queue = new OfflineQueueService('user-1', 'org-1');
+    queue.enqueue({
+      type: 'equipment_hours',
+      payload: { equipmentId: 'eq-1', newHours: 125 },
+      organizationId: 'org-1',
+      userId: 'user-1',
+    });
+    const key = 'equipqr_offline_queue_user-1_org-1';
+    const value = localStorage.getItem(key);
+    if (!value) throw new Error('Missing test queue');
+    localStorage.removeItem(key);
+    const client = new QueryClient();
+    client.setQueryData(['equipment', 'org-1'], []);
+    renderForOrganization('org-1', client);
+    expect(screen.getByText('pending: 0')).toBeInTheDocument();
+
+    // Storage events fire in the receiving tab without a local queue event.
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
+    await waitFor(() => expect(screen.getByText('pending: 1')).toBeInTheDocument());
+    expect(client.getQueryState(['equipment', 'org-1'])?.isInvalidated).toBe(false);
+
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: value }));
+    await waitFor(() => expect(screen.getByText('pending: 0')).toBeInTheDocument());
+    expect(client.getQueryState(['equipment', 'org-1'])?.isInvalidated).toBe(true);
   });
 
   it('does not show another organization’s queue', () => {

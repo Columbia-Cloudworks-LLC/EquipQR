@@ -149,7 +149,9 @@ describe('WorkOrderDesktopCard assignee chip (#1731)', () => {
     await user.click(screen.getByRole('button', { name: /^unassign$/i }));
 
     expect(mockMutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ workOrderId: 'wo-1', assigneeId: null, organizationId: 'org-1' }),
+      expect.objectContaining({
+        workOrderId: 'wo-1', assigneeId: null, organizationId: 'org-1', serverUpdatedAt: workOrder.updated_at,
+      }),
     );
     expect(mockOnNavigate).not.toHaveBeenCalled();
   });

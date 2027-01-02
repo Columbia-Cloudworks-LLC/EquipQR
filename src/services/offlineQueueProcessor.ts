@@ -15,6 +15,7 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { addInventoryItemToGroup } from '@/features/inventory/services/partAlternatesService';
 import { WorkOrderService } from '@/features/work-orders/services/workOrderService';
 import { editOrderInspection, syncWorkOrderOfflineUpdate } from './offlineQueueWorkOrderUpdate';
 import { logger } from '@/utils/logger';
@@ -219,6 +220,37 @@ async function uploadPendingPhotos(
 // A pre-upgrade operation may have been sent without an operation id. Guessing
 // whether another matching ledger entry was ours could silently drop a sale.
 const REVIEW_LEGACY_STOCK = 'An earlier app version may have changed stock. Check the ledger and work order before removing this change.';
+
+// Part creation already has a server receipt. A retry must also reuse the
+// group id and membership if the response was lost after either write.
+async function replayPartGroup(item: OfflineQueueInventoryCreateItem): Promise<void> {
+  const { pendingGroupId, itemId, formData } = item.payload;
+  if (!pendingGroupId) return;
+
+  const { data: group, error } = await supabase.from('part_alternate_groups')
+    .select('id, name, created_by')
+    .eq('organization_id', item.organizationId)
+    .eq('id', pendingGroupId)
+    .maybeSingle();
+  if (error) throw error;
+
+  if (formData.alternateGroupMode === 'new' && formData.newAlternateGroupName) {
+    const name = formData.newAlternateGroupName.trim();
+    if (group && (group.created_by !== item.userId || group.name !== name)) {
+      throw new Error('The alternate group changed. Review the part before retrying.');
+    }
+    if (!group) {
+      const { error: createError } = await supabase.from('part_alternate_groups').insert({
+        id: pendingGroupId, organization_id: item.organizationId, created_by: item.userId,
+        name, status: 'unverified',
+      });
+      if (createError) throw createError;
+    }
+  } else if (formData.alternateGroupMode !== 'existing' || !group || group.id !== formData.alternateGroupId) {
+    throw new Error('The selected alternate group is unavailable. Review the part before retrying.');
+  }
+  await addInventoryItemToGroup(pendingGroupId, itemId);
+}
 
 async function replayCharge(item: OfflineCharge, replay: OfflineReplayContext, queue: OfflineQueueService) {
   if (item.type === 'work_order_part_use' &&
@@ -448,7 +480,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     };
     if (!serverUpdatedAt || serverUpdatedAt === 'unknown') return conflict;
     const update = supabase.from('work_orders')
-      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId))
+      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, item.timestamp))
       .eq('id', id).eq('organization_id', item.organizationId).eq('updated_at', serverUpdatedAt);
     if (acceptance) {
       update.eq('status', 'submitted');
@@ -693,6 +725,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
 
     // The server receipt includes opening stock, equipment links and rules.
     await createInventoryItem(item.organizationId, formData, item.userId, itemId);
+    await replayPartGroup(item);
     return { success: true };
   }) as QueueItemHandler<never>,
 

@@ -484,7 +484,12 @@ export class OfflineAwareWorkOrderService {
           type: 'inventory_create',
           // Always stated, `false` included: a queued create without the
           // marker predates it and has to be treated as possibly sent.
-          payload: { itemId, formData, createAttempted },
+          payload: {
+            itemId, formData, createAttempted,
+            pendingGroupId: formData.alternateGroupMode === 'new'
+              ? crypto.randomUUID()
+              : formData.alternateGroupMode === 'existing' ? formData.alternateGroupId ?? undefined : undefined,
+          },
         },
         {
           queued: 'Inventory item create queued offline',

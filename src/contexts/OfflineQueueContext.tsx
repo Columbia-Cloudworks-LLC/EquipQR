@@ -15,6 +15,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -25,10 +26,12 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { SessionContext } from '@/contexts/SessionContext';
 import {
   OFFLINE_QUEUE_CHANGED_EVENT,
+  subscribeToQueueStorage,
   OfflineQueueService,
   type OfflineQueueItem,
   type OfflineQueueEnqueueInput,
 } from '@/services/offlineQueueService';
+import { invalidateOfflineSyncQueries } from '@/services/offlineQueueInvalidation';
 import { OfflineQueueProcessor, type ProcessResult } from '@/services/offlineQueueProcessor';
 import { logger } from '@/utils/logger';
 import { toast } from 'sonner';
@@ -110,7 +113,6 @@ export const OfflineQueueProviderForOrganization: React.FC<{
   const refreshSession = useContext(SessionContext)?.refreshSession;
   const refreshSessionRef = useRef(refreshSession);
   refreshSessionRef.current = refreshSession;
-  const bootSyncAttemptedRef = useRef(false);
   // Consecutive sync runs that synced nothing — drives auto-sync backoff.
   const stalledRunsRef = useRef(0);
 
@@ -163,24 +165,43 @@ export const OfflineQueueProviderForOrganization: React.FC<{
   // Bump revision to trigger state recalculation
   const refresh = useCallback(() => setRevision(r => r + 1), []);
 
+  // When another tab drains the queue, replace the pending edits with fresh
+  // server data here too. The syncing tab only invalidates its own query client.
+  const refreshSyncedRecords = useEffectEvent(() => {
+    if (!queueService || !queuedItems.length) return;
+    const remaining = new Map(queueService.getAll().map(item => [item.id, item.status]));
+    const settled = queuedItems.filter(item => !remaining.has(item.id) ||
+      (item.status !== 'failed' && remaining.get(item.id) === 'failed'));
+    if (settled.length) invalidateOfflineSyncQueries(queryClient, settled);
+  });
+
   // Anything that writes the queue through its own service instance (the
   // offline-aware services, the QR scan page) announces it, so the pending
   // count and auto-sync react without each caller having to call refresh().
   useEffect(() => {
+    if (!queueService) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let remoteChange = false;
     const onChanged = () => {
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
+        if (remoteChange) refreshSyncedRecords();
+        remoteChange = false;
         refresh();
       }, 250);
     };
+    const unsubscribe = subscribeToQueueStorage(queueService.userId, queueService.orgId, () => {
+      remoteChange = true;
+      onChanged();
+    });
     window.addEventListener(OFFLINE_QUEUE_CHANGED_EVENT, onChanged);
     return () => {
+      unsubscribe();
       window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, onChanged);
       if (timer) clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [queueService, refresh]);
 
   // ── Auto-sync when coming back online ──────────────────────────────────
 
@@ -193,7 +214,6 @@ export const OfflineQueueProviderForOrganization: React.FC<{
       const hasQueuedTeam = () => queueService?.getAll().some(item => item.type === 'team_create') ?? false;
       const teamWasQueued = hasQueuedTeam();
       const run = await runExclusiveAcrossTabs(syncLockName, () => processor.processAll());
-      refresh();
       // A team created offline makes its creator a manager. Team memberships
       // live in the session, so reload it once the team is on the server, or
       // the new team stays out of the team switcher until the next sign-in.
@@ -236,8 +256,10 @@ export const OfflineQueueProviderForOrganization: React.FC<{
       toast.error('Sync failed', { description: 'Please try again.' });
       return null;
     } finally {
-      setIsSyncing(false);
       syncLockRef.current = false;
+      setIsSyncing(false);
+      // Re-read even if a busy lock or a failed request finished within one render.
+      refresh();
     }
   }, [processor, syncLockName, refresh, user?.id, organizationId, queueService]);
 
@@ -262,34 +284,21 @@ export const OfflineQueueProviderForOrganization: React.FC<{
     };
   }, [queueService, syncLockName, refresh]);
 
-  // Trigger auto-sync when we come back online and have pending items
+  // One timer handles boot, reconnect and retries. If the tab holding the lock
+  // closes mid-sync, the remaining tab can recover its processing items once it
+  // acquires that same lock. Never take over an active write without Web Locks.
   useEffect(() => {
-    if (isOnline && pendingCount > 0 && !isSyncing) {
-      // Short delay to let the network stabilize; longer after runs that
-      // synced nothing so a weak signal is not hammered.
-      const timer = setTimeout(() => {
-        syncNow();
-      }, autoSyncDelayMs(stalledRunsRef.current));
-      return () => clearTimeout(timer);
+    if (!isOnline || isSyncing || !processor) return;
+    const canRecover = 'locks' in navigator && queuedItems.some(item => item.status === 'processing');
+    if (pendingCount === 0 && !canRecover) {
+      stalledRunsRef.current = 0;
+      return;
     }
-  }, [isOnline, pendingCount, isSyncing, syncNow]);
-
-  // Drain pending queue on app boot while online (tab reopen scenario)
-  useEffect(() => {
-    if (pendingCount === 0) {
-      bootSyncAttemptedRef.current = false;
-    }
-  }, [pendingCount]);
-
-  useEffect(() => {
-    if (!isOnline || pendingCount === 0 || isSyncing || !processor) return;
-    if (bootSyncAttemptedRef.current) return;
-    bootSyncAttemptedRef.current = true;
     const timer = setTimeout(() => {
-      syncNow();
-    }, 2000);
+      void syncNow();
+    }, autoSyncDelayMs(stalledRunsRef.current));
     return () => clearTimeout(timer);
-  }, [processor, isOnline, pendingCount, isSyncing, syncNow]);
+  }, [isOnline, pendingCount, queuedItems, isSyncing, processor, syncNow]);
 
   // ── Enqueue ────────────────────────────────────────────────────────────
 

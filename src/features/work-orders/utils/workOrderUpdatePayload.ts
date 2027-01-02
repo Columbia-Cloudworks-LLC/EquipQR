@@ -20,8 +20,11 @@ const REOPENED_STATUSES: readonly WorkOrderStatus[] = ['submitted', 'accepted', 
 export function buildWorkOrderStatusUpdatePayload(
   newStatus: WorkOrderStatus,
   assigneeId?: string | null,
+  queuedAt?: number,
 ): WorkOrderTableUpdate {
   const now = new Date().toISOString();
+  // The record revision changes at sync time. The work happened when it was queued.
+  const occurredAt = queuedAt === undefined ? now : new Date(queuedAt).toISOString();
   const updateData: WorkOrderTableUpdate = {
     status: newStatus,
     updated_at: now,
@@ -32,12 +35,15 @@ export function buildWorkOrderStatusUpdatePayload(
   }
 
   const hasAssignee = assigneeId != null && assigneeId !== '';
-  if (newStatus === 'accepted' || ((newStatus === 'assigned' || newStatus === 'in_progress') && hasAssignee)) {
-    updateData.acceptance_date = now;
+  if (assigneeId === null && (newStatus === 'accepted' || newStatus === 'submitted')) {
+    // Explicitly removing the technician differs from accepting an unassigned request.
+    updateData.acceptance_date = null;
+  } else if (newStatus === 'accepted' || ((newStatus === 'assigned' || newStatus === 'in_progress') && hasAssignee)) {
+    updateData.acceptance_date = occurredAt;
   }
 
   if (newStatus === 'completed') {
-    updateData.completed_date = now;
+    updateData.completed_date = occurredAt;
   }
   if (REOPENED_STATUSES.includes(newStatus)) {
     updateData.completed_date = null;

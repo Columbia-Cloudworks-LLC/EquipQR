@@ -78,6 +78,17 @@ describe('teams, inventory and equipment edits with no connection', () => {
     ]);
   });
 
+  it('keeps a stable group id with an offline part, including after a lost create response', async () => {
+    setOnline(true);
+    mockCreateItem.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await service.createInventoryItem('part', {
+      ...form, alternateGroupMode: 'new', newAlternateGroupName: 'Filters',
+    });
+    const [saved] = queue.getAll();
+    expect(saved).toMatchObject({ payload: { createAttempted: true, pendingGroupId: expect.any(String) } });
+    expect(new OfflineQueueService(USER, ORG).getAll()).toEqual([saved]);
+  });
+
   it('sends them straight to the server when connected, with the id chosen on the device', async () => {
     setOnline(true);
     mockCreateItem.mockResolvedValue({ id: 'item-device-id' });

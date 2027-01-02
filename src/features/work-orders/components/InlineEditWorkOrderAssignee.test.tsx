@@ -38,6 +38,7 @@ describe('InlineEditWorkOrderAssignee', () => {
           assignee_id: 'user-1',
           assigneeName: 'Matt Technician',
           status: 'in_progress',
+          updated_at: '2026-12-30T12:00:00Z',
         }}
         organizationId="org-1"
         canEdit
@@ -56,5 +57,11 @@ describe('InlineEditWorkOrderAssignee', () => {
     expect(screen.getByRole('option', { name: 'Unassigned' })).toBeVisible();
     expect(screen.getByRole('option', { name: 'Alex Tech' })).toBeVisible();
     expect(mutateAsync).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('option', { name: 'Alex Tech' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mutateAsync).toHaveBeenCalledWith({
+      workOrderId: 'wo-1', assigneeId: 'user-2', organizationId: 'org-1',
+      currentStatus: 'in_progress', serverUpdatedAt: '2026-12-30T12:00:00Z',
+    });
   });
 });

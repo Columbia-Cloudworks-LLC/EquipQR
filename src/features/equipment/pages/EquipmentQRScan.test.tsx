@@ -352,6 +352,25 @@ describe('EquipmentQRScan (#1074)', () => {
       );
     });
 
+    it('starts from the latest reading saved in another tab for the active shop', async () => {
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      vi.mocked(readPendingQRWorkingHours).mockReturnValue(null);
+      renderScan('&source=upload');
+      expect(await screen.findByText('Quick actions')).toBeInTheDocument();
+      vi.mocked(readPendingQRWorkingHours).mockClear().mockReturnValue(1560);
+      const signal = (key: string) => act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key }));
+      });
+
+      signal('equipqr_offline_queue_user-1_org-2');
+      signal('equipqr_offline_queue_user-2_org-1');
+      expect(readPendingQRWorkingHours).not.toHaveBeenCalled();
+      signal('equipqr_offline_queue_user-1_org-1');
+      expect(quickActionsProps.current).toMatchObject({
+        equipment: expect.objectContaining({ workingHours: 1560 }),
+      });
+    });
+
     it('keeps a reading saved on this device over an older one from the live lookup', async () => {
       vi.mocked(useBrowserOnline).mockReturnValue(true);
       vi.mocked(insertScan).mockResolvedValue('scan-1');
