@@ -35041,10 +35041,6 @@ CREATE INDEX "idx_equipment_notes_author_id" ON "public"."equipment_notes" USING
 
 
 
-CREATE INDEX "idx_equipment_notes_equipment_author" ON "public"."equipment_notes" USING "btree" ("equipment_id", "author_id");
-
-
-
 CREATE INDEX "idx_equipment_notes_equipment_created" ON "public"."equipment_notes" USING "btree" ("equipment_id", "created_at");
 
 
@@ -35457,10 +35453,6 @@ CREATE INDEX "idx_pm_checklist_templates_updated_by" ON "public"."pm_checklist_t
 
 
 
-CREATE INDEX "idx_pm_historical" ON "public"."preventative_maintenance" USING "btree" ("is_historical", "organization_id");
-
-
-
 CREATE INDEX "idx_pm_interval_policies_equipment" ON "public"."pm_interval_policies" USING "btree" ("equipment_id") WHERE ("equipment_id" IS NOT NULL);
 
 
@@ -35502,10 +35494,6 @@ CREATE INDEX "idx_preventative_maintenance_completed_by" ON "public"."preventati
 
 
 CREATE INDEX "idx_preventative_maintenance_created_by" ON "public"."preventative_maintenance" USING "btree" ("created_by");
-
-
-
-CREATE INDEX "idx_preventative_maintenance_organization_id" ON "public"."preventative_maintenance" USING "btree" ("organization_id");
 
 
 
@@ -35898,6 +35886,10 @@ CREATE UNIQUE INDEX "pm_interval_policies_template_slot_uidx" ON "public"."pm_in
 
 
 CREATE INDEX "pm_interval_policies_updated_by_idx" ON "public"."pm_interval_policies" USING "btree" ("updated_by");
+
+
+
+CREATE INDEX "pm_organization_history_idx" ON "public"."preventative_maintenance" USING "btree" ("organization_id", "is_historical");
 
 
 
