@@ -149,14 +149,16 @@ function persistSyncedEquipmentId(
   item: EquipmentCreateQueueItem,
   serverId: string,
   queueService: OfflineQueueService,
+  revision: string,
 ): void {
-  const persisted = queueService.updateSyncedEquipmentId(item.id, serverId);
+  const persisted = queueService.updateSyncedEquipmentId(item.id, serverId, revision);
   if (!persisted) {
     throw new Error(
       'Equipment was created on the server but the offline idempotency marker could not be saved. Retry sync after refreshing the page.',
     );
   }
   item.syncedEquipmentId = serverId;
+  item.syncedEquipmentRevision = revision;
 }
 
 // ─── Resumable photo replay ──────────────────────────────────────────────────
@@ -296,7 +298,7 @@ const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | Of
   async (item, replay, queueService) => {
     const existingId = getSyncedEquipmentId(item);
     if (existingId) {
-      replay.registerEquipment(item.id, existingId, queueService);
+      replay.registerEquipment(item.id, existingId, queueService, item.syncedEquipmentRevision);
       return { success: true };
     }
     const create = () => {
@@ -310,8 +312,11 @@ const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | Of
     const result = await create();
     if (!result.success || !result.data) throw new Error(result.error || 'Sync failed: equipment create');
     const serverId = String(result.data.id);
-    persistSyncedEquipmentId(item, serverId, queueService);
-    replay.registerEquipment(item.id, serverId, queueService, result.data.updated_at);
+    // Both timestamps default to the same transaction time on insert. On
+    // duplicate delivery updated_at may belong to a later, unrelated edit.
+    const revision = result.data.created_at ?? result.data.updated_at;
+    persistSyncedEquipmentId(item, serverId, queueService, revision);
+    replay.registerEquipment(item.id, serverId, queueService, revision);
     return { success: true };
   };
 
@@ -748,9 +753,11 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     }
 
     // The server receipt includes opening stock, equipment links and rules.
-    await createInventoryItem(item.organizationId, formData, item.userId, itemId);
+    const created = await createInventoryItem(item.organizationId, formData, item.userId, itemId);
     await replayPartGroup(item);
-    return { success: true };
+    // The creation RPC returns the current row on retry. Only its insert
+    // timestamp represents the revision the offline editor actually saw.
+    return { success: true, revision: created.created_at ?? created.updated_at };
   }) as QueueItemHandler<never>,
 
   inventory_delete: (async (item: OfflineQueueInventoryDeleteItem) => {
@@ -903,10 +910,13 @@ export class OfflineQueueProcessor {
         }
       }
     }
-    if (item.type === 'inventory_update' && item.payload.version) {
-      // Do not submit a dependent edit while its predecessor is retrying.
+    if (item.type === 'inventory_update' || item.type === 'inventory_adjust' || item.type === 'work_order_part_use') {
+      // New parts already have real UUIDs, so placeholder detection alone
+      // cannot keep a dependent edit or stock movement behind a failed create.
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
+        if (earlier.type === 'inventory_create' && earlier.payload.itemId === item.payload.itemId) return earlier;
+        if (item.type !== 'inventory_update' || !item.payload.version) continue;
         if (earlier.type === 'inventory_adjust' && earlier.payload.itemId === item.payload.itemId) return earlier;
         if (earlier.type === 'inventory_update' && earlier.payload.itemId === item.payload.itemId &&
             earlier.payload.version === item.payload.version) return earlier;
@@ -994,7 +1004,8 @@ export class OfflineQueueProcessor {
         this.queueService.acknowledgeMeter(item, result.meter);
       } else if (result.revision &&
           (item.type === 'pm_update' || item.type === 'work_order_status' ||
-           item.type === 'work_order_update' || item.type === 'inventory_update' || item.type === 'equipment_update')) {
+           item.type === 'work_order_update' || item.type === 'inventory_create' ||
+           item.type === 'inventory_update' || item.type === 'equipment_update')) {
         this.queueService.acknowledgeRevision(item, result.revision, result.inspection);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.

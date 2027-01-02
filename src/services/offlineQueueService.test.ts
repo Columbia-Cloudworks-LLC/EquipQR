@@ -88,9 +88,11 @@ describe('OfflineQueueService', () => {
       userId: USER_ID,
     });
 
-    expect(svc.updateSyncedEquipmentId(queued.id, 'eq-server-99')).toBe(true);
+    expect(svc.updateSyncedEquipmentId(queued.id, 'eq-server-99', 'v1')).toBe(true);
     const stored = svc.getById(queued.id);
     expect(stored?.syncedEquipmentId).toBe('eq-server-99');
+    expect(stored?.syncedEquipmentRevision).toBe('v1');
+    expect(stored?.payloadSizeBytes).toBe(queued.payloadSizeBytes);
     expect(stored?.payload).not.toHaveProperty('syncedEquipmentId');
   });
 

@@ -195,6 +195,7 @@ describe('teams, inventory and equipment edits with no connection', () => {
     await service.createInventoryItem('item-offline', form);
 
     expect(lost.queuedOffline).toBe(true);
+    expect(lost.queuedAt).toBe(queue.getAll()[0].timestamp);
     expect(queue.getAll().map(item => item.payload)).toEqual([
       { itemId: 'item-lost', formData: form, createAttempted: true },
       // Never sent: nothing can be on the server.

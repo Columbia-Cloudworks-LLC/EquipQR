@@ -259,6 +259,54 @@ describe('offline replay of teams and inventory', () => {
       payload: { itemId, version, requestId: crypto.randomUUID(), formData: { name } },
     });
 
+  const saveNewPart = (queue: OfflineQueueService) => queue.enqueue({
+    type: 'inventory_create', organizationId: ORG, userId: USER,
+    payload: { itemId: ITEM_ID, formData: itemForm },
+  });
+
+  it('replaces only the pending part timestamp with the creation revision across restart', async () => {
+    const { queue } = setup();
+    const device = new Date(saveNewPart(queue).timestamp).toISOString();
+    editItem(queue, 'First', device);
+    editItem(queue, 'Other', device, crypto.randomUUID());
+    editItem(queue, 'Second', device);
+    editItem(queue, 'Freshly reviewed', 'own');
+    mockCreateItem.mockResolvedValueOnce({ id: ITEM_ID, created_at: 'created', updated_at: 'created' });
+    await new OfflineQueueProcessor(queue, new QueryClient(), () => !mockCreateItem.mock.calls.length).processAll();
+    const reopened = setup();
+    expect(reopened.queue.getAll().map(item => item.type === 'inventory_update' && item.payload.version))
+      .toEqual(['created', device, 'created', 'own']);
+    mockUpdateItem.mockResolvedValueOnce({ updated_at: 'first-edit' });
+    expect((await reopened.processor.processAll()).succeeded).toBe(4);
+    expect(mockUpdateItem.mock.calls.map(call => call[3])).toEqual(['created', device, 'first-edit', 'own']);
+  });
+
+  it('keeps another writer visible after retrying a lost part creation response', async () => {
+    const { queue, processor } = setup();
+    const device = new Date(saveNewPart(queue).timestamp).toISOString();
+    editItem(queue, 'Stale', device);
+    mockCreateItem.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ id: ITEM_ID, created_at: 'created', updated_at: 'other-writer' });
+    mockUpdateItem.mockRejectedValueOnce(new Error('Inventory changed. Reload this part.'));
+    expect((await processor.processAll()).interrupted).toBe(true);
+    const reopened = setup();
+    await reopened.processor.processAll();
+    expect(mockUpdateItem.mock.calls[0][3]).toBe('created');
+    expect(reopened.queue.getAll()).toMatchObject([{ retryCount: 1, payload: { version: 'created' } }]);
+  });
+
+  it('holds part edits and stock movements behind an unconfirmed create', async () => {
+    const { queue, processor } = setup();
+    const device = new Date(saveNewPart(queue).timestamp).toISOString();
+    editItem(queue, 'Waiting', device);
+    receive(queue);
+    mockCreateItem.mockRejectedValueOnce(new Error('Create unavailable'));
+    await processor.processAll();
+    expect(mockUpdateItem).not.toHaveBeenCalled();
+    expect(mockAdjust).not.toHaveBeenCalled();
+    expect(queue.getAll().map(item => item.retryCount)).toEqual([1, 0, 0]);
+  });
+
   const receive = (queue: OfflineQueueService) => queue.enqueue({
     type: 'inventory_adjust', organizationId: ORG, userId: USER,
     payload: { itemId: ITEM_ID, delta: 2, reason: 'Received' },

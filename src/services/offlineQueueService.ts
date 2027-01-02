@@ -119,6 +119,7 @@ interface OfflineQueueItemBase {
    * outside payload so persistence is not subject to payload size limits.
    */
   syncedEquipmentId?: string;
+  syncedEquipmentRevision?: string;
 }
 
 /**
@@ -933,7 +934,8 @@ export class OfflineQueueService {
 
   acknowledgeRevision(
     item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem |
-      OfflineQueueInventoryUpdateItem | OfflineQueueInventoryAdjustItem | OfflineQueueEquipmentUpdateItem,
+      OfflineQueueInventoryCreateItem | OfflineQueueInventoryUpdateItem | OfflineQueueInventoryAdjustItem |
+      OfflineQueueEquipmentUpdateItem,
     revision: string,
     receipt?: { previousRevision?: string; pmId?: string; pmRevision?: string },
   ): void {
@@ -944,8 +946,9 @@ export class OfflineQueueService {
         entry.payload.serverUpdatedAt = revision;
         return true;
       }
-      if (item.type === 'inventory_update' || item.type === 'inventory_adjust') {
-        const baseline = item.type === 'inventory_update' ? item.payload.version : receipt?.previousRevision;
+      if (item.type === 'inventory_create' || item.type === 'inventory_update' || item.type === 'inventory_adjust') {
+        const baseline = item.type === 'inventory_create' ? new Date(item.timestamp).toISOString()
+          : item.type === 'inventory_update' ? item.payload.version : receipt?.previousRevision;
         if (entry.type !== 'inventory_update' || !baseline ||
             entry.payload.itemId !== item.payload.itemId || entry.payload.version !== baseline) return false;
         entry.payload.version = revision;
@@ -1069,7 +1072,7 @@ export class OfflineQueueService {
    * Persist the server equipment id for an equipment create queue item without
    * touching payload bytes (avoids MAX_ITEM_SIZE_BYTES failures).
    */
-  updateSyncedEquipmentId(id: string, serverEquipmentId: string): boolean {
+  updateSyncedEquipmentId(id: string, serverEquipmentId: string, revision?: string): boolean {
     const queue = this.getAll();
     const idx = queue.findIndex(i => i.id === id);
     if (idx === -1) return false;
@@ -1077,6 +1080,7 @@ export class OfflineQueueService {
     queue[idx] = {
       ...queue[idx],
       syncedEquipmentId: serverEquipmentId,
+      syncedEquipmentRevision: revision,
     };
     this.persist(queue);
     return true;
