@@ -82,15 +82,15 @@ Before promotion, check the names and intervals. After release, match two consec
 
 ### Rehearse a missed run
 
-Use a disposable preview project with empty queues and no real recipients or provider connections. Leave the persistent preview scheduler and its backlog alone. A project with only the paperwork scheduler credential can run file cleanup without draining either queue. In that setup Cron can show success without a `drain-finished` log.
+Use a disposable preview project with no real recipients or provider connections. Seed scripts can enqueue notifications. Confirm both queues have no visible work before connecting the scheduler. Leave the persistent preview scheduler and its backlog alone. A project with only the paperwork scheduler credential can run file cleanup without draining either queue. In that setup Cron can show success without a `drain-finished` log.
 
-**Prepare the test.** Use a separate test heartbeat with a one-minute interval, three minutes of grace and an approved test recipient. Set the disposable worker's queue secret to the test destination only.
+**Prepare the test.** Use a fresh test heartbeat with a one-minute interval, three minutes of grace and an approved test recipient. Resuming an old timer can immediately trigger an incident against its last receipt. Exclude that incident from the rehearsal. Set the disposable worker's queue secret to the test destination only.
 
 Check that the project can run a full drain. Match two `drain-finished` logs with receipts for the test heartbeat. Stop if the timer stays pending.
 
 **Test the alert.** Pause only `drain-notifications-queue` on the disposable project. Record the last receipt and the incident email time. Expect an alert within ten minutes.
 
-**Verify recovery.** Resume the schedule even if no email arrives. Match the next successful drain with the recovery email. Check the timeline, pause the test monitor and remove its secret before discarding the project.
+**Verify recovery.** Resume the schedule even if no email arrives. Match the next successful drain with the recovery email. Check the timeline and pause the test monitor. Remove its secret and any temporary scheduler credentials. Restore any changes to fixture visibility before discarding the project.
 
 ### Investigate missed work
 

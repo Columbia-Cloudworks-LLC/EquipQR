@@ -13,7 +13,7 @@ async function monitor(
 ): Promise<unknown> {
   const result = await client.rpc("paperwork_monitor", { p_action: action, p_data: data });
   if (result.error) throw new Error("Invoice monitoring is unavailable.");
-  if (["attempt", "success", "checked"].includes(action) && result.data !== true) {
+  if (["attempt", "success"].includes(action) && result.data !== true) {
     throw new Error("Invoice monitoring write was not confirmed.");
   }
   return result.data;
@@ -94,7 +94,6 @@ export async function beginPaperworkMonitor(context: PaperworkContext) {
           const slip = await checkOriginalPaper(context, actor, org, id);
           if (slip.state === "posted") {
             read(org);
-            recovered++;
             result = "posted";
           } else {
             result = "check";
@@ -106,11 +105,15 @@ export async function beginPaperworkMonitor(context: PaperworkContext) {
           detail =
             "Check the original account and the employee's billing access before checking this request again.";
         }
-        if (detail) {
+        // The request can change while the provider read is in flight. A stale
+        // acknowledgement must not stop recovery for the remaining shops.
+        const recorded = await monitor(client, "checked", { org, id, result, detail });
+        if (detail || recorded !== true) {
           unresolved++;
           failed(org, "At least one original invoice still needs a check.");
+        } else {
+          recovered++;
         }
-        await monitor(client, "checked", { org, id, result, detail });
       }
       return { recovered, unresolved };
     },
