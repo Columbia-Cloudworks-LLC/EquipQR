@@ -11,10 +11,6 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Fixed
-
-- **Inventory sync** — Edit several fields on the same part offline and sync them in order. Retry a receiving manifest after a connection drop without losing the next edit.
-
 ## [3.43.0] - 2027-01-02
 
 ### Added
@@ -78,6 +74,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Inventory sync** — Edit several fields on the same part offline and sync them in order. Retry a receiving manifest after a connection drop without losing the next edit.
 - **Offline work orders** — Edit a work order and start or finish it offline. Your edits sync in order, even if you reopen the app between updates. Changes from another dispatcher still require review.
 - **Offline parts** — Parts saved offline join the alternate group you chose when they sync. Retrying a sync reuses the same group.
 - **Offline sync** — Equipment cards show pending work order assignments before you reconnect. Assignments sync against the work order you saw. Choosing **Leave Unassigned** when accepting a request offline clears the previous technician. Work orders keep their original acceptance and completion times. Open tabs pick up pending edits and meter readings, and another tab can finish an interrupted sync.
