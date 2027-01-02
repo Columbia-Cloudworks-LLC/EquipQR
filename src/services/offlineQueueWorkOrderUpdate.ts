@@ -51,6 +51,7 @@ export interface WorkOrderUpdateConflictInfo {
 export interface WorkOrderUpdateSyncResult {
   success: boolean;
   conflict?: WorkOrderUpdateConflictInfo;
+  revision?: string;
 }
 
 export function serverChangedWorkOrderField(
@@ -182,9 +183,14 @@ export async function syncWorkOrderOfflineUpdate(
     }
     const { data: saved, error } = await supabase.from('work_orders').update(patch)
       .eq('id', workOrderId).eq('organization_id', organizationId)
-      .eq('updated_at', revision).select('id').maybeSingle();
+      .eq('updated_at', revision).select('id, updated_at').maybeSingle();
     if (error) throw error;
-    if (saved) return { success: true };
+    if (saved) {
+      // A field merge can preserve an intervening dispatch change. A later
+      // status must still check the original revision in that case.
+      if (revision !== serverUpdatedAt) return { success: true };
+      return { success: true, revision: saved.updated_at };
+    }
     if (!changedFields?.length || !serverSnapshot) break;
   }
   return conflict('Work order changed during sync. Review this edit.');

@@ -13,7 +13,6 @@ import { findKnownInventoryItem } from '@/features/offline-queue/utils/queuedInv
 import { useAppToast } from '@/hooks/useAppToast';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import { getErrorMessage } from '@/utils/errorHandling';
 import {
   useCreateWorkOrderCost,
   useUpdateWorkOrderCostWithInventory,

@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline work orders** — Edit a work order and start or finish it offline. Your edits sync in order, even if you reopen the app between updates. Changes from another dispatcher still require review.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

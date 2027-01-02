@@ -40,7 +40,7 @@ export function DsrLifecycleActions({
       <p className="text-sm text-muted-foreground">Completing, denying or extending a request sends a status notice when email is enabled.</p>
       {canVerify && (
         <div className="space-y-2">
-          <Select value={verificationMethod} onValueChange={setVerificationMethod} disabled={!canVerify}>
+          <Select value={verificationMethod} onValueChange={setVerificationMethod}>
             <SelectTrigger aria-label="Verification method">
               <SelectValue placeholder="Select verification method" />
             </SelectTrigger>
@@ -55,7 +55,7 @@ export function DsrLifecycleActions({
             size="sm"
             variant="secondary"
             onClick={() => onVerify(verificationMethod)}
-            disabled={!canVerify || !verificationMethod}
+            disabled={!verificationMethod}
           >
             Verify & Start Processing
           </Button>

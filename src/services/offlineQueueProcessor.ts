@@ -889,11 +889,11 @@ export class OfflineQueueProcessor {
             isPMTemplateReset(earlier.payload)) return earlier;
       }
     }
-    // A queued Start must not jump an assignment that failed or is still retrying.
+    // A queued status must wait for an earlier edit or assignment on the same revision.
     if (item.type === 'work_order_status' && !item.payload.acceptance) {
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
-        if (earlier.type === 'work_order_status' &&
+        if ((earlier.type === 'work_order_status' || earlier.type === 'work_order_update') &&
             earlier.payload.workOrderId === item.payload.workOrderId &&
             earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt) return earlier;
       }
@@ -963,7 +963,8 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if ((item.type === 'pm_update' || item.type === 'work_order_status') && result.revision) {
+      if (result.revision &&
+          (item.type === 'pm_update' || item.type === 'work_order_status' || item.type === 'work_order_update')) {
         this.queueService.acknowledgeRevision(item, result.revision);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.
