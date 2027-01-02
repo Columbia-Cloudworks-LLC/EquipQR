@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => {
     scannerState,
     mockNavigate: vi.fn(),
     mockDestroy: vi.fn(),
+    mockFlash: vi.fn(async () => true),
     mockStop: vi.fn(),
     mockStart: vi.fn(),
     mockSetCamera: vi.fn(),
@@ -34,7 +35,7 @@ const hoisted = vi.hoisted(() => {
       stop = hoisted.mockStop;
       destroy = hoisted.mockDestroy;
       setCamera = hoisted.mockSetCamera;
-      hasFlash = vi.fn(async () => true);
+      hasFlash = hoisted.mockFlash;
       toggleFlash = hoisted.mockToggleFlash;
       isFlashOn = () => false;
     },
@@ -181,6 +182,17 @@ describe('EquipmentScanner', () => {
     expect(await screen.findByText(/no camera was detected/i)).toBeInTheDocument();
   });
 
+  it('accepts a second upload after an unrelated QR code', async () => {
+    const user = userEvent.setup();
+    hoisted.MockQrScanner.scanImage.mockResolvedValueOnce({ data: 'not an EquipQR link' });
+    renderScanner();
+    const input = await screen.findByLabelText(/upload an image containing a qr code/i);
+    await user.upload(input, new File(['x'], 'invalid.png', { type: 'image/png' }));
+    expect(hoisted.mockNavigate).not.toHaveBeenCalled();
+    await user.upload(input, new File(['y'], 'valid.png', { type: 'image/png' }));
+    await waitFor(() => expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload?source=upload'));
+  });
+
   it('decodes upload via scanImage and navigates', async () => {
     const user = userEvent.setup();
     renderScanner();
@@ -190,7 +202,7 @@ describe('EquipmentScanner', () => {
     await user.upload(input, new File(['x'], 'qr.png', { type: 'image/png' }));
     await waitFor(() => {
       expect(hoisted.MockQrScanner.scanImage).toHaveBeenCalled();
-      expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload');
+      expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload?source=upload');
     });
     expect(scanFeedbackHookMock.markPendingFeedback).not.toHaveBeenCalled();
   });
@@ -207,7 +219,7 @@ describe('EquipmentScanner', () => {
     await user.upload(input, new File(['x'], 'qr.png', { type: 'image/png' }));
     await waitFor(() => {
       expect(hoisted.MockQrScanner.scanImage).toHaveBeenCalled();
-      expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload');
+      expect(hoisted.mockNavigate).toHaveBeenCalledWith('/qr/equipment/eq-upload?source=upload');
     });
   });
 
@@ -227,6 +239,20 @@ describe('EquipmentScanner', () => {
     await user.click(screen.getByLabelText(/^camera$/i));
     await user.click(await screen.findByRole('option', { name: 'Front' }));
     await waitFor(() => expect(hoisted.mockSetCamera).toHaveBeenCalledWith('cam-front'));
+  });
+
+  it('destroys a switched camera and ignores late frames when the flash check fails', async () => {
+    const user = userEvent.setup();
+    renderScanner();
+    await startCameraScan(user);
+    await user.click(await screen.findByLabelText(/^camera$/i));
+    const lateDecode = hoisted.scannerState.lastOnDecode;
+    hoisted.mockFlash.mockRejectedValueOnce(new Error('No flash'));
+    await user.click(await screen.findByRole('option', { name: 'Front' }));
+    await screen.findByRole('alert');
+    expect(hoisted.mockDestroy).toHaveBeenCalled();
+    act(() => lateDecode?.({ data: 'https://equipqr.app/qr/equipment/eq-upload' }));
+    expect(hoisted.mockNavigate).not.toHaveBeenCalled();
   });
 
   it('does not switch cameras when the camera list loads after environment start', async () => {
@@ -263,6 +289,31 @@ describe('EquipmentScanner', () => {
     const destroysBefore = hoisted.mockDestroy.mock.calls.length;
     await user.click(screen.getByRole('button', { name: /retry scan/i }));
     await waitFor(() => expect(hoisted.mockDestroy.mock.calls.length).toBeGreaterThan(destroysBefore));
+  });
+
+  it('offers another photo without starting the camera until explicitly requested', async () => {
+    const user = userEvent.setup();
+    renderScanner();
+    hoisted.MockQrScanner.scanImage.mockRejectedValueOnce(new Error('No code'));
+    await user.upload(screen.getByLabelText(/upload an image/i), new File(['x'], 'a.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: /choose another photo/i }));
+    expect(hoisted.mockStart).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /use camera/i }));
+    await waitFor(() => expect(hoisted.mockStart).toHaveBeenCalled());
+  });
+
+  it('stops the live scanner and ignores its late results when switching to a photo', async () => {
+    const user = userEvent.setup();
+    renderScanner();
+    await startCameraScan(user);
+    await waitFor(() => expect(hoisted.mockStart).toHaveBeenCalled());
+    const lateDecode = hoisted.scannerState.lastOnDecode;
+    hoisted.MockQrScanner.scanImage.mockRejectedValueOnce(new Error('No code'));
+    await user.upload(screen.getByLabelText(/upload an image/i), new File(['x'], 'a.png', { type: 'image/png' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no qr code/i);
+    expect(hoisted.mockDestroy).toHaveBeenCalled();
+    act(() => lateDecode?.({ data: 'https://equipqr.app/qr/equipment/eq-upload' }));
+    expect(hoisted.mockNavigate).not.toHaveBeenCalled();
   });
 
   it('destroys scanner on unmount', async () => {

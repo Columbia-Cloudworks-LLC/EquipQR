@@ -8,7 +8,6 @@ import { createScopedQueryPersister } from '@/lib/queryPersistence';
 import {
   getPMByWorkOrderId,
   getPMByWorkOrderAndEquipment,
-  getPMsByWorkOrderId,
   getLatestCompletedPMDetails,
   UpdatePMData,
   type PreventativeMaintenance,
@@ -85,23 +84,8 @@ export const usePMByWorkOrderAndEquipment = (workOrderId: string, equipmentId: s
     retryOnMount: true, // Refetch on mount to ensure we have latest data
     // Prevent clearing data on refetch failure
     refetchOnWindowFocus: false,
-    // Keep previous data when query fails - prevents clearing on 406 errors
-    placeholderData: (previousData) => previousData,
     persister: fieldReadPersister(),
     select: withQueuedUpdates,
-  });
-};
-
-// Get all PMs for a work order (all equipment)
-const usePMsByWorkOrderId = (workOrderId: string) => {
-  const { currentOrganization } = useOrganization();
-
-  return useQuery({
-    queryKey: ['preventativeMaintenance', 'all', workOrderId, currentOrganization?.id],
-    queryFn: () => getPMsByWorkOrderId(workOrderId, currentOrganization!.id),
-    enabled: !!workOrderId && !!currentOrganization?.id,
-    staleTime: 5 * 60 * 1000,  // 5 min (was 2 min)
-    gcTime: 30 * 60 * 1000,    // 30 min — survive offline
   });
 };
 
@@ -137,12 +121,7 @@ export const useUpdatePM = () => {
     }: {
       pmId: string;
       data: UpdatePMData;
-      /**
-       * Pass the snapshot of `pm.updated_at` from the time the user opened
-       * the PM checklist so the offline-sync conflict detector can compare
-       * against the live server value during replay. Optional for online
-       * paths that don't care about offline conflicts.
-       */
+      /** Revision of the checklist being edited, before this write. */
       serverUpdatedAt?: string;
     }) => {
       // When the user is signed in inside an organization, route through
@@ -160,7 +139,9 @@ export const useUpdatePM = () => {
         return result.data;
       }
       const { updatePM } = await import('@/features/pm-templates/services/preventativeMaintenanceService');
-      return await updatePM(pmId, data);
+      const saved = await updatePM(pmId, data, currentOrganization?.id, serverUpdatedAt);
+      if (!saved) throw new Error('Failed to update PM');
+      return saved;
     },
     onSuccess: (updatedPM) => {
       if (updatedPM && currentOrganization?.id) {
@@ -191,7 +172,8 @@ export const useUpdatePM = () => {
     },
     onError: (error) => {
       console.error('Error updating PM:', error);
-      toast.error('Failed to update PM');
+      void queryClient.invalidateQueries({ queryKey: ['preventativeMaintenance'] });
+      toast.error('Could not save the PM. Review the latest checklist before retrying.');
     },
   });
 };

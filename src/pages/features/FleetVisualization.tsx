@@ -1,5 +1,5 @@
 import { StandardFeaturePage } from '@/components/landing/features/StandardFeaturePage';
-import { benefits, content, heroIcon, showcases, steps } from './data/fleetVisualizationData';
+import { benefits, content, showcases, steps } from './data/fleetVisualizationData';
 
 const FleetVisualizationFeature = () => (
   <StandardFeaturePage
@@ -8,7 +8,6 @@ const FleetVisualizationFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
   />
 );
 

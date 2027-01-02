@@ -1,3 +1,5 @@
+import { VisitSummary } from '../components/VisitSummary';
+import { startReviewAt } from '../utils/workPlan';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -33,6 +35,7 @@ import {
 
 export type WorkOrderCalendarPanelProps = {
   workOrder: MergedWorkOrder;
+  now?: number;
   editability: CalendarEditability;
   onClose: () => void;
   onDueWrite: (write: DueWrite) => void;
@@ -40,11 +43,15 @@ export type WorkOrderCalendarPanelProps = {
 
 export function WorkOrderCalendarPanel({
   workOrder,
+  now = Date.now(),
   editability,
   onClose,
   onDueWrite,
 }: WorkOrderCalendarPanelProps) {
-  const { formatDate, formatDateTime } = useFormatTimestamp();
+  const { formatDate, formatDateTime, timeZone } = useFormatTimestamp(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const plan = workOrder.is_historical || workOrder.status === 'completed' || workOrder.status === 'cancelled'
+    ? undefined : workOrder.visitPlan;
+  const reviewAt = startReviewAt(workOrder, plan);
   const due = parseDue(workOrder);
   const editable = editability.kind === 'editable';
   const [showTime, setShowTime] = useState(due.kind === 'timed');
@@ -60,7 +67,7 @@ export function WorkOrderCalendarPanel({
           data-testid="work-order-calendar-panel"
         >
         <SheetHeader>
-          <SheetTitle>{workOrder.title}</SheetTitle>
+          <SheetTitle className="wrap-anywhere">{workOrder.title}</SheetTitle>
           <SheetDescription>Work order overview</SheetDescription>
         </SheetHeader>
 
@@ -69,8 +76,13 @@ export function WorkOrderCalendarPanel({
           <Badge className={getPriorityColor(workOrder.priority)}>{formatPriority(workOrder.priority)}</Badge>
         </div>
 
+        {plan && <VisitSummary plan={plan} noStart={reviewAt !== undefined && reviewAt <= now} timeZone={timeZone} />}
+
         <div className="space-y-2">
           <Label htmlFor="calendar-panel-due-date">Due date</Label>
+          {plan && editable && <p className="text-xs text-muted-foreground">
+            This changes only the deadline. Open details to change the plan in Request updates.
+          </p>}
           {editable ? (
             <>
               <Input
@@ -95,13 +107,13 @@ export function WorkOrderCalendarPanel({
           ) : (
             <p className="text-sm text-muted-foreground">
               {due.kind === 'none'
-                ? 'Unscheduled'
+                ? 'No deadline'
                 : formatDueDisplay(due, { formatDay: formatDate, formatTimed: formatDateTime })}
             </p>
           )}
         </div>
 
-        <dl className="space-y-3 text-sm">
+        <dl className="space-y-3 wrap-anywhere text-sm">
           <div>
             <dt className="text-muted-foreground">Equipment</dt>
             <dd>{equipmentName}</dd>

@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { logger } from '@/utils/logger';
 
 export interface FleetEfficiencyPoint {
@@ -6,13 +7,6 @@ export interface FleetEfficiencyPoint {
   teamName: string;
   equipmentCount: number;
   activeWorkOrdersCount: number;
-}
-
-interface FleetEfficiencyRpcRow {
-  team_id: string;
-  team_name: string;
-  equipment_count: number;
-  active_work_orders_count: number;
 }
 
 export const getFleetEfficiency = async (
@@ -25,19 +19,12 @@ export const getFleetEfficiency = async (
       return [];
     }
 
-    const { data, error } = await supabase.rpc(
-      'get_fleet_efficiency',
-      isOrgAdmin
-        ? { p_org_id: organizationId }
-        : { p_org_id: organizationId, p_team_ids: userTeamIds },
-    );
-
-    if (error) {
-      logger.error('Error fetching fleet efficiency data', error);
-      throw error;
-    }
-
-    return (data as FleetEfficiencyRpcRow[] | null || []).map((row) => ({
+    const request = supabase.rpc('get_fleet_efficiency', isOrgAdmin
+      ? { p_org_id: organizationId }
+      : { p_org_id: organizationId, p_team_ids: userTeamIds },
+    ).order('team_name').order('team_id');
+    const rows = await readPages(request);
+    return rows.map(row => ({
       teamId: row.team_id,
       teamName: row.team_name,
       equipmentCount: row.equipment_count,

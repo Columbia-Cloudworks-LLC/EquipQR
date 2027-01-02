@@ -1,7 +1,6 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ThemeProvider } from 'next-themes';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { MFAProvider } from '@/contexts/MFAContext';
 import { UserProvider } from '@/contexts/UserContext';
@@ -9,6 +8,7 @@ import { SessionProvider } from '@/contexts/SessionContext';
 import { CookieConsentProvider } from '@/contexts/CookieConsentContext';
 import { CookieConsentBanner } from '@/components/privacy/CookieConsentBanner';
 import { ClarityTelemetry } from '@/components/privacy/ClarityTelemetry';
+import { SpeedInsightsTelemetry } from '@/components/privacy/SpeedInsightsTelemetry';
 import { GoogleAnalyticsTelemetry } from '@/components/privacy/GoogleAnalyticsTelemetry';
 import { Toaster } from '@/components/ui/toaster';
 import { Toaster as SonnerToaster } from 'sonner';
@@ -86,35 +86,10 @@ export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
   if (isQrEntry) {
     return (
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider attribute="class" forcedTheme="dark">
-          <CookieConsentProvider>
-            <TooltipProvider>
-              <AuthProvider>
-                <SessionProvider>{children}</SessionProvider>
-              </AuthProvider>
-            </TooltipProvider>
-            <CookieConsentBanner />
-            <ClarityTelemetry />
-            <GoogleAnalyticsTelemetry />
-            <Toaster />
-            <AppSonnerToaster />
-          </CookieConsentProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    );
-  }
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider attribute="class" forcedTheme="dark">
         <CookieConsentProvider>
           <TooltipProvider>
             <AuthProvider>
-              <MFAProvider>
-                <UserProvider>
-                  <SessionProvider>{children}</SessionProvider>
-                </UserProvider>
-              </MFAProvider>
+              <SessionProvider>{children}</SessionProvider>
             </AuthProvider>
           </TooltipProvider>
           <CookieConsentBanner />
@@ -123,7 +98,29 @@ export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
           <Toaster />
           <AppSonnerToaster />
         </CookieConsentProvider>
-      </ThemeProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <CookieConsentProvider>
+        <TooltipProvider>
+          <AuthProvider preserveAuthForm={pathname === '/auth' || pathname === '/auth/reset-password'}>
+            <MFAProvider>
+              <UserProvider>
+                <SessionProvider>{children}</SessionProvider>
+              </UserProvider>
+            </MFAProvider>
+          </AuthProvider>
+        </TooltipProvider>
+        <CookieConsentBanner />
+        <ClarityTelemetry />
+        <GoogleAnalyticsTelemetry />
+        <SpeedInsightsTelemetry />
+        <Toaster />
+        <AppSonnerToaster />
+      </CookieConsentProvider>
     </QueryClientProvider>
   );
 };

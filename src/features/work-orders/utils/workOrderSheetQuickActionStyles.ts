@@ -37,7 +37,7 @@ export function getWorkOrderSheetQuickActionButtonProps(tone: WorkOrderSheetQuic
     case 'utility':
       return {
         variant: 'outline',
-        className: `${QUICK_ACTION_ROW} border-border/60 bg-muted/25 text-muted-foreground hover:bg-muted/45 hover:text-foreground`,
+        className: `${QUICK_ACTION_ROW} border-border bg-muted/25 text-foreground hover:bg-muted/45 disabled:text-muted-foreground`,
       };
   }
 }

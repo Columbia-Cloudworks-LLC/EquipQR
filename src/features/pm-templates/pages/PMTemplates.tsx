@@ -1,3 +1,6 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -11,7 +14,6 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Plus, Copy, Edit, Trash2, Wrench, Users, Shield, Globe, Lock, Settings2, Search, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { PMTemplateEquipmentAssignmentMenu } from '@/features/pm-templates/components/PMTemplateEquipmentAssignmentMenu';
 import { PMTemplateRulesDialog } from '@/features/pm-templates/components/PMTemplateRulesDialog';
@@ -70,7 +72,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
       : null;
   const summaryParts = [
     `${sectionCount} section${sectionCount === 1 ? '' : 's'}`,
-    `${totalItems} item${totalItems === 1 ? '' : 's'}`,
+    formatItemCount(totalItems),
     intervalLabel,
   ].filter(Boolean);
 
@@ -121,7 +123,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
           </p>
         )}
 
-        <p className="text-xs text-muted-foreground mt-2">{summaryParts.join(' · ')}</p>
+        <p className="text-xs text-muted-foreground mt-2">{summaryParts.join(', ')}</p>
       </CardHeader>
 
       <CardContent className="pt-0">
@@ -144,7 +146,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
               onClick={() => onClone(template.id)}
               className="flex-1"
               disabled={!canClone}
-              title={!canClone ? 'Custom PM templates require user licenses' : ''}
+              title={!canClone ? 'Custom PM templates are unavailable for this account' : ''}
             >
               {!canClone && <Lock className="mr-1 h-3 w-3" />}
               <Copy className="mr-1 h-3 w-3" />
@@ -282,12 +284,12 @@ const CollapsibleTemplateSection: React.FC<CollapsibleTemplateSectionProps> = ({
 };
 
 const PMTemplates = () => {
+  useDocumentTitle('PM Templates');
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
-  const { data: templates, isLoading } = usePMTemplates();
+  const { data: templates, isLoading, isError, refetch } = usePMTemplates();
 
   const [cloneDialogOpen, setCloneDialogOpen] = useState<string | null>(null);
   const [cloneName, setCloneName] = useState('');
@@ -307,7 +309,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               Please select an organization to manage PM templates.
             </p>
@@ -322,7 +324,7 @@ const PMTemplates = () => {
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
             <p className="text-muted-foreground">
               You need administrator permissions to access this page.
             </p>
@@ -378,7 +380,7 @@ const PMTemplates = () => {
   // Separate templates into global and organization-specific, with search filtering
   const filterBySearch = (t: { name: string; description?: string | null }) => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return t.name.toLowerCase().includes(q) || (t.description?.toLowerCase().includes(q) ?? false);
   };
 
@@ -391,27 +393,26 @@ const PMTemplates = () => {
   
   const showUpgradeMessage = !canCreateCustomTemplates && isAdmin;
 
-  const showMobileFab = isMobile && isAdmin && canCreateCustomTemplates;
 
   return (
     <Page maxWidth="7xl" padding="responsive">
-      <div className={cn('space-y-6', showMobileFab && 'pb-28')}>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-3xl font-bold">PM Templates</h1>
-            <p className="text-muted-foreground mt-1">
+            <h1 data-route-heading="true" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-2xl">PM Templates</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
               <span className="hidden sm:inline">
-                Manage PM checklist templates and assign them as the default on equipment in bulk.
+                Choose a preventive maintenance checklist and assign it to one or more machines.
               </span>
-              <span className="sm:hidden">Manage PM templates and assign them to equipment.</span>
+              <span className="sm:hidden">Choose a preventive maintenance checklist for your equipment.</span>
             </p>
           </div>
-          {isAdmin && (
-            <Button 
+          {isAdmin && (!!templates?.length || !canCreateCustomTemplates) && (
+            <Button
               onClick={handleCreateTemplate}
               disabled={!canCreateCustomTemplates}
-              title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}
-              className="hidden sm:inline-flex"
+              title={!canCreateCustomTemplates ? 'Custom PM templates are unavailable for this account' : ''}
+              className="shrink-0"
             >
               {!canCreateCustomTemplates && <Lock className="mr-2 h-4 w-4" />}
               <Plus className="mr-2 h-4 w-4" />
@@ -424,8 +425,7 @@ const PMTemplates = () => {
         <Alert>
           <Lock className="h-4 w-4" />
           <AlertDescription>
-            Custom PM templates require user licenses. You can still use global templates like the Forklift PM checklist. 
-            <strong> Purchase user licenses to create, edit, and clone custom PM templates.</strong>
+            Custom PM templates are unavailable for this account. You can still use global templates like the Forklift PM checklist.
           </AlertDescription>
         </Alert>
       )}
@@ -437,13 +437,16 @@ const PMTemplates = () => {
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search PM templates"
             placeholder="Search templates..."
             className="pl-9"
           />
         </div>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <LoadError label="maintenance templates" retry={refetch} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {[...Array(6)].map((_, i) => (
             <Card key={i} className="animate-pulse">
@@ -465,7 +468,7 @@ const PMTemplates = () => {
           {globalTemplates.length > 0 && (
             <CollapsibleTemplateSection
               title="EquipQR Templates"
-              description="Best-in-class PM checklists included with EquipQR for heavy equipment, machinery, and vehicles. Assign them to equipment directly — clone only when you want to customize."
+              description="Use these checklists as they are, or clone one to customize it for your shop."
               icon={<Globe className="h-5 w-5" aria-hidden />}
               count={globalTemplates.length}
               defaultOpen={!hasVisibleOrgTemplates}
@@ -513,6 +516,11 @@ const PMTemplates = () => {
             </CollapsibleTemplateSection>
           )}
         </div>
+      ) : searchForcesOpen ? (
+        <Card className="text-center py-12">
+          <h2 className="text-lg font-semibold">No templates match your search</h2>
+          <Button variant="outline" className="mt-3" onClick={() => setSearchQuery('')}>Clear search</Button>
+        </Card>
       ) : (
         <Card className="text-center py-12">
           <CardContent>
@@ -521,7 +529,7 @@ const PMTemplates = () => {
             <p className="text-muted-foreground mb-6">
               {canCreateCustomTemplates 
                 ? 'Create your first PM checklist template to get started.'
-                : 'Purchase user licenses to create custom PM templates, or use the available global templates.'}
+                : 'Choose an available global template.'}
             </p>
             {isAdmin && canCreateCustomTemplates && (
               <Button onClick={handleCreateTemplate}>
@@ -577,22 +585,6 @@ const PMTemplates = () => {
         />
       )}
 
-      {showMobileFab && (
-        <Button
-          type="button"
-          size="icon"
-          onClick={handleCreateTemplate}
-          aria-label="New template"
-          className={cn(
-            'fixed bottom-19.5 right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-            'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-            'motion-reduce:active:scale-100',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-          )}
-        >
-          <Plus className="h-6 w-6" aria-hidden />
-        </Button>
-      )}
       </div>
     </Page>
   );

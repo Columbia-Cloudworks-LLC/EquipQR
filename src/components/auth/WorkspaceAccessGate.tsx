@@ -1,3 +1,4 @@
+import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
 import React from 'react';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -16,7 +17,7 @@ interface WorkspaceAccessGateProps {
 }
 
 const WorkspaceAccessGate: React.FC<WorkspaceAccessGateProps> = ({ mode, domain, onRetry }) => {
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const isPending = mode === 'pending';
   const isError = mode === 'error';
 
@@ -39,6 +40,7 @@ const WorkspaceAccessGate: React.FC<WorkspaceAccessGateProps> = ({ mode, domain,
         }
       />
 
+      {user?.id && <InvitationInbox userId={user.id} />}
       <Alert variant={isError || !isPending ? 'destructive' : 'default'}>
         {isPending ? <Clock3 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
         <AlertTitle>
@@ -57,7 +59,7 @@ const WorkspaceAccessGate: React.FC<WorkspaceAccessGateProps> = ({ mode, domain,
           ) : isPending ? (
             <p>
               An organization administrator has started adding you, or you have a pending invitation.
-              Sign in again after your administrator completes the import or your invitation is ready.
+              Review any invitations above or check back after the administrator completes the import.
             </p>
           ) : (
             <p>

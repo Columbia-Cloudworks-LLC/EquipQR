@@ -60,6 +60,20 @@ describe('WorkOrderEquipmentSelector', () => {
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
+  it('clears service hours when switching machines and discards any unsaved meter edit', async () => {
+    const setValue = vi.fn();
+    const view = render(<WorkOrderEquipmentSelector {...defaultProps} setValue={setValue}
+      values={{ ...defaultProps.values, equipmentId: 'eq-1' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /update/i }));
+    fireEvent.change(screen.getByLabelText('Equipment hours'), { target: { value: '720' } });
+    fireEvent.click(screen.getByRole('button', { name: /equipment: cat 320/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /select toyota forklift/i }));
+    expect(setValue).toHaveBeenCalledWith('equipmentWorkingHours', undefined);
+    view.rerender(<WorkOrderEquipmentSelector {...defaultProps} setValue={setValue}
+      values={{ ...defaultProps.values, equipmentId: 'eq-2' }} />);
+    expect(screen.queryByLabelText('Equipment hours')).not.toBeInTheDocument();
+  });
+
   it('opens the picker dialog and selects equipment from the filtered list', async () => {
     const setValue = vi.fn();
     render(<WorkOrderEquipmentSelector {...defaultProps} setValue={setValue} />);

@@ -16,6 +16,12 @@ describe('workOrderSheetQuickActionStyles', () => {
     expect(props.className).toContain('bg-success');
   });
 
+  it('uses a readable foreground for active utility actions', () => {
+    const props = getWorkOrderSheetQuickActionButtonProps('utility');
+    expect(props.className.split(' ')).toContain('text-foreground');
+    expect(props.className.split(' ')).not.toContain('text-muted-foreground');
+  });
+
   it('groups actions by hierarchy bucket', () => {
     const grouped = groupWorkOrderSheetQuickActions([
       { id: 'accept', tone: 'primary' },

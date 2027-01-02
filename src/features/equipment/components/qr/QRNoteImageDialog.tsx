@@ -3,7 +3,6 @@ import { AlertCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import InlineNoteComposer from '@/components/common/InlineNoteComposer';
 import { createQREquipmentNote } from '@/features/equipment/services/equipmentQRActionService';
 import { canRunQRAction, type QRActionPermissionContext } from '@/features/equipment/services/equipmentQRPermissions';
@@ -117,24 +116,20 @@ const QRNoteImageDialog: React.FC<QRNoteImageDialogProps> = ({
           </Alert>
         )}
 
-        <Card>
-          <CardContent standalone>
-            <InlineNoteComposer
-              value={noteContent}
-              onChange={setNoteContent}
-              onSubmit={handleSubmit}
-              attachedImages={attachedImages}
-              onImagesAdd={(files) => setAttachedImages(prev => [...prev, ...files])}
-              onImageRemove={(index) => setAttachedImages(prev => prev.filter((_, i) => i !== index))}
-              showPrivateToggle
-              showMachineHours
-              disabled={isSubmitting}
-              isSubmitting={isSubmitting}
-              placeholder="Enter your equipment note..."
-              userDisplayName={userDisplayName}
-            />
-          </CardContent>
-        </Card>
+        <InlineNoteComposer
+          value={noteContent}
+          onChange={setNoteContent}
+          onSubmit={handleSubmit}
+          attachedImages={attachedImages}
+          onImagesAdd={(files) => setAttachedImages(prev => [...prev, ...files])}
+          onImageRemove={(index) => setAttachedImages(prev => prev.filter((_, i) => i !== index))}
+          showPrivateToggle
+          showMachineHours
+          disabled={isSubmitting}
+          isSubmitting={isSubmitting}
+          placeholder="Enter your equipment note..."
+          userDisplayName={userDisplayName}
+        />
 
         <Button type="button" variant="outline" onClick={resetAndClose} disabled={isSubmitting}>
           Close

@@ -6,7 +6,7 @@ import { EquipmentPMTemplateField } from './EquipmentPMTemplateField';
 
 type Equipment = Tables<'equipment'>;
 
-const pmConfigHintClassName = 'mt-1 text-xs text-muted-foreground lg:min-h-[2.5rem]';
+const pmConfigHintClassName = 'mt-1 text-xs text-muted-foreground';
 const pmConfigControlRowClassName = 'mt-2 flex min-h-10 min-w-0 items-center gap-1.5';
 
 export interface EquipmentPMConfigFieldsProps {
@@ -22,10 +22,10 @@ export function EquipmentPMConfigFields({
   getCurrentTeamDisplay,
 }: EquipmentPMConfigFieldsProps) {
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-x-6 lg:gap-y-0">
       <EquipmentPMTemplateField equipment={equipment} />
 
-      <div className="min-w-0">
+      <div className="min-w-0 lg:row-span-3 lg:grid lg:grid-rows-subgrid">
         <Label className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
           <Timer className="h-4 w-4 shrink-0" />
           PM Schedule

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { handleKeyboardActivation } from '@/components/a11y/keyboard';
 import {
@@ -51,7 +52,11 @@ export interface InventoryItemCompatibilityTabProps {
   unlinkEquipmentPending: boolean;
   groupedAlternates: Array<[string, AlternatePartResult[]]>;
   alternatesLoading: boolean;
-  availableGroupsCount: number;
+  linksLoading: boolean;
+  retryRules?: () => void;
+  retryLinks?: () => void;
+  retryMatches?: () => void;
+  alternatesError: boolean;
   onEditRules: () => void;
   onAddRules: () => void;
   onOpenManageEquipment: () => void;
@@ -74,7 +79,11 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
   unlinkEquipmentPending,
   groupedAlternates,
   alternatesLoading,
-  availableGroupsCount,
+  linksLoading,
+  retryRules,
+  retryLinks,
+  retryMatches,
+  alternatesError,
   onEditRules,
   onAddRules,
   onOpenManageEquipment,
@@ -87,17 +96,17 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
 }) => (
   <div className="space-y-4">
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
         <CardTitle>Compatibility Rules</CardTitle>
-        {canEdit && (
-          <Button onClick={onEditRules} size="sm">
+        {canEdit && (rulesLoading || retryRules || compatibilityRules.length > 0) && (
+          <Button onClick={onEditRules} disabled={rulesLoading || !!retryRules} size="sm">
             <Settings2 className="h-4 w-4 mr-2" />
             Edit Rules
           </Button>
         )}
       </CardHeader>
       <CardContent>
-        {rulesLoading ? (
+        {retryRules ? <LoadError label="compatibility rules" retry={retryRules} /> : rulesLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-8 w-3/4" />
@@ -123,7 +132,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               const matchTypeLabel = getCompatibilityRuleMatchTypeLabel(rule);
 
               return (
-                <div key={rule.id} className="flex items-center justify-between p-2 border rounded-md">
+                <div key={rule.id} className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium">{rule.manufacturer}</span>
                     <span className="text-muted-foreground">→</span>
@@ -155,7 +164,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
 
     {compatibilityRules.length > 0 && (
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
           <div>
             <CardTitle className="flex items-center gap-2">
               <Cpu className="h-5 w-5 text-muted-foreground" />
@@ -167,7 +176,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
           </div>
         </CardHeader>
         <CardContent>
-          {matchedEquipmentLoading ? (
+          {retryMatches ? <LoadError label="matching equipment" retry={retryMatches} /> : matchedEquipmentLoading ? (
             <div className="space-y-2">
               <Skeleton className="h-12 w-full" />
               <Skeleton className="h-12 w-3/4" />
@@ -187,7 +196,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                   key={equipment.equipment_id}
                   role="button"
                   tabIndex={0}
-                  className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 cursor-pointer"
+                  className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
                   onClick={() => onNavigateToEquipment(equipment.equipment_id)}
                   onKeyDown={(e) =>
                     handleKeyboardActivation(e, () => onNavigateToEquipment(equipment.equipment_id))
@@ -224,7 +233,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
     )}
 
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
         <div>
           <CardTitle className="flex items-center gap-2">
             <LinkIcon className="h-5 w-5 text-muted-foreground" />
@@ -234,15 +243,17 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
             Equipment manually linked to this part (independent of rules)
           </p>
         </div>
-        {canEdit && (
-          <Button onClick={onOpenManageEquipment} size="sm">
+        {canEdit && (linksLoading || retryLinks || compatibleEquipment.length > 0) && (
+          <Button onClick={onOpenManageEquipment} disabled={linksLoading || !!retryLinks || unlinkEquipmentPending} size="sm">
             <Plus className="h-4 w-4 mr-2" />
             Manage
           </Button>
         )}
       </CardHeader>
       <CardContent>
-        {compatibleEquipment.length === 0 ? (
+        {retryLinks ? <LoadError label="linked equipment" retry={retryLinks} /> : linksLoading ? (
+          <p role="status">Loading linked equipment…</p>
+        ) : compatibleEquipment.length === 0 ? (
           <div className="text-center py-8">
             <LinkIcon className="h-10 w-10 mx-auto text-muted-foreground mb-2" />
             <p className="text-muted-foreground mb-2">No equipment directly linked</p>
@@ -259,7 +270,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
         ) : (
           <div className="space-y-2">
             {compatibleEquipment.map((equipment) => (
-              <div key={equipment.id} className="flex items-center justify-between p-3 border rounded-lg">
+              <div key={equipment.id} className="flex items-center justify-between gap-3 py-3 border-b last:border-b-0">
                 <div
                   role="button"
                   tabIndex={0}
@@ -292,21 +303,20 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
     </Card>
 
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
         <div>
           <CardTitle>Part Alternates</CardTitle>
           <p className="text-sm text-muted-foreground mt-1">
             Interchangeable parts based on part number equivalence groups
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {canEdit && (
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit && groupedAlternates.length > 0 && (
             <>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={onOpenAddToGroup}
-                disabled={availableGroupsCount === 0}
               >
                 <Plus className="h-4 w-4 mr-2" />
                 Add to Group
@@ -317,13 +327,13 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               </Button>
             </>
           )}
-          <Button variant="ghost" size="icon" onClick={onRefetchAlternates} disabled={alternatesLoading}>
+          <Button aria-label="Refresh alternate parts" variant="ghost" size="icon" onClick={onRefetchAlternates} disabled={alternatesLoading}>
             <RefreshCw className={`h-4 w-4 ${alternatesLoading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </CardHeader>
       <CardContent>
-        {alternatesLoading ? (
+        {alternatesError ? <LoadError label="alternate parts" retry={onRefetchAlternates} /> : alternatesLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-12 w-3/4" />
@@ -336,13 +346,11 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               Add this part to an existing group or create a new one to define interchangeable parts.
             </p>
             {canEdit && (
-              <div className="flex justify-center gap-2">
-                {availableGroupsCount > 0 && (
-                  <Button variant="outline" onClick={onOpenAddToGroup}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add to Existing Group
-                  </Button>
-                )}
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" onClick={onOpenAddToGroup}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add to Existing Group
+                </Button>
                 <Button onClick={onOpenCreateGroup}>
                   <Layers className="h-4 w-4 mr-2" />
                   Create New Group
@@ -360,7 +368,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
               const inStockParts = parts.filter((p) => p.is_in_stock);
 
               return (
-                <div key={groupId} className="border rounded-lg p-4 space-y-3">
+                <div key={groupId} className="border-t py-4 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
@@ -393,10 +401,10 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                           key={idx}
                           role={part.inventory_item_id && !isCurrentItem ? 'button' : undefined}
                           tabIndex={part.inventory_item_id && !isCurrentItem ? 0 : undefined}
-                          className={`flex items-center justify-between p-2 rounded border ${
+                          className={`flex items-center justify-between p-2 border-l-2 ${
                             isCurrentItem
                               ? 'border-primary bg-primary/5'
-                              : 'border-border hover:bg-muted/50'
+                              : 'border-transparent hover:bg-muted/50'
                           } ${part.inventory_item_id && !isCurrentItem ? 'cursor-pointer' : ''}`}
                           onClick={() => {
                             if (part.inventory_item_id && !isCurrentItem) {
@@ -456,7 +464,7 @@ const InventoryItemCompatibilityTab: React.FC<InventoryItemCompatibilityTabProps
                                       : 'text-muted-foreground'
                                 }`}
                               >
-                                {part.quantity_on_hand}
+                                {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
                               </div>
                               {part.is_low_stock && (
                                 <div className="text-xs text-destructive flex items-center justify-end gap-1">

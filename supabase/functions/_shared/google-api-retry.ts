@@ -43,7 +43,9 @@ export async function googleApiFetch(
   init: RequestInit,
   opts: GoogleApiFetchOptions = {},
 ): Promise<Response> {
-  const maxAttempts = opts.maxAttempts ?? 3;
+  // A transport error or 503 may follow a committed file creation.
+  const method = (init.method ?? "GET").toUpperCase();
+  const maxAttempts = ["GET", "HEAD"].includes(method) ? (opts.maxAttempts ?? 3) : 1;
   const label = opts.label ?? "google-api";
 
   let lastError: Error | undefined;

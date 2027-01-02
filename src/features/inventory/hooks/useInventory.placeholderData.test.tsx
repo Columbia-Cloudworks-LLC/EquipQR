@@ -13,6 +13,7 @@ vi.mock('@tanstack/react-query', async () => {
   return {
     ...actual,
     useQuery: (...args: unknown[]) => useQueryMock(...args),
+    useQueryClient: () => new actual.QueryClient(),
   };
 });
 
@@ -46,6 +47,16 @@ describe('useInventoryItems placeholderData', () => {
     vi.clearAllMocks();
     useQueryMock.mockReturnValue({ data: [], isPending: false });
   });
+  it('S2 uses only the page query online and scopes placeholders by organization', () => {
+    renderHook(() => useInventoryItems('org-1', {}, { page: { index: 1, size: 25, quick: [] } }));
+    const [window, fullList] = useQueryMock.mock.calls.slice(-2).map(([config]) => config);
+    expect(window.enabled).toBe(true);
+    expect(fullList.enabled).toBe(false);
+    const previous = { rows: [{ id: 'item' }] };
+    expect(window.placeholderData(previous, makePreviousQuery('org-1'))).toBe(previous);
+    expect(window.placeholderData(previous, makePreviousQuery('org-2'))).toBeUndefined();
+  });
+
 
   it('retains previous data for same-organization filter changes', () => {
     renderHook(() => useInventoryItems('org-1', { lowStockOnly: true }));

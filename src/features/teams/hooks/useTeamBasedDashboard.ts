@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getTeamBasedDashboardStats } from '@/features/teams/services/teamBasedDashboardService';
 import { getFleetEfficiency } from '@/features/teams/services/teamFleetEfficiencyService';
-import { EquipmentService } from '@/features/equipment/services/EquipmentService';
-import { getTeamBasedWorkOrders } from '@/features/teams/services/teamBasedWorkOrderService';
+import { fetchDashboardEquipment, fetchDashboardOrders, type DashboardOrderScope } from '@/features/dashboard/services/dashboardWidgetService';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { dashboard as dashboardKeys } from '@/lib/queryKeys/dashboard';
 import { useDashboardTeamQueryContext } from '@/features/dashboard/hooks/useDashboardTeamQueryContext';
@@ -25,13 +24,12 @@ export const useTeamBasedDashboardStats = (organizationId?: string) => {
           openWorkOrders: 0,
           overdueWorkOrders: 0,
           completedWorkOrders: 0,
-          totalTeams: 0,
         };
       }
       return getTeamBasedDashboardStats(organizationId, userTeamIds, isManager, selectedTeamId);
     },
     enabled: !!organizationId && !teamsLoading,
-    staleTime: 2 * 60 * 1000,
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnMount: true,
   });
@@ -48,13 +46,7 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
       if (!organizationId) {
         return [];
       }
-      const result = await EquipmentService.getTeamAccessibleEquipment(
-        organizationId,
-        userTeamIds,
-        isManager,
-        selectedTeamId,
-      );
-      return result.success && result.data ? result.data : [];
+      return fetchDashboardEquipment(organizationId, selectedTeamId, userTeamIds, isManager);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,
@@ -63,21 +55,22 @@ export const useTeamBasedEquipment = (organizationId?: string) => {
   });
 };
 
-export const useTeamBasedRecentWorkOrders = (organizationId?: string) => {
+export const useTeamBasedRecentWorkOrders = (organizationId?: string, openOnly = false, scope?: DashboardOrderScope) => {
   const { userTeamIds, isManager, selectedTeamId, teamsLoading } = useDashboardTeamQueryContext();
 
   return useQuery({
     queryKey: organizationId
-      ? dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager)
+      ? [...dashboardKeys(organizationId, selectedTeamId).teamBasedRecentWorkOrders(userTeamIds, isManager),
+          openOnly ? 'open-priority' : 'recent', scope ?? null]
       : ['team-based-recent-work-orders', organizationId],
     queryFn: () => {
       if (!organizationId) {
         return [];
       }
-      return getTeamBasedWorkOrders(organizationId, userTeamIds, isManager, {}, selectedTeamId);
+      return fetchDashboardOrders(organizationId, selectedTeamId, userTeamIds, isManager, openOnly, scope);
     },
     enabled: !!organizationId && !teamsLoading,
-    staleTime: 2 * 60 * 1000,
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnMount: true,
   });
@@ -94,14 +87,12 @@ export const useTeamFleetEfficiency = (organizationId?: string) => {
       if (!organizationId) {
         return [];
       }
-      const points = await getFleetEfficiency(organizationId, userTeamIds, isManager);
-      if (selectedTeamId === UNASSIGNED_TEAM_ID) {
-        return [];
-      }
+      if (selectedTeamId === UNASSIGNED_TEAM_ID) return [];
       if (selectedTeamId) {
-        return points.filter((point) => point.teamId === selectedTeamId);
+        if (!isManager && !userTeamIds.includes(selectedTeamId)) return [];
+        return getFleetEfficiency(organizationId, [selectedTeamId], false);
       }
-      return points;
+      return getFleetEfficiency(organizationId, userTeamIds, isManager);
     },
     enabled: !!organizationId && !teamsLoading,
     staleTime: 2 * 60 * 1000,

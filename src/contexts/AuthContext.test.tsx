@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { AuthProvider, AuthContext } from './AuthContext';
 import type { User, Session, AuthError } from '@supabase/supabase-js';
+import { ACCEPTANCE_VERSION } from '@/lib/legalPolicyVersions';
 import { PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY } from '@/services/pendingSignupOrganization';
 
 // Mock Supabase
@@ -277,7 +278,71 @@ describe('AuthContext', () => {
     expect(result.current?.session).toEqual(mockSession);
   });
 
-  it('should handle pending redirect after sign-in', async () => {
+  it('keeps the current user when the SDK still returns a session after local sign-out', async () => {
+    initialSession = mockSession;
+    const { result } = renderAuthHook();
+    await flushAuthTimers();
+    vi.mocked(supabase.auth.getSession).mockResolvedValueOnce({ data: { session: mockSession }, error: null });
+    await expect(result.current!.signOut({ scope: 'local' })).rejects.toThrow(/session/i);
+    expect(result.current?.user).toEqual(mockUser);
+    expect(window.sessionStorage.removeItem).not.toHaveBeenCalledWith('pendingRedirect');
+  });
+
+  it('does not clear the current user if local session confirmation fails', async () => {
+    initialSession = mockSession;
+    const { result } = renderAuthHook();
+    await flushAuthTimers();
+    vi.mocked(supabase.auth.getSession).mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(result.current!.signOut({ scope: 'local' })).rejects.toThrow('storage unavailable');
+    expect(result.current?.session).toEqual(mockSession);
+  });
+
+  it('keeps the recovery session visible if Supabase cannot sign out', async () => {
+    const { result } = renderAuthHook();
+    await flushAuthTimers();
+    act(() => { authStateChangeCallback('PASSWORD_RECOVERY', mockSession); });
+    vi.mocked(supabase.auth.signOut).mockRejectedValueOnce(new Error('offline'));
+    await expect(result.current!.signOut()).rejects.toThrow('offline');
+    expect(result.current?.recoveringPassword).toBe(true);
+  });
+
+  it('limits the recovery form to the session that received the recovery event', async () => {
+    const { result } = renderAuthHook();
+    await flushAuthTimers();
+    act(() => { authStateChangeCallback('PASSWORD_RECOVERY', mockSession); });
+    expect(result.current?.recoveringPassword).toBe(true);
+    act(() => { authStateChangeCallback('SIGNED_OUT', null); });
+    expect(result.current?.recoveringPassword).toBe(false);
+    act(() => { authStateChangeCallback('SIGNED_IN', mockSession); });
+    expect(result.current?.recoveringPassword).toBe(false);
+  });
+
+  it('prompts when Google login creates an account without a signup agreement', async () => {
+    const { result } = renderAuthHook();
+    await flushAuthTimers();
+    const now = new Date().toISOString();
+    const user = { ...mockUser, app_metadata: { provider: 'google' }, created_at: now, last_sign_in_at: now };
+    act(() => { authStateChangeCallback('SIGNED_IN', { ...mockSession, user }); });
+    expect(result.current?.reviewGoogleTerms).toBe(true);
+  });
+
+  it('checks an interrupted Google signup even when the next sign-in is later', async () => {
+    const path = window.location.pathname;
+    window.location.pathname = '/auth';
+    try {
+      const { result } = renderAuthHook();
+      await flushAuthTimers();
+      const user = { ...mockUser, app_metadata: { provider: 'google' }, last_sign_in_at: new Date().toISOString() };
+      act(() => { authStateChangeCallback('SIGNED_IN', { ...mockSession, user }); });
+      expect(result.current?.reviewGoogleTerms).toBe(true);
+      act(() => { result.current?.finishGoogleTermsReview?.(user.id); });
+      expect(result.current?.reviewGoogleTerms).toBe(false);
+    } finally {
+      window.location.pathname = path;
+    }
+  });
+
+  it('leaves the pending redirect for the route after sign-in', async () => {
     const mockRedirectUrl = 'http://localhost:3000/equipment/123';
     
     window.sessionStorage.getItem = vi.fn().mockReturnValue(mockRedirectUrl);
@@ -299,8 +364,7 @@ describe('AuthContext', () => {
       vi.runAllTimers();
     });
 
-    expect(window.sessionStorage.getItem).toHaveBeenCalledWith('pendingRedirect');
-    expect(window.sessionStorage.removeItem).toHaveBeenCalledWith('pendingRedirect');
+    expect(window.sessionStorage.removeItem).not.toHaveBeenCalledWith('pendingRedirect');
   });
 
   it('should handle token refresh without triggering redirect', async () => {
@@ -428,7 +492,7 @@ describe('AuthContext', () => {
     await flushAuthTimers();
 
     await act(async () => {
-      await result.current!.signInWithGoogle({ organizationName: '  Fleet Co  ' });
+      await result.current!.signInWithGoogle({ organizationName: '  Fleet Co  ', termsAccepted: true });
     });
 
     expect(setItem).toHaveBeenCalledWith(
@@ -441,6 +505,7 @@ describe('AuthContext', () => {
     expect(typeof stored).toBe('string');
     expect(JSON.parse(stored as string)).toEqual({
       name: 'Fleet Co',
+      acceptedVersion: ACCEPTANCE_VERSION,
       startedAt: expect.any(Number),
     });
     setItem.mockRestore();

@@ -41,6 +41,7 @@ const NotificationsFilterPopover: React.FC<NotificationsFilterPopoverProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="work_order_request">Shop updates</SelectItem>
                 <SelectItem value="work_order_submitted">Submitted</SelectItem>
                 <SelectItem value="work_order_accepted">Accepted</SelectItem>
                 <SelectItem value="work_order_assigned">Assigned</SelectItem>
@@ -54,6 +55,9 @@ const NotificationsFilterPopover: React.FC<NotificationsFilterPopoverProps> = ({
                 <SelectItem value="workspace_merge_request">Merge Request</SelectItem>
                 <SelectItem value="workspace_merge_accepted">Merge Accepted</SelectItem>
                 <SelectItem value="workspace_merge_rejected">Merge Declined</SelectItem>
+                <SelectItem value="ownership_transfer_cancelled">Transfer Cancelled</SelectItem>
+                <SelectItem value="member_removed">Member Removed</SelectItem>
+                <SelectItem value="export_ready">Export Ready</SelectItem>
                 <SelectItem value="member_added">Member Added</SelectItem>
                 <SelectItem value="member_role_changed">Org Role Changed</SelectItem>
                 <SelectItem value="team_member_added">Team Member Added</SelectItem>

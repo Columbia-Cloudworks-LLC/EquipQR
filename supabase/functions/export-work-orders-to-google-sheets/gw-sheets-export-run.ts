@@ -1,3 +1,4 @@
+import { googleCreate } from "../_shared/google-create.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import { moveGoogleDriveFileToParent } from "../_shared/google-docs-api.ts";
 import { GoogleWorkspaceTokenError } from "../_shared/google-workspace-token.ts";
@@ -144,11 +145,12 @@ export async function runSheetsExport(
     const spreadsheetTitle = buildSpreadsheetTitle();
 
     logStep("Creating spreadsheet", { title: spreadsheetTitle, sheetCount: sheetNames.length });
-    const { spreadsheetId, spreadsheetUrl } = await createSpreadsheet(
+    const { spreadsheetId, spreadsheetUrl } = await googleCreate(createAdminSupabaseClient(), organizationId, userId,
+        ["sheets",filters,organizationFolderId], () => createSpreadsheet(
       accessToken,
       spreadsheetTitle,
       sheetNames,
-    );
+    ), file => file.spreadsheetId);
 
     await moveGoogleDriveFileToParent(
       accessToken,

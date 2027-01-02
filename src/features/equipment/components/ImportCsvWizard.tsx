@@ -24,6 +24,17 @@ interface ImportCsvWizardProps {
   onSuccess?: () => void;
 }
 
+const emptyProgress: CSVImportState['importProgress'] = {
+  processed: 0,
+  created: 0,
+  merged: 0,
+  failed: 0,
+  total: 0,
+  isImporting: false,
+  completed: false,
+  errors: [],
+};
+
 const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   open,
   onClose,
@@ -35,6 +46,9 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   const queryClient = useQueryClient();
   const { data: teams = [] } = useTeams(organizationId);
   
+  // Invalidate outstanding file reads and previews on edits, navigation or close.
+  const revision = React.useRef(0);
+  React.useEffect(() => () => { revision.current++; }, []);
   const [state, setState] = useState<CSVImportState>({
     step: 1,
     file: null,
@@ -44,18 +58,13 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
     rowCount: 0,
     mappings: [],
     selectedTeamId: null,
-    dryRunResult: null,
-    importProgress: {
-      processed: 0,
-      total: 0,
-      isImporting: false,
-      completed: false,
-      errors: []
-    },
+    approval: null,
+    importProgress: emptyProgress,
     importId: generateImportId()
   });
 
   const resetState = useCallback(() => {
+    revision.current++;
     setState({
       step: 1,
       file: null,
@@ -65,14 +74,8 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       rowCount: 0,
       mappings: [],
       selectedTeamId: null,
-      dryRunResult: null,
-      importProgress: {
-        processed: 0,
-        total: 0,
-        isImporting: false,
-        completed: false,
-        errors: []
-      },
+      approval: null,
+      importProgress: emptyProgress,
       importId: generateImportId()
     });
   }, []);
@@ -93,15 +96,20 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       return;
     }
     
-    // If import was completed successfully, invalidate equipment queries to refresh the list
-    if (state.importProgress.completed) {
+    // Closing after a partial import must also refresh rows already written.
+    if (state.importProgress.processed > 0) {
       queryClient.invalidateQueries({ queryKey: ['equipment', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['equipment-optimized', organizationId] });
     }
     
     resetState();
     onClose();
-  }, [state.importProgress.isImporting, state.importProgress.completed, resetState, onClose, toast, queryClient, organizationId]);
+  }, [state.importProgress.isImporting, state.importProgress.processed, resetState, onClose, toast, queryClient, organizationId]);
+
+  const editMapping = (changes: Partial<Pick<CSVImportState, 'mappings' | 'selectedTeamId'>>, step: 1 | 2 = 2) => {
+    revision.current++;
+    setState(prev => ({ ...prev, ...changes, step, approval: null }));
+  };
 
   const handleFileUpload = useCallback((file: File) => {
     if (!/\.csv$/i.test(file.name) || !['', 'text/csv', 'text/plain', 'application/csv',
@@ -118,8 +126,10 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       return;
     }
 
+    const fileRevision = ++revision.current;
     const reader = new FileReader();
     reader.onload = (e) => {
+      if (fileRevision !== revision.current) return;
       let content: string;
       try {
         if (!(e.target?.result instanceof ArrayBuffer)) throw new Error();
@@ -136,6 +146,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
         dynamicTyping: false,
         worker: true,
         complete: (results) => {
+          if (fileRevision !== revision.current) return;
           if (results.errors.length > 0) {
             toast({
               title: "Parse error",
@@ -180,10 +191,12 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
             headers,
             delimiter,
             rowCount: data.length,
+            approval: null,
             step: 2
           }));
         },
         error: (error) => {
+          if (fileRevision !== revision.current) return;
           toast({
             title: "Parse error",
             description: error.message || "Failed to parse CSV file.",
@@ -194,6 +207,7 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
     };
 
     reader.onerror = () => {
+      if (fileRevision !== revision.current) return;
       toast({
         title: "File read error",
         description: "Failed to read the CSV file.",
@@ -205,30 +219,24 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   }, [toast]);
 
   const performDryRun = useCallback(async () => {
-    if (!state.parsedData || !state.mappings.length) return;
-
+    if (state.step !== 2 || !state.parsedData || !state.mappings.length) return;
+    const request = ++revision.current;
+    const snapshot = {
+      organizationId,
+      importId: state.importId,
+      teamId: state.selectedTeamId,
+      rows: state.parsedData,
+      mappings: state.mappings.map(mapping => ({ ...mapping })),
+    };
     try {
       const { data, error } = await supabase.functions.invoke('import-equipment-csv', {
-        body: {
-          dryRun: true,
-          rows: state.parsedData.slice(0, 100), // First 100 rows for dry run
-          mappings: state.mappings,
-          importId: state.importId,
-          teamId: state.selectedTeamId,
-          organizationId
-        }
+        body: { ...snapshot, dryRun: true, rows: snapshot.rows.slice(0, 100) },
       });
-
-      if (error) {
-        throw new Error(error.message || 'Dry run failed');
-      }
-      
-      setState(prev => ({
-        ...prev,
-        dryRunResult: data,
-        step: 3
-      }));
+      if (error) throw new Error(error.message || 'Dry run failed');
+      if (request !== revision.current) return;
+      setState(prev => ({ ...prev, approval: { snapshot, result: data }, step: 3 }));
     } catch (error) {
+      if (request !== revision.current) return;
       console.error('Dry run error:', error);
       toast({
         title: "Dry run failed",
@@ -236,84 +244,53 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
         variant: "destructive"
       });
     }
-  }, [state.parsedData, state.mappings, state.importId, state.selectedTeamId, organizationId, toast]);
+  }, [state, organizationId, toast]);
 
   const performImport = useCallback(async () => {
-    if (!state.parsedData || !state.dryRunResult) return;
+    if (state.step !== 3 || state.importProgress.isImporting) return;
+    const { snapshot, result } = state.approval;
+    if (snapshot.organizationId !== organizationId || result.validCount === 0) return;
 
-    setState(prev => ({
-      ...prev,
-      importProgress: {
-        ...prev.importProgress,
-        isImporting: true,
-        processed: 0,
-        total: state.parsedData!.length
-      }
-    }));
-
+    // The server reserves consecutive indices for this approved import ID.
+    // Only advance after a response confirms the entire batch.
     const chunkSize = 500;
-    const chunks: Array<NonNullable<typeof state.parsedData>> = [];
-    
-    for (let i = 0; i < state.parsedData.length; i += chunkSize) {
-      chunks.push(state.parsedData.slice(i, i + chunkSize));
-    }
-
-    let totalCreated = 0;
-    let totalMerged = 0;
-    let totalFailed = 0;
-    const allErrors: Array<{ row: number; reason: string }> = [];
+    let progress = { ...state.importProgress, isImporting: true, total: snapshot.rows.length };
+    setState(prev => ({ ...prev, importProgress: progress }));
 
     try {
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        
-        const { data: chunkResult, error } = await supabase.functions.invoke('import-equipment-csv', {
-          body: {
-            dryRun: false,
-            rows: chunk,
-            mappings: state.mappings,
-            importId: state.importId,
-            teamId: state.selectedTeamId,
-            organizationId,
-            chunkIndex: i
-          }
+      while (progress.processed < snapshot.rows.length) {
+        const offset = progress.processed;
+        const chunk = snapshot.rows.slice(offset, offset + chunkSize);
+        const { data, error } = await supabase.functions.invoke<{
+          created: number;
+          merged: number;
+          failed: number;
+          failures: Array<{ row: number; reason: string }>;
+        }>('import-equipment-csv', {
+          body: { ...snapshot, dryRun: false, rows: chunk, chunkIndex: offset / chunkSize },
         });
+        if (error || !data) throw error ?? new Error('Missing import response');
 
-        if (error) {
-          throw new Error(`Chunk ${i + 1} failed: ${error.message}`);
-        }
-        
-        totalCreated += chunkResult.created;
-        totalMerged += chunkResult.merged;
-        totalFailed += chunkResult.failed;
-        allErrors.push(...chunkResult.failures.map(f => ({ 
-          row: f.row + (i * chunkSize), 
-          reason: f.reason 
-        })));
-
-        setState(prev => ({
-          ...prev,
-          importProgress: {
-            ...prev.importProgress,
-            processed: (i + 1) * chunkSize
-          }
-        }));
+        const confirmed = {
+          ...progress,
+          processed: offset + chunk.length,
+          created: progress.created + data.created,
+          merged: progress.merged + data.merged,
+          failed: progress.failed + data.failed,
+          errors: progress.errors.concat(data.failures.map(f => ({ row: f.row + offset, reason: f.reason }))),
+        };
+        progress = confirmed;
+        setState(prev => ({ ...prev, importProgress: confirmed }));
       }
 
       setState(prev => ({
         ...prev,
-        importProgress: {
-          processed: state.parsedData!.length,
-          total: state.parsedData!.length,
-          isImporting: false,
-          completed: true,
-          errors: allErrors
-        }
+        importProgress: { ...progress, isImporting: false, completed: true },
       }));
 
       toast({
         title: "Import completed",
-        description: `Created: ${totalCreated}, Merged: ${totalMerged}, Failed: ${totalFailed}`,
+        description: `Created: ${progress.created}, Merged: ${progress.merged}, Failed: ${progress.failed}`,
       });
 
     } catch (error) {
@@ -328,11 +305,11 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
       
       toast({
         title: "Import failed",
-        description: "The import process encountered an error. Please try again.",
+        description: `Could not confirm the batch starting at row ${progress.processed + 1}. Retry here. If the problem persists, check the equipment list before starting a new import.`,
         variant: "destructive"
       });
     }
-  }, [state.parsedData, state.dryRunResult, state.mappings, state.importId, state.selectedTeamId, organizationId, toast]);
+  }, [state, organizationId, toast]);
 
   const getStepIcon = (stepNumber: number) => {
     if (stepNumber < state.step) return <CheckCircle className="w-5 h-5 text-primary" />;
@@ -356,25 +333,25 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
           <CSVMappingStep
             headers={state.headers}
             mappings={state.mappings}
-            onMappingsChange={(mappings) => setState(prev => ({ ...prev, mappings }))}
+            onMappingsChange={(mappings) => editMapping({ mappings })}
             teams={teams}
             selectedTeamId={state.selectedTeamId}
-            onTeamChange={(teamId) => setState(prev => ({ ...prev, selectedTeamId: teamId }))}
+            onTeamChange={selectedTeamId => editMapping({ selectedTeamId })}
             onNext={performDryRun}
-            onBack={() => setState(prev => ({ ...prev, step: 1 }))}
+            onBack={() => editMapping({}, 1)}
           />
         );
       case 3:
         return (
           <CSVPreviewStep
-            dryRunResult={state.dryRunResult}
+            dryRunResult={state.approval.result}
             onImport={performImport}
-            onBack={() => setState(prev => ({ ...prev, step: 2 }))}
+            onBack={() => editMapping({}, 2)}
             importProgress={state.importProgress}
             parsedData={state.parsedData}
             onDownloadErrors={() => {
-              if (state.dryRunResult?.errors.length && state.parsedData) {
-                downloadErrorsCSV(state.dryRunResult.errors, state.parsedData);
+              if (state.approval.result.errors.length) {
+                downloadErrorsCSV(state.approval.result.errors, state.approval.snapshot.rows);
               }
             }}
           />
@@ -447,4 +424,6 @@ const ImportCsvWizard: React.FC<ImportCsvWizardProps> = ({
   );
 };
 
-export default ImportCsvWizard;
+export default function ScopedImportCsvWizard(props: ImportCsvWizardProps) {
+  return props.open ? <ImportCsvWizard key={props.organizationId} {...props} /> : null;
+}

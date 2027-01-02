@@ -1,3 +1,4 @@
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import type { QueryClient } from '@tanstack/react-query';
 import { workOrderKeys } from '@/features/work-orders/hooks/useWorkOrders';
 import { reviewMilestoneQueryKey } from '@/features/reviews/hooks/useReviewMilestone';
@@ -33,6 +34,9 @@ export function invalidateWorkOrderLists(
   queryClient: QueryClient,
   organizationId: string,
 ): void {
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === 'equipment' && queryKey[2] === 'open-work-orders' && queryKey[3] === organizationId,
+  });
   void queryClient.invalidateQueries({ queryKey: workOrderKeys.lists() });
   void queryClient.invalidateQueries({ queryKey: workOrderKeys.all });
   void queryClient.invalidateQueries({ queryKey: workOrders.enhancedList(organizationId) });
@@ -42,6 +46,7 @@ export function invalidateWorkOrderLists(
   void queryClient.invalidateQueries({ queryKey: workOrders.teamBasedList(organizationId) });
   void queryClient.invalidateQueries({ queryKey: workOrders.pagedList(organizationId) });
   void queryClient.invalidateQueries({ queryKey: organization(organizationId).dashboardStats() });
+  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => isDashboardQuery(queryKey, organizationId) });
   void queryClient.invalidateQueries({ queryKey: reviewMilestoneQueryKey(organizationId) });
   void queryClient.invalidateQueries({ queryKey: workOrders.root, exact: false });
 }

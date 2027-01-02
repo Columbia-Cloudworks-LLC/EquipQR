@@ -1,3 +1,8 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
+import { useIsPartsManager } from '../hooks/usePartsManagers';
+import { usePermissions } from '@/hooks/usePermissions';
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -5,7 +10,6 @@ import {
   Package, 
   CheckCircle2, 
   AlertCircle, 
-  ArrowRight,
   Factory,
   Tag,
   RefreshCw
@@ -18,13 +22,6 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
 import { 
@@ -36,8 +33,7 @@ import { groupAlternatePartsByGroupId } from '@/features/inventory/utils/groupAl
 import { useDebounced } from '@/hooks/useDebounced';
 import { PartLookupPartMeta } from '@/features/inventory/components/PartLookupPartMeta';
 
-// Constant for "Any Model" option value
-const ANY_MODEL_VALUE = '__any__';
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Part Lookup';
 
 const PartLookup: React.FC = () => {
   const navigate = useNavigate();
@@ -45,19 +41,25 @@ const PartLookup: React.FC = () => {
   
   // Part number lookup state
   const [partNumber, setPartNumber] = useState('');
-  const debouncedPartNumber = useDebounced(partNumber, 300);
+  const debouncedPartNumber = useDebounced(partNumber.trim(), 300);
+  const { data: manager = false } = useIsPartsManager(currentOrganization?.id);
+  const access = usePermissions().canManageInventory(manager);
+  const receiptHits = useReceiptMatches(access ? currentOrganization?.id : undefined, partNumber, undefined, true);
+  const changingPart = partNumber.trim() !== debouncedPartNumber;
   
   // Make/Model lookup state
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
-  const debouncedManufacturer = useDebounced(manufacturer, 300);
-  const debouncedModel = useDebounced(model, 300);
+  const debouncedManufacturer = useDebounced(manufacturer.trim(), 300);
+  const debouncedModel = useDebounced(model.trim(), 300);
   
+  const changingModel = manufacturer.trim() !== debouncedManufacturer || model.trim() !== debouncedModel;
+
   // Active tab
   const [activeTab, setActiveTab] = useState<'part-number' | 'make-model'>('part-number');
   
   // Get manufacturers/models for dropdown
-  const { data: manufacturersData = [] } = useEquipmentManufacturersAndModels(
+  const { data: manufacturersData = [], isLoading: makesLoading, isError: makesError, refetch: retryMakes } = useEquipmentManufacturersAndModels(
     currentOrganization?.id
   );
   
@@ -79,6 +81,7 @@ const PartLookup: React.FC = () => {
   const { 
     data: alternates = [], 
     isLoading: isLoadingAlternates,
+    isError: alternatesError,
     refetch: refetchAlternates
   } = useQuery({
     queryKey: ['part-alternates', currentOrganization?.id, debouncedPartNumber],
@@ -96,6 +99,7 @@ const PartLookup: React.FC = () => {
   const { 
     data: compatibleParts = [], 
     isLoading: isLoadingCompatible,
+    isError: compatibleError,
     refetch: refetchCompatible
   } = useQuery({
     queryKey: ['make-model-parts', currentOrganization?.id, debouncedManufacturer, debouncedModel],
@@ -104,7 +108,7 @@ const PartLookup: React.FC = () => {
       debouncedManufacturer,
       debouncedModel || undefined
     ),
-    enabled: !!currentOrganization?.id && debouncedManufacturer.length >= 2
+    enabled: !!currentOrganization?.id && debouncedManufacturer.length > 0
   });
   
   // Group alternates by group
@@ -126,7 +130,7 @@ const PartLookup: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Part Lookup"
+          title={pageTitle}
           description="Please select an organization to look up parts."
         />
       </Page>
@@ -137,7 +141,7 @@ const PartLookup: React.FC = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Part Lookup"
+          title={pageTitle}
           description="Find compatible and alternate parts without needing an equipment record"
         />
         
@@ -159,7 +163,8 @@ const PartLookup: React.FC = () => {
               <CardHeader>
                 <CardTitle className="text-lg">Look Up by Part Number</CardTitle>
                 <CardDescription>
-                  Enter an OEM part number, aftermarket part number, or SKU to find interchangeable alternatives
+                  Enter an OEM part number, aftermarket part number, or SKU to find interchangeable alternatives.
+                  {access && ' Search a lot tag or serial number to open its receipt.'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -167,7 +172,7 @@ const PartLookup: React.FC = () => {
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                     <Input
-                      placeholder="Enter part number (e.g., CAT-1R-0750, WIX 51773)..."
+                      placeholder="Enter part number" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                       value={partNumber}
                       onChange={(e) => setPartNumber(e.target.value)}
                       className="pl-9"
@@ -178,7 +183,7 @@ const PartLookup: React.FC = () => {
                     variant="outline" 
                     size="icon"
                     onClick={() => refetchAlternates()}
-                    disabled={isLoadingAlternates}
+                    disabled={changingPart || isLoadingAlternates || debouncedPartNumber.length < 2}
                     aria-label="Refresh part number results"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLoadingAlternates ? 'animate-spin' : ''}`} />
@@ -218,7 +223,8 @@ const PartLookup: React.FC = () => {
             )}
 
             {/* Part Number Results */}
-            {isLoadingAlternates ? (
+            {access && <ReceiptMatches result={receiptHits} />}
+            {changingPart || isLoadingAlternates ? (
               <Card>
                 <CardContent className="py-8">
                   <div className="flex items-center justify-center">
@@ -227,7 +233,9 @@ const PartLookup: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
-            ) : debouncedPartNumber.length >= 2 && groupedAlternates.length === 0 ? (
+            ) : alternatesError ? (
+              <LoadError label="part number matches" retry={refetchAlternates} />
+            ) : debouncedPartNumber.length >= 2 && groupedAlternates.length === 0 && !receiptHits.data?.length ? (
               <Card>
                 <CardContent className="py-8 text-center">
                   <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
@@ -243,7 +251,7 @@ const PartLookup: React.FC = () => {
                 {groupedAlternates.map(([groupId, parts]) => (
                   <AlternateGroupCard
                     key={groupId}
-                    groupName={parts[0].group_name}
+                    groupName={groupId === 'partial' ? 'Partial matches' : parts[0].group_name}
                     groupVerified={parts[0].group_verified}
                     groupNotes={parts[0].group_notes}
                     parts={parts}
@@ -266,60 +274,47 @@ const PartLookup: React.FC = () => {
               <CardContent>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1">
-                    <Select value={manufacturer} onValueChange={handleManufacturerChange}>
-                      <SelectTrigger aria-label="Select equipment manufacturer">
-                        <SelectValue placeholder="Select manufacturer..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {manufacturers.map((mfr) => (
-                          <SelectItem key={mfr} value={mfr}>
-                            {mfr}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input
+                      list="part-makes" aria-label="Equipment manufacturer"
+                      placeholder="Type or choose a manufacturer"
+                      value={manufacturer} onChange={event => handleManufacturerChange(event.target.value)}
+                    />
+                    <datalist id="part-makes">
+                      {manufacturers.map(make => <option key={make} value={make} />)}
+                    </datalist>
                   </div>
                   <div className="flex-1">
-                    <Select 
-                      value={model || ANY_MODEL_VALUE} 
-                      onValueChange={(v) => setModel(v === ANY_MODEL_VALUE ? '' : v)}
-                      disabled={!manufacturer}
-                    >
-                      <SelectTrigger aria-label="Select equipment model">
-                        <SelectValue placeholder={manufacturer ? "Select model (optional)..." : "Select manufacturer first..."} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ANY_MODEL_VALUE}>
-                          <span className="italic">Any Model</span>
-                        </SelectItem>
-                        {modelsForManufacturer.map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input
+                      list="part-models" aria-label="Equipment model"
+                      placeholder="Any model" disabled={!manufacturer.trim()}
+                      value={model} onChange={event => setModel(event.target.value)}
+                    />
+                    <datalist id="part-models">
+                      {modelsForManufacturer.map(value => <option key={value} value={value} />)}
+                    </datalist>
                   </div>
                   <Button 
                     variant="outline" 
                     size="icon"
                     onClick={() => refetchCompatible()}
-                    disabled={isLoadingCompatible}
+                    disabled={changingModel || isLoadingCompatible || !debouncedManufacturer}
                     aria-label="Refresh make and model results"
                   >
                     <RefreshCw className={`h-4 w-4 ${isLoadingCompatible ? 'animate-spin' : ''}`} />
                   </Button>
                 </div>
-                {manufacturers.length === 0 && (
+                {makesError && <LoadError label="manufacturers" retry={retryMakes} />}
+                {makesLoading && <p role="status">Loading manufacturers…</p>}
+                {!makesError && !makesLoading && manufacturers.length === 0 && (
                   <p className="text-sm text-muted-foreground mt-2">
-                    No equipment found. Add equipment to your organization to use make/model lookup.
+                    Type a manufacturer to search even if your shop has no machines yet.
                   </p>
                 )}
               </CardContent>
             </Card>
             
             {/* Make/Model Results */}
-            {isLoadingCompatible ? (
+            {changingModel || isLoadingCompatible ? (
               <Card>
                 <CardContent className="py-8">
                   <div className="flex items-center justify-center">
@@ -328,7 +323,9 @@ const PartLookup: React.FC = () => {
                   </div>
                 </CardContent>
               </Card>
-            ) : debouncedManufacturer.length >= 2 && compatibleParts.length === 0 ? (
+            ) : compatibleError ? (
+              <LoadError label="compatible parts" retry={refetchCompatible} />
+            ) : debouncedManufacturer.length > 0 && compatibleParts.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center">
                   <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
@@ -389,16 +386,19 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
   parts,
   onViewItem
 }) => {
+  const exact = parts.some(p => p.is_matching_input);
   const inventoryParts = parts.filter(p => p.inventory_item_id);
-  const inStockParts = parts.filter(p => p.is_in_stock);
+  const inStockParts = new Set(inventoryParts.filter(p => p.is_in_stock).map(p => p.inventory_item_id));
   
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between">
-          <div>
-            <CardTitle className="text-lg flex items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <CardTitle className="flex flex-wrap items-center gap-2 break-words text-lg">
               {groupName}
+              {!exact && parts[0].group_id && <Badge variant="outline">Partial match · verify the full number</Badge>}
+              {!groupVerified && parts[0].group_id && <Badge variant="outline">Unverified</Badge>}
               {groupVerified && (
                 <Badge variant="default" className="bg-success">
                   <CheckCircle2 className="h-3 w-3 mr-1" />
@@ -410,10 +410,10 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
               <CardDescription className="mt-1">{groupNotes}</CardDescription>
             )}
           </div>
-          <div className="text-right text-sm text-muted-foreground">
+          <div className="text-sm text-muted-foreground sm:shrink-0 sm:text-right">
             <div>{inventoryParts.length} in inventory</div>
-            <div className={inStockParts.length > 0 ? 'text-success font-medium' : ''}>
-              {inStockParts.length} in stock
+            <div className={inStockParts.size > 0 ? 'text-success font-medium' : ''}>
+              {inStockParts.size} stocked {inStockParts.size === 1 ? 'SKU' : 'SKUs'} with available units
             </div>
           </div>
         </div>
@@ -423,10 +423,10 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
           {parts.map((part, idx) => (
             <div
               key={idx}
-              className={`flex items-center justify-between p-3 rounded-lg border ${
+              className={`flex flex-col gap-2 break-words p-3 sm:flex-row sm:items-center sm:justify-between border-l-2 ${
                 part.is_matching_input 
                   ? 'border-primary bg-primary/5' 
-                  : 'border-border hover:bg-muted/50'
+                  : 'border-transparent hover:bg-muted/50'
               } ${part.inventory_item_id ? 'cursor-pointer' : ''}`}
               onClick={() => part.inventory_item_id && onViewItem(part.inventory_item_id)}
               onKeyDown={(e) => {
@@ -457,7 +457,11 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                     </Badge>
                   )}
                   
-                  {part.is_primary && (
+                  {!exact && <Badge variant="outline">Partial match</Badge>}
+                  {exact && !part.is_matching_input && part.inventory_item_id && (
+                    <Badge variant="outline">{groupVerified ? 'Verified alternate' : 'Possible alternate · pending review'}</Badge>
+                  )}
+                  {part.is_primary && part.group_id && (
                     <Badge variant="secondary" className="text-xs">
                       Primary
                     </Badge>
@@ -471,9 +475,9 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                 </div>
                 
                 {part.inventory_item_id && (
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-1">
                     {part.inventory_sku && (
-                      <span>SKU: {part.inventory_sku}</span>
+                      <span className="w-full sm:w-auto">SKU: {part.inventory_sku}</span>
                     )}
                     <PartLookupPartMeta
                       location={part.location}
@@ -483,10 +487,10 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                 )}
               </div>
               
-              <div className="flex items-center gap-3 ml-4">
+              <div className="flex items-center justify-between gap-3 sm:ml-4">
                 {part.inventory_item_id && (
                   <>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <div className={`font-semibold ${
                         part.is_low_stock 
                           ? 'text-destructive' 
@@ -494,7 +498,7 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                             ? 'text-success' 
                             : 'text-muted-foreground'
                       }`}>
-                        {part.quantity_on_hand} in stock
+                        {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
                       </div>
                       {part.is_low_stock && (
                         <div className="text-xs text-destructive flex items-center gap-1">
@@ -503,7 +507,6 @@ const AlternateGroupCard: React.FC<AlternateGroupCardProps> = ({
                         </div>
                       )}
                     </div>
-                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
                   </>
                 )}
               </div>
@@ -523,7 +526,7 @@ interface CompatiblePartRowProps {
 const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem }) => {
   return (
     <div
-      className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-muted/50 cursor-pointer"
+      className="flex flex-col gap-2 break-words sm:flex-row sm:items-center sm:justify-between px-2 py-3 border-b last:border-b-0 hover:bg-muted/50 cursor-pointer"
       onClick={() => onViewItem(part.inventory_item_id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -551,37 +554,35 @@ const CompatiblePartRow: React.FC<CompatiblePartRowProps> = ({ part, onViewItem 
           </Badge>
         </div>
         
-        <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground mt-1">
           {part.sku && (
-            <span>SKU: {part.sku}</span>
+            <span className="w-full sm:w-auto">SKU: {part.sku}</span>
           )}
           <PartLookupPartMeta location={part.location} defaultUnitCost={part.default_unit_cost} />
         </div>
       </div>
       
-      <div className="flex items-center gap-3 ml-4">
-        <div className="text-right">
+      <div className="flex items-center justify-between gap-3 sm:ml-4">
+        <div className="sm:text-right">
           <div className={`font-semibold ${
-            part.quantity_on_hand <= part.low_stock_threshold 
+            part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold
               ? 'text-destructive' 
               : part.is_in_stock 
                 ? 'text-success' 
                 : 'text-muted-foreground'
           }`}>
-            {part.quantity_on_hand} in stock
+            {part.availableUnits ?? part.quantity_on_hand} available · {part.quantity_on_hand} on hand
           </div>
-          {part.quantity_on_hand <= part.low_stock_threshold && (
+          {part.low_stock_threshold > 0 && part.quantity_on_hand <= part.low_stock_threshold && (
             <div className="text-xs text-destructive flex items-center gap-1">
               <AlertCircle className="h-3 w-3" />
               Low stock
             </div>
           )}
         </div>
-        <ArrowRight className="h-4 w-4 text-muted-foreground" />
       </div>
     </div>
   );
 };
 
 export default PartLookup;
-

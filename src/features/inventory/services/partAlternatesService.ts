@@ -1,3 +1,6 @@
+import { partFacts } from './inventoryService';
+import { available, inventoryLocation } from '../utils/inventorySearch';
+import { partActivity } from './partActivity';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
 import { requireAuthUserIdFromClaims } from '@/lib/authClaims';
@@ -16,49 +19,24 @@ import type {
 // Lookup Alternates by Part Number
 // ============================================
 
-/**
- * Determines if an error represents a request cancellation/abort.
- * Only treats errors as cancellations when a signal was provided (to avoid false positives).
- * 
- * @param error - The error to check (Error instance or plain object)
- * @param signal - Optional AbortSignal that was used for the request
- * @returns true if the error represents a cancellation
- */
+async function withBalances<T extends { inventory_item_id: string | null }>(org: string, rows: T[]) {
+  const facts = await partFacts(org, rows.map(row => row.inventory_item_id));
+  return rows.map(row => {
+    if (!row.inventory_item_id) return row;
+    const item = facts.get(row.inventory_item_id);
+    const free = item ? available(item) : 0;
+    return { ...row, location: item ? inventoryLocation(item, false) || null : null,
+      quantity_on_hand: item?.quantity_on_hand ?? 0, availableUnits: free, is_in_stock: free > 0 };
+  });
+}
+
+/** Never turn a database statement timeout into a successful empty result. */
 function isCancellation(error: unknown, signal?: AbortSignal): boolean {
-  // If no signal was provided, don't treat any error as a cancellation
-  // (to avoid silently swallowing real errors that happen to contain "abort" or "cancel")
-  if (!signal) {
-    return false;
-  }
-
-  // If signal was aborted, it's definitely a cancellation
-  if (signal.aborted) {
-    return true;
-  }
-
-  // Only check error message content when signal exists (to avoid false positives)
-  // Extract error name and message
-  const name = typeof error === 'object' && error !== null && 'name' in error
-    ? (error as { name?: unknown }).name
-    : error instanceof Error
-      ? error.name
-      : undefined;
-
-  const msg = typeof error === 'object' && error !== null && 'message' in error
-    ? String((error as { message?: unknown }).message ?? '')
-    : error instanceof Error
-      ? (error.message ?? '')
-      : '';
-
-  const lower = msg.toLowerCase();
-
-  // Check for well-known cancellation types
-  // These checks only run when signal is present, preventing false positives
-  return (
-    name === 'AbortError' ||
-    lower.includes('abort') ||
-    lower.includes('cancel')
-  );
+  if (!signal) return false;
+  if (signal.aborted) return true;
+  if (!error || typeof error !== 'object') return false;
+  if ('name' in error && error.name === 'AbortError') return true;
+  return 'message' in error && /^(request aborted|request cancelled|operation cancelled by user)$/i.test(String(error.message));
 }
 
 /**
@@ -86,10 +64,13 @@ export const getAlternatesForPartNumber = async (
       return [];
     }
 
-    const { data, error } = await supabase.rpc('get_alternates_for_part_number', {
+    const request = supabase.rpc('get_alternates_for_part_number', {
       p_organization_id: organizationId,
       p_part_number: partNumber.trim()
     });
+
+    if (signal) request.abortSignal?.(signal);
+    const { data, error } = await request;
 
     // If request was aborted, return empty result silently
     if (signal?.aborted) {
@@ -109,7 +90,7 @@ export const getAlternatesForPartNumber = async (
       throw error;
     }
 
-    return (data || []) as AlternatePartResult[];
+    return await withBalances(organizationId, (data || []) as AlternatePartResult[]);
   } catch (error) {
     // Silently handle abort/cancellation errors - these are expected when user types fast.
     // Only treat as cancellation if signal was provided (to avoid silently swallowing real errors)
@@ -150,10 +131,10 @@ export const getAlternatesForInventoryItem = async (
       throw error;
     }
 
-    return (data || []).map((row): AlternatePartResult => ({
+    return await withBalances(organizationId, (data || []).map((row): AlternatePartResult => ({
       ...row,
       is_matching_input: row.is_source_item,
-    }));
+    })));
   } catch (error) {
     logger.error('Error looking up alternates for inventory item:', error);
     throw error;
@@ -196,7 +177,7 @@ export const getCompatiblePartsForMakeModel = async (
       throw error;
     }
 
-    return (data || []) as MakeModelCompatiblePart[];
+    return await withBalances(organizationId, (data || []) as MakeModelCompatiblePart[]);
   } catch (error) {
     logger.error('Error looking up compatible parts for make/model:', error);
     throw error;
@@ -344,6 +325,8 @@ export interface AlternateGroupMember {
   // Joined from inventory_items
   inventory_name?: string | null;
   inventory_sku?: string | null;
+  availableUnits?: number;
+  location?: string | null;
   quantity_on_hand?: number;
 }
 
@@ -368,12 +351,10 @@ export const getAlternateGroupById = async (
       .select('*')
       .eq('id', groupId)
       .eq('organization_id', organizationId)
-      .single();
+      .maybeSingle();
 
-    if (groupError) {
-      if (groupError.code === 'PGRST116') return null; // Not found
-      throw groupError;
-    }
+    if (groupError) throw groupError;
+    if (!group) return null;
 
     // Get members with joined data
     const { data: members, error: membersError } = await supabase
@@ -427,7 +408,8 @@ export const getAlternateGroupById = async (
 
     return {
       ...(group as PartAlternateGroup),
-      members: transformedMembers,
+      member_count: transformedMembers.length,
+      members: await withBalances(organizationId, transformedMembers),
     };
   } catch (error) {
     logger.error('Error fetching alternate group:', error);
@@ -445,6 +427,7 @@ export const updateAlternateGroup = async (
     name: string;
     description: string;
     status: VerificationStatus;
+    replaces_primary: boolean;
     notes: string;
     evidence_url: string;
   }>
@@ -452,6 +435,7 @@ export const updateAlternateGroup = async (
   try {
     const userId = data.status === 'verified' ? await requireAuthUserIdFromClaims() : null;
     const updateData: TablesUpdate<'part_alternate_groups'> = {};
+    if (data.replaces_primary !== undefined) updateData.replaces_primary = data.replaces_primary;
     if (data.name !== undefined) updateData.name = data.name;
     if (data.description !== undefined) updateData.description = data.description || null;
     if (data.status !== undefined) {
@@ -559,7 +543,11 @@ export const getAlternateGroups = async (
       part_alternate_group_members?: PartGroupMemberListRow[];
     };
 
-    return ((groups || []) as GroupWithMembers[]).map((group) => {
+    const list = (groups || []) as GroupWithMembers[];
+    const balances = await withBalances(organizationId, list.flatMap(group =>
+      (group.part_alternate_group_members ?? []).map(mapMemberRowToDetail)));
+    const details = new Map(balances.map(row => [row.id, row]));
+    return list.map((group) => {
       const rawMembers = group.part_alternate_group_members ?? [];
       const sortedMembers = [...rawMembers].sort((a, b) => {
         if (a.is_primary !== b.is_primary) {
@@ -568,7 +556,7 @@ export const getAlternateGroups = async (
         return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       });
       const memberSummaries = sortedMembers.map(mapMemberRowToSummary);
-      const memberDetails = sortedMembers.map(mapMemberRowToDetail);
+      const memberDetails = sortedMembers.map(row => details.get(row.id) ?? mapMemberRowToDetail(row));
       const { part_alternate_group_members: _members, ...groupFields } = group;
 
       return {
@@ -642,32 +630,7 @@ export const getInventoryGroupMembershipCounts = async (
   organizationId: string
 ): Promise<Record<string, number>> => {
   try {
-    // Fetch all group IDs for this org (one org-scoped query)
-    const { data: groups, error: groupsError } = await supabase
-      .from('part_alternate_groups')
-      .select('id')
-      .eq('organization_id', organizationId);
-
-    if (groupsError) throw groupsError;
-    if (!groups || groups.length === 0) return {};
-
-    const groupIds = groups.map((g) => g.id);
-
-    const { data: memberships, error: membershipsError } = await supabase
-      .from('part_alternate_group_members')
-      .select('inventory_item_id')
-      .in('group_id', groupIds)
-      .not('inventory_item_id', 'is', null);
-
-    if (membershipsError) throw membershipsError;
-
-    const counts: Record<string, number> = {};
-    for (const row of memberships ?? []) {
-      if (row.inventory_item_id) {
-        counts[row.inventory_item_id] = (counts[row.inventory_item_id] ?? 0) + 1;
-      }
-    }
-    return counts;
+    return (await partActivity(organizationId, new Date().toISOString())).links;
   } catch (error) {
     logger.error('Error fetching inventory group membership counts:', error);
     throw error;

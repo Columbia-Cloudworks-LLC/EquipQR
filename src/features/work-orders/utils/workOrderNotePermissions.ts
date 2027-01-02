@@ -56,6 +56,15 @@ export function canUsePrivateWorkOrderNotes(input: WorkOrderNotePermissionInput)
   return teamRole !== undefined && FIELD_TEAM_ROLES.has(teamRole);
 }
 
+// The underlying permission also controls who sees the locked composer and reopen guidance.
+export function getWorkOrderNoteAccess(input: WorkOrderNotePermissionInput) {
+  const baseCanAddNotes = canAddWorkOrderNotes(input);
+  return {
+    baseCanAddNotes,
+    canAddNotes: baseCanAddNotes && !isWorkOrderEditLocked(input.status),
+  };
+}
+
 export function canAddWorkOrderNotes(input: WorkOrderNotePermissionInput): boolean {
   if (isWorkOrderCancelled(input.status)) {
     return false;

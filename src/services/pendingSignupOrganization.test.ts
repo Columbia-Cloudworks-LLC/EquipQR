@@ -22,6 +22,7 @@ import {
   DEFAULT_PERSONAL_ORGANIZATION_NAME,
   PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY,
   setPendingSignupOrganizationName,
+  takeGoogleSignupAcceptance,
 } from './pendingSignupOrganization';
 
 function mockQuery(result: { data: unknown; error: unknown }) {
@@ -44,6 +45,7 @@ function googleNewUser(id = 'user-1') {
   return {
     id,
     created_at: new Date().toISOString(),
+    last_sign_in_at: new Date().toISOString(),
     app_metadata: { provider: 'google' },
   };
 }
@@ -53,6 +55,27 @@ describe('pendingSignupOrganization', () => {
     sessionStorage.clear();
     vi.clearAllMocks();
     mockQuery({ data: null, error: null });
+  });
+
+  it('consumes only the current, explicitly accepted policies for the new Google user', () => {
+    setPendingSignupOrganizationName('Shop');
+    expect(takeGoogleSignupAcceptance(googleNewUser())).toBe(false);
+    setPendingSignupOrganizationName('Shop', true);
+    expect(takeGoogleSignupAcceptance({ ...googleNewUser(), created_at: '2000-01-01' })).toBe(false);
+    setPendingSignupOrganizationName('Shop', true);
+    const serverTime = new Date(Date.now() - 120_000).toISOString();
+    expect(takeGoogleSignupAcceptance({
+      ...googleNewUser(), created_at: serverTime, last_sign_in_at: serverTime,
+    })).toBe(true);
+    expect(takeGoogleSignupAcceptance(googleNewUser())).toBe(false);
+    expect(storedPendingName()).toBe('Shop');
+  });
+
+  it('ignores a signup from a previous policy version', () => {
+    sessionStorage.setItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY, JSON.stringify({
+      startedAt: Date.now(), name: 'Shop', acceptedVersion: 'old',
+    }));
+    expect(takeGoogleSignupAcceptance(googleNewUser())).toBe(false);
   });
 
   it('stores and clears a trimmed organization name', () => {

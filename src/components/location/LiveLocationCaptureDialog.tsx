@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, MapPin, Navigation } from 'lucide-react';
 import type { PlaceLocationData } from '@/components/ui/GooglePlacesAutocomplete';
 import { CenterPinMapPicker } from '@/components/location/CenterPinMapPicker';
@@ -56,6 +56,16 @@ export function LiveLocationCaptureDialog({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Browser geolocation has no abort signal. Invalidate callbacks on
+  // dismissal so reopening the dialog cannot revive an older request.
+  const requestId = useRef(0);
+  useEffect(() => () => { requestId.current++; }, [open]);
+
+  const handleOpenChange = useCallback((next: boolean) => {
+    if (!next) requestId.current++;
+    onOpenChange(next);
+  }, [onOpenChange]);
+
   const resetState = useCallback(() => {
     setPendingPosition(initialPosition);
     setRecenterTarget(initialPosition);
@@ -72,17 +82,20 @@ export function LiveLocationCaptureDialog({
   }, [open, resetState]);
 
   const handleRequestLocation = useCallback(async () => {
+    const id = ++requestId.current;
     setGeoStatus('loading');
     setErrorMessage(null);
 
     try {
       const position = await requestCurrentDevicePosition();
+      if (requestId.current !== id) return;
       setPendingPosition(position);
       setRecenterTarget(position);
       setRecenterKey((current) => current + 1);
       setWasAdjusted(false);
       setGeoStatus('detected');
     } catch (error) {
+      if (requestId.current !== id) return;
       setGeoStatus('error');
       if (error instanceof DeviceGeolocationError) {
         setErrorMessage(error.message);
@@ -103,14 +116,15 @@ export function LiveLocationCaptureDialog({
       return;
     }
 
+    const id = requestId.current;
     await onConfirm(buildLiveLocationPlaceData(pendingPosition, { wasAdjusted }));
-    onOpenChange(false);
-  }, [onConfirm, onOpenChange, pendingPosition, wasAdjusted]);
+    if (requestId.current === id) handleOpenChange(false);
+  }, [onConfirm, handleOpenChange, pendingPosition, wasAdjusted]);
 
   const canConfirm = geoStatus === 'detected' && pendingPosition != null && !isSaving;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent size="lg" className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -184,7 +198,7 @@ export function LiveLocationCaptureDialog({
           <Button
             type="button"
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={isSaving}
           >
             Cancel

@@ -1,3 +1,4 @@
+import { useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAppToast } from '@/hooks/useAppToast';
 import { 
@@ -19,6 +20,7 @@ async function runReportExportWithLoadingToast(options: {
   organizationName: string;
   filters: ExportFilters;
   columns: string[];
+  signal: AbortSignal;
 }): Promise<void> {
   const { reportType, organizationId, organizationName, filters, columns } = options;
   const label = reportType.replace(/-/g, ' ');
@@ -33,7 +35,7 @@ async function runReportExportWithLoadingToast(options: {
       return;
     }
 
-    const status = await waitForExportJob(result.jobId);
+    const status = await waitForExportJob(result.jobId, { signal: options.signal });
     if (status.status === 'failed') {
       throw new Error(status.errorMessage || 'Export job failed');
     }
@@ -43,6 +45,7 @@ async function runReportExportWithLoadingToast(options: {
       `Your ${label} report is ready (${status.rowCount ?? 0} rows).`,
     );
   } catch (error) {
+    if (options.signal.aborted) { loading.dismiss(); return; }
     const message = error instanceof Error ? error.message : 'Failed to export report';
     loading.updateError(message);
     throw error;
@@ -82,6 +85,8 @@ export function useReportExportDialog(
   organizationName: string
 ) {
   const { toast } = useAppToast();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), [organizationId]);
 
   const handleExport = async (
     reportType: ReportType,
@@ -97,8 +102,11 @@ export function useReportExportDialog(
       return;
     }
 
+    pending.current?.abort();
+    pending.current = new AbortController();
     try {
       await runReportExportWithLoadingToast({
+        signal: pending.current.signal,
         reportType,
         organizationId,
         organizationName,

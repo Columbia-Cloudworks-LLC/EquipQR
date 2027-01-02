@@ -9,6 +9,7 @@ export type WorkOrderCostLineListProps<T extends { id: string }> = {
   renderMobileCost: (cost: T) => React.ReactNode;
   renderDesktopCost: (cost: T) => React.ReactNode;
   /** Defaults to true. The editor hides the subtotal while the list is empty. */
+  editing?: boolean;
   showSubtotal?: boolean;
   className?: string;
 };
@@ -24,13 +25,15 @@ export function WorkOrderCostLineList<T extends { id: string }>({
   calculateSubtotal,
   renderMobileCost,
   renderDesktopCost,
+  editing = false,
   showSubtotal = true,
   className,
 }: WorkOrderCostLineListProps<T>) {
   return (
     <div className={cn(className)}>
       {!isMobile && (
-        <div className="grid grid-cols-4 gap-4 text-sm font-medium text-muted-foreground px-3">
+        <div className={cn('grid text-sm font-medium text-muted-foreground px-3',
+          editing ? 'grid-cols-[minmax(0,1fr)_4.75rem_6.25rem_6rem_2.25rem] gap-2' : 'grid-cols-4 gap-4')}>
           <div>Description</div>
           <div>Quantity</div>
           <div>Unit Price</div>

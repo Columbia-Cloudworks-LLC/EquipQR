@@ -1,53 +1,40 @@
-import { Map, MapPin, Route, BarChart2 } from 'lucide-react';
+import { MapPin, Route, Warehouse } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
 
 export const content: FeaturePageContent = {
   benefitsTitle: 'Last confirmed location on a map',
   benefitsDescription:
-    "See where each machine was last confirmed, what's due for PM, and where open work orders cluster. No GPS hardware required.",
-  stepsTitle: 'How it works',
+    'Use the last recorded location to group nearby repairs. The map works without GPS hardware.',
+  stepsTitle: 'Plan a service route',
   stepsDescription: 'Set a location on the machine, open the map, plan the next route.',
   showcaseTitle: 'Fleet map',
   showcaseDescription:
-    'Every piece of equipment with a stored location appears as a marker. Use the address or site name already on the record.',
+    'Select a team to see its machines. Each marker shows the last position the shop recorded.',
   showcaseClassName: 'bg-muted/30',
   ctaTitle: 'Open the fleet map',
   ctaDescription:
     'Create a free account, add locations to your equipment, and open the map.',
-  ctaPrimaryText: 'Open the fleet map',
 };
 
 export const benefits: Benefit[] = [
   {
     icon: MapPin,
-    iconColor: 'success',
-    title: 'Last Confirmed Location',
-    subtitle: 'Know where assets were last seen',
+    title: 'Locate a unit',
     description:
-      'Plot equipment on an interactive map using the last confirmed location stored on each record. Enter an address, site name, or coordinates. Filter by team, status, or equipment type.',
-    benefits: ['No GPS hardware required', 'Filter by team or status', 'Click markers for full details'],
-    benefitColor: 'success',
+      'Select a team, then narrow the markers by location source. Open a marker to identify the machine.',
   },
   {
     icon: Route,
-    iconColor: 'info',
-    title: 'Plan the next route',
-    subtitle: 'PM due and open jobs on the map',
+    title: 'Group nearby jobs',
     description:
-      'Use the map to see clusters of equipment due for PM or with open work orders. Group by location to plan technician dispatch and cut travel between sites.',
-    benefits: ['PM and WO clustering', 'Dispatch by area', 'Geographic context for scheduling'],
-    benefitColor: 'info',
+      'Check the work order list for machines due for service. Use their map positions to plan stops near each other.',
   },
   {
-    icon: BarChart2,
-    iconColor: 'warning',
-    title: 'Where the work clusters',
-    subtitle: 'Hotspots without a spreadsheet',
+    icon: Warehouse,
+    title: 'Find the shop',
     description:
-      'Combine map data with fleet efficiency and utilization metrics. Identify high-use areas, maintenance hotspots, and underused regions to move machines where the work is.',
-    benefits: ['Utilization by location', 'Maintenance hotspots', 'Fleet efficiency overlay'],
-    benefitColor: 'warning',
+      'Look for the team headquarters marker to see how far a machine is from the shop.',
   },
 ];
 
@@ -62,19 +49,19 @@ export const steps: Step[] = [
     number: 2,
     title: 'View the Fleet Map',
     description:
-      'Open the Fleet Map to see all equipment with locations on an interactive map. Pan, zoom, and filter by team, status, or type. Click markers to open equipment details.',
+      'Choose a team in Fleet Map. Use the location source filter to see, for example, which positions came from a scan.',
   },
   {
     number: 3,
-    title: 'Plan Routes & Dispatch',
+    title: 'Match machines to open jobs',
     description:
-      'Use the map to identify equipment with due PMs or open work orders. Group by location to plan technician routes and reduce travel time.',
+      'Check the work order list for the machines at the site. Open each equipment record to review its service dates.',
   },
   {
     number: 4,
-    title: 'Analyze by Geography',
+    title: 'Confirm the next stop',
     description:
-      'Combine map view with fleet efficiency and utilization. Spot patterns by region, move assets, and put maintenance capacity where demand is.',
+      'Confirm that the machine is still on site before sending a technician. The map shows the last recorded position.',
   },
 ];
 
@@ -86,8 +73,6 @@ export const showcases: ImageScreenshot[] = [
       'Fleet map showing equipment markers across the United States with location panel and filter controls',
     title: 'Equipment at Their Last Confirmed Locations',
     description:
-      'The fleet map plots all equipment that has a stored location. Address, site name, or coordinates. The side panel lists each machine with its team, location, and quick-access links. Filter by team or status to focus your view.',
+      'Use the side panel to find a machine and locate its marker. Filter by team or location source to narrow the view.',
   },
 ];
-
-export const heroIcon = Map;

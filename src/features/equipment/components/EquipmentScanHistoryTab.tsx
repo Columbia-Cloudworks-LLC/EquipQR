@@ -265,10 +265,9 @@ const EquipmentScanHistoryTab: React.FC<EquipmentScanHistoryTabProps> = ({
                                     {action.detail}
                                   </div>
                                 )}
-                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                  {action.performedByName || 'Unknown User'}
-                                  {' · '}
-                                  {formatDateTime(action.performedAt)}
+                                <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                                  <span>By {action.performedByName || 'Unknown User'}</span>
+                                  <span>{formatDateTime(action.performedAt)}</span>
                                 </div>
                               </div>
                             </li>

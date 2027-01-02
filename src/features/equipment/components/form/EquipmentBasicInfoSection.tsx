@@ -135,7 +135,7 @@ const EquipmentBasicInfoSection: React.FC<EquipmentBasicInfoSectionProps> = ({
           )}
         />
 
-        {/* Equipment Name - Auto-generated from manufacturer + model, but editable */}
+        {/* Equipment Name - Uses make and model, but editable */}
         <FormField
           control={form.control}
           name="name"
@@ -149,7 +149,7 @@ const EquipmentBasicInfoSection: React.FC<EquipmentBasicInfoSectionProps> = ({
               </FormLabel>
               <FormControl>
                 <Input 
-                  placeholder="Auto-generated from manufacturer + model" 
+                  placeholder="Uses make and model"
                   {...field}
                   onChange={(e) => handleNameChange(e, field.onChange)}
                 />
@@ -171,7 +171,7 @@ const EquipmentBasicInfoSection: React.FC<EquipmentBasicInfoSectionProps> = ({
             <FormItem>
               <FormLabel>Serial Number *</FormLabel>
               <FormControl>
-                <Input placeholder="e.g., 12345678" {...field} />
+                <Input placeholder="e.g., 12345678" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...field} />
               </FormControl>
               <FormMessage />
               {duplicateMatch && (

@@ -10,6 +10,7 @@ export type CalendarIntent =
   | { readonly type: 'reschedule'; readonly workOrderId: string; readonly write: DueWrite };
 
 export type WorkOrderCalendarProps = {
+  canCreate: boolean;
   items: readonly CalendarItem[];
   range: CalendarRange;
   anchor: CalendarDay;

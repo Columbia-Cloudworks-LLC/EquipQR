@@ -3,7 +3,7 @@
 version: 1
 authority: github
 # Not stored in GitHub: human logins and personal developer tokens are exported
-# in the developer's own shell (see docs/ops/agent-secrets-and-access.md).
+# in the developer's own shell (see docs/operations/reference/agent-secrets-and-access.md).
 exceptions:
   - name: quickbooks-developer
     reason: Human Intuit login, password, and TOTP secret. Not an automation secret.
@@ -17,8 +17,6 @@ exceptions:
     reason: Personal access token. Actions uses the built-in GITHUB_TOKEN.
   - name: gcp-read
     reason: Developer MCP service account. Not required for CI or the local stack.
-  - name: datadog-prod
-    reason: Observability MCP credential. Not injected into CI or Codespaces.
   - name: figma
     reason: Personal design token. Not injected into CI or Codespaces.
   - name: context7
@@ -33,11 +31,13 @@ environments:
   production:
     branch: main
     secrets:
+      - BETTER_STACK_QUEUE_HEARTBEAT_URL
+      - BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL
       - DFY_OPERATOR_USER_IDS
       - GOOGLE_MAPS_BROWSER_KEY
       - GOOGLE_MAPS_SERVER_KEY
       - GOOGLE_WORKSPACE_CLIENT_SECRET
-      - HCAPTCHA_SECRET_KEY
+      - TURNSTILE_SECRET_KEY
       - INTUIT_CLIENT_SECRET
       - KDF_SALT
       - RESEND_API_KEY
@@ -53,7 +53,7 @@ environments:
       - GBP_REVIEW_URL
       - GOOGLE_MAPS_MAP_ID
       - GOOGLE_WORKSPACE_CLIENT_ID
-      - HCAPTCHA_SITEKEY
+      - TURNSTILE_SITEKEY
       - GW_OAUTH_REDIRECT_BASE_URL
       - INTUIT_CLIENT_ID
       - PRODUCTION_URL
@@ -70,7 +70,7 @@ environments:
       - GOOGLE_MAPS_BROWSER_KEY
       - GOOGLE_MAPS_SERVER_KEY
       - GOOGLE_WORKSPACE_CLIENT_SECRET
-      - HCAPTCHA_SECRET_KEY
+      - TURNSTILE_SECRET_KEY
       - INTUIT_CLIENT_SECRET
       - KDF_SALT
       - RESEND_API_KEY
@@ -82,7 +82,7 @@ environments:
       - GBP_REVIEW_URL
       - GOOGLE_MAPS_MAP_ID
       - GOOGLE_WORKSPACE_CLIENT_ID
-      - HCAPTCHA_SITEKEY
+      - TURNSTILE_SITEKEY
       - INTUIT_CLIENT_ID
       - PRODUCTION_URL
       - PUBLIC_SITE_URL

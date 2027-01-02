@@ -15,6 +15,8 @@ interface QuickBooksInvoiceStatusBadgeProps {
   className?: string;
 }
 
+const balanceFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
 const statusClasses: Record<QuickBooksInvoiceStatus, string> = {
   draft: 'bg-muted text-muted-foreground border-border',
   sent: 'bg-info/10 text-info border-info/30',
@@ -28,7 +30,7 @@ const statusClasses: Record<QuickBooksInvoiceStatus, string> = {
 function formatStatusLabel(status: QuickBooksInvoiceStatus): string {
   switch (status) {
     case 'draft':
-      return 'Invoice Draft';
+      return 'Invoice Not Sent';
     case 'sent':
       return 'Awaiting Payment';
     case 'viewed':
@@ -61,15 +63,15 @@ const QuickBooksInvoiceStatusBadge: React.FC<QuickBooksInvoiceStatusBadgeProps> 
   if (status === 'paid' && paidAt) {
     parts.push(formatDate(paidAt));
   } else if (status !== 'paid' && typeof balanceCents === 'number' && balanceCents > 0) {
-    parts.push(`$${(balanceCents / 100).toFixed(2)}`);
+    parts.push(`Saved balance ${balanceFormat.format(balanceCents / 100)}`);
   }
   if (invoiceNumber) {
     parts.push(`#${invoiceNumber}`);
   }
 
   return (
-    <Badge variant="outline" className={cn('text-xs whitespace-nowrap', statusClasses[status], className)}>
-      {parts.join(' - ')}
+    <Badge variant="outline" className={cn('max-w-full whitespace-normal text-xs [overflow-wrap:anywhere]', statusClasses[status], className)}>
+      {parts.join(' · ')}
     </Badge>
   );
 };

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createQuickBooksTestQueryClient } from '@/services/quickbooks/quickbooksTestUtils';
 import React from 'react';
@@ -89,6 +89,20 @@ describe('useQuickBooksAccess', () => {
     await waitFor(() => {
       expect(result.current.data).toBe(false);
     });
+  });
+
+  it('hides a stale grant and allows a retry when the permission refresh fails', async () => {
+    mockRpc.mockResolvedValueOnce({ data: true, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('Unavailable') })
+      .mockResolvedValue({ data: true, error: null });
+    const { result } = renderHook(() => useQuickBooksAccess(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.data).toBe(true));
+    await act(async () => { await result.current.refetch(); });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBe(false);
+    await act(async () => { await result.current.refetch(); });
+    await waitFor(() => expect(result.current.data).toBe(true));
+    expect(result.current.isError).toBe(false);
   });
 
   it('should return false when RPC returns an error', async () => {

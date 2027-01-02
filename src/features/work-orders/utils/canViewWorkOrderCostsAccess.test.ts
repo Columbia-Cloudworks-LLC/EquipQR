@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TeamMembership } from '@/contexts/team-context';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import {
+  canLogWorkOrderUsage,
   canViewWorkOrderCostsForSelectedTeam,
   canViewWorkOrderCostsForWorkOrder,
 } from '@/features/work-orders/utils/canViewWorkOrderCostsAccess';
@@ -31,22 +32,22 @@ describe('canViewWorkOrderCostsForWorkOrder', () => {
     ).toBe(true);
   });
 
-  it('allows the work order assignee even without team membership', () => {
+  it('hides prices from the work order assignee even without team membership', () => {
     expect(
       canViewWorkOrderCostsForWorkOrder(
         { equipmentTeamId: teamId, assignee_id: userId },
         { userId, isOrgAdmin: false, teamMemberships: [] },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it('allows team owners on the work order team', () => {
+  it('hides prices from team owners on the work order team', () => {
     expect(
       canViewWorkOrderCostsForWorkOrder(
         { equipmentTeamId: teamId, assignee_id: null },
         { userId, isOrgAdmin: false, teamMemberships: [ownerMembership] },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('denies requestors and viewers on the work order team', () => {
@@ -70,14 +71,14 @@ describe('canViewWorkOrderCostsForSelectedTeam', () => {
     ).toBe(true);
   });
 
-  it('allows operational roles on the selected team', () => {
+  it('hides prices from operational roles on the selected team', () => {
     expect(
       canViewWorkOrderCostsForSelectedTeam(teamId, {
         userId,
         isOrgAdmin: false,
         teamMemberships: [ownerMembership],
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('denies unassigned scope for non-admin operational members', () => {
@@ -90,23 +91,29 @@ describe('canViewWorkOrderCostsForSelectedTeam', () => {
     ).toBe(false);
   });
 
-  it('allows assignee-only users on all-teams scope when they have assigned work orders', () => {
+  it('hides prices from assignee-only users on all-teams scope', () => {
     expect(
       canViewWorkOrderCostsForSelectedTeam(
         null,
         { userId, isOrgAdmin: false, teamMemberships: [] },
-        { hasAssignedWorkOrders: true, assignedTeamIds: new Set([teamId]) },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it('allows assignee-only users on a selected team when assigned to that team', () => {
+  it('hides prices from assignee-only users on a selected team', () => {
     expect(
       canViewWorkOrderCostsForSelectedTeam(
         teamId,
         { userId, isOrgAdmin: false, teamMemberships: [] },
-        { hasAssignedWorkOrders: true, assignedTeamIds: new Set([teamId]) },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
+});
+
+it('keeps field entry permissions independent of prices', () => {
+  const ctx = { userId, isOrgAdmin: false, teamMemberships: [{ ...ownerMembership, role: 'technician' as const }] };
+  expect(canLogWorkOrderUsage({equipmentTeamId:teamId}, ctx)).toBe(true);
+  expect(canLogWorkOrderUsage({assignee_id:userId}, {...ctx,teamMemberships:[]})).toBe(true);
+  expect(canLogWorkOrderUsage({equipmentTeamId:teamId}, {...ctx,teamMemberships:[requestorMembership]})).toBe(false);
+  expect(canViewWorkOrderCostsForWorkOrder({equipmentTeamId:teamId}, ctx)).toBe(false);
 });

@@ -38,6 +38,7 @@ interface QRCodeDisplayProps {
   onClose: () => void;
   equipmentId: string;
   equipmentName?: string;
+  serialNumber?: string | null;
   /** When provided the generated QR URL includes `?org=<id>` so the scan
    *  landing page can perform a single-org lookup instead of a cross-org scan. */
   organizationId?: string;
@@ -64,6 +65,7 @@ const QRCodeDisplay: React.FC<QRCodeDisplayProps> = ({
   onClose,
   equipmentId,
   equipmentName,
+  serialNumber,
   organizationId,
   initialVariant = EQUIPMENT_VARIANT,
 }) => {
@@ -164,6 +166,7 @@ const QRCodeDisplay: React.FC<QRCodeDisplayProps> = ({
       onClose={onClose}
       entityId={equipmentId}
       entityName={equipmentName}
+      identifier={serialNumber ? 'Serial ' + serialNumber : undefined}
       title={activeConfig.title}
       resourceLabel="equipment"
       qrCodeUrl={activeConfig.qrCodeUrl}

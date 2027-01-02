@@ -1,7 +1,7 @@
 import React from 'react';
-import { Search, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { WorkOrderSearchInput } from './WorkOrderSearchInput';
 import { Badge } from '@/components/ui/badge';
 import {
   Sheet,
@@ -46,6 +46,8 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
   showMobileFilters,
   onShowMobileFiltersChange,
   onFilterChange,
+  onSearchSubmit,
+  isSearchUpdating,
   onClearFilters,
   onQuickFilter,
   sortField,
@@ -53,7 +55,6 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
   onSortChange,
   hideDueDateFilter = false,
 }) => {
-  const mobileSearchInputId = 'work-order-search-mobile';
   const mobileStatusFilterId = 'work-order-status-filter-mobile';
   const mobileAssigneeFilterId = 'work-order-assignee-filter-mobile';
   const mobilePriorityFilterId = 'work-order-priority-filter-mobile';
@@ -86,14 +87,12 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
       {/* Search + Personalization + Filters */}
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            id={mobileSearchInputId}
-            placeholder="Search work orders..."
+          <WorkOrderSearchInput
+            mobile
             value={filters.searchQuery}
-            onChange={(e) => onFilterChange('searchQuery', e.target.value)}
-            className="h-11 pl-9"
-            aria-label="Search work orders"
+            onChange={(value) => onFilterChange('searchQuery', value)}
+            onSubmit={onSearchSubmit}
+            updating={isSearchUpdating}
           />
         </div>
 
@@ -119,13 +118,13 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
             <SheetHeader className="pb-2 text-left">
               <SheetTitle>Filter work orders</SheetTitle>
               <SheetDescription>
-                Narrow the list by status, assignee, priority, due date, or invoice. Team scope is
-                set from the breadcrumb at the top of the screen.
+                Filter by status, assignee, priority{hideDueDateFilter ? '' : ', due date'}, or invoice.
+                Close filters, tap the workspace name at the top, then choose a team under Team filter.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-6 pb-8 pt-2">
               <MobileQuickFilterChips
-                presets={WORK_ORDER_QUICK_FILTER_PRESETS}
+                presets={WORK_ORDER_QUICK_FILTER_PRESETS.filter(preset => !hideDueDateFilter || preset.value !== 'overdue')}
                 isActive={(value) => activePresets.has(value)}
                 onSelect={onQuickFilter}
               />
@@ -143,8 +142,8 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
                     value={filters.statusFilter}
                     onValueChange={(value) => onFilterChange('statusFilter', value)}
                     triggerId={mobileStatusFilterId}
-                    placeholder="All Status"
-                    allLabel="All Status"
+                    placeholder="All statuses"
+                    allLabel="All statuses"
                   />
                 </div>
 
@@ -206,7 +205,7 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
               <Button
                 variant="outline"
                 className="h-12 w-full touch-manipulation"
-                disabled={activeFilterCount === 0}
+                disabled={activeFilterCount === 0 && !filters.searchQuery}
                 onClick={onClearFilters}
               >
                 Clear all filters

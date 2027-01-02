@@ -64,7 +64,7 @@ export function InventoryItemFormBasicFields({
             <FormItem>
               <FormLabel>SKU</FormLabel>
               <FormControl>
-                <Input placeholder="Internal SKU" {...field} value={field.value || ''} />
+                <Input placeholder="Internal SKU" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...field} value={field.value || ''} />
               </FormControl>
               <FormDescription>Internal identifier (unique per organization)</FormDescription>
               <FormMessage />
@@ -100,7 +100,7 @@ export function InventoryItemFormBasicFields({
             <FormItem>
               <FormLabel>External ID (UPC/EAN/Barcode)</FormLabel>
               <FormControl>
-                <Input placeholder="Manufacturer barcode" {...field} value={field.value || ''} />
+                <Input placeholder="Manufacturer barcode" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...field} value={field.value || ''} />
               </FormControl>
               <FormDescription>For scanning manufacturer barcodes</FormDescription>
               <FormMessage />
@@ -148,21 +148,16 @@ export function InventoryItemFormBasicFields({
           name="quantity_on_hand"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Quantity on Hand *</FormLabel>
+              <FormLabel>Quantity on Hand{!editingItem && ' *'}</FormLabel>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
                   value={field.value ?? ''}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === '') {
-                      field.onChange(0);
-                    } else {
-                      const numValue = parseInt(value, 10);
-                      field.onChange(isNaN(numValue) ? 0 : numValue);
-                    }
-                  }}
+                  readOnly={!!editingItem}
+                  min={-10000}
+                  required
+                  onChange={(e) => field.onChange(e.target.value === '' ? null : e.target.valueAsNumber)}
                 />
               </FormControl>
               <FormMessage />
@@ -176,11 +171,16 @@ export function InventoryItemFormBasicFields({
           render={({ field }) => (
             <FormItem>
               <FormLabel>Low Stock Threshold</FormLabel>
+              <FormDescription>Use 0 for one-time stock. It will not appear on reorder lists.</FormDescription>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
-                  onChange={(e) => field.onChange(parseInt(e.target.value) || 5)}
+                  min={0}
+                  required
+                  inputMode="numeric"
+                  value={field.value ?? ''}
+                  onChange={(e) => field.onChange(e.target.value === '' ? null : e.target.valueAsNumber)}
                 />
               </FormControl>
               <FormMessage />
@@ -197,6 +197,8 @@ export function InventoryItemFormBasicFields({
               <FormControl>
                 <Input
                   type="number"
+                  inputMode="decimal"
+                  min={0}
                   step="0.01"
                   placeholder="0.00"
                   {...field}

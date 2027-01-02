@@ -4,9 +4,11 @@ export function createMockEquipmentQuery<T>(data: T[]) {
   return {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
-    in: vi.fn().mockResolvedValue({ data, error: null }),
-    or: vi.fn().mockResolvedValue({ data, error: null }),
-    is: vi.fn().mockResolvedValue({ data, error: null }),
+    in: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn((from: number, to: number) => Promise.resolve({ data: data.slice(from, to + 1), error: null })),
   };
 }
 
@@ -34,7 +36,8 @@ export function createMockTeamsQuery<T>(data: T[]) {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
-    order: vi.fn().mockResolvedValue({ data, error: null }),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn((from: number, to: number) => Promise.resolve({ data: data.slice(from, to + 1), error: null })),
   };
 }
 

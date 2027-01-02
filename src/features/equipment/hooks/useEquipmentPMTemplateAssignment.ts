@@ -27,6 +27,7 @@ export function invalidatePMScheduleQueries(
   });
   // Never invalidate an empty-string org key; skip when org context is absent.
   if (organizationId) {
+    void queryClient.invalidateQueries({ queryKey: ['pm-drafts', organizationId] });
     queryClient.invalidateQueries({
       queryKey: queryKeys.pmStatus.byOrg(organizationId),
     });
@@ -60,7 +61,7 @@ export function useEquipmentPMTemplateAssignment(
   const { data: pmTemplates = [] } = usePMTemplates({
     enabled: canEdit || !!equipment.default_pm_template_id,
   });
-  const updateEquipmentMutation = useUpdateEquipment(organizationId);
+  const updateEquipmentMutation = useUpdateEquipment(organizationId, equipment.updated_at);
 
   const pmTemplateOptions = useMemo(
     () => [

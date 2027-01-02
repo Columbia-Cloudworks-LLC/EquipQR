@@ -1,8 +1,17 @@
 import React from 'react';
-import { render, screen, within } from '@vitest-harness/utils/test-utils';
+import { render, screen, within, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Reports from '@/features/reports/pages/Reports';
 import { organizations } from '@vitest-harness/fixtures/entities';
+
+const recovery = vi.hoisted(() => ({ id: '', status: vi.fn(), download: vi.fn() }));
+vi.mock('react-router-dom', async () => ({
+  ...await vi.importActual<typeof import('react-router-dom')>('react-router-dom'),
+  useSearchParams: () => [new URLSearchParams({ export: recovery.id })],
+}));
+vi.mock('@/features/reports/utils/exportJobClient', () => ({
+  getExportJobStatus: recovery.status, downloadExportJobResult: recovery.download,
+}));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: vi.fn(),
@@ -142,14 +151,43 @@ const setupMocks = (options: {
 describe('Reports page (Fleet Export Console)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    recovery.id = '';
     setupMocks();
+  });
+
+  it('recovers the completed export by ID only after a successful status check', async () => {
+    recovery.id = 'export-1';
+    const completed = { success: true, jobId: 'export-1', status: 'completed' };
+    recovery.status.mockResolvedValueOnce({ success: false }).mockResolvedValueOnce(completed);
+    render(<Reports />);
+    const panel = screen.getByRole('heading', { name: 'Export from notifications' }).closest('section')!;
+    fireEvent.click(within(panel).getByRole('button', { name: 'Download CSV' }));
+    const retry = await within(panel).findByRole('button', { name: 'Retry download' });
+    expect(recovery.download).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(recovery.download).toHaveBeenCalledWith(completed, 'EquipQR-report.csv'));
+    expect(recovery.status).toHaveBeenCalledWith('export-1');
+  });
+
+  it('prevents an incomplete workbook and counts the selected UTC days', () => {
+    setupMocks({ recordCount: 5001 });
+    render(<Reports />);
+    expect(screen.getAllByText(/choose a shorter date range/i).length).toBeGreaterThan(0);
+    for (const button of screen.getAllByRole('button', { name: /export packet/i })) {
+      expect(button).toBeDisabled();
+    }
+    fireEvent.change(screen.getByLabelText('Through'), { target: { value: '2026-01-07' } });
+    expect(vi.mocked(useWorkOrderExcelCount).mock.calls.at(-1)?.[1].dateRange?.to).toBe('2026-01-07T23:59:59.999999Z');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-08' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/choose an end date/i);
   });
 
   it('renders the export console shell, featured packet, titles, counts, export actions, and GW status', () => {
     setupMocks({ isGoogleConnected: true });
     render(<Reports />);
 
-    expect(screen.getByRole('heading', { name: /fleet export console/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    expect(screen.getByText('Fleet Export Console')).toBeInTheDocument();
     const statusStrip = screen.getByLabelText(/export console status/i);
     expect(statusStrip).toBeInTheDocument();
     expect(within(statusStrip).getByText('Connected')).toBeInTheDocument();
@@ -207,11 +245,25 @@ describe('Reports page (Fleet Export Console)', () => {
     expect(screen.queryByText('Fleet Asset Register')).not.toBeInTheDocument();
   });
 
+  it('distinguishes a failed connection check from a disconnected workspace', () => {
+    setupMocks();
+    vi.mocked(useGoogleWorkspaceConnectionStatus, { partial: true }).mockReturnValue({
+      isConnected: false, error: new Error('offline'), refetch: vi.fn(),
+    });
+    render(<Reports />);
+    expect(screen.getByRole('button', { name: /status unavailable/i })).toBeEnabled();
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
+  });
+
   it('renders scoped work order export console for team viewers', () => {
     setupMocks({ isScopedViewer: true });
     render(<Reports />);
 
-    expect(screen.getByRole('heading', { name: /work order exports/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    const strip = within(screen.getByLabelText(/export console status/i));
+    expect(strip.getByText('Team work orders')).toBeInTheDocument();
+    expect(strip.queryByText('Google Workspace')).not.toBeInTheDocument();
+    expect(screen.getByText('Work Order Exports')).toBeInTheDocument();
     expect(screen.getAllByText('Work Order Summary').length).toBeGreaterThan(0);
     expect(screen.queryByText('Fleet Asset Register')).not.toBeInTheDocument();
     expect(screen.queryByText(/primary export/i)).not.toBeInTheDocument();

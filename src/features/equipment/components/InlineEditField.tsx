@@ -23,7 +23,7 @@ import {
 function EmptyFieldDisplay({ className }: { className?: string }) {
   return (
     <span
-      className={cn('text-muted-foreground/50 not-italic font-sans', className)}
+      className={cn('text-muted-foreground not-italic font-sans', className)}
       aria-label="No value set"
     >
       —
@@ -75,8 +75,6 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   // Shown in place of `value` while a save is in flight, so the field never flickers back.
   const [optimisticValue, setOptimisticValue] = useState<string | null>(null);
-  // Escape and Enter both blur the input; this stops the blur from saving a second time.
-  const skipBlurSaveRef = useRef(false);
   const textInputRef = useMountFocus<HTMLInputElement>(isEditing && type !== 'textarea' && type !== 'select');
   const textareaRef = useMountFocus<HTMLTextAreaElement>(isEditing && type === 'textarea');
 
@@ -99,8 +97,15 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
     setOptimisticValue(null);
   }, [value]);
 
+  // Typing creates a draft. Picking a discrete option still commits immediately.
+  const needsConfirmation = type !== 'select';
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = () => {
+    if (needsConfirmation) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  };
+
   const startEditing = () => {
-    skipBlurSaveRef.current = false;
+    if (needsConfirmation && isSaving) return;
     setEditValue(optimisticValue ?? value);
     setIsEditing(true);
   };
@@ -108,6 +113,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   /** Leaves edit mode immediately and saves in the background; reverts if the save fails. */
   const commit = async (nextValue: string) => {
     setIsEditing(false);
+    restoreFocus();
     if (nextValue === value) {
       return;
     }
@@ -132,31 +138,27 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   };
 
   const handleCancel = () => {
-    skipBlurSaveRef.current = true;
     setEditValue(value);
     setIsEditing(false);
-  };
-
-  const handleBlur = () => {
-    if (skipBlurSaveRef.current) {
-      skipBlurSaveRef.current = false;
-      return;
-    }
-    void commit(editValue);
+    restoreFocus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const isPlainEnter = e.key === 'Enter' && type !== 'textarea';
     // Enter adds a line in a textarea, so Ctrl/Cmd+Enter saves there.
     const isModifiedEnter = e.key === 'Enter' && (e.metaKey || e.ctrlKey);
     if (isPlainEnter || isModifiedEnter) {
       e.preventDefault();
-      skipBlurSaveRef.current = true;
       void commit(editValue);
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       handleCancel();
     }
+  };
+
+  const cancelOnEscape = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') handleKeyDown(event);
   };
 
   // Format display value based on type
@@ -174,7 +176,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
       try {
         const date = new Date(displayValue);
         if (!isNaN(date.getTime())) {
-          return formatDate(date);
+          return formatDate(displayValue);
         }
       } catch (error) {
         logger.error('Error formatting date for display', error);
@@ -226,6 +228,9 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           variant="ghost"
           size="sm"
           className={isMobile ? inlineEditIconClassName : desktopHoverEditIconClassName}
+          ref={editButton}
+          type="button"
+          aria-disabled={needsConfirmation && isSaving || undefined}
           onClick={startEditing}
           aria-label={editLabel}
         >
@@ -236,7 +241,9 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
   }
 
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
+    <div
+      className={cn(needsConfirmation ? 'grid min-w-0 gap-2' : 'flex items-center gap-2', className)}
+    >
       {type === 'textarea' ? (
         <Textarea
           ref={textareaRef}
@@ -244,7 +251,6 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
           placeholder={placeholder}
           className="min-h-[60px]"
         />
@@ -253,7 +259,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
         // eslint-disable-next-line jsx-a11y/no-static-element-interactions
         <div
           ref={pillsContainerRef}
-          className="min-w-0 max-w-full overflow-x-auto"
+          className="min-w-0 max-w-full"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();
@@ -267,6 +273,7 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           }}
         >
           <SegmentedPills
+            className="max-w-full flex-wrap"
             id={fieldId}
             ariaLabel={editLabel}
             value={editValue}
@@ -300,13 +307,29 @@ const InlineEditField: React.FC<InlineEditFieldProps> = ({
           ref={textInputRef}
           id={fieldId}
           type={type}
+          className={type === 'date' ? 'dark:[color-scheme:dark]' : undefined}
           inputMode={type === 'number' ? 'decimal' : undefined}
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
           placeholder={placeholder}
         />
+      )}
+      {needsConfirmation && (
+        <div className="flex flex-wrap justify-end gap-2 font-sans">
+          <Button type="button" variant="outline" className="min-h-11" onClick={handleCancel} onKeyDown={cancelOnEscape}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11"
+            onKeyDown={cancelOnEscape}
+            disabled={isSaving || editValue === value}
+            onClick={() => void commit(editValue)}
+          >
+            Save
+          </Button>
+        </div>
       )}
     </div>
   );

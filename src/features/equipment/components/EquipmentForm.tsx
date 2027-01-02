@@ -24,6 +24,7 @@ import CustomAttributesSection from './CustomAttributesSection';
 import { useCustomAttributes, type CustomAttribute } from '@/hooks/useCustomAttributes';
 import { useEquipmentForm } from '@/features/equipment/hooks/useEquipmentForm';
 import { type EquipmentRecord, type EquipmentFormData } from '@/features/equipment/types/equipment';
+import { ClassificationFields } from './ClassificationFields';
 import EquipmentBasicInfoSection from './form/EquipmentBasicInfoSection';
 import EquipmentStatusLocationSection from './form/EquipmentStatusLocationSection';
 import EquipmentNotesSection from './form/EquipmentNotesSection';
@@ -78,6 +79,11 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   });
   const { match: duplicateMatch } = duplicateCheck;
 
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  React.useEffect(() => {
+    if (!open) setCreatingTeam(false);
+  }, [open]);
+
   const [showUnassignedConfirm, setShowUnassignedConfirm] = useState(false);
   const [pendingSubmitData, setPendingSubmitData] = useState<EquipmentFormData | null>(null);
   const [pendingUnassignedSelect, setPendingUnassignedSelect] = useState(false);
@@ -111,6 +117,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
   };
 
   const handleValidatedSubmit = async (data: EquipmentFormData) => {
+    if (creatingTeam || isPending) return;
     if (!isEdit) {
       const matchForSubmit = await resolveDuplicateSerialAtSubmit(
         currentOrganization?.id,
@@ -173,18 +180,25 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
     <>
       <Dialog open={open} onOpenChange={onClose}>
         <DialogContent
-          className="max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          className="flex max-w-4xl max-h-[calc(100dvh-2rem)] flex-col overflow-hidden"
           onOpenAutoFocus={
             isClone
               ? (event) => {
-                  // Only the unique identifiers are left to enter — jump straight to them.
+                  // Keep the copied team and billing instructions visible on phones.
+                  if (window.matchMedia('(max-width: 767px)').matches) return;
                   event.preventDefault();
                   form.setFocus('serial_number');
+                  requestAnimationFrame(() => {
+                    const field = document.activeElement;
+                    if (field instanceof HTMLInputElement && field.name === 'serial_number') {
+                      field.scrollIntoView?.({ block: 'center' });
+                    }
+                  });
                 }
               : undefined
           }
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b pb-3 pr-6">
             <DialogTitle>
               {isEdit ? 'Edit Equipment' : isClone ? 'Add Another Like This' : 'Create New Equipment'}
             </DialogTitle>
@@ -199,8 +213,10 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
           </DialogHeader>
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(handleValidatedSubmit)} className="space-y-6">
+            <form onSubmit={form.handleSubmit(handleValidatedSubmit)} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain scroll-py-16 p-1">
               <TeamSelectionSection
+                onCreateModeChange={setCreatingTeam}
+                disabled={isPending}
                 form={form}
                 onRequestUnassignedConfirm={isAdmin ? handleRequestUnassignedConfirm : undefined}
               />
@@ -213,6 +229,20 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
                 />
                 <EquipmentStatusLocationSection form={form} />
               </div>
+
+              <ClassificationFields
+                disabled={isPending}
+                value={{
+                  ownership_type: form.watch('ownership_type'),
+                  asset_classification: form.watch('asset_classification'),
+                  equipment_kind: form.watch('equipment_kind'),
+                }}
+                onChange={next => {
+                  form.setValue('ownership_type', next.ownership_type, { shouldDirty: true });
+                  form.setValue('asset_classification', next.asset_classification, { shouldDirty: true });
+                  form.setValue('equipment_kind', next.equipment_kind, { shouldDirty: true });
+                }}
+              />
 
               {!isEdit && (
                 <EquipmentFormMediaSection
@@ -230,6 +260,7 @@ const EquipmentForm: React.FC<EquipmentFormProps> = ({
               />
 
               <EquipmentFormActions
+                creatingTeam={creatingTeam}
                 isEdit={isEdit}
                 isPending={isPending}
                 onClose={onClose}

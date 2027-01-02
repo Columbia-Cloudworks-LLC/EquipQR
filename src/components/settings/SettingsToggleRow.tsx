@@ -25,9 +25,9 @@ export const SettingsToggleRow: React.FC<SettingsToggleRowProps> = ({
   icon,
 }) => {
   return (
-    <div className="flex items-center justify-between rounded-lg border p-4 min-h-12">
-      <div className="flex items-center gap-3 pr-4 min-w-0">
-        {icon && <div className="shrink-0 text-muted-foreground">{icon}</div>}
+    <div className="flex items-center justify-between rounded-lg border p-3 sm:p-4 min-h-12">
+      <div className="flex items-center gap-3 pr-2 sm:pr-4 min-w-0">
+        {icon && <div className="hidden shrink-0 text-muted-foreground sm:block">{icon}</div>}
         <div className="space-y-0.5">
           <Label htmlFor={id} className="text-sm font-medium leading-none cursor-pointer">
             {label}

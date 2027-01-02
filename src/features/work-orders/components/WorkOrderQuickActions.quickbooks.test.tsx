@@ -10,6 +10,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'admin' } }),
+}));
+
+vi.mock('@/contexts/OrganizationContext', () => ({
+  useOrganization: () => ({ currentOrganization: { userRole: 'admin' } }),
+}));
+
+vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
+  useTeamMembership: () => ({ teamMemberships: [] }),
+}));
+
 // Mock the feature flags
 const mockIsQuickBooksEnabled = vi.fn(() => true);
 vi.mock('@/lib/flags', () => ({

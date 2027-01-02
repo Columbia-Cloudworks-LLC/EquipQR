@@ -113,7 +113,7 @@ interface MutateContext {
 export const useUpdateMemberRole = (organizationId: string) => {
   const queryClient = useQueryClient();
 
-  return useMutation<OrganizationMemberRow, Error, UpdateMemberRoleVariables, MutateContext>({
+  return useMutation<OrganizationMemberRow, Error, UpdateMemberRoleVariables>({
     mutationFn: async ({ memberId, newRole }) => {
       const { data, error } = await supabase
         .from('organization_members')
@@ -126,26 +126,9 @@ export const useUpdateMemberRole = (organizationId: string) => {
       if (error) throw error;
       return data;
     },
-    onMutate: async ({ memberId, newRole }) => {
-      // Optimistic update
-      await queryClient.cancelQueries({ queryKey: ['organization-members', organizationId] });
-      
-      const previousMembers = queryClient.getQueryData<OrganizationMember[]>(['organization-members', organizationId]);
-      
-      queryClient.setQueryData(['organization-members', organizationId], (old: OrganizationMember[] | undefined) => {
-        if (!old) return old;
-        return old.map(member => 
-          member.id === memberId ? { ...member, role: newRole } : member
-        );
-      });
-      
-      return { previousMembers };
-    },
-    onError: (error, _variables, context) => {
-      // Rollback on error
-      if (context?.previousMembers) {
-        queryClient.setQueryData(['organization-members', organizationId], context.previousMembers);
-      }
+    scope: { id: `member-roles-${organizationId}` },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['organization-members', organizationId] }),
+    onError: (error) => {
       logger.error('Error updating member role', error);
       toast.error('Failed to update member role');
     },

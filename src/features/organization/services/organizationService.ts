@@ -21,16 +21,21 @@ import {
  */
 export const updateOrganization = async (organizationId: string, updates: OrganizationUpdatePayload): Promise<boolean> => {
   try {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('organizations')
       .update({
         ...updates,
         updated_at: new Date().toISOString()
       })
-      .eq('id', organizationId);
+      .eq('id', organizationId)
+      .select('id, scan_location_collection_enabled')
+      .single();
 
     if (error) throw error;
-    return true;
+    return data?.id === organizationId && (
+      updates.scan_location_collection_enabled === undefined ||
+      data.scan_location_collection_enabled === updates.scan_location_collection_enabled
+    );
   } catch (error) {
     logger.error('Error updating organization:', error, { organizationId, updates });
     return false;

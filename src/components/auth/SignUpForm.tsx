@@ -1,10 +1,11 @@
 
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ArrowLeft, Loader2, Mail, XCircle } from 'lucide-react';
-import HCaptchaComponent from '@/components/ui/HCaptcha';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import { AuthGoogleSignInButton } from '@/pages/AuthGoogleSignInButton';
 import { getCurrentAuthSession, signUpWithEmail } from '@/services/authSignupService';
 import { validatePasswordComplexity, calculatePasswordStrength } from '@/lib/passwordPolicy';
@@ -36,7 +37,7 @@ interface SignUpFormProps {
   onSuccess: (message: string, email?: string) => void;
   onBeforeSignupSubmit?: () => void;
   onGoogleSignUp: (organizationName: string) => void;
-  onError: (error: string) => void;
+  onError: (error: string, awaitingAcceptance?: boolean) => void;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
   prefillEmail?: string;
@@ -62,8 +63,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     confirmPassword: '',
     organizationName: '',
   });
-  const [hcaptchaToken, setHcaptchaToken] = useState<string | null>(null);
-  const hcaptchaEnabled = Boolean(import.meta.env.VITE_HCAPTCHA_SITEKEY);
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
+  const captchaEnabled = Boolean(import.meta.env.VITE_TURNSTILE_SITEKEY);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordMatch, setPasswordMatch] = useState<boolean | null>(null);
   const [orgNameError, setOrgNameError] = useState<string | null>(null);
@@ -71,7 +72,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [acceptanceTouched, setAcceptanceTouched] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [showRetryAcceptance, setShowRetryAcceptance] = useState(false);
+  const [pendingAgreement, setPendingAgreement] = useState<{ userId: string | undefined } | null>(null);
   const [emailSignupOpen, setEmailSignupOpen] = useState(Boolean(prefillEmail));
 
   const complexity = validatePasswordComplexity(formData.password);
@@ -88,8 +89,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       termsAccepted,
       acceptanceTouched,
       submitAttempted,
-      hcaptchaEnabled,
-      hcaptchaToken,
+      captchaEnabled,
+      captchaToken,
     }),
     [
       formData,
@@ -101,8 +102,8 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       termsAccepted,
       acceptanceTouched,
       submitAttempted,
-      hcaptchaEnabled,
-      hcaptchaToken,
+      captchaEnabled,
+      captchaToken,
     ],
   );
 
@@ -158,7 +159,7 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!emailSignupOpen) {
+    if (isLoading || !emailSignupOpen) {
       return;
     }
 
@@ -196,7 +197,11 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         return;
       }
 
-      const redirectUrl = `${window.location.origin}/`;
+      // A fresh verification tab has no pendingRedirect. Resume by signed-in
+      // lookup rather than copying the invitation secret into the email URL.
+      const redirectUrl = invitedOrgId
+        ? `${window.location.origin}/auth?next=%2Finvitation%2Fpending`
+        : `${window.location.origin}/`;
       const submittedEmail = formData.email.trim();
       const signUpData = buildSignupUserMetadata(formData, { invitedOrgId, invitedOrgName });
 
@@ -205,102 +210,86 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         password: formData.password,
         emailRedirectTo: redirectUrl,
         data: signUpData,
-        ...(hcaptchaEnabled && hcaptchaToken ? { captchaToken: hcaptchaToken } : {}),
+        ...(captchaEnabled && captchaToken ? { captchaToken } : {}),
       });
 
       if (error) {
         onError(error.message);
-        setHcaptchaToken(null);
         setIsLoading(false);
         return;
       }
 
       const accessToken = data.session?.access_token;
-      const newUserId = data.user?.id;
+      const newUserId = data.user?.id ?? data.session?.user?.id;
 
       if (accessToken) {
-        try {
-          const recorded = await recordTermsAcceptance(accessToken);
-          if (!recorded) {
-            if (newUserId) markPendingTermsAcceptanceForUser(newUserId);
-            setShowRetryAcceptance(true);
-            onError(
-              'Your account was created, but we could not save legal acceptance evidence. Use “Retry acceptance” below or sign out and sign in again after verifying email.',
-            );
-            setHcaptchaToken(null);
-            setIsLoading(false);
-            return;
-          }
-        } catch {
+        const recorded = await recordTermsAcceptance(accessToken).catch(() => false);
+        if (!recorded) {
           if (newUserId) markPendingTermsAcceptanceForUser(newUserId);
-          setShowRetryAcceptance(true);
-          onError(
-            'Your account was created, but we could not reach the server to save legal acceptance. Check your connection and use “Retry acceptance” below.',
-          );
-          setHcaptchaToken(null);
-          setIsLoading(false);
+          setPendingAgreement({ userId: newUserId });
+          onError('Account created. We could not save your agreement. Check your connection and try again.', true);
           return;
         }
       } else if (newUserId) {
         markPendingTermsAcceptanceForUser(newUserId);
       }
 
-      onSuccess(
-        accessToken
-          ? 'Account created successfully! Please check your email to verify your account and complete organization setup.'
-          : 'Account created successfully! After you verify your email, your first sign-in will save your Terms acceptance record automatically. Please check your inbox to verify your account.',
-        submittedEmail,
-      );
+      if (accessToken) {
+        onSuccess('Account created. Opening your shop.');
+      } else {
+        onSuccess('Follow the verification link in your inbox to finish setting up your account.', submittedEmail);
+      }
     } catch (error) {
       onError(error instanceof Error ? error.message : 'An error occurred during sign up');
-      setHcaptchaToken(null);
+    } finally {
+      resetCaptcha();
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handleRetryAcceptance = async () => {
     setIsLoading(true);
     try {
       const { session } = await getCurrentAuthSession();
-      const token = session?.access_token;
-      if (!token) {
-        onError('Sign in first, then retry saving acceptance.');
-        setIsLoading(false);
+      // The browser session may have changed in a different tab since signup.
+      const originalUserId = pendingAgreement?.userId;
+      if (!originalUserId || !session?.access_token || session.user.id !== originalUserId) {
+        onError('Sign in to the original account before retrying your agreement.', true);
         return;
       }
-      const ok = await recordTermsAcceptance(token);
+      const ok = await recordTermsAcceptance(session.access_token);
       if (ok) {
-        setShowRetryAcceptance(false);
-        const uid = session?.user?.id;
-        if (uid) clearPendingTermsAcceptanceForUser(uid);
+        setPendingAgreement(null);
+        clearPendingTermsAcceptanceForUser(originalUserId);
         onSuccess('Legal acceptance recorded successfully.');
       } else {
-        onError('Could not record acceptance. Try again shortly or contact support.');
+        onError('Could not record acceptance. Try again shortly or contact support.', true);
       }
-    } catch (e) {
-      onError(e instanceof Error ? e.message : 'Retry failed');
+    } catch {
+      onError('Could not confirm your account. Sign in again and retry.', true);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
-  const handleHCaptchaVerify = (token: string) => {
-    setHcaptchaToken(token);
+  const handleTurnstileVerify = (token: string) => {
+    setCaptchaToken(token);
   };
 
-  const handleHCaptchaError = () => {
-    setHcaptchaToken(null);
+  const handleTurnstileError = () => {
+    setCaptchaToken(null);
     onError('CAPTCHA verification failed. Please try again.');
   };
 
-  const handleHCaptchaExpire = () => {
-    setHcaptchaToken(null);
+  const handleTurnstileExpire = () => {
+    setCaptchaToken(null);
     onError('CAPTCHA expired. Please complete it again.');
   };
 
-  const googleSignupReady = canStartGoogleSignup(formData.organizationName, orgNameError);
+  const googleSignupReady = termsAccepted && canStartGoogleSignup(formData.organizationName, orgNameError);
 
   const handleGoogleSignUp = () => {
+    if (!termsAccepted) return;
     setTouched(prev => ({ ...prev, organizationName: true }));
     const conflict = invitedOrgName
       ? getInvitedOrgNameConflict(formData.organizationName, invitedOrgName)
@@ -316,23 +305,30 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
     onGoogleSignUp(organizationName);
   };
 
+  if (pendingAgreement) {
+    return (
+      <Button type="button" className="w-full" onClick={handleRetryAcceptance} disabled={isLoading}>
+        Retry saving legal acceptance
+      </Button>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} aria-busy={isLoading}>
+      <fieldset disabled={isLoading} className="min-w-0 space-y-4">
       {invitedOrgName && <SignUpInviteBanner invitedOrgName={invitedOrgName} />}
 
       <SignUpPrivacyNotice />
 
       <div className="space-y-2">
-        <Label htmlFor="signup-organization">Organization Name</Label>
+        <Label htmlFor="signup-organization">{invitedOrgName ? 'Your own organization name' : 'Organization Name'}</Label>
         <Input
           id="signup-organization"
           type="text"
           value={formData.organizationName}
           onChange={e => handleInputChange('organizationName', e.target.value)}
           onBlur={() => handleBlur('organizationName')}
-          placeholder={
-            invitedOrgName ? `Enter your organization name (not ${invitedOrgName})` : 'Enter your organization name'
-          }
+          placeholder={invitedOrgName ? 'Your own workspace name' : 'Enter your organization name'}
           required
           aria-invalid={!!getFieldError('organizationName')}
           aria-describedby={getFieldError('organizationName') ? 'signup-org-error' : undefined}
@@ -344,6 +340,15 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
           </p>
         )}
       </div>
+
+      <SignUpTermsAcceptance
+        termsAccepted={termsAccepted}
+        error={getAcceptanceError()}
+        onCheckedChange={accepted => {
+          setTermsAccepted(accepted);
+          setAcceptanceTouched(true);
+        }}
+      />
 
       {emailSignupOpen ? null : (
         <>
@@ -421,20 +426,13 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         onBlur={() => handleBlur('confirmPassword')}
       />
 
-      <SignUpTermsAcceptance
-        termsAccepted={termsAccepted}
-        error={getAcceptanceError()}
-        onCheckedChange={accepted => {
-          setTermsAccepted(accepted);
-          setAcceptanceTouched(true);
-        }}
-      />
-
-      {hcaptchaEnabled && (
-        <HCaptchaComponent
-          onSuccess={handleHCaptchaVerify}
-          onError={handleHCaptchaError}
-          onExpire={handleHCaptchaExpire}
+      {captchaEnabled && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="signup"
+          onSuccess={handleTurnstileVerify}
+          onError={handleTurnstileError}
+          onExpire={handleTurnstileExpire}
         />
       )}
 
@@ -442,23 +440,11 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
         type="submit"
         className="w-full"
         disabled={isLoading || !formIsValid()}
-        onClick={() => {
-          setSubmitAttempted(true);
-          if (!formIsValid()) {
-            setTouched(ALL_SIGNUP_FIELDS_TOUCHED);
-            setAcceptanceTouched(true);
-          }
-        }}
       >
         {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-label="Creating account" />}
         Create Account & Organization
       </Button>
 
-      {showRetryAcceptance && (
-        <Button type="button" variant="outline" className="w-full" onClick={handleRetryAcceptance} disabled={isLoading}>
-          Retry saving legal acceptance
-        </Button>
-      )}
 
       {!formIsValid() && Object.keys(touched).length > 0 && (
         <p className="text-xs text-muted-foreground text-center">Fill in all required fields to continue</p>
@@ -467,13 +453,14 @@ const SignUpForm: React.FC<SignUpFormProps> = ({
       <button
         type="button"
         className="flex w-full items-center justify-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
-        onClick={() => setEmailSignupOpen(false)}
+        onClick={() => { resetCaptcha(); setEmailSignupOpen(false); }}
       >
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to Google signup
       </button>
         </>
       ) : null}
+      </fieldset>
     </form>
   );
 };

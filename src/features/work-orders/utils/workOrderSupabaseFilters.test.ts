@@ -64,7 +64,7 @@ describe('applyWorkOrderSupabaseFilters', () => {
       { overdueExcludeTerminalStatuses: true },
     );
 
-    expect(query.lt).toHaveBeenCalledWith('due_date', expect.any(String));
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining('and(due_date_has_time.eq.true,due_date.lt.'));
     expect(query.not).toHaveBeenCalledWith('status', 'eq', 'completed');
     expect(query.not).toHaveBeenCalledWith('status', 'eq', 'cancelled');
   });
@@ -92,16 +92,17 @@ describe('applyWorkOrderListContract', () => {
     expect(query.or).not.toHaveBeenCalled();
   });
 
-  it('applies assignee unassigned as no assignee and no effective team', () => {
+  it('keeps the selected team when filtering orders with no assignee', () => {
     const query = createMockQuery();
     applyWorkOrderListContract(
       query,
-      parseWorkOrderListContract(parseInput({ filters: { assigneeFilter: 'unassigned' } })),
+      parseWorkOrderListContract(parseInput({ selectedTeamId: 'team-1', filters: { assigneeFilter: 'unassigned' } })),
       LIST_CONTRACT_NOW,
     );
 
     expect(query.is).toHaveBeenCalledWith('assignee_id', null);
-    expect(query.is).toHaveBeenCalledWith('equipment.team_id', null);
+    expect(query.is).not.toHaveBeenCalledWith('equipment.team_id', null);
+    expect(query.eq).toHaveBeenCalledWith('equipment.team_id', 'team-1');
     expect(query.or).not.toHaveBeenCalled();
   });
 

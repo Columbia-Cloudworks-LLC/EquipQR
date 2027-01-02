@@ -4,7 +4,7 @@ import { LegalPolicySection } from '@/components/legal/LegalPolicySection';
 
 export function PrivacyRightsSection() {
   return (
-    <LegalPolicySection title="10. Your Rights and Choices">
+    <LegalPolicySection id="rights" title="10. Your Rights and Choices">
             <p>
               Depending on your jurisdiction, you may have some or all of the following rights
               regarding your personal information:

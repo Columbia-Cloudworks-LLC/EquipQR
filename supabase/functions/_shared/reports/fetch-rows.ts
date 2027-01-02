@@ -231,6 +231,7 @@ async function fetchWorkOrderRows(
   filters: ReportExportFilters,
   columns: string[],
   accessibleTeamIds: string[] | undefined,
+  exportJobId: string | undefined,
   limit: number,
   offset?: number,
 ): Promise<ExportRow[]> {
@@ -238,8 +239,13 @@ async function fetchWorkOrderRows(
     return [];
   }
 
+  // A service-role table fallback would ignore the requester's access.
+  if (exportJobId !== undefined && !client.rpc) {
+    throw new Error("Queued work orders require a scoped export");
+  }
   if (client.rpc) {
     const { data, error } = await client.rpc("export_work_orders_csv_rows", {
+      ...(exportJobId !== undefined ? { p_export_job_id: exportJobId } : {}),
       p_organization_id: organizationId,
       p_columns: columns,
       p_status: filters.status ?? null,
@@ -255,6 +261,9 @@ async function fetchWorkOrderRows(
       return (Array.isArray(data) ? data : []) as ExportRow[];
     }
 
+    if (exportJobId !== undefined) {
+      throw new Error("Cannot verify work-order export access");
+    }
     console.warn("[reports/fetch-rows] work-orders RPC unavailable, using table select", {
       message: error.message,
     });
@@ -300,6 +309,43 @@ async function fetchInventoryRows(
   limit: number,
   offset?: number,
 ): Promise<ReportRow[]> {
+  // Use the same bin ledger as Parts. Keep the report column allowlist even
+  // though inventory_window also returns interactive catalog fields.
+  if (client.rpc) {
+    const result: ReportRow[] = [];
+    const columns = INVENTORY_TABLE_SELECT.split(",").map((key) => key.trim());
+    while (result.length < limit) {
+      const start = (offset ?? 0) + result.length;
+      const { data, error } = await client.rpc("inventory_window", {
+        p_org: organizationId,
+        p_filters: { locationContains: filters.location || "" },
+        p_skip: start,
+        p_take: Math.min(500, limit - result.length),
+      });
+      if (error) throw new Error(`Failed to fetch inventory: ${error.message}`);
+      if (!data || typeof data !== "object" || !("rows" in data) || !Array.isArray(data.rows) ||
+        !("total" in data) || typeof data.total !== "number") {
+        throw new Error("Invalid inventory report page");
+      }
+      for (const row of data.rows) {
+        const bins = Object.entries<number>(row.shopBins ?? {});
+        const other = row.quantity_on_hand - bins.reduce((n, [, q]) => n + q, 0);
+        const parts = bins.map(([bin, q]) => bin + " × " + q +
+          (row.pickableBins?.[bin] != null && row.pickableBins[bin] < q ? " (" + row.pickableBins[bin] + " available)" : ""));
+        if (other > 0) parts.push((row.location || "Unassigned") + " × " + other);
+        if (row.reservedUnits) parts.push(row.reservedUnits + " reserved");
+        if (row.pendingLabelUnits) parts.push(row.pendingLabelUnits + " awaiting labels");
+        if (row.availableUnits != null) parts.push(row.availableUnits + " available");
+        result.push({
+          ...Object.fromEntries(columns.map((k) => [k, row[k]])),
+          location: bins.length ? parts.join(" · ") : row.location,
+        });
+      }
+      if ((offset ?? 0) + result.length >= data.total) break;
+      if (!data.rows.length) throw new Error("Incomplete inventory report");
+    }
+    return result;
+  }
   let query = reportQuery(client, "inventory_items")
     .select(INVENTORY_TABLE_SELECT)
     .eq("organization_id", organizationId)
@@ -503,6 +549,7 @@ export async function fetchReportRows(
         filters,
         allowedColumns,
         accessibleTeamIds,
+        params.exportJobId,
         rowLimit,
         offset,
       );

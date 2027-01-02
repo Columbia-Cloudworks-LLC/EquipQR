@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { Loader2 } from 'lucide-react';
@@ -18,7 +18,7 @@ const Landing = lazy(() => import('@/pages/Landing'));
  *   with no dependency on auth resolution. The hero must never be gated on isLoading —
  *   when supabase-js retries a stale token refresh, that loop can take 13–60+s and
  *   would produce a fully black viewport for all visitors. See issue #671.
- * - For authenticated users: Honors `pendingRedirect` (e.g. QR scan after Google OAuth)
+ * - For authenticated users visiting the root without a section link: Honors `pendingRedirect` (e.g. QR scan after Google OAuth)
  *   when present; otherwise redirects to the dashboard once auth resolves. A brief
  *   flash of the hero while the redirect effect fires is the accepted trade-off.
  *
@@ -28,10 +28,13 @@ const Landing = lazy(() => import('@/pages/Landing'));
 const SmartLanding = () => {
   const { user, isLoading } = useAuth();
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  // Header, footer and feature guides link directly to public home sections.
+  const redirect = !isLoading && !!user && !['#main-content', '#features', '#how-it-works', '#pricing', '#customers', '#about', '#data', '#comparison'].includes(hash);
 
   useEffect(() => {
     // Guard on !isLoading so we don't redirect prematurely while auth is resolving.
-    if (!isLoading && user) {
+    if (redirect) {
       const pendingRedirect = getPendingRedirect();
       if (pendingRedirect) {
         clearPendingRedirect();
@@ -40,11 +43,11 @@ const SmartLanding = () => {
       }
       navigate('/dashboard', { replace: true });
     }
-  }, [user, isLoading, navigate]);
+  }, [redirect, navigate]);
 
-  // Authenticated and auth resolved: return null while the redirect fires.
+  // Keep public sections available to signed-in visitors too.
   // The useEffect above will navigate to /dashboard on the next tick.
-  if (!isLoading && user) {
+  if (redirect) {
     return null;
   }
 
@@ -56,13 +59,14 @@ const SmartLanding = () => {
     <>
       <PageSEO
         title="EquipQR | Free Work Order Software for Heavy Equipment Repair Shops"
-        description="Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing."
+        description="Replace paper work orders with QR tags. Track heavy equipment, parts, labor and preventive maintenance on your phone. Start for $0 a month."
         path="/"
       />
       <Suspense
         fallback={
           <div
             className="flex min-h-[50vh] items-center justify-center bg-background"
+            data-route-loading
             role="status"
             aria-label="Loading page"
           >

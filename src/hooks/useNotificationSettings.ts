@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { workOrders } from '@/lib/queryKeys';
 import { getAuthClaims } from '@/lib/authClaims';
 
 export interface NotificationSetting {
@@ -63,25 +64,34 @@ export const useNotificationSettings = () => {
   });
 };
 
-// Hook to update notification settings
+export type TeamAlertChange = { organizationId: string; teamId: string } & (
+  | { standard: true }
+  | { standard?: false; enabled: boolean; statuses: string[] }
+);
+
 export const useUpdateNotificationSettings = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
-      organizationId,
-      teamId,
-      enabled,
-      statuses
-    }: {
-      organizationId: string;
-      teamId: string;
-      enabled: boolean;
-      statuses: string[];
-    }) => {
+    mutationFn: async (change: TeamAlertChange) => {
       const claims = await getAuthClaims();
       if (!claims) throw new Error('User not authenticated');
+      const { organizationId, teamId } = change;
 
+      // No saved preference means role-based alerts. Selecting every status
+      // instead would subscribe field staff to the whole team.
+      if (change.standard) {
+        const { error } = await supabase
+          .from('notification_settings')
+          .delete()
+          .eq('user_id', claims.sub)
+          .eq('organization_id', organizationId)
+          .eq('team_id', teamId);
+        if (error) throw error;
+        return null;
+      }
+
+      const { enabled, statuses } = change;
       const { data, error } = await supabase
         .from('notification_settings')
         .upsert({
@@ -99,8 +109,8 @@ export const useUpdateNotificationSettings = () => {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notification-settings'] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['notification-settings'] });
       toast.success('Notification settings updated');
     },
     onError: (error) => {
@@ -126,6 +136,7 @@ export const useRealTimeNotifications = (organizationId: string) => {
         .eq('organization_id', organizationId)
         .eq('user_id', claims.sub)
         .eq('is_global', false)
+        .order('read', { ascending: true })
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -137,6 +148,7 @@ export const useRealTimeNotifications = (organizationId: string) => {
         .select('*')
         .eq('user_id', claims.sub)
         .eq('is_global', true)
+        .order('read', { ascending: true })
         .order('created_at', { ascending: false })
         .limit(50);
 
@@ -156,13 +168,16 @@ export const useRealTimeNotifications = (organizationId: string) => {
       allNotifications.sort((a, b) => {
         const aTs = createdAtTimestamps.get(a.id) ?? 0;
         const bTs = createdAtTimestamps.get(b.id) ?? 0;
-        return bTs - aTs;
+        return Number(a.read) - Number(b.read) || bTs - aTs;
       });
 
       return allNotifications;
     },
     enabled: !!organizationId,
-    refetchInterval: false, // We'll use real-time subscriptions instead
+    // Recover from missed broadcasts when a device sleeps or loses its channel.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   });
 };
 
@@ -215,14 +230,31 @@ export const useNotificationSubscription = (organizationId: string) => {
             
             logger.debug('Received notification broadcast', payload);
             
+            // The private channel carries the alert type, not a team or a count.
+            // Refetch only the active shop's scoped review queries. A viewed,
+            // scheduling or parts milestone does not change the submitted queue.
+            const type: unknown = payload.payload?.type;
+            if (typeof type === 'string' && type.startsWith('work_order_')) {
+              // A visit, parts update or status change can move a job between queues.
+              void queryClient.invalidateQueries({ queryKey: [...workOrders.followUp(organizationId), userId] });
+              void queryClient.invalidateQueries({ queryKey: [...workOrders.planning(organizationId), userId] });
+            }
+            if (typeof type === 'string' && type.startsWith('work_order_') && type !== 'work_order_request') {
+              const pages = workOrders.pagedList(organizationId);
+              void queryClient.invalidateQueries({ queryKey: [...pages, 'submitted-count', userId] });
+              void queryClient.invalidateQueries({ queryKey: [...pages, { contract: { submittedReview: true } }] });
+            }
+
             // Invalidate notifications queries to refetch fresh data
             // This keeps broadcast payloads small while ensuring UI updates
-            queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['work-orders', 'detail', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['request-updates', organizationId] });
             queryClient.invalidateQueries({ queryKey: ['notifications'] });
           })
           .subscribe((status, err) => {
             if (status === 'SUBSCRIBED') {
               logger.debug('Subscribed to notification broadcast channel', { userId });
+              if (isMounted) void queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
             } else if (status === 'CHANNEL_ERROR') {
               logger.error('Notification broadcast channel error', err);
             } else if (status === 'TIMED_OUT') {
@@ -264,12 +296,13 @@ export const useNotificationSubscription = (organizationId: string) => {
   };
 };
 
-// Hook to mark all notifications as read
+// Mark the unread IDs displayed by the caller, excluding other pages and filters.
 export const useMarkAllNotificationsAsRead = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (organizationId: string) => {
+    mutationFn: async ({ organizationId, ids }: { organizationId: string; ids: string[] }) => {
+      if (!ids.length) return;
       const claims = await getAuthClaims();
       if (!claims) throw new Error('User not authenticated');
 
@@ -277,15 +310,16 @@ export const useMarkAllNotificationsAsRead = () => {
         .from('notifications')
         .update({ read: true })
         .eq('user_id', claims.sub)
-        .eq('organization_id', organizationId)
+        .in('id', ids)
+        .or(`organization_id.eq.${organizationId},is_global.eq.true`)
         .eq('read', false);
 
       if (error) throw error;
     },
-    onSuccess: (_, organizationId) => {
+    onSuccess: (_, { organizationId }) => {
       queryClient.invalidateQueries({ queryKey: ['notifications', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success('All notifications marked as read');
+      toast.success('Visible notifications marked as read');
     },
     onError: (error) => {
       console.error('Error marking notifications as read:', error);

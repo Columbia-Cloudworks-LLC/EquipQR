@@ -38,6 +38,20 @@ describe('teamFleetService', () => {
   });
 
   describe('getTeamEquipmentWithLocations', () => {
+    it('includes equipment and scan candidates beyond the first 1,000 rows', async () => {
+      const equipment = createMockEquipmentQuery(Array.from({ length: 1001 }, (_, i) => ({
+        id: 'eq-' + i, name: 'Truck', team_id: 'team-1', location: null,
+      })));
+      mockSupabaseFromTables(supabase.from as Mock, { equipment, scans: createMockScansQueryEmpty() });
+      const result = await getTeamEquipmentWithLocations('org-1', ['team-1']);
+      expect(equipment.in).toHaveBeenCalledWith('team_id', ['team-1']);
+      expect(equipment.range).toHaveBeenLastCalledWith(1000, 1999);
+      expect(result[0].equipmentCount).toBe(1001);
+      expect(supabase.rpc).toHaveBeenLastCalledWith('latest_scans_for_equipment_ids', {
+        p_organization_id: 'org-1', p_equipment_ids: ['eq-1000'],
+      });
+    });
+
     it('excludes equipment with text addresses (non-parseable locations)', async () => {
       const mockEquipment = [
         {
@@ -163,6 +177,9 @@ describe('teamFleetService', () => {
       });
 
       const result = await getTeamEquipmentWithLocations('org-1', ['team-1']);
+
+      (supabase.rpc as Mock).mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+      await expect(getTeamEquipmentWithLocations('org-1', ['team-1'])).rejects.toThrow(/scan locations/i);
 
       // Should include equipment with coordinates from scan
       expect(result).toHaveLength(1);
@@ -350,6 +367,7 @@ describe('teamFleetService', () => {
 
       expect(result.hasLocationData).toBe(false);
       expect(result.totalLocatedCount).toBe(0);
+      expect(result.teamEquipmentData[0].unlocated).toMatchObject([{ id: 'eq-1', name: 'Equipment 1' }]);
     });
   });
 });

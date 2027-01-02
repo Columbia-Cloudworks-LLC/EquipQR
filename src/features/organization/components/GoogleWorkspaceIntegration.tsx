@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -6,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Link2, RefreshCw, Users, Loader2, Unlink, ShieldAlert } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useAppToast } from '@/hooks/useAppToast';
 import {
   getGoogleWorkspaceConnectionStatus,
@@ -32,6 +34,9 @@ import { useGoogleWorkspaceConnect } from '@/features/organization/hooks/useGoog
 import { useGoogleWorkspaceDisconnect } from '@/features/organization/hooks/useGoogleWorkspaceDisconnect';
 import { canManageGoogleWorkspaceIntegration } from '@/features/organization/utils/googleWorkspaceManageAccess';
 
+import { useWorkspaceReconnect } from '../hooks/useWorkspaceReconnect';
+import { permissionLabel, WorkspacePermissions } from './WorkspacePermissions';
+
 const googleWorkspaceMark = <GoogleWorkspaceMarkIcon />;
 
 interface GoogleWorkspaceIntegrationProps {
@@ -42,6 +47,8 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
   const { currentOrganization } = useOrganization();
   const queryClient = useQueryClient();
   const { toast } = useAppToast();
+  const { formatTime } = useFormatTimestamp();
+  const [syncSummary, setSyncSummary] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
 
@@ -65,22 +72,26 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
 
   const disconnectMutation = useGoogleWorkspaceDisconnect(organizationId);
 
-  const { data: connectionStatus, isLoading } = useQuery({
+  const { data: connectionStatus, isLoading, isError, refetch } = useQuery({
     queryKey: googleWorkspace.connection(organizationId ?? ''),
     queryFn: () => getGoogleWorkspaceConnectionStatus(organizationId!),
     enabled: !!organizationId && canManage,
+    refetchOnWindowFocus: 'always',
     staleTime: 60 * 1000,
   });
 
+  const previous = useWorkspaceReconnect(canManage ? organizationId : undefined, !!connectionStatus?.is_connected);
   const connectionHealth = evaluateGoogleWorkspaceConnectionHealth(connectionStatus);
   const canSyncDirectory = canSyncGoogleWorkspaceDirectory(connectionStatus);
 
   const handleSync = async () => {
     if (!organizationId) return;
+    setSyncSummary('');
     setIsSyncing(true);
     try {
       const result = await syncGoogleWorkspaceUsers(organizationId);
       const revocationSummary = describeGoogleWorkspaceSyncRevocations(result);
+      setSyncSummary(result.usersSynced + ' users loaded at ' + formatTime(new Date()) + '.' + revocationSummary);
       toast({
         title: 'Directory synced',
         description: `${result.usersSynced} users loaded.${revocationSummary}`,
@@ -127,6 +138,8 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
     return <IntegrationLoadingCard label="Loading Google Workspace..." />;
   }
 
+  if (isError) return <LoadError label="the Google Workspace connection" retry={refetch} />;
+
   const statusBadge =
     connectionHealth === 'healthy' ? (
       <Badge variant="outline" className="bg-success/10 text-success border-success/30 text-xs">
@@ -150,7 +163,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
           icon={googleWorkspaceMark}
           description={
             connectionHealth === 'disconnected'
-              ? 'Import and manage organization members'
+              ? previous?.domain ? `Previously connected to ${previous.domain}` : 'Import and manage organization members'
               : `Domain: ${connectionStatus?.domain || 'Unknown'}`
           }
           badge={statusBadge}
@@ -168,7 +181,7 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
                   ) : (
                     <Link2 className="h-3.5 w-3.5 mr-1.5" />
                   )}
-                  Connect
+                  {previous ? `Reconnect to ${currentOrganization?.name}` : 'Connect'}
                 </Button>
               )}
 
@@ -261,6 +274,29 @@ export const GoogleWorkspaceIntegration = ({ currentUserRole }: GoogleWorkspaceI
             </>
           }
         />
+
+        <div className="space-y-2 border-t pt-4 text-sm">
+          <p className="text-muted-foreground">
+            Directory access reads user profiles. Sync refreshes the directory without inviting people.
+            Review users in People &amp; access before importing them.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <WorkspacePermissions />
+          </p>
+          {connectionStatus?.is_connected && (
+            <details>
+              <summary className="cursor-pointer font-medium">Review granted permissions</summary>
+              {connectionStatus.connected_email && <p className="mt-2">Authorized by {connectionStatus.connected_email}</p>}
+              {connectionStatus.scopes?.trim() ? (
+                <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-muted-foreground">
+                  {Array.from(new Set(connectionStatus.scopes.trim().split(/\s+/))).map(scope =>
+                    <li key={scope}>{permissionLabel(scope)} <span className="break-all">{scope}</span></li>)}
+                </ul>
+              ) : <p>Google did not report the granted permissions.</p>}
+            </details>
+          )}
+          {syncSummary && connectionStatus?.is_connected && <p role="status">{syncSummary}</p>}
+        </div>
 
         {connectionHealth === 'missing_permissions' && (
           <Alert>

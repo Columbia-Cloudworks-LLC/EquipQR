@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { queryKeys } from '@/lib/queryKeys';
@@ -23,11 +25,38 @@ async function fetchEquipmentPMStatus(equipmentId: string): Promise<EquipmentPMS
 }
 
 async function fetchOrgEquipmentPMStatuses(organizationId: string): Promise<EquipmentPMStatus[]> {
-  const { data, error } = await supabase
-    .rpc('get_org_equipment_pm_statuses', { p_organization_id: organizationId });
+  const rows = await readPages(supabase
+    .rpc('get_org_equipment_pm_statuses', { p_organization_id: organizationId })
+    .order('equipment_id'));
+  return rows as EquipmentPMStatus[];
+}
 
-  if (error) throw error;
-  return (data ?? []) as EquipmentPMStatus[];
+// The organization-wide RPC evaluates every machine on every page. Passing
+// bounded ID batches keeps this read proportional to the selected fleet.
+export async function fetchDashboardPMStatuses(organizationId: string, ids: string[]) {
+  const statuses: EquipmentPMStatus[] = [];
+  const batchSize = 500;
+  for (let start = 0; start < ids.length; start += batchSize) {
+    const { data, error } = await supabase.rpc('get_dashboard_pm_statuses', {
+      p_organization_id: organizationId,
+      p_equipment_ids: ids.slice(start, start + batchSize),
+    });
+    if (error) throw error;
+    statuses.push(...(data ?? []) as EquipmentPMStatus[]);
+  }
+  return statuses;
+}
+
+export function useDashboardPMStatuses(
+  organizationId: string | undefined, equipment: readonly { id: string }[] | undefined,
+) {
+  const ids = useMemo(() => equipment?.map(item => item.id) ?? [], [equipment]);
+  return useQuery({
+    queryKey: [...queryKeys.pmStatus.byOrg(organizationId ?? ''), 'dashboard', ids],
+    queryFn: () => fetchDashboardPMStatuses(organizationId!, ids),
+    enabled: !!organizationId && equipment !== undefined,
+    staleTime: 5 * 60 * 1000,
+  });
 }
 
 export function useEquipmentPMStatus(equipmentId: string | undefined) {
@@ -54,11 +83,10 @@ export function getPMComplianceLevel(status: EquipmentPMStatus | null | undefine
   if (!status) return 'no_interval';
   if (status.is_overdue) return 'overdue';
 
-  if (status.interval_type === 'days') {
-    const daysSinceLastPM = Math.floor(
-      (Date.now() - new Date(status.last_pm_completed_at).getTime()) / (1000 * 60 * 60 * 24)
-    );
-    if (daysSinceLastPM >= status.interval_value * 0.8) return 'due_soon';
+  if (status.interval_type === 'days' && status.days_overdue !== null) {
+    // The interval service counts calendar days, including a due day of zero.
+    const daysUsed = status.interval_value + status.days_overdue;
+    if (daysUsed >= status.interval_value * 0.8) return 'due_soon';
   }
 
   if (status.interval_type === 'hours' && status.hours_overdue !== null) {

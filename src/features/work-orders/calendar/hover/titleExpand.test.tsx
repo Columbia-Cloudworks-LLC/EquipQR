@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startTitleExpand } from '@/features/work-orders/calendar/hover/titleExpand';
 
 function rect(
@@ -64,46 +64,48 @@ describe('startTitleExpand', () => {
 
     startTitleExpand(eventEl);
 
-    expect(eventEl.classList.contains('is-expanded')).toBe(false);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(eventEl.style.width).toBe('');
     expect(eventEl.style.transform).toBe('');
   });
 
-  it('grows the chip from the center to fit the full title', () => {
-    const { eventEl, title } = mountChip({
+  it('reveals the full title without moving the chip into adjacent dates', () => {
+    const { eventEl, title, root } = mountChip({
       titleClientWidth: 160,
       titleScrollWidth: 240,
       eventLeft: 300,
       eventWidth: 168,
     });
 
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    eventEl.getBoundingClientRect = () => new DOMRect(300, 100, 168, 24);
     const handle = startTitleExpand(eventEl);
-
-    expect(eventEl.classList.contains('is-expanded')).toBe(true);
-    expect(title.classList.contains('is-expanded')).toBe(true);
-    expect(eventEl.style.width).toBe('248px');
-    expect(eventEl.style.transform).toBe('translateX(-40px)');
-
-    handle.stop();
-    expect(eventEl.classList.contains('is-expanded')).toBe(false);
-    expect(title.classList.contains('is-expanded')).toBe(false);
+    const tip = root.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(tip?.textContent).toBe(title.textContent);
+    expect(tip?.style.top).toBe('130px');
     expect(eventEl.style.width).toBe('');
     expect(eventEl.style.transform).toBe('');
+    expect(eventEl.contains(tip)).toBe(false);
+
+    handle.stop();
+    expect(root.querySelector('[role="tooltip"]')).toBeNull();
   });
 
-  it('clamps expansion so the chip stays inside the calendar', () => {
-    const { eventEl } = mountChip({
+  it('keeps the title inside the left boundary of the calendar', () => {
+    const { eventEl, root } = mountChip({
       titleClientWidth: 80,
       titleScrollWidth: 200,
       eventLeft: 20,
       eventWidth: 88,
-      rootLeft: 0,
+      rootLeft: 20,
       rootWidth: 400,
     });
-
-    startTitleExpand(eventEl);
-
-    expect(eventEl.style.width).toBe('208px');
-    expect(eventEl.style.transform).toBe('translateX(-20px)');
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+    try {
+      startTitleExpand(eventEl);
+      expect(root.querySelector<HTMLElement>('[role="tooltip"]')?.style.left).toBe('0px');
+    } finally {
+      width.mockRestore();
+    }
   });
 });

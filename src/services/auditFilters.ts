@@ -8,8 +8,14 @@ export function normalizeAuditDateTo(dateTo: string): string {
     return dateTo;
   }
   const endDate = new Date(dateTo);
-  endDate.setDate(endDate.getDate() + 1);
+  endDate.setUTCDate(endDate.getUTCDate() + 1);
   return endDate.toISOString();
+}
+
+// Match literal percent signs, underscores and backslashes in names.
+// PostgREST also accepts * as a wildcard, so pass that same pattern to the RPC.
+export function auditSearchPattern(search: string): string {
+  return search.replace(/[\\%_]/g, '\\$&').replaceAll('*', '%');
 }
 
 type AuditFilterQuery<T> = T & {
@@ -30,6 +36,10 @@ export function applyAuditFilters<T>(query: T, filters?: AuditLogFilters): T {
     filteredQuery = filteredQuery.eq('action', filters.action);
   }
 
+  if (filters?.entityId) {
+    filteredQuery = filteredQuery.eq('entity_id', filters.entityId);
+  }
+
   if (filters?.actorId) {
     filteredQuery = filteredQuery.eq('actor_id', filters.actorId);
   }
@@ -43,7 +53,8 @@ export function applyAuditFilters<T>(query: T, filters?: AuditLogFilters): T {
   }
 
   if (filters?.search) {
-    const searchTerm = `%${filters.search}%`;
+    // A quoted operand keeps names such as "Lift (West), #2" in one value.
+    const searchTerm = JSON.stringify('%' + auditSearchPattern(filters.search) + '%');
     filteredQuery = filteredQuery.or(
       `entity_name.ilike.${searchTerm},actor_name.ilike.${searchTerm}`,
     );

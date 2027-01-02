@@ -1,5 +1,7 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { z } from 'zod';
 import { useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,7 +17,10 @@ import {
   getSafeRedirectPath,
   isSafeRedirectPath,
 } from '@/utils/redirectValidation';
+import '@/components/landing/shop.css';
+import { PageSEO } from '@/components/seo/PageSEO';
 import Logo from '@/components/ui/Logo';
+import GoogleAccountTerms from '@/components/auth/GoogleAccountTerms';
 import SignUpForm from '@/components/auth/SignUpForm';
 import SignInForm from '@/components/auth/SignInForm';
 import MFAVerification from '@/components/auth/MFAVerification';
@@ -70,23 +75,35 @@ function navigateAfterAuth(
   navigate(fallback, { replace: true });
 }
 
+const invitationState = z.object({
+  invitation: z.object({
+    email: z.string(),
+    orgId: z.string(),
+    orgName: z.string(),
+    reopen: z.boolean(),
+  }),
+});
+
 const Auth = () => {
   const navigate = useNavigate();
-  const { user, signInWithGoogle, isLoading: authLoading } = useAuth();
+  const { user, signOut, signInWithGoogle, isLoading: authLoading, reviewGoogleTerms, finishGoogleTermsReview } = useAuth();
+  const reviewTerms = reviewGoogleTerms && user && finishGoogleTermsReview;
   const { needsVerification, refreshMFAStatus } = useMFA();
   const location = useLocation();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SignupSuccessState | null>(null);
-  const [pendingQRScan, setPendingQRScan] = useState(false);
+  const [pendingQRScan, setPendingQRScan] = useState<string | null>(null);
   const [showMFAVerification, setShowMFAVerification] = useState(false);
+  const [awaitingAgreement, setAwaitingAgreement] = useState(false);
   const suppressAuthRedirectRef = useRef(false);
-  const { error: showErrorToast, success: showSuccessToast } = useAppToast();
+  const { success: showSuccessToast } = useAppToast();
 
-  const { parsedMode, prefillEmail, invitedOrgId, invitedOrgName } = useMemo(() => {
+  const { parsedMode, prefillEmail, invitedOrgId, invitedOrgName, reopenInvitation } = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    const orgId = params.get('invitedOrgId') || undefined;
-    const orgName = params.get('invitedOrgName') || undefined;
+    const invitation = invitationState.safeParse(location.state).data?.invitation;
+    // InvitationAccept supplies this state only after looking up a pending token.
+    // An auth URL by itself cannot establish who invited someone.
     const modeParam = params.get('mode');
     const tabParam = params.get('tab');
     const parsed: AuthMode =
@@ -96,12 +113,13 @@ const Auth = () => {
           ? tabParam
           : 'signin';
     return {
-      parsedMode: orgId || orgName ? 'signup' : parsed,
-      prefillEmail: params.get('email') || undefined,
-      invitedOrgId: orgId,
-      invitedOrgName: orgName,
+      parsedMode: invitation && modeParam !== 'signin' ? 'signup' : parsed,
+      prefillEmail: invitation?.email,
+      reopenInvitation: invitation?.reopen,
+      invitedOrgId: invitation?.orgId,
+      invitedOrgName: invitation?.orgName,
     };
-  }, [location.search]);
+  }, [location.search, location.state]);
 
   const [mode, setMode] = useState<AuthMode>(parsedMode);
 
@@ -120,13 +138,20 @@ const Auth = () => {
       !!pendingRedirect &&
       isSafeRedirectPath(pendingRedirect) &&
       (pendingRedirect.includes('qr=true') || pendingRedirect.startsWith('/qr/'));
-    setPendingQRScan(isQrDestination);
+    setPendingQRScan(!isQrDestination ? null
+      : pendingRedirect.startsWith('/qr/inventory/') ? 'inventory item'
+      : pendingRedirect.startsWith('/qr/work-order/') ? 'work order' : 'equipment');
   }, [location.search]);
+
+  // A sign-out in another tab also invalidates the current MFA challenge.
+  useEffect(() => {
+    if (!user && !authLoading) setShowMFAVerification(false);
+  }, [user, authLoading]);
 
   // Handle pending redirects after authentication in one effect
   // (avoids race conditions from a second redirect hook).
   useEffect(() => {
-    if (user && !authLoading) {
+    if (user && !authLoading && !isLoading) {
       // Keep the post-signup success view visible until the user continues to sign-in.
       if (suppressAuthRedirectRef.current || success) return;
 
@@ -138,21 +163,24 @@ const Auth = () => {
       }
 
       // Don't redirect if we're showing MFA verification
-      if (showMFAVerification) return;
+      if (showMFAVerification || reviewTerms) return;
 
       navigateAfterAuth(location.search, navigate);
     }
   }, [
     user,
     authLoading,
+    isLoading,
     navigate,
     needsVerification,
     showMFAVerification,
+    reviewTerms,
     success,
     location.search,
   ]);
 
   const handleSuccess = (message: string, email?: string) => {
+    setAwaitingAgreement(false);
     setError(null);
     if (email) {
       suppressAuthRedirectRef.current = true;
@@ -165,6 +193,7 @@ const Auth = () => {
       return;
     }
 
+    suppressAuthRedirectRef.current = false;
     setSuccess(null);
     showSuccessToast({
       title: 'Success',
@@ -173,37 +202,55 @@ const Auth = () => {
     });
   };
 
-  const handleReturnToSignIn = () => {
-    suppressAuthRedirectRef.current = false;
-    setSuccess(null);
-    setMode('signin');
-    navigate('/auth?mode=signin', { replace: true });
+  const changeMode = (nextMode: AuthMode) => {
+    const params = new URLSearchParams(location.search);
+    params.delete('tab');
+    params.set('mode', nextMode);
+    setError(null);
+    setMode(nextMode);
+    navigate(`/auth?${params}`, { replace: true, state: location.state });
   };
 
-  const handleError = (errorMessage: string) => {
+  const handleReturnToSignIn = async () => {
+    // Never route an active signup session around a failed agreement retry.
+    if (awaitingAgreement && user) {
+      setIsLoading(true);
+      try {
+        await signOut({ scope: 'local' });
+      } catch {
+        setError('Could not sign out. Retry saving your agreement or check your connection.');
+        return;
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    setAwaitingAgreement(false);
     suppressAuthRedirectRef.current = false;
+    setSuccess(null);
+    changeMode('signin');
+  };
+
+  const handleError = (errorMessage: string, awaitingAcceptance = false) => {
+    setAwaitingAgreement(awaitingAcceptance);
+    suppressAuthRedirectRef.current = awaitingAcceptance;
     setError(errorMessage);
     setSuccess(null);
-    showErrorToast({
-      title: 'Something went wrong',
-      description: errorMessage,
-      duration: 6000,
-    });
   };
 
   const handleGoogleSignIn = async (organizationName?: string) => {
     setIsLoading(true);
     setError(null);
 
-    const { error } = await signInWithGoogle(
-      organizationName ? { organizationName } : undefined,
-    );
-    
-    if (error) {
-      handleError(error.message);
+    try {
+      const { error } = await signInWithGoogle(
+        organizationName ? { organizationName, termsAccepted: true } : undefined,
+      );
+      if (error) handleError(error.message);
+    } catch {
+      handleError('Unable to reach Google. Check your connection and try again.');
+    } finally {
+      setIsLoading(false);
     }
-    
-    setIsLoading(false);
   };
 
   // Called by SignInForm when MFA is required after password auth
@@ -218,50 +265,58 @@ const Auth = () => {
     // sees needsVerification === false and won't re-show the MFA screen.
     await refreshMFAStatus();
     setShowMFAVerification(false);
-    navigateAfterAuth(location.search, navigate);
-  }, [refreshMFAStatus, navigate, location.search]);
+  }, [refreshMFAStatus]);
 
+  const joining = Boolean(invitedOrgId || invitedOrgName);
   const inboxUrl = getEmailProviderInboxUrl(success?.email);
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
+      <main id="main-content" tabIndex={-1} data-route-loading className="min-h-screen flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" aria-hidden />
+        <p className="sr-only" role="status">Checking your session…</p>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-linear-to-br from-info/10 to-primary/20">
-      <div className="flex-1 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+    <div className="shop-auth min-h-screen flex flex-col">
+      <PageSEO title={mode === 'signup' ? 'Create an account' : 'Sign in'} noindex />
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col items-center justify-center p-3 sm:p-6">
+        <a href="/" className="shop-brand mb-6" aria-label="EquipQR home">
+          <Logo size="md" title="" /> EquipQR
+        </a>
+        <Card className="w-full max-w-md [overflow-wrap:anywhere]">
           <CardHeader className="text-center px-6 pt-6 pb-4 sm:px-7 sm:pt-7 sm:pb-5">
-            <div className="mx-auto mb-4">
-              <Logo size="xl" />
-            </div>
-            <CardTitle as="h1" className="text-2xl">
-              {pendingQRScan
+            <CardTitle as="h1" data-route-heading="true" tabIndex={-1} className="text-2xl">
+              {reviewTerms && !showMFAVerification ? 'Review your account' : pendingQRScan && mode === 'signin'
                 ? 'Sign in to continue'
                 : mode === 'signup'
-                  ? 'Create your organization'
+                  ? joining ? 'Join your organization' : 'Create your organization'
                   : 'Sign in to EquipQR'}
             </CardTitle>
             <CardDescription>
-              {pendingQRScan ? (
+              {reviewTerms && !showMFAVerification ? user?.email : pendingQRScan && mode === 'signin' ? (
                 <span className="flex items-center justify-center gap-2 text-info">
                   <QrCode className="h-4 w-4" />
-                  <span>Complete sign in to view scanned equipment</span>
+                  <span>Complete sign in to view scanned {pendingQRScan}</span>
                 </span>
               ) : mode === 'signup' ? (
-                'Create an organization to get started'
+                joining ? 'Use the email address that received the invitation.' : 'Set up your shop and invite your crew.'
               ) : (
-                'Sign in to your account to get started'
+                'Open your equipment records and work orders.'
               )}
             </CardDescription>
+            {joining ? (
+              <VideoGuideLink article="account/accept-an-invitation">Watch how to join a shop</VideoGuideLink>
+            ) : mode === 'signup' && !reviewTerms && !showMFAVerification ? (
+              <VideoGuideLink article="get-started/create-account-and-organization">Watch how to set up your shop</VideoGuideLink>
+            ) : null}
+            {reopenInvitation && <p role="status">Browser storage is unavailable. Open the original invitation again after signing in.</p>}
           </CardHeader>
           <CardContent className="px-6 pb-8 sm:px-7 sm:pb-8">
             {success ? (
-              <div className="space-y-5 text-center">
+              <div data-testid="signup-success-page" className="space-y-5 text-center">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-success/15">
                   <CheckCircle className="h-7 w-7 text-success" aria-hidden />
                 </div>
@@ -275,10 +330,12 @@ const Auth = () => {
                     ) : (
                       'We sent you a verification link.'
                     )}{' '}
-                    Open your inbox, verify your account, then return to sign in.
+                    {joining
+                      ? 'Verify your email, sign in and select Accept Invitation. If the invitation does not appear, reopen the original link.'
+                      : 'Open your inbox, verify your account, then return to sign in.'}
                   </p>
                 </div>
-                <Alert className="border-success/40 bg-success/10 text-left text-success-foreground">
+                <Alert className="border-success/40 bg-success/10 text-left text-foreground">
                   <Mail className="h-4 w-4 text-success" />
                   <AlertTitle>Signup was accepted</AlertTitle>
                   <AlertDescription>{success.message}</AlertDescription>
@@ -298,10 +355,9 @@ const Auth = () => {
                 </div>
               </div>
             ) : showMFAVerification ? (
-              <MFAVerification
-                onSuccess={handleMFASuccess}
-                onError={handleError}
-              />
+              <MFAVerification onSuccess={handleMFASuccess} />
+            ) : reviewTerms && user ? (
+              <GoogleAccountTerms key={user.id} userId={user.id} onReviewed={finishGoogleTermsReview} />
             ) : (
             <div className="w-full">
               {mode === 'signin' ? (
@@ -339,20 +395,22 @@ const Auth = () => {
                     <button
                       type="button"
                       className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
-                      onClick={() => setMode('signup')}
+                      disabled={isLoading}
+                      onClick={() => changeMode('signup')}
                     >
                       Create an account
                     </button>
                   </>
                 ) : (
                   <>
-                    Already have an account?{' '}
+                    {!awaitingAgreement && 'Already have an account? '}
                     <button
                       type="button"
                       className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
-                      onClick={() => setMode('signin')}
+                      disabled={isLoading}
+                      onClick={handleReturnToSignIn}
                     >
-                      Sign in
+                      {awaitingAgreement && user ? 'Sign out of this device' : 'Sign in'}
                     </button>
                   </>
                 )}
@@ -360,15 +418,16 @@ const Auth = () => {
             </div>
             )}
             
-            {error ? (
+            {error && !showMFAVerification ? (
               <Alert className="mt-4" variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
           </CardContent>
         </Card>
-      </div>
-      <LegalFooter />
+        <a href="/support" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">Contact support</a>
+      </main>
+      <LegalFooter contextAware={false} />
     </div>
   );
 };

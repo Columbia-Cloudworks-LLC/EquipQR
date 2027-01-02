@@ -258,6 +258,9 @@ export function OperatorCheckinLedgerPanel({
         </LedgerEmptyMessage>
       );
     }
+    if (!reportTemplates.length) {
+      return <LedgerEmptyMessage>No report templates available. Open Templates to set up a checklist.</LedgerEmptyMessage>;
+    }
     if (!selectedTemplateId) {
       return (
         <LedgerEmptyMessage>
@@ -324,7 +327,7 @@ export function OperatorCheckinLedgerPanel({
           disabled={isTemplatesLoading || reportTemplates.length === 0}
         >
           <SelectTrigger id={TEMPLATE_SELECT_ID} aria-labelledby={TEMPLATE_LABEL_ID}>
-            <SelectValue placeholder="Select report template" />
+            <SelectValue placeholder={isTemplatesLoading || reportTemplates.length ? 'Select report template' : 'No templates available'} />
           </SelectTrigger>
           <SelectContent>
             {reportTemplates.map((template) => (
@@ -344,7 +347,7 @@ export function OperatorCheckinLedgerPanel({
         onEndDateChange={handleEndDateChange}
       />
 
-      {!isEquipmentScoped && (
+      {!isEquipmentScoped && selectedTemplate && !isAssignmentsLoading && assignedEquipmentOptions.length > 0 && (
         <div className="space-y-1.5 sm:col-span-2 xl:col-span-1">
           <Label className="text-xs">Equipment records</Label>
           <OperatorCheckinLedgerEquipmentSelector

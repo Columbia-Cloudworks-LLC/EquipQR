@@ -25,16 +25,16 @@ describe('WorkOrderDetailsMobileHeader', () => {
     const user = userEvent.setup();
     render(<WorkOrderDetailsMobileHeader {...baseProps} />);
 
-    await user.click(screen.getByRole('button', { name: /open actions and settings/i }));
+    await user.click(screen.getByRole('button', { name: /open work order quick actions/i }));
 
     expect(baseProps.onOpenActionSheet).toHaveBeenCalledTimes(1);
   });
 
-  it('uses Export label when showExports is true', async () => {
+  it('keeps exports discoverable in the unified actions menu', async () => {
     const user = userEvent.setup();
     render(<WorkOrderDetailsMobileHeader {...baseProps} showExports />);
 
-    await user.click(screen.getByRole('button', { name: /^export$/i }));
+    await user.click(screen.getByRole('button', { name: /quick actions and exports/i }));
 
     expect(baseProps.onOpenActionSheet).toHaveBeenCalledTimes(1);
   });

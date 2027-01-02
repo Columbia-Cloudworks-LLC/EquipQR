@@ -60,7 +60,7 @@ export function WorkOrderNoteTimelineEntry({
 
   return (
     <div className="space-y-2">
-      <div className="relative">
+      <div className="space-y-1">
         <NoteTimelineEntry
           note={note}
           formatDate={formatDate}
@@ -69,7 +69,7 @@ export function WorkOrderNoteTimelineEntry({
           contentTextClassName={contentTextClassName}
         />
         {canEditTimestamp && !note._isPendingSync ? (
-          <div className="absolute right-3 top-3">
+          <div className="flex justify-end">
             <Button
               type="button"
               variant="outline"

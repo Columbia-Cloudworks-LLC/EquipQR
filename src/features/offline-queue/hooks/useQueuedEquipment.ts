@@ -1,3 +1,6 @@
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
+import { isOrgAdminRole, isRecordOnAccessibleTeam } from '@/features/teams/utils/teamAccessScope';
 import { useMemo } from 'react';
 import type { EquipmentSummary } from '@/features/equipment/services/EquipmentService';
 import { useEquipmentSummaries } from '@/features/equipment/hooks/useEquipment';
@@ -17,11 +20,18 @@ export function useEquipmentSummariesWithQueued(
   organizationId: string | undefined,
   options?: { enabled?: boolean },
 ): EquipmentSummary[] {
-  const { data } = useEquipmentSummaries(organizationId, options);
+  const { currentOrganization } = useOrganization();
+  const { getUserTeamIds, isLoading } = useTeamMembership();
+  const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
+  const userTeamIds = isOrgAdmin ? undefined : getUserTeamIds();
+  const enabled = !!organizationId && organizationId === currentOrganization?.id &&
+    (isOrgAdmin || !isLoading) && options?.enabled !== false;
+  const { data } = useEquipmentSummaries(organizationId, { enabled, userTeamIds, isOrgAdmin });
   const queuedItems = useQueuedItems();
   const teamFor = useQueuedTeamLookup();
 
   return useMemo(() => {
+    if (!enabled) return [];
     const saved = (data ?? []).map(row => applyQueuedEquipmentUpdates(row, queuedItems, teamFor));
     const created = queuedItems
       .filter(isQueuedEquipmentCreate)
@@ -47,6 +57,8 @@ export function useEquipmentSummariesWithQueued(
           default_pm_template_id: record.default_pm_template_id,
         }),
       );
-    return created.length > 0 ? [...created, ...saved] : saved;
-  }, [data, queuedItems, teamFor, organizationId]);
+    return [...created, ...saved].filter(row =>
+      isRecordOnAccessibleTeam(isOrgAdmin, userTeamIds ?? [], row.team_id),
+    );
+  }, [data, queuedItems, teamFor, organizationId, enabled, isOrgAdmin, userTeamIds]);
 }

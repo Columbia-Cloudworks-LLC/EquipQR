@@ -1,7 +1,7 @@
 import { PRIVACY_VERSION_HASH, TERMS_VERSION_HASH } from '@/lib/legalPolicyVersions';
 import type { PasswordComplexityResult } from '@/lib/passwordPolicy';
 
-export const SIGNUP_EMAIL_REGEX = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+export const SIGNUP_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const STRENGTH_LABELS = ['', 'Weak', 'Fair', 'Good', 'Strong'] as const;
 
@@ -23,8 +23,8 @@ export type SignUpValidationContext = {
   termsAccepted: boolean;
   acceptanceTouched: boolean;
   submitAttempted: boolean;
-  hcaptchaEnabled: boolean;
-  hcaptchaToken: string | null;
+  captchaEnabled: boolean;
+  captchaToken: string | null;
 };
 
 export function isSignupEmailValid(email: string): boolean {
@@ -105,7 +105,8 @@ export function getSignupAcceptanceError(
 export function isSignupFormValid(ctx: SignUpValidationContext): boolean {
   const baseValid =
     ctx.formData.name.trim() &&
-    ctx.formData.email.trim() &&
+    isSignupEmailValid(ctx.formData.email) &&
+    !ctx.emailError &&
     ctx.complexity.valid &&
     ctx.formData.confirmPassword &&
     ctx.formData.organizationName.trim() &&
@@ -113,7 +114,7 @@ export function isSignupFormValid(ctx: SignUpValidationContext): boolean {
     !ctx.orgNameError &&
     ctx.termsAccepted;
 
-  return ctx.hcaptchaEnabled ? Boolean(baseValid && ctx.hcaptchaToken) : Boolean(baseValid);
+  return ctx.captchaEnabled ? Boolean(baseValid && ctx.captchaToken) : Boolean(baseValid);
 }
 
 export function buildSignupUserMetadata(

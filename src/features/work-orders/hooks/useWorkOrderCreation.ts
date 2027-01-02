@@ -1,13 +1,12 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
+import { invalidateWorkOrderLists } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
-import {
-  createPM,
-  defaultForkliftChecklist,
-  type PMChecklistItem,
-} from '@/features/pm-templates/services/preventativeMaintenanceService';
-import { supabase } from '@/integrations/supabase/client';
+import { createPM } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
+import { updateEquipmentWorkingHours } from '@/features/equipment/services/equipmentWorkingHoursService';
 import { toast } from 'sonner';
 import { logger } from '@/utils/logger';
 import { showErrorToast } from '@/utils/errorHandling';
@@ -18,6 +17,7 @@ import { workOrders as workOrderQueryKeys, workOrderMetrics } from '@/lib/queryK
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 
 export interface CreateWorkOrderData {
+  requestId?: string;
   title: string;
   description: string;
   equipmentId: string;
@@ -40,6 +40,7 @@ interface CreateWorkOrderResult {
   workOrder: WorkOrder | null;
   queuedOffline: boolean;
   creationPhotoFailure?: boolean;
+  checklistFailure?: boolean;
 }
 
 export const useCreateWorkOrder = (options?: {
@@ -64,7 +65,7 @@ export const useCreateWorkOrder = (options?: {
 
       // Auto-assign logic for single-user organizations
       let assigneeId = data.assigneeId;
-      if (!assigneeId && currentOrganization.memberCount === 1) {
+      if (!assigneeId && isSingleUserShop(currentOrganization)) {
         assigneeId = user.id;
       }
 
@@ -81,23 +82,18 @@ export const useCreateWorkOrder = (options?: {
       const workOrder = result.data!;
 
       let creationPhotoFailure = false;
+      let checklistFailure = false;
 
       // ── Side-effects (only when online create succeeds) ──
 
       // Update equipment working hours
       if (data.equipmentWorkingHours && data.equipmentWorkingHours > 0) {
         try {
-          const { error } = await supabase.rpc('update_equipment_working_hours', {
-            p_equipment_id: data.equipmentId,
-            p_new_hours: data.equipmentWorkingHours,
-            p_update_source: 'work_order',
-            p_work_order_id: workOrder.id,
-            p_notes: `Updated from work order: ${data.title}`
-          });
-          if (error) {
-            logger.error('Failed to update equipment working hours', error);
-            toast.error('Work order created but failed to update equipment hours');
-          }
+          await updateEquipmentWorkingHours({
+            equipmentId: data.equipmentId, newHours: data.equipmentWorkingHours,
+            updateSource: 'work_order', workOrderId: workOrder.id, requestId: workOrder.id,
+            notes: `Updated from work order: ${data.title}`,
+          }, currentOrganization.id);
         } catch (error) {
           logger.error('Error updating equipment working hours', error);
           toast.error('Work order created but failed to update equipment hours');
@@ -107,30 +103,19 @@ export const useCreateWorkOrder = (options?: {
       // Create PM if required
       if (data.hasPM && data.equipmentId) {
         try {
-          let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
-          let notes = '';
-          if (data.pmTemplateId) {
-            const { data: template } = await supabase
-              .from('pm_checklist_templates')
-              .select('template_data, description')
-              .eq('id', data.pmTemplateId)
-              .single();
-            if (template && Array.isArray(template.template_data)) {
-              checklistData = template.template_data as unknown as PMChecklistItem[];
-              notes = template.description || '';
-            }
-          }
-          await createPM({
+          const { checklistData, notes } = await initialChecklist(currentOrganization.id, data.pmTemplateId);
+          const maintenance = await createPM({
             workOrderId: workOrder.id,
             equipmentId: data.equipmentId,
             organizationId: currentOrganization.id,
             checklistData,
             notes,
             templateId: data.pmTemplateId,
-          });
+          }, workOrder.id);
+          if (!maintenance) throw new Error('Checklist was not saved');
         } catch (error) {
           logger.error('Failed to create PM for equipment', error);
-          toast.error('Work order created but PM initialization failed');
+          checklistFailure = true;
         }
       }
 
@@ -159,7 +144,7 @@ export const useCreateWorkOrder = (options?: {
         }
       }
 
-      return { workOrder, queuedOffline: false, creationPhotoFailure };
+      return { workOrder, queuedOffline: false, creationPhotoFailure, checklistFailure };
     },
     onSuccess: (result) => {
       if (result.queuedOffline) {
@@ -173,25 +158,21 @@ export const useCreateWorkOrder = (options?: {
       }
 
       // Normal success
-      toast.success(options?.successMessage ?? 'Work order created successfully');
+      if (result.checklistFailure) {
+        toast.warning('Work order created without its maintenance checklist', {
+          description: 'Open the work order and add the checklist before starting service.',
+        });
+      } else {
+        toast.success(options?.successMessage ?? 'Work order created successfully');
+      }
       if (result.creationPhotoFailure) {
         toast.warning(
           'Work order created, but photos did not attach. Open the work order to retry.',
         );
       }
       if (currentOrganization?.id) {
-        queryClient.invalidateQueries({ queryKey: workOrderQueryKeys.pagedList(currentOrganization.id) });
+        invalidateWorkOrderLists(queryClient, currentOrganization.id);
       }
-      queryClient.invalidateQueries({ queryKey: ['enhanced-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['workOrders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-recent-work-orders', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['team-based-dashboard-stats', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-trends', currentOrganization?.id] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-cost-trend', currentOrganization?.id] });
-      // Keep legacy key invalidation until all dashboard consumers are migrated.
-      queryClient.invalidateQueries({ queryKey: ['dashboardStats', currentOrganization?.id] });
 
       if (result.workOrder) {
         if (options?.onSuccess) {

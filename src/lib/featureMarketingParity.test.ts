@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FEATURE_SEO_BY_PATH } from '@/lib/featureSeoContent';
 import { steps as customerCrmSteps } from '@/pages/features/data/customerCrmData';
@@ -6,7 +7,7 @@ import { steps as googleWorkspaceSteps } from '@/pages/features/data/googleWorks
 import { steps as inventorySteps } from '@/pages/features/data/inventoryManagementData';
 import { steps as mobileFirstSteps } from '@/pages/features/data/mobileFirstDesignData';
 import { steps as partLookupSteps } from '@/pages/features/data/partLookupAlternatesData';
-import { steps as pmTemplatesSteps } from '@/pages/features/data/pmTemplatesData';
+import { builtInTemplates, steps as pmTemplatesSteps } from '@/pages/features/data/pmTemplatesData';
 import { steps as qrCodeSteps } from '@/pages/features/data/qrCodeIntegrationData';
 import { steps as quickBooksSteps } from '@/pages/features/data/quickBooksData';
 import { steps as teamCollaborationSteps } from '@/pages/features/data/teamCollaborationData';
@@ -40,6 +41,21 @@ describe('feature marketing parity', () => {
         visibleStepsByPath,
       }),
     ).not.toThrow();
+  });
+
+  it('shows the item and section counts in the built-in checklists', () => {
+    const seeds = readdirSync('supabase/seeds');
+    for (const template of builtInTemplates) {
+      const slug = template.name.replace(/ PM$/, '').toLowerCase().replaceAll(' ', '_');
+      const seed = seeds.find(file => file.endsWith(`_pm_template_${slug}.sql`));
+      if (!seed) throw new Error(`No checklist seed for ${template.name}`);
+      const sql = readFileSync(`supabase/seeds/${seed}`, 'utf8');
+      const json = sql.match(/'(\[[\s\S]*?\])'::jsonb/)?.[1];
+      if (!json) throw new Error(`No checklist items in ${seed}`);
+      const items: { section: string }[] = JSON.parse(json.replaceAll("''", "'"));
+      expect(items, template.name).toHaveLength(template.items);
+      expect(new Set(items.map(item => item.section)).size, template.name).toBe(template.sections);
+    }
   });
 
   it('maps visible QR steps into HowTo name/text pairs', () => {

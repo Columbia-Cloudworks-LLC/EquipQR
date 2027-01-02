@@ -101,13 +101,10 @@ export const pmChecklistTemplatesService = {
       .from('pm_checklist_templates')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
-    if (error) {
-      if (error.code === 'PGRST116') return null; // No rows returned
-      throw error;
-    }
-    return data as unknown as PMTemplate;
+    if (error) throw error;
+    return data as unknown as PMTemplate | null;
   },
 
   async createTemplate(templateData: {

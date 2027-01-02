@@ -8,7 +8,7 @@
  *
  * - Vercel: `VITE_<NAME>` for every NAME in VERCEL_PUBLIC_KEYS that GitHub defines
  *   as an environment **variable**. Secrets are never read for Vercel, because
- *   VITE_ values ship in the browser bundle. Both targets require a live hCaptcha
+ *   VITE_ values ship in the browser bundle. Both targets require a live Turnstile
  *   site key. Other keys missing in GitHub are skipped,
  *   never deleted. For preview, an existing override scoped to the `preview` git
  *   branch is kept equal to the same GitHub value.
@@ -54,9 +54,11 @@ const PRODUCTION_PROJECT_REF = 'ymxkzronkhwxzcdcbnwq';
 export const VERCEL_PUBLIC_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
-  'HCAPTCHA_SITEKEY',
+  'TURNSTILE_SITEKEY',
   'INTUIT_CLIENT_ID',
   'GOOGLE_WORKSPACE_CLIENT_ID',
+  'GOOGLE_PICKER_API_KEY',
+  'GOOGLE_PICKER_APP_ID',
   'GW_OAUTH_REDIRECT_BASE_URL',
   'QB_OAUTH_REDIRECT_BASE_URL',
   'CLARITY_PROJECT_ID',
@@ -70,7 +72,7 @@ export const VERCEL_PUBLIC_KEYS = [
 
 export const EDGE_REQUIRED_KEYS = [
   'RESEND_API_KEY',
-  'HCAPTCHA_SECRET_KEY',
+  'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
   'KDF_SALT',
   'INTUIT_CLIENT_ID',
@@ -86,7 +88,14 @@ export const EDGE_REQUIRED_KEYS = [
   'PUBLIC_SITE_URL',
 ];
 
+// A preview job must never keep a production heartbeat alive.
+const PRODUCTION_HEARTBEATS = [
+  'BETTER_STACK_QUEUE_HEARTBEAT_URL',
+  'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
+];
+
 export const EDGE_OPTIONAL_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'GITHUB_PAT',
   'GITHUB_WEBHOOK_SECRET',
   'DFY_OPERATOR_USER_IDS',
@@ -156,8 +165,9 @@ export const SECRET_ENV_PREFIX = 'SYNC_SECRET_';
  * sync-deploy-config.test.ts enforces that.
  */
 export const GITHUB_SECRET_EDGE_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'RESEND_API_KEY',
-  'HCAPTCHA_SECRET_KEY',
+  'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
   'KDF_SALT',
   'INTUIT_CLIENT_SECRET',
@@ -343,7 +353,9 @@ export function collectDesired({ vars, secrets, target }) {
   const missingEdge = [];
   if (shouldSyncEdge(target, vars)) {
     for (const name of [...EDGE_REQUIRED_KEYS, ...EDGE_OPTIONAL_KEYS]) {
-      const value = resolveGithubValue(name, vars, secrets);
+      const heartbeat = PRODUCTION_HEARTBEATS.includes(name);
+      if (heartbeat && target !== 'production') continue;
+      const value = resolveGithubValue(name, heartbeat ? {} : vars, secrets);
       if (value !== undefined) edge[name] = value;
       else if (EDGE_REQUIRED_KEYS.includes(name)) missingEdge.push(name);
     }
@@ -491,6 +503,19 @@ function printReport(title, rows) {
   for (const { key, status } of rows) process.stdout.write(`  ${key}: ${status}\n`);
 }
 
+export function validateTurnstileConfig(target, sitekey, edge, vars) {
+  if (typeof sitekey !== 'string' || !/^0x[\w-]{22}$/.test(sitekey)) {
+    throw new Error(`Set TURNSTILE_SITEKEY to the live public site key in the ${target} environment.`);
+  }
+  if (!edge) return;
+  const secret = edge.TURNSTILE_SECRET_KEY;
+  if (typeof secret !== 'string' || secret === vars.TURNSTILE_SECRET_KEY || !/^0x[\w-]{33}$/.test(secret)) {
+    throw new Error(`Set TURNSTILE_SECRET_KEY to the private Turnstile secret in ${target} environment secrets.`);
+  }
+  const expected = target === 'production' ? 'https://equipqr.app' : 'https://preview.equipqr.app';
+  if (edge.PUBLIC_SITE_URL !== expected) throw new Error(`Verify PUBLIC_SITE_URL for ${target}.`);
+}
+
 export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   const target = env.SYNC_TARGET;
   const mode = env.SYNC_MODE || 'check';
@@ -507,27 +532,9 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   const projectId = env.VERCEL_PROJECT_ID || DEFAULT_PROJECT;
 
   const { vercel, skippedVercel, edge, missingEdge } = collectDesired({ vars, secrets, target });
-  // A configured server secret cannot render a browser challenge. Fail before
-  // reading remote config or writing anything, even if a stale Vercel key exists.
-  // Live site keys are UUIDs. The vendor's test keys use reserved ffff groups.
-  const sitekey = vercel.VITE_HCAPTCHA_SITEKEY;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sitekey ?? '')) {
-    throw new Error(`Set HCAPTCHA_SITEKEY to a live public hCaptcha site key in the ${target} GitHub environment.`);
-  }
-  // A remote digest can match even when the secret is a copy of the public key.
-  // Keep this check local. Never include either credential in diagnostics.
-  if (shouldSyncEdge(target, vars)) {
-    const secret = edge.HCAPTCHA_SECRET_KEY;
-    if (
-      !secret ||
-      secret === vars.HCAPTCHA_SECRET_KEY ||
-      secret !== secret.trim() ||
-      secret.toLowerCase() === sitekey.toLowerCase() ||
-      /^0x0{40}$/i.test(secret) // hCaptcha's published test secret
-    ) {
-      throw new Error(`Set HCAPTCHA_SECRET_KEY to the live siteverify secret in ${target} GitHub environment secrets.`);
-    }
-  }
+  // Hosted widgets use live keys. Reject the test credentials and the common
+  // public/private mix-up before reading or changing any deployment settings.
+  validateTurnstileConfig(target, vercel.VITE_TURNSTILE_SITEKEY, shouldSyncEdge(target, vars) ? edge : null, vars);
   const errors = missingEdge.map((name) => `Required ${target} secret ${name} is not set in GitHub.`);
 
   // Plan everything before writing anything.

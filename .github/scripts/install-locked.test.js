@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 
 const runner = resolve('dev/ci/install-locked.sh');
 const workflow = name => readFileSync('.github/workflows/' + name + '.yml', 'utf8');
+const ciJob = (ci, id) => ci.split('\n  ' + id + ':\n')[1].split(/\n  \S/)[0];
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'equipqr-lock-'));
@@ -46,9 +47,15 @@ test('a changed lockfile stops the job before another attempt', t => {
 
 test('all install jobs and the release use the lockfile, and the audit blocks release', () => {
   const ci = workflow('ci');
-  assert.equal(ci.match(/run: bash dev\/ci\/install-locked\.sh/g)?.length, 7);
+  const installers = ['lint-and-typecheck', 'edge-and-script-tests', 'test', 'dependency-audit', 'build'];
+  const locked = /run: bash dev\/ci\/install-locked\.sh/g;
+  for (const id of installers) {
+    assert.equal(ciJob(ci, id).match(locked)?.length, 1, id);
+  }
+  assert.equal(ci.match(locked)?.length, installers.length);
+  assert.doesNotMatch(ci, /run:\s+npm (ci|install)\b/);
   assert.doesNotMatch(ci, /--package-lock-only|rm .*package-lock\.json|npx npm-audit-ci/);
-  const scriptJob = ci.split('  edge-and-script-tests:\n')[1].split('\n  test:\n')[0];
+  const scriptJob = ciJob(ci, 'edge-and-script-tests');
   assert.match(scriptJob, /install-locked\.sh --ignore-scripts[\s\S]+npm run test:gh-scripts/);
   const production = workflow('production-release-readiness');
   assert.match(production, /production-release-readiness:\s+needs: locked-dependencies/);
@@ -56,6 +63,29 @@ test('all install jobs and the release use the lockfile, and the audit blocks re
   assert.match(verify, /install-locked\.sh --ignore-scripts/);
   assert.match(verify, /npm audit --audit-level=moderate/);
   assert.doesNotMatch(verify, /continue-on-error|secrets\.|environment: production/);
+});
+
+test('the locked audit and full JS/TS CodeQL suite run independently and block CI', () => {
+  const ci = workflow('ci');
+  const audit = ciJob(ci, 'dependency-audit');
+  const codeql = ciJob(ci, 'security');
+  assert.match(audit, /install-locked\.sh\s+- name: Audit the locked dependency graph\s+run: npm audit --audit-level=moderate\s/);
+  assert.match(codeql, /github\/codeql-action\/init@[a-f0-9]{40}\s+with:\s+languages: javascript\s+queries: security-and-quality\s/);
+  assert.match(codeql, /github\/codeql-action\/analyze@[a-f0-9]{40}\s+with:\s+category: "\/language:javascript"/);
+  for (const job of [audit, codeql]) {
+    assert.doesNotMatch(job, /needs:|continue-on-error:|^\s+if:/m);
+  }
+  assert.match(ciJob(ci, 'quality-gates'), /contains\(needs\.\*\.result, 'failure'\) \|\| contains\(needs\.\*\.result, 'skipped'\)\s+run: exit 1/);
+});
+
+test('CI hands off coverage tools and checks the original build before the final gate', () => {
+  const ci = workflow('ci');
+  assert.match(ciJob(ci, 'test'), /install-locked\.sh[\s\S]+npm query[\s\S]+name: coverage-tools/);
+  assert.match(ciJob(ci, 'coverage-merge'), /needs: test[\s\S]+name: coverage-tools[\s\S]+path: node_modules[\s\S]+merge-coverage\.mjs[\s\S]+coverage-ratchet\.mjs/);
+  assert.match(ciJob(ci, 'build'), /npm run build[\s\S]+max_size=[\s\S]+max_gzip_size=/);
+  const gate = ciJob(ci, 'quality-gates');
+  assert.match(gate, /needs: \[lint-and-typecheck, edge-and-script-tests, coverage-merge, dependency-audit, security, build\]/);
+  assert.doesNotMatch(gate, /install-locked|actions\/cache|npm run build/);
 });
 
 test('pinned OSV workflows compare PRs and preserve blocking results plus SARIF', () => {

@@ -63,7 +63,10 @@ describe('work order costs with a part added offline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCosts.mockResolvedValue([]);
-    mocks.updatePayload.mockReturnValue(true);
+    mocks.updatePayload.mockImplementation((_id, changes) => {
+      mocks.queuedItems = [queuedPart(changes)];
+      return true;
+    });
     mocks.queuedItems = [queuedPart()];
     // The stored queue agrees with what is on screen unless a test says otherwise.
     mocks.getById.mockImplementation(() => mocks.queuedItems[0]);
@@ -132,9 +135,9 @@ describe('work order costs with a part added offline', () => {
     mocks.deleteCost.mockResolvedValue(null);
     const { result } = renderHook(() => useDeleteWorkOrderCostWithInventoryRestore(), { wrapper });
 
-    await result.current.mutateAsync({ costId: 'cost-on-server', organizationId: 'org-1' });
+    await result.current.mutateAsync({ costId: 'cost-on-server', organizationId: 'org-1', expectedUpdatedAt: '2026-12-25T12:30:00Z' });
 
-    expect(mocks.deleteCost).toHaveBeenCalledWith('cost-on-server');
+    expect(mocks.deleteCost).toHaveBeenCalledWith('cost-on-server', '2026-12-25T12:30:00Z');
     expect(mocks.removeItem).not.toHaveBeenCalled();
   });
 });

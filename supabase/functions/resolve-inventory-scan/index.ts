@@ -19,6 +19,7 @@ import {
   resolveInventoryScanRequestSchema,
 } from "../_shared/org-scoped-queries.ts";
 import { authenticateAndParseJson } from "../_shared/user-request.ts";
+import { organizationName } from "./organization-name.ts";
 
 const logStep = (step: string, details?: unknown) => {
   const detailsStr = details ? ` - ${JSON.stringify(details)}` : "";
@@ -220,8 +221,7 @@ Deno.serve(async (req) => {
             type: "inventory",
             id: match.id,
             orgId: match.organization_id,
-            orgName:
-              (orgInfo?.organizations as { name: string })?.name || "Unknown",
+            orgName: organizationName(orgInfo?.organizations),
             action: "switch_prompt",
             name: match.name,
           }, 200, corsOpts);
@@ -234,8 +234,7 @@ Deno.serve(async (req) => {
             return {
               id: match.id,
               orgId: match.organization_id,
-              orgName:
-                (orgInfo?.organizations as { name: string })?.name || "Unknown",
+              orgName: organizationName(orgInfo?.organizations),
               name: match.name,
             };
           });

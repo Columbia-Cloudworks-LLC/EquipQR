@@ -22,6 +22,9 @@ interface WorkOrderPMToggleProps {
   setValue: WorkOrderPMChecklistSetValue;
   selectedEquipment?: WorkOrderPMChecklistEquipment | null;
   disabled?: boolean;
+  allowStandard?: boolean;
+  standardSelected?: boolean;
+  onStandardChange?: (equipmentId: string | null) => void;
   /** Reports the selected template so the caller can render a preview elsewhere. */
   onSelectedTemplateChange?: (template: PMTemplateSummary | null) => void;
   /**
@@ -35,13 +38,16 @@ interface WorkOrderPMToggleProps {
 /**
  * Compact "Include PM" switch for the work order dialog's side panel. Turning it
  * on picks the equipment's assigned template when there is one; with no
- * template the standard forklift checklist is used.
+ * template the user must choose the right checklist for this machine.
  */
 export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
   values,
   setValue,
   selectedEquipment,
   disabled = false,
+  allowStandard = true,
+  standardSelected = false,
+  onStandardChange,
   onSelectedTemplateChange,
   turnOnSignal = 0,
 }) => {
@@ -52,6 +58,9 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
     isLoading,
     handleTemplateChange,
     handleClearTemplate,
+    handleIncludePM,
+    isError,
+    refreshTemplates,
   } = useWorkOrderPMChecklist({
     values,
     setValue,
@@ -65,24 +74,26 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
     onSelectedTemplateChange?.(includePM ? selectedTemplate : null);
   }, [includePM, selectedTemplate, onSelectedTemplateChange]);
 
-  // The hook's handlers also record that the user chose explicitly, so a later
-  // equipment change does not silently override the choice.
-  const selectTemplate = (templateId: string | null) => {
-    if (templateId) {
-      handleTemplateChange(templateId);
-      return;
-    }
-    // No template: PM stays on and uses the standard forklift checklist.
-    handleClearTemplate();
-    setValue('hasPM', true);
-  };
+  React.useEffect(() => {
+    onStandardChange?.(null);
+  }, [selectedEquipment?.id, onStandardChange]);
 
   const handleToggle = (checked: boolean) => {
-    if (!checked) {
-      handleClearTemplate();
-      return;
+    onStandardChange?.(null);
+    if (checked) handleIncludePM();
+    else handleClearTemplate();
+  };
+
+  const selectTemplate = (templateId: string) => {
+    if (!selectedEquipment) return;
+    const standard = templateId === PM_TEMPLATE_NONE_VALUE;
+    onStandardChange?.(standard ? selectedEquipment.id : null);
+    if (standard) {
+      handleIncludePM();
+      setValue('pmTemplateId', null);
+    } else {
+      handleTemplateChange(templateId);
     }
-    selectTemplate(assignedTemplate?.id ?? values.pmTemplateId ?? null);
   };
 
   const lastTurnOnSignalRef = React.useRef(turnOnSignal);
@@ -90,7 +101,7 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
     if (turnOnSignal === lastTurnOnSignalRef.current) return;
     lastTurnOnSignalRef.current = turnOnSignal;
     if (!values.hasPM) {
-      selectTemplate(assignedTemplate?.id ?? values.pmTemplateId ?? null);
+      handleToggle(true);
     }
     // Only the signal should trigger this; the handlers are recreated every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,17 +122,15 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
       </div>
       {includePM ? (
         <Select
-          value={values.pmTemplateId ?? PM_TEMPLATE_NONE_VALUE}
-          onValueChange={(templateId) =>
-            selectTemplate(templateId === PM_TEMPLATE_NONE_VALUE ? null : templateId)
-          }
-          disabled={disabled || isLoading}
+          value={standardSelected ? PM_TEMPLATE_NONE_VALUE : values.pmTemplateId ?? ''}
+          onValueChange={selectTemplate}
+          disabled={disabled || isLoading || !selectedEquipment}
         >
           <SelectTrigger id="pm-template-select" aria-label="PM template" className="h-9">
-            <SelectValue placeholder={isLoading ? 'Loading templates...' : 'Select a PM template...'} />
+            <SelectValue placeholder={!selectedEquipment ? 'Choose equipment first' : isLoading ? 'Loading templates...' : 'Select a PM template...'} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={PM_TEMPLATE_NONE_VALUE}>Standard forklift checklist</SelectItem>
+            {allowStandard && <SelectItem value={PM_TEMPLATE_NONE_VALUE}>Standard forklift checklist</SelectItem>}
             {templates.map((template) => (
               <SelectItem key={template.id} value={template.id}>
                 {template.name}
@@ -131,6 +140,17 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
           </SelectContent>
         </Select>
       ) : null}
+      {includePM && selectedEquipment && isError && (
+        <button type="button" className="text-sm underline" onClick={() => void refreshTemplates()}>
+          Retry loading PM templates
+        </button>
+      )}
+      {includePM && selectedEquipment && !isError && !isLoading && !templates.length && (
+        <p className="text-sm text-muted-foreground">
+          {allowStandard ? 'Use the standard checklist if it fits this machine. ' : 'No saved templates available. '}
+          Add a checklist in PM Templates or turn off Include PM.
+        </p>
+      )}
     </div>
   );
 };

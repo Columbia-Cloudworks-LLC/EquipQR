@@ -3,6 +3,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
+import { accountPath, accountSection, organizationSections, orgLinks } from '@/components/settings/settingsRoutes';
+import { isSafeRedirectPath, savePendingRedirect } from '@/utils/redirectValidation';
 import { logger } from '@/utils/logger';
 
 interface ProtectedRouteProps {
@@ -11,7 +13,7 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, loadingFallback }) => {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, reviewGoogleTerms, recoveringPassword } = useAuth();
   const location = useLocation();
 
   // Debugging logs for auth state (dev only to prevent PII logging)
@@ -37,16 +39,29 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, loadingFallba
     );
   }
 
-  if (!user) {
+  if (recoveringPassword) return <Navigate to="/auth/reset-password" replace />;
+
+  if (!user || reviewGoogleTerms) {
     if (import.meta.env.DEV) {
-      logger.info('ProtectedRoute redirecting to auth (no user)');
+      logger.info('ProtectedRoute redirecting to auth');
     }
     
-    // Save the current URL (with query params) so we can redirect back after login
-    // This is important for OAuth callbacks (QuickBooks, etc.) that include result params
-    const currentUrl = location.pathname + location.search;
+    // Only known settings anchors may travel through storage and the OAuth callback.
+    // Arbitrary fragments can carry credentials, including password recovery tokens.
+    const path = location.pathname.replace(/\/+$/, '');
+    const { hash } = location;
+    const isSection = path === accountPath
+      ? hash === '#' + accountSection(hash)
+      : (path === orgLinks.overview || path === orgLinks.overview + '/settings') &&
+        Object.prototype.hasOwnProperty.call(organizationSections, hash);
+    const currentUrl = location.pathname + location.search + (isSection ? hash : '');
     if (currentUrl !== '/' && currentUrl !== '/auth') {
-      sessionStorage.setItem('pendingRedirect', currentUrl);
+      const saved = savePendingRedirect(currentUrl);
+      // Keep private credentials out of the sign-in and OAuth URLs.
+      if (!saved && isSafeRedirectPath(currentUrl) && /^\/dashboard(?:\/|$)/.test(path) &&
+          !Array.from(new URLSearchParams(location.search).keys()).some(key => /token|code|secret|password|signature/i.test(key))) {
+        return <Navigate to={'/auth?next=' + encodeURIComponent(currentUrl)} replace />;
+      }
     }
     
     return <Navigate to="/auth" replace />;

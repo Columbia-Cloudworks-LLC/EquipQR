@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
-import { Users } from 'lucide-react';
 import { customRender } from '@vitest-harness/utils/renderUtils';
 import type { SimpleOrganization } from '@/contexts/SimpleOrganizationContext';
 import type { WorkspaceMergeRequest } from '@/features/organization/types/workspacePersonalOrgMerge';
 import { OrganizationHubPage } from './OrganizationHubPage';
-
-vi.mock('@/features/organization/components/OrganizationSubnav', () => ({
-  OrganizationSubnav: () => <nav aria-label="Organization sections">Organization Subnav</nav>,
-}));
 
 vi.mock('@/features/organization/components/RestrictedOrganizationAccess', () => ({
   default: ({ currentOrganizationName }: { currentOrganizationName: string }) => (
@@ -64,7 +59,6 @@ const renderHub = (overrides: Partial<HubProps> = {}) =>
       organization={organization}
       isLoading={false}
       title="Members"
-      icon={Users}
       description={(name) => `Manage people in ${name}.`}
       hasAccess
       {...overrides}
@@ -90,10 +84,9 @@ describe('OrganizationHubPage', () => {
     expect(screen.queryByTestId('hub-content')).not.toBeInTheDocument();
   });
 
-  it('renders the subnav, header and content with the organization when the user has access', () => {
+  it('renders the header and content with the organization when the user has access', () => {
     renderHub();
 
-    expect(screen.getByRole('navigation', { name: 'Organization sections' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Members' })).toBeInTheDocument();
     expect(screen.getByText('Manage people in Acme Fleet.')).toBeInTheDocument();
     expect(screen.getByTestId('hub-content')).toHaveTextContent('content for org-1');

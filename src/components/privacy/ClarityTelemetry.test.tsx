@@ -322,6 +322,9 @@ describe('ClarityTelemetry consent gating', () => {
   });
 
   it.each([
+    '/auth',
+    '/estimate',
+    '/privacy-request',
     '/invitation/secret-invite-token-123',
     '/qr/quick-form/secret-quick-form-token-456',
     '/qr/operator-check-in/secret-checkin-token-789',
@@ -343,6 +346,9 @@ describe('ClarityTelemetry consent gating', () => {
   });
 
   it.each([
+    '/auth',
+    '/estimate',
+    '/privacy-request',
     '/invitation/secret-invite-token-123',
     '/qr/quick-form/secret-quick-form-token-456',
     '/qr/operator-check-in/secret-checkin-token-789',

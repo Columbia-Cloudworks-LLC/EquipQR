@@ -27,7 +27,11 @@ function secretEnv(secrets: Record<string, string>): Record<string, string> {
 }
 
 function edgeSecrets(): Record<string, string> {
-  return Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`]));
+  return {
+    ...Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`])),
+    TURNSTILE_SECRET_KEY: '0x' + 'B'.repeat(33),
+    PUBLIC_SITE_URL: 'https://equipqr.app',
+  };
 }
 
 describe('resolveGithubValue', () => {
@@ -39,6 +43,31 @@ describe('resolveGithubValue', () => {
 });
 
 describe('collectDesired', () => {
+  it('keeps the browser credential separate from the service credential on both deploy targets', () => {
+    const vars = { SUPABASE_ANON_KEY: 'public-fixture' };
+    const secrets = { SUPABASE_ANON_KEY: 'secret-fixture', SUPABASE_SERVICE_ROLE_KEY: 'private-fixture' };
+    for (const target of ['preview', 'production']) {
+      expect(collectDesired({ vars, secrets, target }).vercel).toEqual({
+        VITE_SUPABASE_ANON_KEY: 'public-fixture',
+      });
+      expect(collectDesired({ vars: {}, secrets, target }).vercel).toEqual({});
+    }
+  });
+
+  it('syncs heartbeat URLs from production secrets only, never into the browser or preview', () => {
+    const secrets = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'queue-test-only',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'refresh-test-only',
+    };
+    const vars = { SYNC_PREVIEW_EDGE: 'true', BETTER_STACK_QUEUE_HEARTBEAT_URL: 'public' };
+    const managed = readSecretEnv(secretEnv(secrets));
+    const prod = collectDesired({ vars, secrets: managed, target: 'production' });
+    expect(prod.edge).toEqual(secrets);
+    expect(prod.vercel).toEqual({});
+    expect(collectDesired({ vars, secrets: {}, target: 'production' }).edge).toEqual({});
+    expect(collectDesired({ vars, secrets: managed, target: 'preview' }).edge).toEqual({});
+  });
+
   it('maps public names to VITE_ keys and reports names GitHub does not define', () => {
     const { vercel, skippedVercel, edge } = collectDesired({
       vars: { CLARITY_PROJECT_ID: 'abc', SUPABASE_URL: 'https://x.supabase.co' },
@@ -155,14 +184,14 @@ describe('planVercel', () => {
 describe('planEdge', () => {
   it('writes only missing or drifted secrets, compared by digest', () => {
     const plan = planEdge({
-      desired: { RESEND_API_KEY: 'same', HCAPTCHA_SECRET_KEY: 'new' },
+      desired: { RESEND_API_KEY: 'same', TURNSTILE_SECRET_KEY: 'new' },
       remote: [
         { name: 'RESEND_API_KEY', value: sha256Hex('same') },
-        { name: 'HCAPTCHA_SECRET_KEY', value: sha256Hex('old') },
+        { name: 'TURNSTILE_SECRET_KEY', value: sha256Hex('old') },
       ],
     });
     expect(plan.errors).toEqual([]);
-    expect(plan.writes).toEqual([{ name: 'HCAPTCHA_SECRET_KEY', value: 'new' }]);
+    expect(plan.writes).toEqual([{ name: 'TURNSTILE_SECRET_KEY', value: 'new' }]);
   });
 
   it('deletes the operator allowlist from Supabase when GitHub no longer defines it', () => {
@@ -253,22 +282,21 @@ describe('run', () => {
   });
 
   const project = 'prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA';
-  const sitekey = 'c8422134-1f58-47ea-a00f-fd9340e5316a';
+  const sitekey = '0x' + 'A'.repeat(22);
   const configuredCaptcha = {
-    id: 'captcha', key: 'VITE_HCAPTCHA_SITEKEY', target: ['preview', 'production'],
+    id: 'captcha', key: 'VITE_TURNSTILE_SITEKEY', target: ['preview', 'production'],
   };
   const existingCaptcha = {
     [`GET /v10/projects/${project}/env`]: () => ({ envs: [configuredCaptcha] }),
     [`GET /v1/projects/${project}/env/captcha`]: () => ({ value: sitekey }),
   };
-  const syncVars = (vars: Record<string, string>) => JSON.stringify({ HCAPTCHA_SITEKEY: sitekey, ...vars });
+  const syncVars = (vars: Record<string, string>) => JSON.stringify({ TURNSTILE_SITEKEY: sitekey, ...vars });
 
   it.each(['production', 'preview'])('rejects missing or test %s site keys before any API call', async target => {
     for (const key of [
       undefined, ' ', 'invalid', '00000000-0000-0000-0000-000000000000',
-      '10000000-ffff-ffff-ffff-000000000001',
-      '20000000-ffff-ffff-ffff-000000000002',
-      '30000000-ffff-ffff-ffff-000000000003',
+      '1x00000000000000000000AA', '2x00000000000000000000AB', '3x00000000000000000000FF',
+      '0x' + 'B'.repeat(33),
     ]) {
       const { calls, fetchImpl } = fakeApi(existingCaptcha);
       await expect(run({
@@ -276,55 +304,42 @@ describe('run', () => {
           SYNC_TARGET: target,
           SYNC_MODE: 'apply',
           VERCEL_TOKEN: 't',
-          SYNC_VARS_JSON: JSON.stringify({ HCAPTCHA_SITEKEY: key }),
-          SYNC_SECRET_HCAPTCHA_SECRET_KEY: 'server-only',
+          SYNC_VARS_JSON: JSON.stringify({ TURNSTILE_SITEKEY: key }),
+          SYNC_SECRET_TURNSTILE_SECRET_KEY: 'server-only',
         },
         fetchImpl,
-      })).rejects.toThrow('HCAPTCHA_SITEKEY');
+      })).rejects.toThrow('TURNSTILE_SITEKEY');
       expect(calls).toHaveLength(0);
     }
   });
 
-  it.each(['production', 'preview'])('rejects unusable %s verification secrets before any API call', async target => {
+  it.each(['production', 'preview'])('rejects wrong %s server settings before any API call', async target => {
+    const origin = target === 'preview' ? 'https://preview.equipqr.app' : 'https://equipqr.app';
+    const secret = edgeSecrets().TURNSTILE_SECRET_KEY;
     for (const mode of ['check', 'apply']) {
-      for (const secret of [sitekey, sitekey.toUpperCase(), '0x' + '0'.repeat(40), ' padded ', '']) {
-        const secrets = { ...edgeSecrets(), HCAPTCHA_SECRET_KEY: secret };
-        const { calls, fetchImpl } = fakeApi({
-          ...existingCaptcha,
-          'GET /v1/projects/ref123/secrets': () => Object.entries(secrets)
-            .map(([name, value]) => ({ name, digest: sha256Hex(value) })),
-        });
+      for (const [value, override] of [
+        [sitekey, {}], [sitekey.toUpperCase(), {}], [' ' + secret, {}], [secret + ' ', {}],
+        ['', {}], ['1x0000000000000000000000000000000AA', {}],
+        [secret, { TURNSTILE_SECRET_KEY: secret }],
+        [secret, { TURNSTILE_SECRET_KEY: '0x' + 'C'.repeat(33) }],
+        [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
+      ] as const) {
+        const { calls, fetchImpl } = fakeApi(existingCaptcha);
         await expect(run({
           env: {
-            SYNC_TARGET: target,
-            SYNC_MODE: mode,
-            VERCEL_TOKEN: 't',
-            SUPABASE_ACCESS_TOKEN: 's',
-            SYNC_VARS_JSON: syncVars({ SYNC_PREVIEW_EDGE: 'true', SUPABASE_PROJECT_REF: 'ref123' }),
-            ...secretEnv(secrets),
+            SYNC_TARGET: target, SYNC_MODE: mode, VERCEL_TOKEN: 't',
+            SYNC_VARS_JSON: syncVars({ SYNC_PREVIEW_EDGE: 'true', PUBLIC_SITE_URL: origin, ...override }),
+            ...secretEnv({ ...edgeSecrets(), TURNSTILE_SECRET_KEY: value }),
           },
           fetchImpl,
-        })).rejects.toThrow('HCAPTCHA_SECRET_KEY');
+        })).rejects.toThrow(new Error('PUBLIC_SITE_URL' in override
+          ? `Verify PUBLIC_SITE_URL for ${target}.`
+          : `Set TURNSTILE_SECRET_KEY to the private Turnstile secret in ${target} environment secrets.`));
         expect(calls).toHaveLength(0);
         expect(stdout).not.toHaveBeenCalled();
         expect(stderr).not.toHaveBeenCalled();
       }
     }
-  });
-
-  it('rejects a variable shadowing the private hCaptcha secret without disclosing it', async () => {
-    const { calls, fetchImpl } = fakeApi(existingCaptcha);
-    await expect(run({
-      env: {
-        SYNC_TARGET: 'production',
-        SYNC_MODE: 'apply',
-        VERCEL_TOKEN: 't',
-        SYNC_VARS_JSON: syncVars({ HCAPTCHA_SECRET_KEY: 'unexpected-variable' }),
-        SYNC_SECRET_HCAPTCHA_SECRET_KEY: 'server-only',
-      },
-      fetchImpl,
-    })).rejects.toThrow(/^Set HCAPTCHA_SECRET_KEY to the live siteverify secret in production GitHub environment secrets\.$/);
-    expect(calls).toHaveLength(0);
   });
 
   it('check mode reports drift without writing', async () => {
@@ -651,7 +666,7 @@ describe('run', () => {
       });
       expect(calls).toContainEqual({
         method: 'POST', path: `/v10/projects/${project}/env`,
-        body: { key: 'VITE_HCAPTCHA_SITEKEY', value: sitekey, type: 'encrypted', target: ['production'] },
+        body: { key: 'VITE_TURNSTILE_SITEKEY', value: sitekey, type: 'encrypted', target: ['production'] },
       });
       expect(calls.at(-1)).toEqual({
         method: 'POST', path: '/v13/deployments',
@@ -733,6 +748,7 @@ describe('run', () => {
         SUPABASE_ACCESS_TOKEN: 's',
         SYNC_VARS_JSON: syncVars({
           SYNC_PREVIEW_EDGE: 'true',
+          PUBLIC_SITE_URL: 'https://preview.equipqr.app',
           SUPABASE_PROJECT_REF: 'ymxkzronkhwxzcdcbnwq',
         }),
         ...secretEnv(edgeSecrets()),

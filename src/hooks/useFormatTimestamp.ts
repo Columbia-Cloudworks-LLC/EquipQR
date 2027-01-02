@@ -12,11 +12,13 @@ import {
   formatTime,
 } from '@/utils/dateFormatter';
 
-export function useFormatTimestamp() {
+export function useFormatTimestamp(timeZoneOverride?: string) {
   const settingsContext = useContext(SettingsContext);
   const fallbackUserSettings = useUserSettings();
-  const settings =
-    settingsContext?.settings ?? fallbackUserSettings.settings;
+  const preferences = settingsContext?.settings ?? fallbackUserSettings.settings;
+  const settings = useMemo(() => timeZoneOverride
+    ? { ...preferences, timezone: timeZoneOverride }
+    : preferences, [preferences, timeZoneOverride]);
 
   return useMemo(
     () => ({

@@ -1,16 +1,17 @@
 import type React from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/routes/lazyWithRetry";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Mail,
   MessageSquare,
-  Clock,
-  ArrowRight,
   Bug,
   Activity,
   BookOpen,
 } from "lucide-react";
 import { ExternalLink } from "@/components/ui/external-link";
+import { PageSEO } from "@/components/seo/PageSEO";
 import LandingHeader from "@/components/landing/LandingHeader";
 import LegalFooter from "@/components/layout/LegalFooter";
 import Page from "@/components/layout/Page";
@@ -18,6 +19,21 @@ import PageHeader from "@/components/layout/PageHeader";
 import MyTickets from "@/features/tickets/components/MyTickets";
 import { useBugReport } from "@/features/tickets/context/BugReportContext";
 import { SUPPORT_DOCS_URL } from "@/lib/documentationUrl";
+
+const WorkflowVideos = lazyWithRetry(() => import("@/components/support/WorkflowVideos"), "WorkflowVideos");
+
+const VideoLibrary = () => (
+  <Suspense fallback={<p role="status">Loading video guides…</p>}>
+    <WorkflowVideos />
+  </Suspense>
+);
+
+const ContactLink = () => (
+  <a href="#support-contact" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline underline-offset-4">
+    <Mail className="size-4" aria-hidden />
+    Contact support
+  </a>
+);
 
 interface ContactSectionProps {
   /**
@@ -38,47 +54,42 @@ const ContactSection: React.FC<ContactSectionProps> = ({
   withBugReport = false,
   onReportIssue,
 }) => (
-  <Card>
+  <Card id="support-contact" tabIndex={-1} className="scroll-mt-4">
     <CardHeader>
       <CardTitle className="flex items-center gap-2">
         <Mail className="h-5 w-5" />
         Get Help
       </CardTitle>
       <CardDescription>
-        Email us. We answer within 24 hours.
+        We reply to support requests within 24 hours.
       </CardDescription>
     </CardHeader>
     <CardContent>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-muted-foreground" />
-            <span>Check our </span>
+          <div className="flex items-start gap-2">
+            <Activity className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
             <ExternalLink href="https://status.equipqr.app" className="text-primary">
-              system status page
+              Check system status
             </ExternalLink>
-            <span> to see if the app is up</span>
           </div>
-          <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-muted-foreground" />
-            <span>Email support: </span>
-            <a
-              href="mailto:nicholas.king@columbiacloudworks.com"
-              className="text-primary hover:underline"
-            >
-              nicholas.king@columbiacloudworks.com
-            </a>
-          </div>
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-muted-foreground" />
-            <span>Response time: Within 24 hours</span>
+          <div className="flex items-start gap-2">
+            <MessageSquare className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0">
+              Email support at{' '}
+              <a
+                href="mailto:nicholas.king@columbiacloudworks.com"
+                className="block wrap-anywhere text-sm text-primary underline"
+              >
+                nicholas.king@<wbr />columbiacloudworks.com
+              </a>
+            </div>
           </div>
         </div>
         {withBugReport && onReportIssue ? (
           <div className="pt-2 border-t">
             <p className="text-sm text-muted-foreground mb-3">
-              Something broken? Report it. Session diagnostics attach
-              automatically. No personal data in the dump.
+              Tell us what went wrong. You choose which attachments and diagnostics to include.
             </p>
             <Button variant="outline" onClick={onReportIssue}>
               <Bug className="mr-2 h-4 w-4" />
@@ -92,26 +103,24 @@ const ContactSection: React.FC<ContactSectionProps> = ({
 );
 
 const HelpCenterCard: React.FC = () => (
-  <Card className="border-primary/20 bg-linear-to-r from-primary/5 to-accent/5">
+  <Card>
     <CardHeader>
       <CardTitle className="flex items-center gap-2">
         <BookOpen className="h-5 w-5" />
         EquipQR Help Center
       </CardTitle>
       <CardDescription>
-        Guides for techs, managers, admins, and equipment owners, grouped by
-        the job you are doing.
+        Browse written instructions for scanning equipment, logging repairs and managing your shop.
       </CardDescription>
     </CardHeader>
     <CardContent>
-      <Button asChild>
+      <Button variant="outline" asChild>
         <ExternalLink
           href={SUPPORT_DOCS_URL}
           className="inline-flex items-center gap-2"
           showIcon={false}
         >
           Browse guides
-          <ArrowRight className="h-4 w-4" />
         </ExternalLink>
       </Button>
     </CardContent>
@@ -120,7 +129,7 @@ const HelpCenterCard: React.FC = () => (
 
 /**
  * Dashboard variant. Ticket hub for signed-in users (report issue, my tickets).
- * Documentation lives on equipqr.info.
+ * The video library and written guides are also available on public Support.
  */
 export const DashboardSupport: React.FC = () => {
   const { openBugReport } = useBugReport();
@@ -130,8 +139,12 @@ export const DashboardSupport: React.FC = () => {
       <div className="space-y-6">
         <PageHeader
           title="Support"
-          description="Report issues, track your tickets, and reach the EquipQR team. Product guides live on the Help Center."
+          actions={<ContactLink />}
+          inlineActions
+          description="Report issues, track your tickets or watch a task from start to finish."
         />
+
+        <VideoLibrary />
 
         <HelpCenterCard />
 
@@ -149,39 +162,42 @@ export const DashboardSupport: React.FC = () => {
  */
 const Support: React.FC = () => {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="shop-info min-h-screen flex flex-col bg-background">
+      <PageSEO title="Support" description="Browse shop guides, check service status or contact EquipQR support." path="/support" />
       <LandingHeader />
-      <div className="container mx-auto p-6 max-w-4xl mt-16">
-        <div className="space-y-6">
-          <div className="text-center space-y-2">
-            <h1 className="text-3xl font-bold">Support</h1>
-            <p className="text-muted-foreground">
-              Contact the EquipQR team or browse the Help Center for guides
-              covering field work, work orders, equipment, inventory, and roles.
-            </p>
+      <main id="main-content" tabIndex={-1} className="shop-wrap flex-1 pt-28 pb-16">
+        <div className="space-y-8">
+          <div>
+            <p className="shop-eyebrow">EquipQR</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 data-route-heading="true" tabIndex={-1}>Support</h1>
+              <ContactLink />
+            </div>
           </div>
+          <VideoLibrary />
+          <div className="support-channels">
+            <HelpCenterCard />
+            <ContactSection />
+          </div>
+          <section>
+            <h2 className="text-xl font-semibold">Trouble signing in?</h2>
+            <p className="mt-2 max-w-prose leading-relaxed text-muted-foreground">
+              Use the same Google account you used to join the shop. For an email login,{' '}
+              <a href="/auth/reset-password" className="underline">request a password reset</a>.
+              If you still can’t get in, email support with the message you see.
+              Keep passwords, verification codes and invitation links private.
+            </p>
+          </section>
 
-          <HelpCenterCard />
-
-          <ContactSection />
-
-          <Card className="bg-linear-to-r from-primary/5 to-accent/5 border-primary/20">
-            <CardContent className="p-6 text-center">
-              <h3 className="text-xl font-semibold mb-2">Create a free account</h3>
-              <p className="text-muted-foreground mb-4">
-                Print a QR, stick it, scan the first machine.
-              </p>
-              <Button asChild>
-                <a href="/auth?tab=signup" className="inline-flex items-center gap-2">
-                  Create a free account
-                  <ArrowRight className="h-4 w-4" />
-                </a>
-              </Button>
-            </CardContent>
-          </Card>
+          <section className="flex flex-wrap items-center justify-between gap-4 border-t pt-6">
+            <h2 className="text-lg font-semibold">Set up your first machine</h2>
+            <Button asChild>
+              <a href="/auth?tab=signup">Create a free account</a>
+            </Button>
+          </section>
         </div>
-      </div>
-      <LegalFooter />
+      </main>
+      <LegalFooter contextAware={false} />
     </div>
   );
 };

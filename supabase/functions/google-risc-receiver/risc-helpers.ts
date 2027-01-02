@@ -126,6 +126,10 @@ export async function verifyGoogleSecurityEventToken(
     throw new Error("Security event token audience mismatch");
   }
 
+  if (!Number.isSafeInteger(payload.iat) || payload.iat > Math.floor(Date.now() / 1000) + 60 ||
+    typeof payload.jti !== "string" || !payload.jti.trim() || payload.jti.length > 512) {
+    throw new Error("Invalid Google event identity or issuance time");
+  }
   if (!payload.events || typeof payload.events !== "object") {
     throw new Error("Security event token missing events claim");
   }
@@ -349,8 +353,9 @@ export async function disconnectOrganizationsForRiscPayload(
   const disconnectedOrganizationIds: string[] = [];
 
   for (const organizationId of organizationIds) {
-    await disconnectGoogleWorkspaceForOrganization(supabaseClient, organizationId);
-    disconnectedOrganizationIds.push(organizationId);
+    if (await disconnectGoogleWorkspaceForOrganization(supabaseClient, organizationId, payload)) {
+      disconnectedOrganizationIds.push(organizationId);
+    }
   }
 
   return { disconnectedOrganizationIds };

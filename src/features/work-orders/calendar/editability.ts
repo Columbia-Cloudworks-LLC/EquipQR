@@ -3,7 +3,7 @@ import { isWorkOrderEditLocked } from '@/features/work-orders/utils/workOrderNot
 
 export type CalendarEditability =
   | { readonly kind: 'editable' }
-  | { readonly kind: 'readOnly'; readonly reason: 'locked' | 'forbidden' | 'offlinePending' };
+  | { readonly kind: 'readOnly'; readonly reason: 'locked' | 'forbidden' | 'offlinePending' | 'plan' };
 
 export function calendarEditability(input: {
   engineCanEdit: boolean;

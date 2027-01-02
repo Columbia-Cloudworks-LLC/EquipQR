@@ -203,6 +203,23 @@ describe('OfflineQueueService', () => {
     expect(svc.getAll().find(i => i.id === item.id)).toBeUndefined();
   });
 
+  it('keeps an assignment until its dependent status is resolved and preserves quarantined work', () => {
+    const queue = new OfflineQueueService(USER_ID, ORG_ID);
+    const base = { type: 'work_order_status' as const, userId: USER_ID, organizationId: ORG_ID };
+    const job = { workOrderId: 'wo-1', serverUpdatedAt: 'v1' };
+    const assign = queue.enqueue({ ...base, payload: { ...job, newStatus: 'assigned', assigneeId: USER_ID } });
+    const start = queue.enqueue({ ...base, payload: { ...job, newStatus: 'in_progress' } });
+    const invalid = { incomplete: 'keep for recovery' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([assign, start, invalid]));
+    queue.updateStatus(assign.id, 'failed');
+    queue.discardFailedStatus(assign.id);
+    expect(queue.getCount()).toBe(2);
+    queue.updateStatus(start.id, 'failed');
+    queue.discardFailedStatus(start.id);
+    expect(queue.getAll()).toMatchObject([{ id: assign.id, status: 'failed' }]);
+    expect(queue.recoveryRequired).toBe(true);
+  });
+
   it('clears all items', () => {
     const svc = createService();
     enqueueItems(svc, 2);
@@ -588,6 +605,26 @@ describe('OfflineQueueService', () => {
     });
 
     // ── pm_update compaction ─────────────────────────────────────────────
+
+    it.each(['failed', 'processing'] as const)('keeps a new edit separate from a %s PM write', (status) => {
+      const svc = createService();
+      const enqueue = (notes: string) => svc.enqueue({
+        type: 'pm_update',
+        payload: { pmId: 'pm-1', notes, checklistData: [makeChecklistItem()], status: 'in_progress' },
+        organizationId: ORG_ID,
+        userId: USER_ID,
+      });
+      const old = enqueue('Old');
+      svc.updateRetry(old.id, 4, 'Timeout');
+      svc.updateStatus(old.id, 'processing');
+      if (status === 'failed') svc.updateStatus(old.id, 'failed', 'Rejected');
+      const next = enqueue('Correction');
+      svc.compact();
+      expect(svc.getAll()).toMatchObject([
+        { id: old.id, status, payload: { notes: 'Old' } },
+        { id: next.id, status: 'pending', retryCount: 0, payload: { notes: 'Correction' } },
+      ]);
+    });
 
     it('merges multiple pm_update items for the same pmId', () => {
       const svc = createService();

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { useLogCompletedChecklist } from './useLogCompletedChecklist';
 
 const templateQuery = vi.hoisted(() => ({
@@ -40,13 +40,25 @@ describe('useLogCompletedChecklist', () => {
     expect(result.current.isReady).toBe(false);
   });
 
-  it('is ready with the template items, all rated OK, once the template has loaded', () => {
+  it('requires explicit results for every item, including after reset', () => {
     templateQuery.current = { data: { template_data: templateItems }, isLoading: false, isError: false };
     const { result } = renderHook(() => useLogCompletedChecklist({ enabled: true, templateId: 'tpl-1' }));
-    expect(result.current.isReady).toBe(true);
+    expect(result.current.isReady).toBe(false);
     expect(result.current.getItems().map((item) => [item.id, item.condition])).toEqual([
-      ['a', 1],
-      ['b', 1],
+      ['a', null],
+      ['b', null],
     ]);
+    act(() => result.current.setCondition('a', 1));
+    expect(result.current.isReady).toBe(false);
+    act(() => result.current.setCondition('b', 1));
+    expect(result.current.isReady).toBe(true);
+    act(() => result.current.reset());
+    expect(result.current.isReady).toBe(false);
+  });
+
+  it('never selects the forklift template for unspecified equipment', () => {
+    const { result } = renderHook(() => useLogCompletedChecklist({ enabled: true, templateId: null }));
+    expect(result.current.getItems()).toEqual([]);
+    expect(result.current.isReady).toBe(false);
   });
 });

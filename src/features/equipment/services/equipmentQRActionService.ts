@@ -303,7 +303,7 @@ export async function updateQRWorkingHours(
     if (readPendingQRWorkingHours(userId, organizationId, workingHoursData.equipmentId) !== null) {
       new OfflineQueueService(userId, organizationId).enqueue({
         type: 'equipment_hours',
-        payload: update,
+        payload: { ...update, requestId: crypto.randomUUID() },
         organizationId,
         userId,
       });
@@ -315,7 +315,7 @@ export async function updateQRWorkingHours(
     if (result.queuedOffline) return { queuedOffline: true };
   } else {
     if (isOffline()) throw new Error(CONNECTION_REQUIRED_MESSAGE);
-    await updateEquipmentWorkingHours({ ...workingHoursData, updateSource: 'manual' });
+    await updateEquipmentWorkingHours({ ...workingHoursData, updateSource: 'manual' }, organizationId);
   }
 
   if (scanId) {

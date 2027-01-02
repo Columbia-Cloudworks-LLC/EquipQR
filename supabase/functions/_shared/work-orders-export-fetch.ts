@@ -24,24 +24,60 @@ export async function fetchCostCreatorMap(
 ): Promise<Map<string, string>> {
   const costCreatorIds = [...new Set(costs.map(c => c.created_by))];
   if (costCreatorIds.length === 0) return new Map<string, string>();
-  const { data: costProfiles } = await supabase
-    .from('profiles')
-    .select('id, name')
-    .in('id', costCreatorIds);
+  const costProfiles = await readRelated(costCreatorIds, batch =>
+    supabase
+      .from('profiles')
+      .select('id, name', { count: 'exact' })
+      .in('id', batch)
+      .order('id'),
+  );
   return new Map(
-    (costProfiles || []).map((p: { id: string; name: string }) => [p.id, p.name]),
+    costProfiles.map((p: { id: string; name: string }) => [p.id, p.name]),
   );
 }
 
-/**
- * Maximum rows per export to prevent abuse.
- *
- * IMPORTANT: If more work orders match the filters than this limit,
- * the export will be truncated to the most recent 5000 work orders.
- * Users should apply date range or other filters to reduce the result set
- * if they need complete data for a specific period.
- */
 export const MAX_WORK_ORDERS = 5000;
+
+type PagedQuery<T> = {
+  range(from: number, to: number): PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+    count: number | null;
+  }>;
+};
+
+// PostgREST can return fewer rows than requested. Verify exact totals instead
+// of interpreting a short response or a failed lookup as an empty worksheet.
+async function readPages<T>(query: PagedQuery<T>, limit?: number): Promise<T[]> {
+  const rows: T[] = [];
+  let total: number | undefined;
+  do {
+    const { data, count, error } = await query.range(rows.length, rows.length + 999);
+    if (error || !data || count == null) throw new Error('Could not load all workbook records.');
+    if (limit && count > limit) throw new Error('Choose a date range with at most 5,000 work orders.');
+    if ((total !== undefined && count !== total) || (!data.length && count > rows.length)) {
+      throw new Error('Records changed during export. Please try again.');
+    }
+    total = count;
+    rows.push(...data);
+  } while (rows.length < total);
+  if (rows.length !== total) throw new Error('Incomplete workbook. Please try again.');
+  return rows;
+}
+
+// Keep UUID lists within the request URL limit and bound concurrent requests.
+async function readRelated<T>(ids: string[], query: (ids: string[]) => PagedQuery<T>): Promise<T[]> {
+  const rows: T[] = [];
+  const batch = 120;
+  for (let i = 0; i < ids.length; i += batch * 4) {
+    const pending: Promise<T[]>[] = [];
+    for (let j = i; j < Math.min(ids.length, i + batch * 4); j += batch) {
+      pending.push(readPages(query(ids.slice(j, j + batch))));
+    }
+    for (const page of await Promise.all(pending)) rows.push(...page);
+  }
+  return rows;
+}
 
 export interface WorkOrdersWithData {
   workOrders: Array<{
@@ -116,9 +152,6 @@ export async function fetchWorkOrdersWithData(
   organizationId: string,
   filters: WorkOrderExcelFilters
 ): Promise<WorkOrdersWithData> {
-  // Build work orders query (avoiding embedded relationships due to schema cache issues)
-  // NOTE: Results are capped at MAX_WORK_ORDERS (5000) to prevent abuse.
-  // If more work orders match the filters, only the most recent 5000 are returned.
   let query = supabase
     .from('work_orders')
     .select(`
@@ -134,9 +167,8 @@ export async function fetchWorkOrdersWithData(
       has_pm,
       equipment_id,
       equipment:equipment!work_orders_equipment_id_fkey${filters.teamId ? '!inner' : ''} (team_id)
-    `)
-    .eq('organization_id', organizationId)
-    .limit(MAX_WORK_ORDERS);
+    `, { count: 'exact' })
+    .eq('organization_id', organizationId);
 
   // Apply filters
   if (filters.status) {
@@ -164,15 +196,14 @@ export async function fetchWorkOrdersWithData(
     query = query.lte(dateField, filters.dateRange.to);
   }
 
-  query = query.order('created_date', { ascending: false });
+  query = query.order('created_date', { ascending: false }).order('id');
 
-  const { data: workOrderRows, error } = await query;
+  const workOrderRows = await readPages(query, MAX_WORK_ORDERS);
   const workOrders = (workOrderRows ?? []).map(({ equipment, ...wo }) => ({
     ...wo,
     equipment_team_id: embeddedEquipmentTeamId(equipment),
   }));
 
-  if (error) throw new Error(`Failed to fetch work orders: ${error.message}`);
   if (workOrders.length === 0) {
     return {
       workOrders: [],
@@ -191,24 +222,30 @@ export async function fetchWorkOrdersWithData(
   const equipmentIds = [...new Set(workOrders.map(wo => wo.equipment_id).filter(Boolean))];
   let equipmentMap = new Map<string, { id: string; name: string; customer_id: string | null; customer_name: string; manufacturer: string | null; model: string | null; serial_number: string | null; location: string | null; status: string }>();
   if (equipmentIds.length > 0) {
-    const { data: equipmentData } = await supabase
-      .from('equipment')
-      .select('id, name, customer_id, manufacturer, model, serial_number, location, status')
-      .in('id', equipmentIds)
-      .eq('organization_id', organizationId);
+    const equipmentData = await readRelated(equipmentIds, batch =>
+      supabase
+        .from('equipment')
+        .select('id, name, customer_id, manufacturer, model, serial_number, location, status', { count: 'exact' })
+        .in('id', batch)
+        .eq('organization_id', organizationId)
+        .order('id'),
+    );
 
-    const customerIds = [...new Set((equipmentData || []).map(e => e.customer_id).filter(Boolean))];
+    const customerIds = [...new Set(equipmentData.map(e => e.customer_id).filter(Boolean))];
     let customerNameMap = new Map<string, string>();
     if (customerIds.length > 0) {
-      const { data: customerData } = await supabase
-        .from('customers')
-        .select('id, name')
-        .eq('organization_id', organizationId)
-        .in('id', customerIds);
-      customerNameMap = new Map((customerData || []).map(c => [c.id, c.name]));
+      const customerData = await readRelated(customerIds, batch =>
+        supabase
+          .from('customers')
+          .select('id, name', { count: 'exact' })
+          .eq('organization_id', organizationId)
+          .in('id', batch)
+          .order('id'),
+      );
+      customerNameMap = new Map(customerData.map(c => [c.id, c.name]));
     }
 
-    equipmentMap = new Map((equipmentData || []).map(e => [
+    equipmentMap = new Map(equipmentData.map(e => [
       e.id,
       {
         ...e,
@@ -219,50 +256,62 @@ export async function fetchWorkOrdersWithData(
 
   // Fetch teams data separately
   // Defense in depth: teams table has organization_id column, so we add explicit filter
-  const teamIds = [...new Set(workOrders.map(wo => wo.equipment_team_id).filter(Boolean))];
+  const teamIds = [...new Set(workOrders.map(wo => wo.equipment_team_id).filter((id): id is string => !!id))];
   let teamMap = new Map<string, string>();
   if (teamIds.length > 0) {
-    const { data: teamsData } = await supabase
-      .from('teams')
-      .select('id, name')
-      .in('id', teamIds)
-      .eq('organization_id', organizationId);
-    teamMap = new Map((teamsData || []).map(t => [t.id, t.name]));
+    const teamsData = await readRelated(teamIds, batch =>
+      supabase
+        .from('teams')
+        .select('id, name', { count: 'exact' })
+        .in('id', batch)
+        .eq('organization_id', organizationId)
+        .order('id'),
+    );
+    teamMap = new Map(teamsData.map(t => [t.id, t.name]));
   }
 
   // Fetch notes
   // Defense in depth: work_order_notes table does not have organization_id column.
   // Security is ensured by: (1) workOrderIds are already filtered by organization_id above,
   // and (2) RLS policies on work_order_notes enforce access through work_order ownership.
-  const { data: notes } = await supabase
-    .from('work_order_notes')
-    .select('id, work_order_id, content, created_at, author_id, hours_worked, is_private')
-    .in('work_order_id', workOrderIds)
-    .eq('is_private', false)
-    .order('created_at', { ascending: true });
+  const notes = await readRelated(workOrderIds, batch =>
+    supabase
+      .from('work_order_notes')
+      .select('id, work_order_id, content, created_at, author_id, hours_worked, is_private', { count: 'exact' })
+      .in('work_order_id', batch)
+      .eq('is_private', false)
+      .order('created_at', { ascending: true })
+      .order('id'),
+  );
 
   // Get author names
-  const authorIds = [...new Set((notes || []).map(n => n.author_id))];
+  const authorIds = [...new Set(notes.map(n => n.author_id))];
   let authorMap = new Map<string, string>();
   if (authorIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('id, name')
-      .in('id', authorIds);
-    authorMap = new Map((profiles || []).map(p => [p.id, p.name]));
+    const profiles = await readRelated(authorIds, batch =>
+      supabase
+        .from('profiles')
+        .select('id, name', { count: 'exact' })
+        .in('id', batch)
+        .order('id'),
+    );
+    authorMap = new Map(profiles.map(p => [p.id, p.name]));
   }
 
   // Fetch image counts
   // Defense in depth: work_order_images table does not have organization_id column.
   // Security is ensured by: (1) workOrderIds are already filtered by organization_id above,
   // and (2) RLS policies on work_order_images enforce access through work_order ownership.
-  const { data: images } = await supabase
-    .from('work_order_images')
-    .select('note_id')
-    .in('work_order_id', workOrderIds);
+  const images = await readRelated(workOrderIds, batch =>
+    supabase
+      .from('work_order_images')
+      .select('note_id', { count: 'exact' })
+      .in('work_order_id', batch)
+      .order('id'),
+  );
 
   const imageCountMap = new Map<string, number>();
-  (images || []).forEach(img => {
+  images.forEach(img => {
     if (img.note_id) {
       imageCountMap.set(img.note_id, (imageCountMap.get(img.note_id) || 0) + 1);
     }
@@ -272,55 +321,67 @@ export async function fetchWorkOrdersWithData(
   // Defense in depth: work_order_costs table does not have organization_id column.
   // Security is ensured by: (1) workOrderIds are already filtered by organization_id above,
   // and (2) RLS policies on work_order_costs enforce access through work_order ownership.
-  const { data: costs } = await supabase
-    .from('work_order_costs')
-    .select('id, work_order_id, description, quantity, unit_price_cents, total_price_cents, inventory_item_id, created_at, created_by')
-    .in('work_order_id', workOrderIds)
-    .order('created_at', { ascending: true });
+  const costs = await readRelated(workOrderIds, batch =>
+    supabase
+      .from('work_order_costs')
+      .select('id, work_order_id, description, quantity, unit_price_cents, total_price_cents, inventory_item_id, created_at, created_by', { count: 'exact' })
+      .in('work_order_id', batch)
+      .order('created_at', { ascending: true })
+      .order('id'),
+  );
 
   // Get cost creator names
-  const costCreatorMap = await fetchCostCreatorMap(supabase, costs || []);
+  const costCreatorMap = await fetchCostCreatorMap(supabase, costs);
 
   // Fetch PM data
   // Defense in depth: preventative_maintenance has organization_id column, so we add explicit filter
-  const { data: pmData } = await supabase
-    .from('preventative_maintenance')
-    .select('work_order_id, status, completed_at, notes, checklist_data')
-    .eq('organization_id', organizationId)
-    .in('work_order_id', workOrderIds);
+  const pmData = await readRelated(workOrderIds, batch =>
+    supabase
+      .from('preventative_maintenance')
+      .select('work_order_id, status, completed_at, notes, checklist_data', { count: 'exact' })
+      .eq('organization_id', organizationId)
+      .in('work_order_id', batch)
+      .order('id'),
+  );
 
   // Fetch status history
   // Defense in depth: work_order_status_history table does not have organization_id column.
   // Security is ensured by: (1) workOrderIds are already filtered by organization_id above,
   // and (2) RLS policies on work_order_status_history enforce access through work_order ownership.
-  const { data: history } = await supabase
-    .from('work_order_status_history')
-    .select(`
-      work_order_id,
-      old_status,
-      new_status,
-      changed_at,
-      reason,
-      profiles:changed_by (
-        name
-      )
-    `)
-    .in('work_order_id', workOrderIds)
-    .order('changed_at', { ascending: true });
+  const history = await readRelated(workOrderIds, batch =>
+    supabase
+      .from('work_order_status_history')
+      .select(`
+        work_order_id,
+        old_status,
+        new_status,
+        changed_at,
+        reason,
+        profiles:changed_by (
+          name
+        )
+      `, { count: 'exact' })
+      .in('work_order_id', batch)
+      .order('changed_at', { ascending: true })
+      .order('id'),
+  );
 
   return {
     workOrders,
-    notes: (notes || []).map(n => ({
+    notes: notes.map(n => ({
       ...n,
       author_name: authorMap.get(n.author_id) || 'Unknown',
       image_count: imageCountMap.get(n.id) || 0,
     })),
-    costs: (costs || []).map(c => ({
+    costs: costs.map(c => ({
       ...c,
       created_by_name: costCreatorMap.get(c.created_by) || 'Unknown',
     })),
-    pmData: pmData || [],
-    history: (history || []) as unknown as WorkOrdersWithData['history'],
+    pmData,
+    history: history.map(row => ({
+      ...row,
+      profiles: Array.isArray(row.profiles) ? row.profiles[0] ?? null : row.profiles,
+    })),
     equipmentMap,
     teamMap,
   };

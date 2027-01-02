@@ -380,6 +380,7 @@ RESET ROLE;
 SELECT is(public.cleanup_expired_support_access(), 2, 'Cleanup removes the expired support rows');
 
 -- A new grant after expiry closes the old one and opens a new one.
+SET LOCAL request.headers = '{"idempotency-key":"96000000-0000-0000-0000-000000000003","x-expected-version":"none"}';
 INSERT INTO pgtap_sa VALUES ('grant3', public.grant_support_with_reason(
   '96000000-0000-0000-0000-000000000001'::uuid, '16000000-0000-0000-0000-000000000001'::uuid,
   ARRAY['16000000-0000-0000-0000-000000000003'::uuid], 24, 'settings', NULL, 'Investigate ticket'));
@@ -410,6 +411,7 @@ SELECT throws_ok(
 
 SELECT set_config('request.jwt.claim.sub', '16000000-0000-0000-0000-000000000001', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', '16000000-0000-0000-0000-000000000001')::text, true);
+SELECT set_config('request.headers',json_build_object('x-expected-version',now())::text,true);
 SELECT ok(public.revoke_support_access('96000000-0000-0000-0000-000000000001'::uuid), 'The owner can revoke');
 RESET ROLE;
 SELECT throws_ok($$UPDATE public.export_request_log SET status='completed' WHERE id='96000000-0000-0000-0000-000000000099'$$,'42501',NULL,'Delayed work denied after revocation');

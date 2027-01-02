@@ -11,9 +11,20 @@ export const dashboard = (orgId: string, selectedTeamId: SelectedTeamId | undefi
     ['team-fleet-efficiency', orgId, selectedTeamId ?? 'all', userTeamIds, isManager] as const,
   pmCompliance: (userTeamIds: string[], isManager: boolean) =>
     ['dashboard-pm-compliance', orgId, selectedTeamId ?? 'all', userTeamIds, isManager] as const,
-  equipmentByStatus: (userTeamIds: string[], isManager: boolean) =>
-    ['dashboard-equipment-by-status', orgId, selectedTeamId ?? 'all', userTeamIds, isManager] as const,
   costTrend: (userTeamIds: string[], isManager: boolean) =>
     ['dashboard-cost-trend', orgId, selectedTeamId ?? 'all', userTeamIds, isManager] as const,
   trends: (days: number) => ['dashboard-trends', orgId, selectedTeamId ?? 'all', days] as const,
 });
+
+/** Match every team variant for this organization, including optional widgets. */
+export function isDashboardQuery(queryKey: readonly unknown[], organizationId: string) {
+  const [key, org, scope] = queryKey;
+  if (key === 'pm-status') return org === 'org' && scope === organizationId;
+  return org === organizationId && typeof key === 'string' && (
+    (key === 'work-orders' && scope === 'paged' && (queryKey[3] === 'planning' || queryKey[3] === 'follow-up' ||
+      (queryKey[3] === 'billing' && queryKey[4] === 'queue'))) ||
+    key.startsWith('dashboard-') || key === 'team-based-dashboard-stats' ||
+    key === 'team-based-equipment' || key === 'team-based-recent-work-orders' ||
+    key === 'team-fleet-efficiency' || key === 'first-job'
+  );
+}

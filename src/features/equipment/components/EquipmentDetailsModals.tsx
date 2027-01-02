@@ -17,6 +17,7 @@ const WorkingHoursTimelineModal = lazy(() =>
 type EquipmentDetailsModalsProps = {
   equipmentId: string | undefined;
   equipmentName: string;
+  serialNumber?: string | null;
   organizationId: string;
   isAdmin: boolean;
   isWorkOrderFormOpen: boolean;
@@ -34,6 +35,7 @@ type EquipmentDetailsModalsProps = {
 export function EquipmentDetailsModals({
   equipmentId,
   equipmentName,
+  serialNumber,
   organizationId,
   isAdmin,
   isWorkOrderFormOpen,
@@ -78,7 +80,7 @@ export function EquipmentDetailsModals({
             open={isDeleteDialogOpen}
             onOpenChange={onDeleteDialogOpenChange}
             equipmentId={equipmentId}
-            equipmentName={equipmentName}
+            equipmentName={serialNumber ? equipmentName + ' · S/N ' + serialNumber : equipmentName}
             orgId={organizationId}
             onSuccess={onDeleteSuccess}
           />

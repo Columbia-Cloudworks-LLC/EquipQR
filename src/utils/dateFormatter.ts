@@ -23,7 +23,9 @@ export const formatDate = (
   const s = resolveFormattingSettings(settings);
   const dateObj = toDate(date);
   try {
-    return formatInTimeZone(dateObj, s.timezone, s.dateFormat);
+    // A database DATE represents a calendar day, even west of UTC.
+    const calendarDay = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date);
+    return formatInTimeZone(dateObj, calendarDay ? "UTC" : s.timezone, s.dateFormat);
   } catch (error) {
     logger.error("Date formatting failed, using fallback", error);
     return format(dateObj, s.dateFormat);

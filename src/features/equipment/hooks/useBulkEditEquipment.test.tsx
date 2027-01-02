@@ -80,6 +80,10 @@ const mockRow = (id: string, overrides: Partial<EquipmentListRow> = {}): Equipme
   manufacturer: 'Caterpillar',
   model: '320',
   serial_number: `SN-${id}`,
+  service_released_at: null,
+  ownership_type: null,
+  asset_classification: null,
+  equipment_kind: null,
   location: 'Yard A',
   installation_date: '2024-01-01',
   organization_id: 'test-org',
@@ -214,6 +218,31 @@ describe('useBulkEditEquipment', () => {
       expect(mockBatchUpdate).not.toHaveBeenCalled();
     });
 
+    it('uses the original row version after a refresh during editing', async () => {
+      mockBatchUpdate.mockResolvedValueOnce({
+        success: true, error: null, data: { succeeded: [], failed: [{ id: 'eq-1', error: 'Changed' }] },
+      });
+      const { result, rerender } = renderHook((rows: EquipmentListRow[]) => useBulkEditEquipment(rows), {
+        wrapper: createWrapper(), initialProps: defaultTwoEquipmentRows(),
+      });
+      setManufacturer(result, 'Komatsu');
+      rerender([mockRow('eq-1', { updated_at: '2026-12-27T00:00:00Z' })]);
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate.mock.calls[0][1][0].version).toBe('2024-01-01T00:00:00Z');
+      expect(result.current.dirtyCount).toBe(1);
+    });
+
+    it('does not send a draft after the edited row leaves the grid', async () => {
+      const { result, rerender } = renderHook((rows: EquipmentListRow[]) => useBulkEditEquipment(rows), {
+        wrapper: createWrapper(), initialProps: defaultTwoEquipmentRows(),
+      });
+      setManufacturer(result, 'Komatsu');
+      rerender([mockRow('eq-2')]);
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate).not.toHaveBeenCalled();
+      await waitFor(() => expect(result.current.failures?.[0]?.id).toBe('eq-1'));
+    });
+
     it('on full success, clears dirty state and fires sonner.success', async () => {
       mockBatchUpdate.mockResolvedValueOnce({
         success: true,
@@ -233,8 +262,8 @@ describe('useBulkEditEquipment', () => {
       });
 
       expect(mockBatchUpdate).toHaveBeenCalledWith('test-org', [
-        { id: 'eq-1', data: { location: 'Site B' } },
-        { id: 'eq-2', data: { manufacturer: 'Komatsu' } },
+        { id: 'eq-1', version: '2024-01-01T00:00:00Z', data: { location: 'Site B' } },
+        { id: 'eq-2', version: '2024-01-01T00:00:00Z', data: { manufacturer: 'Komatsu' } },
       ]);
 
       await waitFor(() => {
@@ -295,6 +324,21 @@ describe('useBulkEditEquipment', () => {
       });
       expect(result.current.dirtyRows.has('eq-1')).toBe(false);
       expect(result.current.dirtyRows.get('eq-2')).toEqual({ manufacturer: 'Komatsu' });
+    });
+
+    it('continues same-row edits from the version returned by our own save', async () => {
+      const { result } = renderTwoRowBulkEditHook();
+      const next = '2026-12-28T00:00:00Z';
+      mockBatchUpdate.mockImplementationOnce(async () => {
+        result.current.setCellValue('eq-1', 'location', 'Moved');
+        return { success: true, data: { succeeded: ['eq-1'], failed: [], versions: { 'eq-1': next } }, error: null };
+      });
+      setManufacturer(result, 'Komatsu');
+      await commitDirtyEdits(result);
+      expect(result.current.dirtyRows.get('eq-1')).toEqual({ location: 'Moved' });
+      mockBatchUpdate.mockResolvedValueOnce({ success: true, data: { succeeded: ['eq-1'], failed: [] }, error: null });
+      await commitDirtyEdits(result);
+      expect(mockBatchUpdate.mock.calls[1][1][0].version).toBe(next);
     });
 
     it('on partial failure, surfaces sonner.warning and keeps failed rows dirty', async () => {
@@ -365,7 +409,7 @@ describe('useBulkEditEquipment', () => {
 
       // Only the valid row reaches the service.
       expect(mockBatchUpdate).toHaveBeenCalledWith('test-org', [
-        { id: 'eq-1', data: { location: 'Site B' } },
+        { id: 'eq-1', version: '2024-01-01T00:00:00Z', data: { location: 'Site B' } },
       ]);
 
       await waitFor(() => {

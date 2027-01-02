@@ -74,7 +74,7 @@ describe('WorkOrderAssignmentSelector', () => {
         />
       );
 
-      expect(screen.getByText(/Change Assignment/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/New assignee/i)).toBeInTheDocument();
     });
 
     it('marks the current assignee option as Current', async () => {

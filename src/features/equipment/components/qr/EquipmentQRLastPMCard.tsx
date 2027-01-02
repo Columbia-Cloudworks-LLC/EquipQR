@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SegmentedProgress } from '@/components/ui/segmented-progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { LatestCompletedPMDetails } from '@/features/pm-templates/services/preventativeMaintenanceService';
@@ -54,42 +53,42 @@ const EquipmentQRLastPMCard: React.FC<EquipmentQRLastPMCardProps> = ({
 
   if (isLoading) {
     return (
-      <Card data-testid="equipment-qr-last-pm-loading">
-        <CardHeader>
-          <CardTitle className="text-base">Last completed PM</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
+      <section className="space-y-3 border-t pt-4" data-testid="equipment-qr-last-pm-loading">
+        <header>
+          <h3 className="text-base font-semibold">Last completed PM</h3>
+        </header>
+        <div className="space-y-2">
           <Skeleton className="h-4 w-3/4" />
           <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-12 w-full" />
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     );
   }
 
   if (isError) {
     return (
-      <Card data-testid="equipment-qr-last-pm-error">
-        <CardHeader>
-          <CardTitle className="text-base">Last completed PM</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="space-y-3 border-t pt-4" data-testid="equipment-qr-last-pm-error">
+        <header>
+          <h3 className="text-base font-semibold">Last completed PM</h3>
+        </header>
+        <div>
           <p className="text-sm text-muted-foreground">PM history unavailable.</p>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     );
   }
 
   if (!details) {
     return (
-      <Card data-testid="equipment-qr-last-pm-empty">
-        <CardHeader>
-          <CardTitle className="text-base">Last completed PM</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="space-y-3 border-t pt-4" data-testid="equipment-qr-last-pm-empty">
+        <header>
+          <h3 className="text-base font-semibold">Last completed PM</h3>
+        </header>
+        <div>
           <p className="text-sm text-muted-foreground">No completed PM records found.</p>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     );
   }
 
@@ -116,15 +115,15 @@ const EquipmentQRLastPMCard: React.FC<EquipmentQRLastPMCardProps> = ({
   };
 
   return (
-    <Card data-testid="equipment-qr-last-pm-card">
-      <CardHeader className="space-y-1">
-        <CardTitle className="text-base">Last completed PM</CardTitle>
+    <section className="space-y-3 border-t pt-4" data-testid="equipment-qr-last-pm-card">
+      <header className="space-y-1">
+        <h3 className="text-base font-semibold">Last completed PM</h3>
         <p className="text-xs text-muted-foreground">
           {dateLabel}
           {relativeLabel ? ` (${relativeLabel})` : ''}
         </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
+      </header>
+      <div className="space-y-4">
         <div className="text-sm">
           <span className="font-medium">Completed by: </span>
           <span>{details.completed_by_name?.trim() || 'Technician not recorded'}</span>
@@ -162,8 +161,8 @@ const EquipmentQRLastPMCard: React.FC<EquipmentQRLastPMCardProps> = ({
             Open PM work order
           </Link>
         </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 };
 

@@ -20,7 +20,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useAppToast } from '@/hooks/useAppToast';
 import type { VerificationStatus } from '@/features/inventory/types/inventory';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
@@ -43,7 +42,6 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
   onCancel,
 }) => {
   const { currentOrganization } = useOrganization();
-  const { toast } = useAppToast();
 
   const [step, setStep] = useState(1);
   const nameInputRef = useMountFocus<HTMLInputElement>(step === 1);
@@ -65,7 +63,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
 
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [partialError, setPartialError] = useState<string | null>(null);
+  const [partial, setPartial] = useState<{ id: string; missing: string[] } | null>(null);
 
   const createMutation = useCreateAlternateGroup();
   const addItemMutation = useAddInventoryItemToGroup();
@@ -139,9 +137,8 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
   };
 
   const handleCreate = async () => {
-    if (!currentOrganization) return;
+    if (!currentOrganization || isSubmitting || partial) return;
     setIsSubmitting(true);
-    setPartialError(null);
     try {
       const group = await createMutation.mutateAsync({
         organizationId: currentOrganization.id,
@@ -173,14 +170,8 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
       }
 
       if (failures.length > 0) {
-        setPartialError(
-          `Group created. Could not add: ${failures.join(', ')}. You can add them from the group detail page.`
-        );
-        toast({
-          title: 'Group created with partial membership',
-          description: `${failures.length} item${failures.length > 1 ? 's' : ''} could not be added.`,
-          variant: 'error',
-        });
+        setPartial({ id: group.id, missing: failures });
+        return;
       }
 
       onSuccess(group.id);
@@ -190,6 +181,21 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (partial) {
+    return (
+      <div className="space-y-4">
+        <div role="alert" className="space-y-2 wrap-anywhere">
+          <h3 className="font-semibold">Group created with missing parts</h3>
+          <p>Open {name} to add these parts again.</p>
+          <ul className="max-h-52 list-disc overflow-y-auto pl-5">
+            {partial.missing.map((part, index) => <li key={index}>{part}</li>)}
+          </ul>
+        </div>
+        <Button onClick={() => onSuccess(partial.id)}>Open group</Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -241,7 +247,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Input
               ref={nameInputRef}
               id="wizard-name"
-              placeholder="e.g., Oil Filter — CAT D6T Compatible"
+              placeholder="e.g. CAT D6T oil filters"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -270,7 +276,6 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="unverified">Unverified</SelectItem>
-                <SelectItem value="verified">Verified</SelectItem>
                 <SelectItem value="deprecated">Deprecated</SelectItem>
               </SelectContent>
             </Select>
@@ -283,7 +288,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Label htmlFor="wizard-notes">Verification Notes</Label>
             <Textarea
               id="wizard-notes"
-              placeholder="Evidence or notes supporting this alternate relationship..."
+              placeholder="Why these parts interchange"
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -295,7 +300,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
             <Input
               id="wizard-evidence-url"
               type="url"
-              placeholder="https://example.com/cross-reference-guide"
+              placeholder="https://example.com/parts"
               value={evidenceUrl}
               onChange={(e) => setEvidenceUrl(e.target.value)}
             />
@@ -374,7 +379,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm truncate">{item.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {item.sku ? `SKU: ${item.sku} · ` : ''}Qty: {item.quantity_on_hand}
+                        {item.sku ? `SKU: ${item.sku}, ` : ''}Qty: {item.quantity_on_hand}
                       </p>
                     </div>
                     {isSelected && (
@@ -437,12 +442,6 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
       {/* Step 3: Review */}
       {step === 3 && (
         <div className="space-y-4">
-          {partialError && (
-            <div className="rounded-md bg-warning/10 border border-warning/30 p-3 text-sm text-warning-foreground">
-              {partialError}
-            </div>
-          )}
-
           <div className="rounded-md border p-3 space-y-1">
             <p className="font-semibold">{name}</p>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
@@ -482,7 +481,7 @@ export const AlternateGroupCreateWizard: React.FC<WizardProps> = ({
           )}
 
           <div className="flex justify-between gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setStep(2)}>
+            <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => setStep(2)}>
               <ChevronLeft className="mr-1 h-4 w-4" />
               Back
             </Button>

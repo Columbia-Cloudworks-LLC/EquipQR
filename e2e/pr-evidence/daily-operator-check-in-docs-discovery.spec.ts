@@ -16,7 +16,7 @@ import {
 } from './shared/operator-checkin-evidence-helpers';
 
 const DOCS_BASE = process.env.PR_EVIDENCE_DOCS_URL ?? 'http://localhost:5174';
-const OPERATOR_GUIDE_PATH = '/support/administration/operator-daily-check-ins';
+const OPERATOR_GUIDE_PATH = '/product/how-to/administration/set-up-operator-daily-check-ins';
 
 test.describe.serial('Daily operator check-in docs discovery @pr-evidence', () => {
   let publicToken = '';
@@ -101,7 +101,7 @@ test.describe.serial('Daily operator check-in docs discovery @pr-evidence', () =
     await publicPage.close();
 
     const helpCenterPage = await page.context().newPage();
-    await helpCenterPage.goto(`${DOCS_BASE}/support/`);
+    await helpCenterPage.goto(`${DOCS_BASE}/product/`);
     await expect(helpCenterPage.getByRole('heading', { name: /equipqr help center/i })).toBeVisible({
       timeout: 30_000,
     });

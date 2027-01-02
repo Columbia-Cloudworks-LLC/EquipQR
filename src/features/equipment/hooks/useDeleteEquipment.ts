@@ -1,24 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { deleteEquipmentCascade } from '@/features/equipment/services/deleteEquipmentService';
 import { useToast } from '@/hooks/use-toast';
-import { useOrganization } from '@/contexts/OrganizationContext';
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 
 export const useDeleteEquipment = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { currentOrganization } = useOrganization();
 
   return useMutation({
     mutationFn: ({ equipmentId, orgId }: { equipmentId: string; orgId: string }) => 
       deleteEquipmentCascade(equipmentId, orgId),
-    onSuccess: () => {
-      if (currentOrganization?.id) {
-        // Invalidate all equipment related queries
-        queryClient.invalidateQueries({ queryKey: ['equipment', currentOrganization.id] });
-        queryClient.invalidateQueries({ queryKey: ['dashboard-stats', currentOrganization.id] });
-        queryClient.invalidateQueries({ queryKey: ['work-orders', currentOrganization.id] });
-        queryClient.invalidateQueries({ queryKey: ['equipment-status-counts', currentOrganization.id] });
+    onSuccess: (_, { orgId }) => {
+      for (const key of ['equipment', 'work-orders', 'equipment-status-counts']) {
+        queryClient.invalidateQueries({ queryKey: [key, orgId] });
       }
+      queryClient.invalidateQueries({ predicate: ({ queryKey }) => isDashboardQuery(queryKey, orgId) });
 
       toast({
         title: "Equipment Deleted",

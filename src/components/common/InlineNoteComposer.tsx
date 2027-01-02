@@ -108,7 +108,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
   userDisplayName,
   requestAttachTrigger,
 }) => {
-  const [machineHours, setMachineHours] = useState<number>(0);
+  const [machineHours, setMachineHours] = useState('');
   const [isPrivate, setIsPrivate] = useState<boolean>(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -244,12 +244,12 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
       await onSubmit({
         content: value.trim(),
         images: attachedImages,
-        machineHours: showMachineHours ? machineHours : undefined,
+        machineHours: showMachineHours ? Number(machineHours) : undefined,
         isPrivate: showPrivateToggle ? isPrivate : undefined,
       });
       
       // Reset form after successful submit
-      setMachineHours(0);
+      setMachineHours('');
       setIsPrivate(false);
     } catch (error) {
       // Error handling is done by parent component
@@ -276,6 +276,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
   }, [value]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.currentTarget.form?.requestSubmit();
@@ -354,15 +355,13 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
           {showPrivateToggle && (
             <button
               type="button"
-              role="switch"
               id="private-note"
-              aria-checked={isPrivate}
-              aria-label="Private"
+              aria-label={isPrivate ? 'Private. Make shared' : 'Shared. Make private'}
               title="Private notes are only visible to your team"
               onClick={() => setIsPrivate((prev) => !prev)}
               disabled={isBusy}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors max-md:h-11',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
                 isPrivate
                   ? 'bg-warning/15 text-warning'
@@ -370,7 +369,8 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
               )}
             >
               {isPrivate ? <Lock className="h-3.5 w-3.5" aria-hidden /> : <LockOpen className="h-3.5 w-3.5" aria-hidden />}
-              Private
+              <span className="font-semibold">{isPrivate ? 'Private' : 'Shared'}</span>
+              <span className="underline underline-offset-2">{isPrivate ? 'Make shared' : 'Make private'}</span>
             </button>
           )}
 
@@ -384,10 +384,10 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
                 type="number"
                 inputMode="decimal"
                 min="0"
-                step="0.5"
+                step="any"
                 placeholder="0.0"
-                value={machineHours || ''}
-                onChange={(e) => setMachineHours(parseFloat(e.target.value) || 0)}
+                value={machineHours}
+                onChange={(e) => setMachineHours(e.target.value)}
                 disabled={isBusy}
                 className="h-8 w-20"
               />
@@ -395,7 +395,7 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
           )}
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-[11px] text-muted-foreground/70 md:inline" aria-hidden>
+            <span className="hidden text-[11px] text-muted-foreground md:inline" aria-hidden>
               Ctrl/⌘ + Enter
             </span>
             <Button type="submit" disabled={!canSubmit} size="sm" className="h-8">

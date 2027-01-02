@@ -61,8 +61,8 @@ const PMChecklistSections: React.FC<PMChecklistSectionsProps> = ({
           <Collapsible key={section} open={isOpen} onOpenChange={() => toggleSection(section)}>
             <div
               className={cn(
-                'overflow-hidden rounded-lg border bg-background transition-colors',
-                hasFindings && 'border-warning/40 bg-warning/5',
+                'overflow-hidden border-t transition-colors',
+                hasFindings && 'border-warning bg-warning/5',
               )}
             >
               <div className="flex items-stretch">
@@ -115,7 +115,7 @@ const PMChecklistSections: React.FC<PMChecklistSectionsProps> = ({
               <CollapsibleContent
                 className="pm-collapsible-animate overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:duration-200 data-[state=closed]:duration-200"
               >
-                <div className="divide-y divide-border/50 border-t border-border/50 bg-card px-3">
+                <div className="divide-y divide-border/50 px-3">
                   {sectionItems.map((item) => (
                     <PMChecklistItemRow
                       key={item.id}

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import LandingHeader from '@/components/landing/LandingHeader';
-import LegalFooter from '@/components/layout/LegalFooter';
+import LandingFooter from '@/components/landing/LandingFooter';
 import { JsonLd } from '@/components/seo/JsonLd';
 import {
   buildBreadcrumbListSchema,
@@ -28,7 +28,7 @@ interface FeaturePageLayoutProps {
 
 export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutProps) => {
   const { pathname } = useLocation();
-  const seo = getFeatureSeoByPath(pathname);
+  const seo = getFeatureSeoByPath(pathname.replace(/\/+$/, '').toLowerCase());
   const slug =
     pathname
       .replace(/^\//, '')
@@ -44,16 +44,16 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
     : null;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="shop-features min-h-screen bg-background">
       <LandingHeader />
       <main id="main-content" tabIndex={-1} className={MAIN_FOCUS_RING}>
         {seo && breadcrumbItems ? (
           <>
             <nav
               aria-label="Breadcrumb"
-              className="border-b border-border/60 bg-background/90 backdrop-blur-sm"
+              className="border-b border-border"
             >
-              <div className="container px-4 mx-auto pt-28 pb-3">
+              <div className="shop-wrap py-4">
                 <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <li>
                     <Link
@@ -63,19 +63,13 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
                       Home
                     </Link>
                   </li>
-                  <ChevronRight
-                    className="h-4 w-4 shrink-0 opacity-60"
-                    aria-hidden
-                  />
+                  <li aria-hidden><ChevronRight className="h-4 w-4 shrink-0 opacity-60" /></li>
                   <li>
                     <Link to="/#features" className="hover:text-foreground hover:underline">
                       Features
                     </Link>
                   </li>
-                  <ChevronRight
-                    className="h-4 w-4 shrink-0 opacity-60"
-                    aria-hidden
-                  />
+                  <li aria-hidden><ChevronRight className="h-4 w-4 shrink-0 opacity-60" /></li>
                   <li className="text-foreground font-medium" aria-current="page">
                     {seo.breadcrumbLabel}
                   </li>
@@ -97,7 +91,7 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
             aria-labelledby={`${slug}-faq-heading`}
           >
             <JsonLd id={`faq-${slug}`} data={buildFaqPageSchema(seo.faq)} />
-            <div className="container px-4 mx-auto max-w-3xl">
+            <div className="shop-wrap max-w-3xl">
               <h2
                 id={`${slug}-faq-heading`}
                 className="text-2xl font-bold text-foreground mb-6"
@@ -131,7 +125,7 @@ export const FeaturePageLayout = ({ children, howToSteps }: FeaturePageLayoutPro
           />
         ) : null}
       </main>
-      <LegalFooter />
+      <LandingFooter />
     </div>
   );
 };

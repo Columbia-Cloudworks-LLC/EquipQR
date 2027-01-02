@@ -1,10 +1,9 @@
-import { useOrganizationMembersQuery } from '@/features/organization/hooks/useOrganizationMembers';
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { getSimplifiedOrganizationRestrictions, getRestrictionMessage } from '@/utils/simplifiedOrganizationRestrictions';
 
 export const useSimplifiedOrganizationRestrictions = () => {
-  const { currentOrganization } = useOrganization();
-  const { data: members = [], isLoading } = useOrganizationMembersQuery(currentOrganization?.id || '');
+  const { currentOrganization, isLoading } = useOrganization();
 
   // Billing is disabled - all features are enabled
   const restrictions = getSimplifiedOrganizationRestrictions();
@@ -17,8 +16,7 @@ export const useSimplifiedOrganizationRestrictions = () => {
     };
   };
 
-  const activeMemberCount = members.filter(m => m.status === 'active').length;
-  const isSingleUser = activeMemberCount === 1;
+  const isSingleUser = isSingleUserShop(currentOrganization);
 
   return {
     restrictions,

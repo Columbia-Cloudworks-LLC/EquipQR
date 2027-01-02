@@ -9,7 +9,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { cn } from '@/lib/utils';
 
 export interface QuickAccessAction {
   id: string;
@@ -27,22 +26,17 @@ export interface QuickAccessSection {
 }
 
 interface QuickAccessDrawerProps {
-  fabIcon: LucideIcon;
-  fabAriaLabel: string;
+  triggerIcon: LucideIcon;
+  triggerAriaLabel: string;
   title: string;
   description?: string;
   sections: QuickAccessSection[];
 }
 
-/**
- * Mobile quick access button (issue #1151): a floating action button that
- * expands into a bottom drawer of contextual shortcuts for the current page.
- * Callers gate rendering to mobile viewports and supply page-specific
- * sections (e.g. QR actions on equipment details).
- */
+/** Inline action that opens a drawer of contextual shortcuts. */
 export function QuickAccessDrawer({
-  fabIcon: FabIcon,
-  fabAriaLabel,
+  triggerIcon: TriggerIcon,
+  triggerAriaLabel,
   title,
   description,
   sections,
@@ -63,15 +57,11 @@ export function QuickAccessDrawer({
         type="button"
         size="icon"
         onClick={() => setOpen(true)}
-        aria-label={fabAriaLabel}
-        className={cn(
-          'fixed bottom-[78px] right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-          'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-          'motion-reduce:active:scale-100',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-        )}
+        aria-label={triggerAriaLabel}
+        variant="outline"
+        className="shrink-0 touch-manipulation"
       >
-        <FabIcon className="h-6 w-6" aria-hidden />
+        <TriggerIcon className="size-5" aria-hidden />
       </Button>
 
       <Sheet open={open} onOpenChange={setOpen}>

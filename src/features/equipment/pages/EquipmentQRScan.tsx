@@ -1,11 +1,15 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
+import { RentalLink } from '@/features/rentals/RentalLink';
+import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Clock, Forklift, MapPin, WifiOff } from 'lucide-react';
+import { AlertCircle, Clock, Forklift, MapPin, WifiOff } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EquipQRIcon from '@/components/ui/EquipQRIcon';
+import { savePendingRedirect } from '@/utils/redirectValidation';
 import { useAuth } from '@/hooks/useAuth';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
 import { useSession } from '@/hooks/useSession';
@@ -128,17 +132,24 @@ function QrPendingSyncNotice(): React.JSX.Element | null {
   );
 }
 
-const EquipmentQRScan = (): React.JSX.Element => {
+type EquipmentQRScanProps = {
+  resolved?: { equipmentId: string; organizationId: string };
+};
+
+const EquipmentQRScan = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
   const { user } = useAuth();
   const { equipmentId } = useParams();
   const [params] = useSearchParams();
-  return <EquipmentQRRecord key={JSON.stringify([user?.id, equipmentId, params.get('org')])} />;
+  const identity = [user?.id, resolved?.equipmentId ?? equipmentId, resolved?.organizationId ?? params.get('org'), params.get('source')];
+  return <EquipmentQRRecord key={JSON.stringify(identity)} resolved={resolved} />;
 };
 
-const EquipmentQRRecord = (): React.JSX.Element => {
-  const { equipmentId } = useParams<{ equipmentId: string }>();
+const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
+  const { equipmentId: stickerId } = useParams<{ equipmentId: string }>();
   const [searchParams] = useSearchParams();
-  const orgIdFromUrl = searchParams.get('org') ?? undefined;
+  const photoLookup = searchParams.get('source') === 'upload';
+  const equipmentId = resolved?.equipmentId ?? stickerId;
+  const orgIdFromUrl = resolved?.organizationId ?? searchParams.get('org') ?? undefined;
   const { user, isLoading: authLoading } = useAuth();
   const orgContext = useSimpleOrganizationSafe();
   const currentOrganization = orgContext?.currentOrganization ?? null;
@@ -257,9 +268,10 @@ const EquipmentQRRecord = (): React.JSX.Element => {
     if (user || !equipmentId) return;
 
     const orgParam = orgIdFromUrl ? `&org=${encodeURIComponent(orgIdFromUrl)}` : '';
-    sessionStorage.setItem('pendingRedirect', `/qr/equipment/${equipmentId}?qr=true${orgParam}`);
-    window.location.replace('/auth?tab=signin');
-  }, [authLoading, equipmentId, user, orgIdFromUrl]);
+    const destination = `/qr/equipment/${equipmentId}?qr=true${orgParam}${photoLookup ? '&source=upload' : ''}`;
+    const saved = savePendingRedirect(destination);
+    window.location.replace(saved ? '/auth?tab=signin' : '/auth?tab=signin&next=' + encodeURIComponent(destination));
+  }, [authLoading, equipmentId, user, orgIdFromUrl, photoLookup]);
 
   useEffect(() => {
     if (authLoading || !user || !equipmentId) return;
@@ -415,7 +427,7 @@ const EquipmentQRRecord = (): React.JSX.Element => {
   // once per page load; with no connection it is kept on the device with the
   // time it happened and recorded when the connection returns.
   useEffect(() => {
-    if (!scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
+    if (photoLookup || !scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
 
     scanStartedRef.current = true;
     setScanStatus('logging');
@@ -485,7 +497,7 @@ const EquipmentQRRecord = (): React.JSX.Element => {
         }
         saveForLater().catch(() => setScanStatus('failed'));
       });
-  }, [scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
+  }, [photoLookup, scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
 
   const hasEquipmentToShow = !!activePayload;
   useEffect(() => {
@@ -565,6 +577,10 @@ const EquipmentQRRecord = (): React.JSX.Element => {
   const currentYear = new Date().getFullYear();
   const heroImageSrc = heroImageUrl && !heroImageFailed ? heroImageUrl : null;
 
+  const teamRole = activePayload.userRole === 'member'
+    ? activePayload.teamRole ?? savedTeamMemberships?.find(m => m.teamId === equipment.team?.id)?.role
+    : undefined;
+  const customerRole = teamRole === 'viewer' || teamRole === 'requestor' ? teamRole : undefined;
   const quickActions = showQuickActions && (
     <Suspense fallback={<div className="h-44 rounded-lg border bg-muted/30" aria-hidden="true" />}>
       <EquipmentQRQuickActions
@@ -578,6 +594,7 @@ const EquipmentQRRecord = (): React.JSX.Element => {
         }}
         scanId={scanId}
         userRole={activePayload.userRole as Role}
+        customerRole={customerRole}
         savedTeamMemberships={savedTeamMemberships}
         userDisplayName={
           (user?.user_metadata?.name as string | undefined) || user?.email?.split('@')[0] || 'User'
@@ -614,44 +631,39 @@ const EquipmentQRRecord = (): React.JSX.Element => {
         </div>
 
         <Card className="overflow-hidden">
-          {/* Short hero on phones so the primary actions stay above the fold. */}
-          <div className="aspect-[16/6] bg-muted sm:aspect-[16/8]">
-            {heroImageSrc ? (
-              <img
-                src={heroImageSrc}
-                alt={equipment.name}
-                className="h-full w-full object-cover"
-                decoding="async"
-                onError={() => setHeroImageFailed(true)}
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center">
-                <Forklift className="h-12 w-12 text-muted-foreground/60" />
-              </div>
-            )}
-          </div>
-          <CardHeader className="space-y-3">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <CardHeader className="flex flex-row items-start gap-3 space-y-0 pb-3">
+            <div className="size-16 shrink-0 overflow-hidden rounded-lg bg-muted sm:size-24">
+              {heroImageSrc ? (
+                <img
+                  src={heroImageSrc}
+                  alt={equipment.name}
+                  className="h-full w-full object-cover"
+                  decoding="async"
+                  onError={() => setHeroImageFailed(true)}
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <Forklift className="size-8 text-muted-foreground/60" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 break-words">
+              <p className="text-xs font-medium text-muted-foreground">
                 {organization.name}
               </p>
-              <CardTitle className="mt-1 text-2xl leading-tight">{equipment.name}</CardTitle>
+              <CardTitle className="mt-1 text-xl leading-tight">{equipment.name}</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                {equipment.manufacturer} {equipment.model} • {equipment.serialNumber}
+                {equipment.manufacturer} {equipment.model} S/N {equipment.serialNumber}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <EquipmentServiceSummaryBadge
                   equipmentId={equipment.id}
                   organizationId={organization.id}
                 />
-                <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                  <Clock className="h-3.5 w-3.5" aria-hidden />
-                  {equipment.workingHours == null ? 'Hours not recorded' : `${equipment.workingHours.toLocaleString()} hrs`}
-                </span>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent className="space-y-3">
             {isOfflineView ? (
               <Alert>
                 <WifiOff className="h-4 w-4" />
@@ -662,44 +674,51 @@ const EquipmentQRRecord = (): React.JSX.Element => {
               </Alert>
             ) : null}
             <QrPendingSyncNotice />
-            {quickActions}
+            {!isOfflineView && user && <RentalLink org={organization.id} equipment={equipment.id} />}
+            <dl className="flex flex-wrap gap-x-5 gap-y-2 border-y py-3 text-sm">
+              <div>
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="h-4 w-4" aria-hidden />
+                  Location
+                </dt>
+                <dd className="mt-1 break-words">{equipment.location || 'No location set'}</dd>
+              </div>
+              <div>
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <Clock className="h-4 w-4" aria-hidden />
+                  Working Hours
+                </dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {equipment.workingHours == null ? 'Not recorded' : `${equipment.workingHours.toLocaleString()} hours`}
+                </dd>
+              </div>
+              {equipment.team && (
+                <div>
+                  <dt className="text-muted-foreground">Assigned Team</dt>
+                  <dd className="mt-1 break-words">{equipment.team.name}</dd>
+                </div>
+              )}
+            </dl>
 
             <EquipmentQROpenWorkOrders
               organizationId={organization.id}
               equipmentId={equipment.id}
             />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                  Location
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {equipment.location || 'No location set'}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Clock className="h-4 w-4 text-muted-foreground" />
-                  Working Hours
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {equipment.workingHours == null ? 'Not recorded' : `${equipment.workingHours} hours`}
-                </p>
-              </div>
-            </div>
+            {quickActions}
 
-            {equipment.team && (
-              <div className="rounded-lg border bg-card p-3">
-                <p className="text-sm font-medium">Assigned Team</p>
-                <p className="mt-1 text-sm text-muted-foreground">{equipment.team.name}</p>
+            {!isOfflineView && (
+              <div className="flex flex-wrap gap-x-4">
+                <VideoGuideLink article="field-work/scan-equipment-qr">Watch how to use a QR label</VideoGuideLink>
+                <VideoGuideLink article="work-orders/submit-request-as-requestor">Watch how to request service</VideoGuideLink>
               </div>
             )}
 
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+            <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />
+
+            <div className="text-sm" role="status">
               <p className="font-medium">
-                {scanStatus === 'logged'
+                {photoLookup ? 'Opened from a photo. No scan or location recorded.' : scanStatus === 'logged'
                   ? 'Scan recorded'
                   : scanStatus === 'saved-offline'
                     ? 'Scan saved on this device'
@@ -710,7 +729,9 @@ const EquipmentQRRecord = (): React.JSX.Element => {
               <p className="mt-1 text-muted-foreground">
                 {scanStatus === 'saved-offline'
                   ? 'It will be recorded with the time of this scan when you are back online.'
-                  : 'Use the actions above for field updates, or continue to the full dashboard record for parts, scans, and history.'}
+                  : customerRole
+                    ? 'Open the full record to see service history for this machine.'
+                    : 'Use the actions above for field updates, or continue to the full dashboard record for parts, scans, and history.'}
               </p>
             </div>
 
@@ -723,7 +744,6 @@ const EquipmentQRRecord = (): React.JSX.Element => {
 
             <Button className="w-full" size="lg" variant="outline" onClick={openDashboardRecord}>
               Open Full Dashboard Record
-              <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </CardContent>
         </Card>

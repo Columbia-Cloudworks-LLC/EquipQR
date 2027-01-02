@@ -1,5 +1,4 @@
 import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import InlineNoteComposer from '@/components/common/InlineNoteComposer';
 import { OfflineFormBanner } from '@/features/offline-queue/components/OfflineFormBanner';
@@ -7,6 +6,7 @@ import type { NoteSubmitPayload } from '@/components/common/noteSubmitTypes';
 
 export interface InlineNoteComposerCardProps {
   title: string;
+  subject?: string;
   showCancel: boolean;
   onCancel: () => void;
   cardClassName?: string;
@@ -27,6 +27,7 @@ export interface InlineNoteComposerCardProps {
 
 export const InlineNoteComposerCard: React.FC<InlineNoteComposerCardProps> = ({
   title,
+  subject,
   showCancel,
   onCancel,
   cardClassName,
@@ -44,34 +45,33 @@ export const InlineNoteComposerCard: React.FC<InlineNoteComposerCardProps> = ({
   userDisplayName,
   requestAttachTrigger,
 }) => (
-  <Card className={cardClassName}>
-    <CardHeader>
-      <CardTitle className="flex items-center justify-between">
-        <span>{title}</span>
+  <section className={cardClassName}>
+    <header className="mb-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">{title}</h2>
         {showCancel && (
           <Button variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
         )}
-      </CardTitle>
+      </div>
       <OfflineFormBanner />
-    </CardHeader>
-    <CardContent>
-      <InlineNoteComposer
-        value={value}
-        onChange={onChange}
-        onSubmit={onSubmit}
-        attachedImages={attachedImages}
-        onImagesAdd={onImagesAdd}
-        onImageRemove={onImageRemove}
-        showPrivateToggle={showPrivateToggle}
-        showMachineHours={showMachineHours}
-        disabled={disabled}
-        isSubmitting={isSubmitting}
-        placeholder={placeholder}
-        userDisplayName={userDisplayName}
-        requestAttachTrigger={requestAttachTrigger}
-      />
-    </CardContent>
-  </Card>
+      {subject && <p className="mt-1 break-words text-sm text-muted-foreground">{subject}</p>}
+    </header>
+    <InlineNoteComposer
+      value={value}
+      onChange={onChange}
+      onSubmit={onSubmit}
+      attachedImages={attachedImages}
+      onImagesAdd={onImagesAdd}
+      onImageRemove={onImageRemove}
+      showPrivateToggle={showPrivateToggle}
+      showMachineHours={showMachineHours}
+      disabled={disabled}
+      isSubmitting={isSubmitting}
+      placeholder={placeholder}
+      userDisplayName={userDisplayName}
+      requestAttachTrigger={requestAttachTrigger}
+    />
+  </section>
 );

@@ -1,3 +1,4 @@
+import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,6 +14,7 @@ interface WorkOrderQRCodeDisplayProps {
   onClose: () => void;
   workOrderId: string;
   workOrderTitle?: string;
+  identity?: WorkOrderIdentityProps;
   onPrintFieldWorksheet: () => void;
   isPrintingWorksheet?: boolean;
   /** Internal-only printable worksheet; hidden for customer-safe export audience. */
@@ -22,13 +24,13 @@ interface WorkOrderQRCodeDisplayProps {
 const WORK_ORDER_QR_INSTRUCTIONS_WITH_WORKSHEET = [
   'Print the field worksheet or download this QR code for paperwork you take into the field',
   'The worksheet footer includes a QR code that links directly back to this work order',
-  'Office staff can scan completed paperwork to reopen the work order and enter results',
+  'Office staff can scan the worksheet to open the work order and enter results',
   'Technicians who cannot use the app in adverse conditions can complete the paper checklist instead',
 ];
 
 const WORK_ORDER_QR_INSTRUCTIONS_QR_ONLY = [
   'Download this QR code to link paperwork or signage back to this work order',
-  'Scanning the code opens the work order in EquipQR for status updates and notes',
+  'Scan the code to view this work order in EquipQR',
 ];
 
 const WorkOrderQRCodeDisplay: React.FC<WorkOrderQRCodeDisplayProps> = ({
@@ -36,6 +38,7 @@ const WorkOrderQRCodeDisplay: React.FC<WorkOrderQRCodeDisplayProps> = ({
   onClose,
   workOrderId,
   workOrderTitle,
+  identity,
   onPrintFieldWorksheet,
   isPrintingWorksheet = false,
   showFieldWorksheet = false,
@@ -53,9 +56,9 @@ const WorkOrderQRCodeDisplay: React.FC<WorkOrderQRCodeDisplayProps> = ({
     <Dialog open={open} onOpenChange={(dialogOpen) => !dialogOpen && onClose()}>
       <DialogContent className={`max-w-md ${isMobile ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto p-4' : ''}`}>
         <DialogHeader>
-          <DialogTitle>Work Order QR &amp; Print</DialogTitle>
-          <DialogDescription className="sr-only">
-            Generate a QR code and printable field worksheet for work order {workOrderTitle || workOrderId}
+          <DialogTitle>{showFieldWorksheet ? 'Work Order QR & Print' : 'Work Order QR Code'}</DialogTitle>
+          <DialogDescription>
+            <WorkOrderIdentity title={workOrderTitle} {...identity} />
           </DialogDescription>
         </DialogHeader>
 

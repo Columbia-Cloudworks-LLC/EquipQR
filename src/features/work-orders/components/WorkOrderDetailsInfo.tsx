@@ -59,7 +59,7 @@ const WorkOrderDetailsInfo: React.FC<WorkOrderDetailsInfoProps> = ({
   const assignedTeam = equipment ? toWorkOrderEquipmentTeamSummary(equipment) : null;
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <FileText className="h-5 w-5" />
@@ -86,7 +86,7 @@ const WorkOrderDetailsInfo: React.FC<WorkOrderDetailsInfoProps> = ({
               editAriaLabel="Edit description"
             />
           ) : (
-            <p className="text-muted-foreground leading-relaxed text-sm">
+            <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground leading-relaxed text-sm">
               {workOrder.description}
             </p>
           )}
@@ -108,7 +108,7 @@ const WorkOrderDetailsInfo: React.FC<WorkOrderDetailsInfoProps> = ({
                 {/* Desktop: Equipment Image + Location Map */}
                 {!isMobile && (
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="overflow-hidden rounded-lg border p-2">
+                    <div className="overflow-hidden">
                       <EquipmentPrimaryMediaPanel
                         equipmentId={equipment.id}
                         organizationId={organizationId}

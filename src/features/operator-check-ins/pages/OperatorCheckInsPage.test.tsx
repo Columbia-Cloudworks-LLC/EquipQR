@@ -117,6 +117,14 @@ describe('OperatorCheckInsPage', () => {
     });
   });
 
+  it('allows a failed template request to be retried', () => {
+    const refetch = vi.fn();
+    mockUseOperatorChecklistTemplates.mockReturnValue({ isError: true, refetch });
+    render(<OperatorCheckInsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it('opens delete confirmation and archives template while preserving collected data', async () => {
     render(<OperatorCheckInsPage />);
 
@@ -193,7 +201,7 @@ describe('OperatorCheckInsPage', () => {
     render(<OperatorCheckInsPage />);
 
     const helpLink = screen.getByRole('link', { name: /learn how daily operator check-ins work/i });
-    expect(helpLink).toHaveAttribute('href', expect.stringContaining('/support/administration/operator-daily-check-ins'));
+    expect(helpLink).toHaveAttribute('href', expect.stringContaining('/product/how-to/administration/set-up-operator-daily-check-ins'));
     expect(helpLink).toHaveAttribute('target', '_blank');
   });
 });

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus } from 'lucide-react';
+import { BookOpen, ChevronDown, Plus } from 'lucide-react';
 import type { EquipmentViewMode } from '@/features/equipment/components/EquipmentCard';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -15,7 +15,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { cn } from '@/lib/utils';
 import type { EquipmentRecord } from '@/features/equipment/types/equipment';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
@@ -28,6 +27,7 @@ import EquipmentLoadingState from '@/features/equipment/components/EquipmentLoad
 // `ImportCsvWizard` statically imports `papaparse` (~45 KB gzipped). Most
 // users on this page never open the importer, so lazy-load it to keep the
 // list page slim on Slow 4G.
+const ManualLibrary = lazy(() => import('@/features/equipment/manuals/ManualLibrary'));
 const ImportCsvWizard = lazy(() => import('@/features/equipment/components/ImportCsvWizard'));
 import EquipmentColumnPicker from '@/features/equipment/components/EquipmentColumnPicker';
 import EquipmentPaginationFooter from '@/features/equipment/components/EquipmentPaginationFooter';
@@ -62,7 +62,7 @@ const Equipment = () => {
   const { currentOrganization } = useOrganization();
   const { canCreateEquipment, canCreateEquipmentForAnyTeam, hasRole } = usePermissions();
   const isMobile = useIsMobile();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const initializedFromUrl = useRef(false);
   const { selectedTeamId, setSelectedTeamId } = useSelectedTeam();
@@ -70,6 +70,7 @@ const Equipment = () => {
   const [showForm, setShowForm] = useState<boolean>(false);
   const [editingEquipment, setEditingEquipment] = useState<EquipmentRecord | null>(null);
   const [showQRCode, setShowQRCode] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [showImportCsv, setShowImportCsv] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<EquipmentViewMode>(() => readEquipmentViewMode(isMobile));
   const viewModeRef = useRef(viewMode);
@@ -89,6 +90,10 @@ const Equipment = () => {
     filters,
     sortConfig,
     paginatedEquipment,
+    isPlaceholderData,
+    listError,
+    retryList,
+    serverFilters,
     filterOptions,
     isLoading,
     hasActiveFilters,
@@ -104,10 +109,14 @@ const Equipment = () => {
     applyQuickFilter,
     setCurrentPage,
     setPageSize,
-  } = useEquipmentFiltering(currentOrganization?.id, viewMode);
+  } = useEquipmentFiltering(currentOrganization?.id, viewMode, selectedTeamId ?? 'all');
 
   // Merge server equipment with pending offline queue items
-  const mergedEquipment = useOfflineMergedEquipment(paginatedEquipment);
+  const mergedEquipment = useOfflineMergedEquipment(
+    listError ? [] : paginatedEquipment, currentOrganization?.id, serverFilters, currentPage,
+  );
+  const qrEquipment = equipment.find(eq => eq.id === showQRCode);
+  const pendingCount = mergedEquipment.filter(row => row._isPendingSync).length;
 
   // Per-org column visibility for the dense table view (issue #633).
   const {
@@ -158,7 +167,7 @@ const Equipment = () => {
       const normalizedStatus =
         status === 'out_of_service'
           ? 'out_of_service'
-          : ['active', 'maintenance', 'inactive'].includes(status)
+          : ['active', 'maintenance', 'inactive', 'archived'].includes(status)
             ? status
             : null;
       if (normalizedStatus) {
@@ -166,14 +175,19 @@ const Equipment = () => {
         didApply = true;
       }
     }
-    if (searchParams.get('create') === 'true') {
-      setShowForm(true);
-      didApply = true;
-    }
     if (didApply) {
       initializedFromUrl.current = true;
     }
   }, [searchParams, updateFilter, setSelectedTeamId]);
+
+  // A create link is a one-time action. Back and reload should show the list.
+  useEffect(() => {
+    if (searchParams.get('create') !== 'true') return;
+    setShowForm(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('create');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Mirror the global TopBar team selection onto the page-local filter.
   // `null` (= "All teams") and `UNASSIGNED_TEAM_ID` are translated to the
@@ -233,18 +247,30 @@ const Equipment = () => {
   return (
     <Page maxWidth="7xl" padding="responsive">
       <EquipmentListTransitionRoot
-        className={cn('space-y-4 md:space-y-6', isMobile && canCreate && 'pb-28')}
+        className="space-y-4"
       >
+        {libraryOpen && canImport && <Suspense fallback={<p role="status">Opening manual library…</p>}>
+          <ManualLibrary key={currentOrganization.id} org={currentOrganization.id} onClose={() => setLibraryOpen(false)} />
+        </Suspense>}
         <div data-equipment-list-chrome="">
           <PageHeader 
             title="Equipment" 
             description={`Manage equipment for ${currentOrganization.name}`}
+            inlineActions
             hideDescriptionOnMobile
             actions={
-              canCreate && (
+              <>
+              {canImport && <Button variant="outline" onClick={() => setLibraryOpen(true)} aria-label="Manual library">
+                <BookOpen /><span className="hidden sm:inline">Manual library</span>
+              </Button>}
+              {canCreate && (mergedEquipment.length > 0 || hasActiveFilters) && (isMobile ? (
+                <Button data-equipment-list-chrome="" onClick={handleAddEquipment} aria-label="Add equipment">
+                  <Plus aria-hidden /> Add equipment
+                </Button>
+              ) : (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button className="hidden sm:inline-flex">
+                    <Button>
                       <Plus className="h-4 w-4 mr-2" />
                       Add Equipment
                       <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
@@ -254,12 +280,15 @@ const Equipment = () => {
                     <DropdownMenuItem onSelect={handleAddEquipment}>
                       Add Single Equipment
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => navigate('/dashboard/equipment/bulk')}>
+                    <DropdownMenuItem onSelect={() => navigate('/dashboard/equipment/bulk', {
+                      state: { organizationId: currentOrganization.id, filters, sortConfig },
+                    })}>
                       Bulk Edit (Grid)
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              )
+              ))}
+              </>
             }
           />
         </div>
@@ -280,7 +309,7 @@ const Equipment = () => {
           canImport={canImport}
           canExport={canExport}
           onImportCsv={() => setShowImportCsv(true)}
-          equipment={equipment}
+          exportFilters={serverFilters}
           columnPicker={
             viewMode === 'table' ? (
               <EquipmentColumnPicker
@@ -296,8 +325,30 @@ const Equipment = () => {
       </div>
 
       <div className="space-y-4">
+        {filters.status === 'archived' && (
+          <p className="text-sm text-muted-foreground">Released archive · Select a machine to see the history your shop kept when it released the tag.</p>
+        )}
+        {pendingCount > 0 && (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+            {pendingCount} {pendingCount === 1 ? 'machine is' : 'machines are'} waiting to sync. These appear first and are counted separately.
+          </p>
+        )}
+        {listError && (
+          <div role="alert" className="space-y-3 rounded-lg border p-5">
+            <p>Equipment couldn’t load. Check your connection and try again.</p>
+            <Button variant="outline" onClick={() => void retryList()}>Retry loading equipment</Button>
+          </div>
+        )}
+        {isPlaceholderData && !listError && (
+          <p role="status" className="p-5 text-center text-muted-foreground">Updating equipment…</p>
+        )}
+        {!isPlaceholderData && (!listError || pendingCount > 0) && (
         <EquipmentGrid
-          equipment={mergedEquipment}
+          hasLocalFilters={filters.status !== 'all' || filters.manufacturer !== 'all' || filters.location !== 'all' ||
+            Boolean(filters.maintenanceDateFrom || filters.maintenanceDateTo || filters.installationDateFrom ||
+              filters.installationDateTo || filters.warrantyExpiring)}
+          teamScoped={filters.team !== 'all'}
+          equipment={filters.status === 'archived' ? paginatedEquipment : mergedEquipment}
           searchQuery={filters.search}
           statusFilter={filters.status}
           organizationName={currentOrganization.name}
@@ -311,14 +362,15 @@ const Equipment = () => {
           onSortChange={updateSort}
           visibleColumns={visibleColumns}
         />
+        )}
 
         <div data-equipment-list-chrome="">
           <EquipmentPaginationFooter
-            totalItems={totalFilteredCount}
+            totalItems={listError || isPlaceholderData ? 0 : totalFilteredCount}
             page={currentPage}
             pageSize={pageSize}
             pageSizeOptions={pageSizeOptions}
-            itemLabel="result"
+            itemLabel={pendingCount ? "saved result" : "result"}
             onPageChange={setCurrentPage}
             onPageSizeChange={setPageSize}
           />
@@ -327,7 +379,7 @@ const Equipment = () => {
 
       {/* Equipment Form Modal */}
       <EquipmentForm 
-        open={showForm} 
+        open={showForm && canCreate}
         onClose={handleCloseForm}
         equipment={editingEquipment ?? undefined}
         onCreated={editingEquipment ? undefined : handleEquipmentCreated}
@@ -338,7 +390,8 @@ const Equipment = () => {
         equipmentId={showQRCode || ''}
         open={!!showQRCode}
         onClose={() => setShowQRCode(null)}
-        equipmentName={equipment.find(eq => eq.id === showQRCode)?.name}
+        equipmentName={qrEquipment?.name}
+        serialNumber={qrEquipment?.serial_number}
         organizationId={currentOrganization?.id}
       />
 
@@ -355,23 +408,6 @@ const Equipment = () => {
         </Suspense>
       )}
 
-      {isMobile && canCreate && (
-        <Button
-          type="button"
-          size="icon"
-          data-equipment-list-chrome=""
-          onClick={handleAddEquipment}
-          aria-label="Add equipment"
-          className={cn(
-            'fixed bottom-[78px] right-4 z-fixed h-14 w-14 rounded-full shadow-elevation-3',
-            'touch-manipulation transition-transform duration-100 active:scale-[0.97]',
-            'motion-reduce:active:scale-100',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-          )}
-        >
-          <Plus className="h-6 w-6" aria-hidden />
-        </Button>
-      )}
       </EquipmentListTransitionRoot>
     </Page>
   );

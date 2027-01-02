@@ -19,8 +19,12 @@ import { WorkOrderDueTimePicker } from '@/features/work-orders/components/WorkOr
 import { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { cn } from '@/lib/utils';
 
-/** Time applied when the user taps "Add time" on an all-day due date. */
-const DEFAULT_DUE_TIME = '09:00';
+/** Keep the suggested time on the selected day, including late at night. */
+function suggestedDueTime(day: string, now = new Date()): string {
+  if ((day && day !== dueDatePresetValue(0, now)) || now.getHours() < 9) return '09:00';
+  if (now.getHours() === 23) return '23:59';
+  return String(now.getHours() + 1) + ':00';
+}
 
 /** One-tap due dates, as days from today. */
 const DUE_DATE_PRESETS: ReadonlyArray<{ label: string; ariaLabel: string; days: number }> = [
@@ -44,6 +48,7 @@ interface WorkOrderSchedulingProps {
   setValue: <K extends keyof WorkOrderFormData>(field: K, value: WorkOrderFormData[K]) => void;
   /** Log Completed replaces the due date with the service date. */
   hideDueDate?: boolean;
+  hideEstimate?: boolean;
 }
 
 export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
@@ -51,6 +56,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
   errors,
   setValue,
   hideDueDate = false,
+  hideEstimate = false,
 }) => {
   const propDue = React.useMemo(
     () =>
@@ -100,7 +106,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
       setValue('estimatedHours', null);
     } else {
       const numValue = parseFloat(value);
-      if (!isNaN(numValue) && numValue >= 0 && numValue <= 10000) {
+      if (Number.isFinite(numValue)) {
         setValue('estimatedHours', numValue);
       }
     }
@@ -123,7 +129,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
                   aria-pressed={isActive}
                   onClick={() => persistWrite(dueDayInputWrite(draftDueRef.current, presetValue))}
                   className={cn(
-                    'touch-manipulation rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                    'min-h-9 min-w-9 max-md:min-h-11 pointer-coarse:min-h-11 touch-manipulation rounded-md border px-3 py-1 text-xs font-medium transition-colors',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
                     isActive
                       ? 'border-primary/40 bg-primary/10 text-primary'
@@ -153,13 +159,12 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
           ) : (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span>All day</span>
-              <span aria-hidden>·</span>
               <Button
                 type="button"
                 variant="link"
                 size="sm"
                 className="h-auto p-0"
-                onClick={() => handleDueTimeChange(DEFAULT_DUE_TIME)}
+                onClick={() => handleDueTimeChange(suggestedDueTime(dueDayInputValue(due)))}
               >
                 <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
                 Add time
@@ -169,7 +174,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
         </div>
         )}
 
-        <div className="space-y-2">
+        {!hideEstimate && <div className="space-y-2">
           <Label htmlFor="work-order-estimated-hours">Estimated time</Label>
           <div className="relative">
             <Input
@@ -178,10 +183,10 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
               inputMode="decimal"
               min="0"
               max="10000"
-              step="0.5"
+              step="any"
               placeholder="2.5"
               className="pr-12"
-              value={values.estimatedHours != null ? values.estimatedHours.toString() : ''}
+              value={values.estimatedHours ?? ''}
               onChange={handleEstimatedHoursChange}
             />
             <span
@@ -194,7 +199,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
           {errors.estimatedHours && (
             <p className="text-sm text-destructive">{errors.estimatedHours}</p>
           )}
-        </div>
+        </div>}
     </div>
   );
 };

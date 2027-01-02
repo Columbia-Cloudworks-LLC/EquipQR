@@ -38,6 +38,12 @@ export interface UpdatePMData {
   completedBy?: string | null;
 }
 
+/** A deliberate template replacement clears both sign-off fields together. */
+export function isPMTemplateReset(data: UpdatePMData): boolean {
+  return !!data.templateId && data.status === 'pending'
+    && data.completedAt === null && data.completedBy === null;
+}
+
 // Comprehensive forklift PM checklist with undefined conditions (unrated)
 export const defaultForkliftChecklist: PMChecklistItem[] = [
   // 1. Visual Inspection
@@ -890,7 +896,7 @@ export const defaultForkliftChecklist: PMChecklistItem[] = [
 ];
 
 // Create a new PM record
-export const createPM = async (data: CreatePMData): Promise<PreventativeMaintenance | null> => {
+export const createPM = async (data: CreatePMData, requestId: string = crypto.randomUUID()): Promise<PreventativeMaintenance | null> => {
   try {
     const claims = await getAuthClaims();
     if (!claims) {
@@ -901,6 +907,7 @@ export const createPM = async (data: CreatePMData): Promise<PreventativeMaintena
     const { data: pm, error } = await supabase
       .from('preventative_maintenance')
       .insert({
+        id: requestId,
         work_order_id: data.workOrderId,
         equipment_id: data.equipmentId,
         organization_id: data.organizationId,
@@ -913,7 +920,16 @@ export const createPM = async (data: CreatePMData): Promise<PreventativeMaintena
       .select()
       .single();
 
+    if (error?.code === '23505') {
+      // Never replace answers or completion metadata during recovery.
+      const existing = await supabase.from('preventative_maintenance').select()
+        .eq('id', requestId).eq('organization_id', data.organizationId)
+        .eq('work_order_id', data.workOrderId).eq('equipment_id', data.equipmentId).single();
+      if (existing.error) throw existing.error;
+      return existing.data;
+    }
     if (error) {
+      if (isNetworkError(error)) throw error;
       logger.error('Error creating PM:', error);
       return null;
     }
@@ -1044,31 +1060,6 @@ export const getPMByWorkOrderAndEquipment = async (
   }
 };
 
-// Get all PMs for a work order (all equipment)
-export const getPMsByWorkOrderId = async (
-  workOrderId: string,
-  organizationId: string
-): Promise<PreventativeMaintenance[]> => {
-  try {
-    const { data, error } = await supabase
-      .from('preventative_maintenance')
-      .select('*')
-      .eq('work_order_id', workOrderId)
-      .eq('organization_id', organizationId)
-      .order('created_at');
-
-    if (error) {
-      logger.error('Error fetching PMs for work order:', error);
-      return [];
-    }
-
-    return data || [];
-  } catch (error) {
-    logger.error('Error in getPMsByWorkOrderId:', error);
-    return [];
-  }
-};
-
 /** Latest completed PM row for QR scan summary + joined work order title. */
 export interface LatestCompletedPMDetails {
   id: string;
@@ -1144,8 +1135,10 @@ export const updatePM = async (
   pmId: string,
   data: UpdatePMData,
   organizationId?: string,
+  expectedUpdatedAt?: string,
 ): Promise<PreventativeMaintenance | null> => {
   try {
+    if (isPMTemplateReset(data) && !expectedUpdatedAt) return null;
     const claims = await getAuthClaims();
     if (!claims) {
       logger.error('User not authenticated');
@@ -1195,6 +1188,14 @@ export const updatePM = async (
       .eq('id', pmId);
     if (organizationId) {
       query = query.eq('organization_id', organizationId);
+    }
+    // Test the row at write time, including when a draft was already in flight
+    // during completion. Only the explicit template replacement resets a signed PM.
+    if (!isPMTemplateReset(data)) {
+      query = query.in('status', ['pending', 'in_progress']);
+    }
+    if (expectedUpdatedAt !== undefined) {
+      query = query.eq('updated_at', expectedUpdatedAt);
     }
     const { data: pm, error } = await query
       .select()
@@ -1270,20 +1271,25 @@ export const getLatestCompletedPM = async (equipmentId: string) => {
 };
 
 // Delete PM record
-export const deletePM = async (pmId: string, organizationId: string): Promise<boolean> => {
+export interface ReviewedInspection {
+  version: string;
+  status: PreventativeMaintenance['status'];
+}
+
+export const deletePM = async (pmId: string, organizationId: string, reviewed?: ReviewedInspection): Promise<boolean> => {
+  if (!reviewed?.version || !reviewed.status) return false;
   try {
-    const { error } = await supabase
-      .from('preventative_maintenance')
-      .delete()
-      .eq('id', pmId)
-      .eq('organization_id', organizationId);
+    const { data, error } = await supabase.from('preventative_maintenance')
+      .delete().eq('id', pmId).eq('organization_id', organizationId)
+      .eq('updated_at', reviewed.version).eq('status', reviewed.status)
+      .select('id').maybeSingle();
 
     if (error) {
       logger.error('Error deleting PM:', error);
       return false;
     }
 
-    return true;
+    return !!data;
   } catch (error) {
     logger.error('Error in deletePM:', error);
     if (isNetworkError(error)) throw error;

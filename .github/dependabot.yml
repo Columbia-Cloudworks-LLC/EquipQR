@@ -14,6 +14,10 @@ updates:
     open-pull-requests-limit: 15
     target-branch: preview
     groups:
+      size-limit:
+        patterns:
+          - "size-limit"
+          - "@size-limit/*"
       react:
         patterns:
           - "react*"
@@ -36,3 +40,7 @@ updates:
       timezone: America/Chicago
     open-pull-requests-limit: 10
     target-branch: preview
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"

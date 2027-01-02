@@ -1,3 +1,4 @@
+import { isDueOverdue, parseDue } from '@/features/work-orders/calendar/dueDate';
 /**
  * Work Order Presentation Helpers
  * 
@@ -5,7 +6,18 @@
  * All components should import from here instead of defining locally.
  */
 
-import type { WorkOrderStatus, WorkOrderPriority } from '@/features/work-orders/types/workOrder';
+import type { WorkOrder, WorkOrderStatus, WorkOrderPriority } from '@/features/work-orders/types/workOrder';
+
+// Paperwork can be entered after service. Other historical records backdate
+// created_date itself, so it cannot always be described as the entry date.
+export function workOrderRecordDateLabel(
+  order: Pick<WorkOrder, 'is_historical' | 'historical_start_date' | 'completed_date' | 'created_date'>,
+) {
+  const serviceDate = order.historical_start_date ?? order.completed_date;
+  return order.is_historical && serviceDate && Date.parse(order.created_date) > Date.parse(serviceDate)
+    ? 'Entered'
+    : 'Created';
+}
 
 // ============================================
 // Color Utilities
@@ -90,43 +102,6 @@ export const getPriorityTextColor = (priority: string): string => {
   }
 };
 
-/**
- * Get shadcn Badge variant for status
- */
-const getStatusBadgeVariant = (status: WorkOrderStatus): 'default' | 'secondary' | 'outline' | 'destructive' => {
-  switch (status) {
-    case 'completed':
-      return 'default';
-    case 'in_progress':
-      return 'secondary';
-    case 'submitted':
-    case 'accepted':
-    case 'assigned':
-    case 'on_hold':
-      return 'outline';
-    case 'cancelled':
-      return 'destructive';
-    default:
-      return 'outline';
-  }
-};
-
-/**
- * Get shadcn Badge variant for priority
- */
-const getPriorityBadgeVariant = (priority: WorkOrderPriority): 'default' | 'secondary' | 'outline' | 'destructive' => {
-  switch (priority) {
-    case 'high':
-      return 'destructive';
-    case 'medium':
-      return 'secondary';
-    case 'low':
-      return 'outline';
-    default:
-      return 'outline';
-  }
-};
-
 // ============================================
 // Formatting Utilities
 // ============================================
@@ -153,14 +128,11 @@ export const formatPriority = (priority: string): string => {
 /**
  * Check if a work order is overdue
  */
-export const isOverdue = (dueDate: string | null | undefined, status: WorkOrderStatus): boolean => {
-  if (!dueDate) return false;
-  if (status === 'completed' || status === 'cancelled') return false;
-  
-  const now = new Date();
-  const due = new Date(dueDate);
-  return due < now;
-};
+export const isOverdue = (
+  dueDate: string | null | undefined,
+  status: WorkOrderStatus,
+  dueDateHasTime = false,
+): boolean => isDueOverdue(parseDue({ dueDate, dueDateHasTime }), status);
 
 /**
  * Check if a work order is in a terminal state

@@ -9,6 +9,8 @@ export type WorkOrderFiltersToolbarProps = {
   showMobileFilters: boolean;
   onShowMobileFiltersChange: (show: boolean) => void;
   onFilterChange: (key: keyof FiltersType, value: string) => void;
+  onSearchSubmit?: () => void;
+  isSearchUpdating?: boolean;
   onClearFilters: () => void;
   onQuickFilter: (preset: QuickFilterPreset) => void;
   sortField: SortField;

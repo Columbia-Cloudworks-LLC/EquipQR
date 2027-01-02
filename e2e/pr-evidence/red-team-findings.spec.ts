@@ -2,7 +2,7 @@ import { test, expect } from '../user/fixtures/equipqr-test';
 import { newPersonaPage, gotoDashboardRoute, pinContextToApex } from '../user/shared/auth-helpers';
 import { metroOrgId, seedEquipment, seedWorkOrders } from '../user/shared/seed-data';
 import { evidenceScreenshot, evidencePause } from './shared/evidence-helpers';
-import { solveHcaptchaIfPresent } from '../user/shared/hcaptcha-helpers';
+import { waitForTurnstileTestToken } from '../user/shared/turnstile-helpers';
 import { assertEvidenceOperatorCheckinTokenRegistered } from './shared/operator-checkin-evidence-reset';
 import {
   assignTemplateOnEquipmentDetails,
@@ -127,7 +127,7 @@ test.describe('Red-team findings user-visible fixes @pr-evidence', () => {
       timeout: 30_000,
     });
     await publicPage.getByLabel(/site note/i).fill('First submit');
-    expect(await solveHcaptchaIfPresent(publicPage)).toBe('solved');
+    expect(await waitForTurnstileTestToken(publicPage)).toBe('solved');
     const firstSubmit = publicPage.getByRole('button', { name: /^submit$/i });
     await expect(firstSubmit).toBeEnabled({ timeout: 15_000 });
     await firstSubmit.click();
@@ -143,7 +143,7 @@ test.describe('Red-team findings user-visible fixes @pr-evidence', () => {
       timeout: 30_000,
     });
     await publicPage.getByLabel(/site note/i).fill('Second submit');
-    expect(await solveHcaptchaIfPresent(publicPage)).toBe('solved');
+    expect(await waitForTurnstileTestToken(publicPage)).toBe('solved');
     const secondSubmit = publicPage.getByRole('button', { name: /^submit$/i });
     await expect(secondSubmit).toBeEnabled({ timeout: 15_000 });
     await secondSubmit.click();
@@ -213,7 +213,7 @@ test.describe('Red-team findings user-visible fixes @pr-evidence', () => {
       });
       await fillOdometerLogPublicForm(publicPage);
       await passRemainingPublicChecklistItems(publicPage);
-      expect(await solveHcaptchaIfPresent(publicPage)).toBe('solved');
+      expect(await waitForTurnstileTestToken(publicPage)).toBe('solved');
       await submitPublicCheckin(publicPage);
       await evidencePause(publicPage, 600);
       await evidenceScreenshot(publicPage, '07-checkin-first-submit-complete', {

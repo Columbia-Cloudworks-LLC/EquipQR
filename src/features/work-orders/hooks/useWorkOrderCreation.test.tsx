@@ -37,11 +37,12 @@ vi.mock('sonner', () => ({
   },
 }));
 
+const shop = vi.hoisted(() => ({ memberCount: 2, userRole: 'owner', userStatus: 'active' }));
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({
     currentOrganization: {
       id: 'org-1',
-      memberCount: 2,
+      ...shop,
     },
   }),
 }));
@@ -105,6 +106,7 @@ function makeCreateData(overrides: Partial<CreateWorkOrderData> = {}): CreateWor
 describe('useCreateWorkOrder', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    shop.memberCount = 2;
     mockRpc.mockResolvedValue({ error: null });
     mockSupabaseFrom.mockReturnValue({
       select: vi.fn().mockReturnThis(),
@@ -113,6 +115,32 @@ describe('useCreateWorkOrder', () => {
     });
     mockCreatePM.mockResolvedValue(null);
     mockAttachWorkOrderCreationImages.mockResolvedValue({ primaryImageId: null });
+  });
+
+  it('defaults only new solo jobs to the owner and stops when someone joins', async () => {
+    shop.memberCount = 1;
+    mockCreateWorkOrder.mockResolvedValue({ data: { id: 'wo-1' }, queuedOffline: false });
+    const { result, rerender } = renderHook(() => useCreateWorkOrder(), { wrapper: createRouterQueryClientWrapper() });
+    const data = makeCreateData({ assigneeId: undefined });
+    await result.current.mutateAsync(data);
+    expect(mockCreateWorkOrder).toHaveBeenLastCalledWith(data, 'user-1');
+    shop.memberCount = 2;
+    rerender();
+    await result.current.mutateAsync(data);
+    expect(mockCreateWorkOrder).toHaveBeenLastCalledWith(data, undefined);
+  });
+
+  it.each(['unavailable template', 'failed insert'])('reports a partial save for %s', async failure => {
+    mockCreateWorkOrder.mockResolvedValueOnce({ data: { id: 'wo-1' }, queuedOffline: false });
+    const { result } = renderHook(() => useCreateWorkOrder(), { wrapper: createRouterQueryClientWrapper() });
+    await result.current.mutateAsync(makeCreateData({
+      hasPM: true, pmTemplateId: failure === 'unavailable template' ? 'requested' : undefined,
+    }));
+    if (failure === 'unavailable template') expect(mockCreatePM).not.toHaveBeenCalled();
+    else expect(mockCreatePM).toHaveBeenCalledOnce();
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('without its maintenance checklist'), expect.anything());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('/dashboard/work-orders/wo-1');
   });
 
   it('surfaces the real PostgREST-style create error message', async () => {

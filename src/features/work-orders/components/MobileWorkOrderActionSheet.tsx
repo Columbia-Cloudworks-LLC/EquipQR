@@ -31,6 +31,8 @@ import {
   getWorkOrderSheetQuickActionButtonProps,
   groupWorkOrderSheetQuickActions,
 } from '@/features/work-orders/utils/workOrderSheetQuickActionStyles';
+import { WorkOrderIdentity, type WorkOrderIdentityProps } from './WorkOrderIdentity';
+import { isWorkOrderEditLocked } from '../utils/workOrderNotePermissions';
 import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { WorkOrderExportAudience } from '@/features/work-orders/utils/workOrderExportAccess';
 import type { WorkOrderFileExportHandlers } from '@/features/work-orders/types/workOrderFileExportHandlers';
@@ -52,6 +54,7 @@ interface MobileWorkOrderActionSheetProps {
   onOpenChange: (open: boolean) => void;
   workOrderId: string;
   workOrderStatus: WorkOrderStatus;
+  identity?: WorkOrderIdentityProps;
   equipmentTeamId?: string | null;
   organizationId?: string;
   exportAudience: WorkOrderExportAudience;
@@ -70,6 +73,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
   onOpenChange,
   workOrderId,
   workOrderStatus,
+  identity,
   equipmentTeamId,
   organizationId,
   exportAudience,
@@ -157,7 +161,9 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
           <SheetHeader className="shrink-0 space-y-1 border-b px-6 pb-4 pt-6 text-left">
             <SheetTitle>Work order actions</SheetTitle>
             <SheetDescription>
-              Manage this work order, export records, and run admin actions without leaving the page.
+              {identity?.title
+                ? <WorkOrderIdentity {...identity} status={workOrderStatus} />
+                : 'Choose an action or download a copy.'}
             </SheetDescription>
           </SheetHeader>
 
@@ -219,7 +225,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
                   onDownloadDocx={fileExportHandlers?.onDownloadDocx ?? (() => undefined)}
                   isExportingDocx={fileExportHandlers?.isExportingDocx ?? false}
                   docxDisabled={fileExportHandlers?.docxDisabled}
-                  onDownloadWorksheet={onDownloadWorksheet}
+                  onDownloadWorksheet={isWorkOrderEditLocked(workOrderStatus) ? undefined : onDownloadWorksheet}
                   isGeneratingWorksheet={isGeneratingWorksheet}
                   onDriveDocs={fileExportHandlers?.onDriveDocs ?? (() => undefined)}
                   isExportingToDocs={fileExportHandlers?.isExportingToDocs ?? false}
@@ -237,7 +243,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                     QuickBooks
                   </p>
-                  <div className="[&_button]:h-12 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:border-border/60 [&_button]:bg-background/80">
+                  <div className="min-w-0 [&_button]:min-h-12 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:border-border/60 [&_button]:bg-background/80">
                     <QuickBooksExportButton
                       workOrderId={workOrderId}
                       teamId={equipmentTeamId ?? null}
@@ -276,6 +282,7 @@ export const MobileWorkOrderActionSheet: React.FC<MobileWorkOrderActionSheetProp
       {invoiceReviewOpen && <InvoiceReviewDialog workOrderId={workOrderId} open onOpenChange={setInvoiceReviewOpen} />}
 
       <WorkOrderDeleteConfirmDialog
+        identity={identity}
         open={showDeleteDialog}
         onOpenChange={setShowDeleteDialog}
         imageData={imageData}

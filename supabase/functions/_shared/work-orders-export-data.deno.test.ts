@@ -1,4 +1,6 @@
-import { assertEquals } from "jsr:@std/assert@1";
+import { createClient } from "npm:@supabase/supabase-js@2.45.0";
+import { fetchWorkOrdersWithData } from "./work-orders-export-fetch.ts";
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { buildAllRows, summaryRowToArray } from "./work-orders-export-data.ts";
 import {
   calculateDaysOpen,
@@ -159,3 +161,37 @@ Deno.test("summaryRowToArray maps row fields to spreadsheet cells", () => {
   assertEquals(cells[13], 2.5);
   assertEquals(cells[16], "Alex");
 });
+
+// Simulate a low PostgREST page cap without accessing a database.
+function workbookClient(total: number, failedTable = "") {
+  return createClient("https://example.invalid", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async input => {
+        const url = new URL(input instanceof Request ? input.url : input.toString());
+        const table = url.pathname.split("/").at(-1);
+        if (table === failedTable) return Response.json({ message: "unavailable" }, { status: 503 });
+        const count = table === "work_orders" || table === "work_order_costs" ? total : 0;
+        const offset = Number(url.searchParams.get("offset"));
+        const rows = count ? [{ id: String(offset), equipment: null, created_by: "user" }] : [];
+        return Response.json(rows, { headers: { "content-range": count ? `${offset}-${offset}/${count}` : "*/0" } });
+      },
+    },
+  });
+}
+
+Deno.test("packet export reads every work order and cost across short pages", async () => {
+  const data = await fetchWorkOrdersWithData(workbookClient(2), "org", { dateField: "created_date" });
+  assertEquals(data.workOrders.map(order => order.id), ["0", "1"]);
+  assertEquals(data.costs.map(cost => cost.id), ["0", "1"]);
+});
+
+Deno.test("packet export refuses to truncate above 5,000 work orders", async () => {
+  await assertRejects(() => fetchWorkOrdersWithData(workbookClient(5001), "org", { dateField: "created_date" }), Error, "5,000");
+});
+
+for (const table of ["work_order_notes", "work_order_costs", "preventative_maintenance", "work_order_status_history"]) {
+  Deno.test(`packet export rejects a failed ${table} query`, async () => {
+    await assertRejects(() => fetchWorkOrdersWithData(workbookClient(1, table), "org", { dateField: "created_date" }), Error, "workbook records");
+  });
+}

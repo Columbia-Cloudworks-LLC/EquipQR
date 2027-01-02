@@ -1,3 +1,4 @@
+import { EquipmentPhotoRetry, type PendingEquipmentPhotos } from './EquipmentPhotoRetry';
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
@@ -41,6 +42,7 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
   const { user } = useAuth();
   const permissions = useEquipmentNotesPermissions(equipmentTeamId);
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const [pending, setPending] = useState<PendingEquipmentPhotos | null>(null);
   const [optionalNote, setOptionalNote] = useState('');
   const [explorerOpen, setExplorerOpen] = useState(false);
 
@@ -107,11 +109,7 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
     mutationFn: async (files: File[]) => {
       const userName = user?.email?.split('@')[0] || 'User';
       const trimmedNote = optionalNote.trim();
-      const noteContent =
-        trimmedNote ||
-        (files.length === 1
-          ? `${userName} uploaded an image`
-          : `${userName} uploaded ${files.length} images`);
+      const noteContent = trimmedNote || `Photo note by ${userName}`;
 
       return createEquipmentNoteWithImages(
         equipmentId,
@@ -122,7 +120,8 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
         organizationId,
       );
     },
-    onSuccess: () => {
+    onSuccess: note => {
+      if (note.pendingPhotos?.length) setPending({ noteId: note.id, files: note.pendingPhotos });
       invalidateMedia();
       setShowUploadForm(false);
       setOptionalNote('');
@@ -169,7 +168,7 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
           <p className="text-xs text-muted-foreground">
             {media.images.length} item{media.images.length === 1 ? '' : 's'} from notes and work
             orders
-            {currentOrganization?.name ? ` · ${currentOrganization.name}` : ''}
+            {currentOrganization?.name ? ` for ${currentOrganization.name}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -189,6 +188,7 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
               variant="outline"
               size="sm"
               className="h-8"
+              disabled={!!pending}
               onClick={() => setShowUploadForm((open) => !open)}
             >
               <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
@@ -198,6 +198,10 @@ const EquipmentImagesTab: React.FC<EquipmentImagesTabProps> = ({
         </div>
       </div>
 
+      {pending && (
+        <EquipmentPhotoRetry equipmentId={equipmentId} organizationId={organizationId}
+          pending={pending} onChange={setPending} refresh={invalidateMedia} />
+      )}
       <EquipmentMediaFiltersBar
         filters={media.filters}
         activeFilterCount={media.activeFilterCount}

@@ -68,21 +68,21 @@ export function InventoryColumnManager({
           <span className="hidden sm:inline">Columns</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Columns3 className="h-4 w-4" aria-hidden />
             Table columns
           </DialogTitle>
           <DialogDescription>
-            Choose which fields appear in the desktop inventory table and set their order.
+            Choose and reorder columns. The table updates immediately.
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <p className="text-sm font-medium">Available fields</p>
-            <ScrollArea className="h-56 rounded-md border p-2">
+            <p className="text-sm font-medium">Available fields ({availableColumns.length})</p>
+            <ScrollArea type="always" className="h-[min(50dvh,28rem)] rounded-md border py-2 pl-2 pr-4 shadow-inner">
               <div className="space-y-1">
                 {availableColumns.length === 0 ? (
                   <p className="px-2 py-4 text-sm text-muted-foreground text-center">
@@ -113,8 +113,8 @@ export function InventoryColumnManager({
           </div>
 
           <div className="space-y-2">
-            <p className="text-sm font-medium">Shown fields</p>
-            <ScrollArea className="h-56 rounded-md border p-2">
+            <p className="text-sm font-medium">Shown fields ({shownColumns.length})</p>
+            <ScrollArea type="always" className="h-[min(50dvh,28rem)] rounded-md border py-2 pl-2 pr-4 shadow-inner">
               <div className="space-y-1">
                 {shownColumns.map((key, index) => {
                   const meta = INVENTORY_TABLE_COLUMN_META.find((c) => c.key === key);

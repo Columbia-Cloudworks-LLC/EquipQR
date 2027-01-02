@@ -5,6 +5,7 @@ import {
   buildGoogleOAuthRedirectTo,
   getSafeNextParam,
   getPendingRedirect,
+  savePendingRedirect,
   clearPendingRedirect,
   toSameOriginPath,
 } from './redirectValidation';
@@ -40,6 +41,10 @@ describe('redirectValidation', () => {
       expect(buildGoogleOAuthRedirectTo(origin, 'https://evil.com')).toBe(
         'http://localhost:8080/auth',
       );
+    });
+
+    it('keeps private invitation links out of the Google callback', () => {
+      expect(buildGoogleOAuthRedirectTo(origin, '/invitation/example')).toBe(origin + '/auth');
     });
 
     it('appends encoded next for a safe pendingRedirect', () => {
@@ -89,6 +94,11 @@ describe('redirectValidation', () => {
       expect(getPendingRedirect()).toBe('/qr/equipment/1');
       clearPendingRedirect();
       expect(getPendingRedirect()).toBeNull();
+    });
+
+    it('keeps sign-in available when session storage is blocked', () => {
+      vi.stubGlobal('sessionStorage', { setItem: () => { throw new Error('Unavailable'); } });
+      expect(savePendingRedirect('/dashboard')).toBe(false);
     });
 
     it('returns null when sessionStorage.getItem throws', () => {

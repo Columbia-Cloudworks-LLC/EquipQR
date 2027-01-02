@@ -61,6 +61,22 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Classify the public scheduler bearer only after the platform gateway has
+ * verified the JWT signature. This is never an authorization result. Each
+ * endpoint must additionally consume a one-use scheduler challenge.
+ */
+export function hasGatewayAnonRole(
+  req: Request,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): boolean {
+  const bearer = extractBearerToken(req);
+  if ("reason" in bearer || bearer.token.split(".").length !== 3) return false;
+  const payload = decodeJwtPayload(bearer.token);
+  return payload?.role === "anon" &&
+    (payload.exp === undefined || (typeof payload.exp === "number" && payload.exp > nowSeconds));
+}
+
 export function authorizeServiceRoleRequest(
   req: Request,
   expectedKey: string | undefined,
@@ -84,4 +100,13 @@ export function authorizeServiceRoleRequest(
   }
 
   return { ok: true, method: "service-role-jwt" };
+}
+
+/** Parse a scheduler nonce. Only its worker-specific database claim authorizes work. */
+export async function readSchedulerChallenge(req: Request): Promise<string | null> {
+  const body = await req.json().catch(() => null);
+  const challenge: unknown = body?.challenge;
+  if (typeof challenge !== "string" ||
+    !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(challenge)) return null;
+  return challenge;
 }

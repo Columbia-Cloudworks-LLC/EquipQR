@@ -1,3 +1,4 @@
+import { refreshStockViews } from '@/features/inventory/utils/refreshPartViews';
 
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +11,6 @@ import {
   updateWorkOrderCostWithQuantityTracking,
   type UpdateWorkOrderCostData
 } from '@/features/work-orders/services/workOrderCostsService';
-import { adjustInventoryQuantity } from '@/features/inventory/services/inventoryService';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { isOfflinePlaceholderId } from '@/services/offlineQueuePlaceholders';
 import { useQueuedItems } from '@/features/offline-queue/hooks/useQueuedLookups';
@@ -20,16 +20,15 @@ import {
   queuedPartUseCosts,
 } from '@/features/offline-queue/utils/queuedPartUse';
 import type { WorkOrderCost } from '@/features/work-orders/types/workOrderCosts';
-import { inventory as inventoryQueryKeys } from '@/lib/queryKeys';
 
-export const useWorkOrderCosts = (workOrderId: string) => {
+export const useWorkOrderCosts = (workOrderId: string, enabled = true) => {
   // A work order created offline has no costs on the server yet, and its
   // placeholder id is never sent there.
   const isUnsynced = isOfflinePlaceholderId(workOrderId);
   const query = useQuery({
     queryKey: ['work-order-costs', workOrderId],
     queryFn: () => getWorkOrderCosts(workOrderId),
-    enabled: !!workOrderId && !isUnsynced
+    enabled: enabled && !!workOrderId && !isUnsynced
   });
 
   // Parts added from inventory with no connection wait in the offline queue;
@@ -53,11 +52,8 @@ function useQueuedPartActions() {
   const offlineCtx = useOfflineQueueOptional();
   return {
     /**
-     * The queued part use behind a cost line, or `undefined` when the line is
-     * on the server. Throws once sync has started sending that part: from
-     * the first attempt on (`lastMovementBeforeReplay` is set just before
-     * it) the stock may already be deducted, even if the answer was lost, so
-     * the item can no longer be changed or dropped from the queue.
+     * Once a part or labor charge was sent, a lost reply could hide a
+     * successful write. Freeze the original values until sync confirms it.
      */
     findQueued: (costId: string) => {
       const listed = findQueuedPartUse(costId, offlineCtx?.queuedItems ?? []);
@@ -66,15 +62,16 @@ function useQueuedPartActions() {
       const stored = listed ? offlineCtx?.queueServiceInstance?.getById(listed.id) : undefined;
       const queued = stored ? findQueuedPartUse(costId, [stored]) : undefined;
       if (listed && !queued) {
-        throw new Error('This part is syncing right now. Try again in a moment.');
+        throw new Error('This charge is syncing right now. Try again in a moment.');
       }
       const sendingStarted =
         queued &&
         (queued.status === 'processing' ||
-          queued.payload.stockDeducted ||
-          queued.payload.lastMovementBeforeReplay !== undefined);
+          queued.payload.submitted ||
+          (queued.type === 'work_order_part_use' &&
+            (queued.payload.stockDeducted || queued.payload.lastMovementBeforeReplay !== undefined)));
       if (sendingStarted) {
-        throw new Error('This part is syncing right now. Try again in a moment.');
+        throw new Error('This charge is syncing right now. Try again in a moment.');
       }
       return queued;
     },
@@ -109,9 +106,10 @@ export const useDeleteWorkOrderCostWithInventoryRestore = () => {
   return useMutation({
     mutationFn: async ({ 
       costId, 
-      organizationId 
+      expectedUpdatedAt
     }: { 
       costId: string; 
+      expectedUpdatedAt?: string;
       organizationId: string;
     }) => {
       // A part added offline that has not synced: take it out of the queue.
@@ -122,29 +120,14 @@ export const useDeleteWorkOrderCostWithInventoryRestore = () => {
         return { inventoryRestored: false, quantity: 0 };
       }
 
-      // Delete the cost and get inventory info if applicable
-      const inventoryInfo = await deleteWorkOrderCostWithInventoryInfo(costId);
-
-      // If this cost was from inventory, restore the quantity
-      if (inventoryInfo) {
-        await adjustInventoryQuantity(organizationId, {
-          itemId: inventoryInfo.inventory_item_id,
-          delta: inventoryInfo.quantity, // Positive to add back to inventory
-          reason: 'Restored from deleted work order cost',
-          workOrderId: inventoryInfo.work_order_id
-        });
-      }
-
+      // The successful DELETE restores stock in its own transaction.
+      const inventoryInfo = await deleteWorkOrderCostWithInventoryInfo(costId, expectedUpdatedAt);
       return { inventoryRestored: !!inventoryInfo, quantity: inventoryInfo?.quantity ?? 0 };
     },
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['work-order-costs'] });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.listPrefix(variables.organizationId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.metadata(variables.organizationId),
-      });
+      refreshStockViews(queryClient, variables.organizationId);
+      void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
       
       if (result.inventoryRestored) {
         toast.success(`Cost deleted. ${result.quantity} unit(s) restored to inventory.`);
@@ -154,7 +137,7 @@ export const useDeleteWorkOrderCostWithInventoryRestore = () => {
     },
     onError: (error) => {
       logger.error('Error deleting cost item with inventory restore', error);
-      toast.error('Failed to delete cost item');
+      toast.error(error.message || 'Failed to delete cost item');
     }
   });
 };
@@ -171,10 +154,11 @@ export const useUpdateWorkOrderCostWithInventory = () => {
     mutationFn: async ({ 
       costId, 
       updateData,
-      organizationId
+      expectedUpdatedAt
     }: { 
       costId: string; 
       updateData: UpdateWorkOrderCostData;
+      expectedUpdatedAt?: string;
       organizationId: string;
     }) => {
       // A part added offline that has not synced: change it in the queue, so
@@ -182,6 +166,9 @@ export const useUpdateWorkOrderCostWithInventory = () => {
       const queued = findQueued(costId);
       if (queued) {
         const quantity = updateData.quantity ?? queued.payload.quantity;
+        if (queued.type === 'work_order_part_use' && queued.payload.sources && quantity !== queued.payload.quantity) {
+          throw new Error('Remove the unsynced pick and select its sources again.');
+        }
         const changed = {
           description: updateData.description ?? queued.payload.description,
           quantity,
@@ -191,31 +178,13 @@ export const useUpdateWorkOrderCostWithInventory = () => {
           throw new Error('Could not save the change on this device.');
         }
         offlineCtx.refresh();
-        const [cost] = queuedPartUseCosts(queued.payload.workOrderId, [
-          { ...queued, payload: { ...queued.payload, ...changed } },
-        ]);
+        const saved = offlineCtx.queueServiceInstance.getById(queued.id);
+        if (!saved) throw new Error('Could not read the updated charge on this device.');
+        const [cost] = queuedPartUseCosts(queued.payload.workOrderId, [saved]);
         return { cost, inventoryAdjusted: false, delta: 0 };
       }
 
-      // Update cost and get inventory adjustment info
-      const result = await updateWorkOrderCostWithQuantityTracking(costId, updateData);
-
-      // If there's an inventory adjustment needed, apply it
-      if (result.inventoryAdjustment) {
-        const { inventory_item_id, delta } = result.inventoryAdjustment;
-        
-        // delta > 0 means returning to inventory (quantity decreased)
-        // delta < 0 means taking more from inventory (quantity increased)
-        await adjustInventoryQuantity(organizationId, {
-          itemId: inventory_item_id,
-          delta,
-          reason: delta > 0 
-            ? 'Returned from work order cost quantity reduction'
-            : 'Used in work order cost quantity increase',
-          workOrderId: result.cost.work_order_id
-        });
-      }
-
+      const result = await updateWorkOrderCostWithQuantityTracking(costId, updateData, expectedUpdatedAt);
       return { 
         cost: result.cost, 
         inventoryAdjusted: !!result.inventoryAdjustment,
@@ -224,12 +193,8 @@ export const useUpdateWorkOrderCostWithInventory = () => {
     },
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['work-order-costs', result.cost.work_order_id] });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.listPrefix(variables.organizationId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: inventoryQueryKeys.metadata(variables.organizationId),
-      });
+      refreshStockViews(queryClient, variables.organizationId);
+      void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
       
       if (result.inventoryAdjusted) {
         const action = result.delta > 0 ? 'restored to' : 'taken from';
@@ -240,8 +205,7 @@ export const useUpdateWorkOrderCostWithInventory = () => {
     },
     onError: (error) => {
       logger.error('Error updating cost item with inventory', error);
-      toast.error('Failed to update cost item');
+      toast.error(error.message || 'Failed to update cost item');
     }
   });
 };
-

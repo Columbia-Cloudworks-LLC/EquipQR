@@ -21,11 +21,13 @@ vi.mock('@/hooks/useAuth', () => ({
 
 // Mock react-router-dom — same pattern as src/pages/__tests__/Auth.test.tsx
 const mockNavigate = vi.fn();
+const mockLocation = { hash: '' };
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
     useNavigate: () => mockNavigate,
+    useLocation: () => mockLocation,
   };
 });
 
@@ -51,6 +53,7 @@ const baseAuth = {
 describe('SmartLanding', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
+    mockLocation.hash = '';
     sessionStorage.clear();
   });
 
@@ -110,6 +113,14 @@ describe('SmartLanding', () => {
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true });
     });
+  });
+
+  it.each(['#main-content', '#features', '#how-it-works'])('keeps %s public for returning users', async hash => {
+    mockLocation.hash = hash;
+    vi.mocked(useAuthModule.useAuth).mockReturnValue({ ...baseAuth, user: mockUser, isLoading: false });
+    render(<SmartLanding />);
+    expect(await screen.findByTestId('landing-stub')).toBeVisible();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('honors pendingRedirect instead of dashboard after OAuth return (#1322)', async () => {

@@ -25,7 +25,7 @@ import { isQuickBooksEnabled } from '@/lib/flags';
 
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: vi.fn(() => ({
-    currentOrganization: { id: 'org-123', name: 'Test Organization' },
+    currentOrganization: { id: 'org-123', name: 'Test Organization', userRole: 'admin' },
     isLoading: false,
   })),
 }));
@@ -48,28 +48,31 @@ vi.mock('@/hooks/usePermissions', () => ({
 
 const mockGetConnectionStatus = vi.fn();
 const mockGetTeamCustomerMapping = vi.fn();
-const mockUpdateTeamCustomerMapping = vi.fn();
-const mockClearTeamCustomerMapping = vi.fn();
+const mockRemap = vi.fn();
+const mockAccountTeams = vi.fn();
+const mockCustomer = vi.fn();
+const mockAccounts = vi.fn();
+vi.mock('@/features/teams/services/customerAccountService', () => ({
+  listAccountTeams: (...args: string[]) => mockAccountTeams(...args),
+}));
 const mockSearchCustomers = vi.fn();
 
 vi.mock('@/services/quickbooks', () => ({
   getConnectionStatus: (...args: unknown[]) => mockGetConnectionStatus(...args),
   getTeamCustomerMapping: (...args: unknown[]) => mockGetTeamCustomerMapping(...args),
-  updateTeamCustomerMapping: (...args: unknown[]) => mockUpdateTeamCustomerMapping(...args),
-  clearTeamCustomerMapping: (...args: unknown[]) => mockClearTeamCustomerMapping(...args),
   searchCustomers: (...args: unknown[]) => mockSearchCustomers(...args),
 }));
 
 vi.mock('@/features/teams/hooks/useCustomerAccount', () => ({
-  useCustomer: vi.fn(() => ({ data: null, isLoading: false })),
-  useCustomersByOrg: vi.fn(() => ({ data: [], isLoading: false })),
+  useCustomer: () => mockCustomer(),
+  useCustomersByOrg: () => mockAccounts(),
   useCustomerMutations: vi.fn(() => ({
     create: { mutateAsync: vi.fn(), isPending: false },
     update: { mutateAsync: vi.fn(), isPending: false },
     link: { mutateAsync: vi.fn(), isPending: false },
     importFromQB: { mutateAsync: vi.fn(), isPending: false },
     refreshFromQB: { mutateAsync: vi.fn(), isPending: false },
-    remapFromQB: { mutateAsync: vi.fn(), isPending: false },
+    remapFromQB: { mutateAsync: mockRemap, isPending: false },
   })),
 }));
 
@@ -102,6 +105,8 @@ function renderComponent(props: {
 describe('QuickBooksCustomerMapping', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCustomer.mockReturnValue({ data: null, isLoading: false });
+    mockAccounts.mockReturnValue({ data: [], isLoading: false });
     vi.mocked(isQuickBooksEnabled).mockReturnValue(true);
     mockUseQuickBooksAccess.mockReturnValue({ data: true, isLoading: false });
     mockGetConnectionStatus.mockResolvedValue({ isConnected: true, realmId: 'realm-1' });
@@ -116,7 +121,7 @@ describe('QuickBooksCustomerMapping', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('should render nothing when user has no QuickBooks permission', async () => {
+  it('allows admins to link accounts without QuickBooks permission', async () => {
     mockUseQuickBooksAccess.mockReturnValue({ data: false, isLoading: false });
 
     renderComponent();
@@ -140,7 +145,7 @@ describe('QuickBooksCustomerMapping', () => {
     expect(screen.queryByRole('button', { name: /import from quickbooks/i })).toBeNull();
   });
 
-  it('should show legacy mapping with upgrade prompt', async () => {
+  it('offers linking when there is no mapping', async () => {
     mockGetTeamCustomerMapping.mockResolvedValue(null);
 
     renderComponent();
@@ -222,6 +227,39 @@ describe('QuickBooksCustomerMapping', () => {
       expect(screen.getByText('Beta Customer')).toBeInTheDocument();
       expect(screen.getByText('Beta LLC')).toBeInTheDocument();
     });
+    await user.click(screen.getByText('Alpha Customer'));
+    const submit = screen.getByRole('button', { name: /import & link/i });
+    expect(submit).toBeEnabled();
+    await user.type(screen.getByPlaceholderText('Search customers...'), 'Beta');
+    expect(submit).toBeDisabled();
+  });
+
+  it('requires confirmation for the affected teams before changing a shared account', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mockCustomer.mockReturnValue({ data: { id: 'linked', name: 'Prior' } });
+    mockAccountTeams.mockResolvedValue([{ id: 'a', name: 'East' }, { id: 'b', name: 'West' }]);
+    mockSearchCustomers.mockResolvedValue({ customers: [{ Id: 'qb-2', DisplayName: 'New customer' }] });
+    try {
+      const user = userEvent.setup();
+      renderComponent({ teamId: 'a', teamName: 'East', customerId: 'linked' });
+      await user.click(await screen.findByText('Change QB customer'));
+      await user.click(await screen.findByText('New customer'));
+      await user.click(screen.getByRole('button', { name: 'Update link' }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining('East, West')));
+      expect(mockRemap).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('offers a retry when account search fails', async () => {
+    const refetch = vi.fn();
+    mockAccounts.mockReturnValue({ isError: true, refetch });
+    renderComponent();
+    fireEvent.click(await screen.findByText('Link existing account'));
+    fireEvent.click(await screen.findByText('Retry'));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByText('No customer accounts yet')).toBeNull();
   });
 
   it('should open the link existing dialog', async () => {
@@ -243,15 +281,6 @@ describe('QuickBooksCustomerMapping', () => {
     mockGetTeamCustomerMapping.mockResolvedValue(null);
     const mockImportFromQB = vi.fn().mockResolvedValue({ id: 'created-cust' });
     const mockLink = vi.fn().mockResolvedValue(undefined);
-    mockUpdateTeamCustomerMapping.mockResolvedValue({
-      id: 'map-1',
-      organization_id: 'org-123',
-      team_id: 'team-456',
-      quickbooks_customer_id: 'qb-1',
-      display_name: 'Bill Lucchini',
-      created_at: '2025-01-01T00:00:00Z',
-      updated_at: '2025-01-01T00:00:00Z',
-    });
 
     vi.mocked(
       (await import('@/features/teams/hooks/useCustomerAccount')).useCustomerMutations
@@ -319,11 +348,5 @@ describe('QuickBooksCustomerMapping', () => {
       );
     });
     expect(mockLink).toHaveBeenCalledWith({ teamId: 'team-456', customerId: 'created-cust' });
-    expect(mockUpdateTeamCustomerMapping).toHaveBeenCalledWith(
-      'org-123',
-      'team-456',
-      'qb-1',
-      'Bill Lucchini',
-    );
   });
 });

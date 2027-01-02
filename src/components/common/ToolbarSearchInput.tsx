@@ -18,7 +18,7 @@ export function ToolbarSearchInput({
   className = 'max-w-[260px]',
 }: ToolbarSearchInputProps) {
   return (
-    <div className={`relative flex-1 ${className}`}>
+    <div className={`relative min-w-48 flex-1 ${className}`}>
       <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
       <Input
         placeholder={placeholder}

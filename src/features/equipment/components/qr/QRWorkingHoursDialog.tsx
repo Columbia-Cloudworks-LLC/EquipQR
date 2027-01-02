@@ -50,7 +50,7 @@ const QRWorkingHoursDialog: React.FC<QRWorkingHoursDialogProps> = ({
     setError(null);
 
     const parsedHours = Number(newHours);
-    if (!Number.isFinite(parsedHours) || parsedHours < 0) {
+    if (!newHours.trim() || !Number.isFinite(parsedHours) || parsedHours < 0) {
       setError('Enter a valid non-negative hour value.');
       return;
     }
@@ -69,6 +69,7 @@ const QRWorkingHoursDialog: React.FC<QRWorkingHoursDialogProps> = ({
         organizationId: equipment.organizationId,
         equipmentId: equipment.id,
         newHours: parsedHours,
+        expectedHours: equipment.workingHours,
         notes: reason.trim() || undefined,
         scanId,
       });

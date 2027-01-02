@@ -1,13 +1,13 @@
+import { isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
+import { overdueDatePredicate } from '@/features/work-orders/utils/workOrderSupabaseFilters';
+import type { WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import { logger } from '@/utils/logger';
 import { supabase } from '@/integrations/supabase/client';
-import { EquipmentService } from '@/features/equipment/services/EquipmentService';
 import type { SelectedTeamId } from '@/contexts/selected-team-context';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import {
   applySelectedTeamFilter,
   isAllTeamsScope,
-  resolveDashboardEquipmentIdScope,
-  type DashboardEquipmentIdScope,
+  canReadDashboardTeam,
 } from '@/features/dashboard/utils/dashboardTeamScope';
 
 export interface TeamBasedDashboardStats {
@@ -19,7 +19,6 @@ export interface TeamBasedDashboardStats {
   openWorkOrders: number;
   overdueWorkOrders: number;
   completedWorkOrders: number;
-  totalTeams: number;
 }
 
 const EMPTY_STATS: TeamBasedDashboardStats = {
@@ -31,7 +30,6 @@ const EMPTY_STATS: TeamBasedDashboardStats = {
   openWorkOrders: 0,
   overdueWorkOrders: 0,
   completedWorkOrders: 0,
-  totalTeams: 0,
 };
 
 function aggregateEquipmentStats(
@@ -48,27 +46,21 @@ function aggregateEquipmentStats(
   };
 }
 
+const OPEN_STATUSES = ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'] as const;
+
 function aggregateWorkOrderStats(
-  workOrderData: { status: string; due_date: string | null }[] | null | undefined,
+  workOrderData: { status: WorkOrderStatus; due_date: string | null; due_date_has_time: boolean }[] | null | undefined,
 ): Pick<
   TeamBasedDashboardStats,
   'totalWorkOrders' | 'openWorkOrders' | 'overdueWorkOrders' | 'completedWorkOrders'
 > {
-  const now = new Date();
+  const rows = workOrderData ?? [];
+  const open = rows.filter(wo => OPEN_STATUSES.some(status => status === wo.status));
   return {
-    totalWorkOrders: workOrderData?.length || 0,
-    openWorkOrders:
-      workOrderData?.filter((wo) =>
-        ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'].includes(wo.status),
-      ).length || 0,
-    overdueWorkOrders:
-      workOrderData?.filter(
-        (wo) =>
-          wo.due_date &&
-          new Date(wo.due_date) < now &&
-          !['completed', 'cancelled'].includes(wo.status),
-      ).length || 0,
-    completedWorkOrders: workOrderData?.filter((wo) => wo.status === 'completed').length || 0,
+    totalWorkOrders: rows.length,
+    openWorkOrders: open.length,
+    overdueWorkOrders: open.filter(wo => isOverdue(wo.due_date, wo.status, wo.due_date_has_time)).length,
+    completedWorkOrders: rows.filter(wo => wo.status === 'completed').length,
   };
 }
 
@@ -77,37 +69,30 @@ async function fetchEquipmentStatsForScope(
   userTeamIds: string[],
   isOrgAdmin: boolean,
   selectedTeamId: SelectedTeamId | undefined,
-  equipmentScope: DashboardEquipmentIdScope,
 ): Promise<
   Pick<
     TeamBasedDashboardStats,
     'totalEquipment' | 'activeEquipment' | 'maintenanceEquipment' | 'inactiveEquipment'
   >
 > {
-  if (equipmentScope.type === 'none') {
-    return aggregateEquipmentStats([]);
-  }
+  const scopedQuery = (head: boolean) => {
+    const query = supabase.from('equipment')
+      .select('status', { count: 'exact', head })
+      .eq('organization_id', organizationId)
+      .is('service_released_at', null);
+    return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds);
+  };
+  const result = await scopedQuery(false);
+  const count = requireCount(result);
+  const data = result.data;
+  if (count === data?.length) return aggregateEquipmentStats(data);
 
-  let equipmentQuery = supabase.from('equipment').select('status').eq('organization_id', organizationId);
-
-  if (equipmentScope.type === 'ids') {
-    equipmentQuery = equipmentQuery.in('id', equipmentScope.ids);
-  } else if (!isOrgAdmin) {
-    if (userTeamIds.length === 0) {
-      return aggregateEquipmentStats([]);
-    }
-    equipmentQuery = equipmentQuery.in('team_id', userTeamIds);
-  } else if (!isAllTeamsScope(selectedTeamId)) {
-    equipmentQuery = applySelectedTeamFilter(equipmentQuery, selectedTeamId);
-  }
-
-  const { data: equipmentData, error: equipmentError } = await equipmentQuery;
-  if (equipmentError) {
-    logger.error('Error fetching equipment stats:', equipmentError);
-    throw equipmentError;
-  }
-
-  return aggregateEquipmentStats(equipmentData);
+  const [activeEquipment, maintenanceEquipment, inactiveEquipment] = await Promise.all(
+    (['active', 'maintenance', 'inactive'] as const).map(async status => {
+      return requireCount(await scopedQuery(true).eq('status', status));
+    }),
+  );
+  return { totalEquipment: count, activeEquipment, maintenanceEquipment, inactiveEquipment };
 }
 
 async function fetchWorkOrderStatsForScope(
@@ -115,52 +100,47 @@ async function fetchWorkOrderStatsForScope(
   userTeamIds: string[],
   isOrgAdmin: boolean,
   selectedTeamId: SelectedTeamId | undefined,
-  equipmentScope: DashboardEquipmentIdScope,
 ): Promise<
   Pick<
     TeamBasedDashboardStats,
     'totalWorkOrders' | 'openWorkOrders' | 'overdueWorkOrders' | 'completedWorkOrders'
   >
 > {
-  if (equipmentScope.type === 'none') {
-    return aggregateWorkOrderStats([]);
-  }
+  const restricted = !isOrgAdmin || !isAllTeamsScope(selectedTeamId);
+  const scopedQuery = (head: boolean) => {
+    const orders = supabase.from('work_orders');
+    const query = (restricted
+      ? orders.select('status, due_date, due_date_has_time, equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)', { count: 'exact', head })
+      : orders.select('status, due_date, due_date_has_time', { count: 'exact', head }))
+      .eq('organization_id', organizationId)
+      .not('equipment_id', 'is', null);
+    return applySelectedTeamFilter(query, selectedTeamId, isOrgAdmin ? undefined : userTeamIds, 'equipment.team_id');
+  };
 
-  let workOrderQuery = supabase
-    .from('work_orders')
-    .select('status, due_date')
-    .eq('organization_id', organizationId)
-    .not('equipment_id', 'is', null);
+  const result = await scopedQuery(false);
+  const count = requireCount(result);
+  const data = result.data;
+  if (count === data?.length) return aggregateWorkOrderStats(data);
 
-  const needsEquipmentScope =
-    equipmentScope.type === 'ids' || !isOrgAdmin || !isAllTeamsScope(selectedTeamId);
+  // The API capped this result. Ask for counts only, without paging through history.
+  const openQuery = () => scopedQuery(true).in('status', OPEN_STATUSES);
+  const [open, overdue, completed] = await Promise.all([
+    openQuery(),
+    openQuery().or(overdueDatePredicate(new Date())),
+    scopedQuery(true).eq('status', 'completed'),
+  ]);
+  return {
+    totalWorkOrders: count,
+    openWorkOrders: requireCount(open),
+    overdueWorkOrders: requireCount(overdue),
+    completedWorkOrders: requireCount(completed),
+  };
+}
 
-  if (needsEquipmentScope) {
-    let resolvedIds: string[];
-    if (equipmentScope.type === 'ids') {
-      resolvedIds = equipmentScope.ids;
-    } else {
-      const result = await EquipmentService.getAccessibleEquipmentIds(
-        organizationId,
-        userTeamIds,
-        isOrgAdmin,
-      );
-      resolvedIds = result.success && result.data ? result.data : [];
-    }
-
-    if (resolvedIds.length === 0) {
-      return aggregateWorkOrderStats([]);
-    }
-    workOrderQuery = workOrderQuery.in('equipment_id', resolvedIds);
-  }
-
-  const { data: workOrderData, error: workOrderError } = await workOrderQuery;
-  if (workOrderError) {
-    logger.error('Error fetching work order stats:', workOrderError);
-    throw workOrderError;
-  }
-
-  return aggregateWorkOrderStats(workOrderData);
+function requireCount({ count, error }: { count: number | null; error: unknown }) {
+  if (error) throw error;
+  if (count == null) throw new Error('Missing dashboard count');
+  return count;
 }
 
 export const getTeamBasedDashboardStats = async (
@@ -170,16 +150,7 @@ export const getTeamBasedDashboardStats = async (
   selectedTeamId: SelectedTeamId | undefined = null,
 ): Promise<TeamBasedDashboardStats> => {
   try {
-    if (!isOrgAdmin && userTeamIds.length === 0) {
-      return EMPTY_STATS;
-    }
-
-    const equipmentScope = await resolveDashboardEquipmentIdScope(
-      organizationId,
-      selectedTeamId,
-      userTeamIds,
-      isOrgAdmin,
-    );
+    if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isOrgAdmin)) return EMPTY_STATS;
 
     const [equipmentStats, workOrderStats] = await Promise.all([
       fetchEquipmentStatsForScope(
@@ -187,38 +158,16 @@ export const getTeamBasedDashboardStats = async (
         userTeamIds,
         isOrgAdmin,
         selectedTeamId,
-        equipmentScope,
       ),
       fetchWorkOrderStatsForScope(
         organizationId,
         userTeamIds,
         isOrgAdmin,
         selectedTeamId,
-        equipmentScope,
       ),
     ]);
 
-    let teamQuery = supabase.from('teams').select('id').eq('organization_id', organizationId);
-
-    if (!isAllTeamsScope(selectedTeamId) && selectedTeamId !== UNASSIGNED_TEAM_ID) {
-      teamQuery = teamQuery.eq('id', selectedTeamId!);
-    } else if (!isOrgAdmin && userTeamIds.length > 0) {
-      teamQuery = teamQuery.in('id', userTeamIds);
-    } else if (!isOrgAdmin) {
-      teamQuery = teamQuery.eq('id', 'non-existent-id');
-    }
-
-    const { data: teamData, error: teamError } = await teamQuery;
-    if (teamError) {
-      logger.error('Error fetching team stats:', teamError);
-      throw teamError;
-    }
-
-    return {
-      ...equipmentStats,
-      ...workOrderStats,
-      totalTeams: teamData?.length || 0,
-    };
+    return { ...equipmentStats, ...workOrderStats };
   } catch (error) {
     logger.error('Error in getTeamBasedDashboardStats:', error);
     throw error;

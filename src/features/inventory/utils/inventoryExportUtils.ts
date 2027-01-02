@@ -1,3 +1,4 @@
+import { inventoryLocation } from '../utils/inventorySearch';
 import type { InventoryTableColumnKey } from '@/features/inventory/components/inventoryTableColumns';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
@@ -37,7 +38,7 @@ function getExportCellValue(
     case 'low_stock_threshold':
       return item.low_stock_threshold != null ? String(item.low_stock_threshold) : '';
     case 'location':
-      return item.location ?? '';
+      return inventoryLocation(item) ?? '';
     case 'default_unit_cost':
       return item.default_unit_cost != null ? String(item.default_unit_cost) : '';
     case 'status':
@@ -74,7 +75,7 @@ export function itemsToJsonExport(items: InventoryItem[]) {
     external_id: item.external_id,
     quantity_on_hand: item.quantity_on_hand,
     low_stock_threshold: item.low_stock_threshold,
-    location: item.location,
+    location: inventoryLocation(item),
     default_unit_cost: item.default_unit_cost,
     description: item.description,
     is_low_stock: item.isLowStock ?? false,

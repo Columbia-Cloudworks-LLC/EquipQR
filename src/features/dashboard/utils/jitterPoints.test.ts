@@ -21,8 +21,7 @@ describe('jitterPoints', () => {
     const result = jitterPoints(input);
 
     expect(result).toHaveLength(1);
-    expect(result[0].jitteredX).toBe(5);
-    expect(result[0].jitteredY).toBe(3);
+    expect(result[0].offsetX).toBe(0);
     expect(result[0].clusterSize).toBe(1);
     expect(result[0].clusterIndex).toBe(0);
   });
@@ -38,11 +37,7 @@ describe('jitterPoints', () => {
     // Both should have cluster size 2
     expect(result[0].clusterSize).toBe(2);
     expect(result[1].clusterSize).toBe(2);
-    // They should not be at the same jittered position
-    const samePosition =
-      result[0].jitteredX === result[1].jitteredX &&
-      result[0].jitteredY === result[1].jitteredY;
-    expect(samePosition).toBe(false);
+    expect(result.map(point => point.offsetX)).toEqual([-7, 7]);
   });
 
   it('produces deterministic output for the same input', () => {
@@ -68,8 +63,7 @@ describe('jitterPoints', () => {
 
     // Results should be identical because sorting by teamId is deterministic
     expect(result1.map(p => p.teamId)).toEqual(result2.map(p => p.teamId));
-    expect(result1[0].jitteredX).toBeCloseTo(result2[0].jitteredX);
-    expect(result1[0].jitteredY).toBeCloseTo(result2[0].jitteredY);
+    expect(result1[0].offsetX).toBe(result2[0].offsetX);
   });
 
   it('assigns correct cluster metadata for groups of 3+', () => {
@@ -107,63 +101,26 @@ describe('jitterPoints', () => {
     expect(cluster10_5[0].clusterSize).toBe(2);
     expect(single20_3).toHaveLength(1);
     expect(single20_3[0].clusterSize).toBe(1);
-    expect(single20_3[0].jitteredX).toBe(20);
-    expect(single20_3[0].jitteredY).toBe(3);
+    expect(single20_3[0].offsetX).toBe(0);
   });
 
-  it('spiral placement spreads N=5 points evenly around center', () => {
-    const input = Array.from({ length: 5 }, (_, i) =>
-      makePoint({ teamId: `team-${String(i).padStart(2, '0')}`, equipmentCount: 10, activeWorkOrdersCount: 10 })
-    );
-    const result = jitterPoints(input);
-
-    expect(result).toHaveLength(5);
-
-    // All should have the same cluster key
-    const keys = new Set(result.map((p) => p.clusterKey));
-    expect(keys.size).toBe(1);
-
-    // All jittered positions should be different
-    const positions = new Set(result.map((p) => `${p.jitteredX},${p.jitteredY}`));
-    expect(positions.size).toBe(5);
-  });
-
-  it('handles 10 overlapping points', () => {
-    const input = Array.from({ length: 10 }, (_, i) =>
-      makePoint({ teamId: `t-${String(i).padStart(2, '0')}`, equipmentCount: 5, activeWorkOrdersCount: 5 })
-    );
-    const result = jitterPoints(input);
-
-    expect(result).toHaveLength(10);
-    for (const p of result) {
-      expect(p.clusterSize).toBe(10);
+  it.each([3, 5, 10])('centers the badge for %i overlapping teams', count => {
+    const result = jitterPoints(Array.from({ length: count }, (_, i) => makePoint({ teamId: String(i) })));
+    expect(result).toHaveLength(count);
+    for (const point of result) {
+      expect(point.clusterSize).toBe(count);
+      expect(point.offsetX).toBe(0);
     }
-
-    // All positions should be unique
-    const positions = new Set(result.map((p) => `${p.jitteredX.toFixed(6)},${p.jitteredY.toFixed(6)}`));
-    expect(positions.size).toBe(10);
   });
 
-  it('radius scales with axis range', () => {
-    // Wide axis range — larger jitter
-    const wideInput = [
-      makePoint({ teamId: 'a', equipmentCount: 0, activeWorkOrdersCount: 0 }),
-      makePoint({ teamId: 'b', equipmentCount: 0, activeWorkOrdersCount: 0 }),
-      makePoint({ teamId: 'c', equipmentCount: 100, activeWorkOrdersCount: 100 }),
-    ];
-    const wideResult = jitterPoints(wideInput);
-    const wideSpread = Math.abs(wideResult[0].jitteredX - wideResult[1].jitteredX);
-
-    // Narrow axis range — smaller jitter
-    const narrowInput = [
-      makePoint({ teamId: 'a', equipmentCount: 10, activeWorkOrdersCount: 10 }),
-      makePoint({ teamId: 'b', equipmentCount: 10, activeWorkOrdersCount: 10 }),
-      makePoint({ teamId: 'c', equipmentCount: 12, activeWorkOrdersCount: 12 }),
-    ];
-    const narrowResult = jitterPoints(narrowInput);
-    const narrowSpread = Math.abs(narrowResult[0].jitteredX - narrowResult[1].jitteredX);
-
-    expect(wideSpread).toBeGreaterThan(narrowSpread);
+  it('keeps small fleet counts intact beside a large outlier', () => {
+    const result = jitterPoints([
+      makePoint({ teamId: 'a', equipmentCount: 1, activeWorkOrdersCount: 0 }),
+      makePoint({ teamId: 'b', equipmentCount: 1, activeWorkOrdersCount: 0 }),
+      makePoint({ teamId: 'c', equipmentCount: 101 }),
+    ]);
+    expect(result.map(p => p.equipmentCount)).toEqual([1, 1, 101]);
+    expect(result.map(p => p.offsetX)).toEqual([-7, 7, 0]);
   });
 
   it('preserves original data fields on each jittered point', () => {

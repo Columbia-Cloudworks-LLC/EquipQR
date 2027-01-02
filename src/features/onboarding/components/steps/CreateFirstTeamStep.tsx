@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -5,14 +6,13 @@ import { Users } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useTeamMutations } from '@/features/teams/hooks/useTeamManagement';
-import { useCustomerMutations } from '@/features/teams/hooks/useCustomerAccount';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import { TeamCreateFields } from '@/features/teams/components/TeamCreateFields';
 import {
   buildTeamCreatePayload,
+  validateTeamCreateFields,
   emptyTeamCreateFieldsValue,
-  resolveTeamCreateCustomerId,
 } from '@/features/teams/utils/teamCreateFields';
 
 interface CreateFirstTeamStepProps {
@@ -23,7 +23,6 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
   const { createTeamWithCreator } = useTeamMutations();
-  const customerMutations = useCustomerMutations(currentOrganization?.id);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -31,26 +30,25 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
   const [nameError, setNameError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [customize, setCustomize] = useState(false);
+  const quickSetup = isSingleUserShop(currentOrganization) && !customize;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fields.name.trim()) {
-      setNameError('Team name is required');
-      return;
-    }
-    if (!currentOrganization?.id || !user?.id) {
+    if (isSubmitting || !currentOrganization?.id || !user?.id) return;
+    const input = quickSetup ? { ...emptyTeamCreateFieldsValue(), name: 'My shop' } : fields;
+    const error = validateTeamCreateFields(input);
+    if (error) {
+      if (error.field === 'name') setNameError(error.message);
+      else toast({ title: error.message, variant: 'destructive' });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const customerId = await resolveTeamCreateCustomerId(
-        currentOrganization.id,
-        fields,
-        (input) => customerMutations.create.mutateAsync(input),
-      );
-
       const team = await createTeamWithCreator.mutateAsync({
-        teamData: buildTeamCreatePayload(currentOrganization.id, fields, customerId),
+        teamData: buildTeamCreatePayload(currentOrganization.id, input),
+        ...(input.showNewAccount && { newCustomerName: input.newAccountName.trim() }),
         creatorId: user.id,
       });
 
@@ -77,6 +75,26 @@ export const CreateFirstTeamStep: React.FC<CreateFirstTeamStepProps> = ({ onTeam
 
   if (!currentOrganization?.id) {
     return null;
+  }
+
+  if (quickSetup) {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-5" data-testid="onboarding-step-create-team">
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold">Start with My shop</h2>
+          <p>Keep your equipment and work orders together in a team called My shop.
+            You can run it yourself and invite people by email later.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Setting up…' : 'Continue with My shop'}
+          </Button>
+          <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => setCustomize(true)}>
+            Choose a different name or customer
+          </Button>
+        </div>
+      </form>
+    );
   }
 
   return (

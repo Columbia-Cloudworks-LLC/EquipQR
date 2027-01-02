@@ -1,6 +1,6 @@
 import { Database, Mail, MoreHorizontal, UserMinus, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { UnifiedMember } from '@/features/organization/utils/buildUnifiedMembers';
 
 type UnifiedMemberRowActionsProps = {
@@ -39,11 +39,18 @@ export function UnifiedMemberRowActions({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Member options">
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Member options for ${member.name || member.email}`}>
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)]">
+        <DropdownMenuLabel className="break-words">
+          <strong className="block">{member.name || member.email}</strong>
+          {member.name && member.name !== member.email && (
+            <span className="font-normal text-muted-foreground">{member.email}</span>
+          )}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
         {member.type === 'invitation' && (
           <>
             <DropdownMenuItem
@@ -51,7 +58,7 @@ export function UnifiedMemberRowActions({
               disabled={resendPending}
             >
               <Mail className="h-4 w-4 mr-2" />
-              Resend Invitation
+              {member.email.toLowerCase().endsWith('.test') ? 'Renew in-app invitation' : 'Resend Invitation'}
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => onCancelInvitation(member.id)}
@@ -85,7 +92,7 @@ export function UnifiedMemberRowActions({
             <DropdownMenuItem
               className="text-destructive"
               onClick={() => onRemoveMember(member.id, member.name)}
-              disabled={removePending}
+              disabled={removePending || !currentUserId || member.userId === currentUserId}
             >
               <UserMinus className="mr-2 h-4 w-4" />
               Remove Member

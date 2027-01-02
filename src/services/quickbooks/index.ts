@@ -11,10 +11,8 @@ export {
 
 export {
   getConnectionStatus,
-  disconnectQuickBooks,
+  updateQuickBooksConnection,
   getTeamCustomerMapping,
-  updateTeamCustomerMapping,
-  clearTeamCustomerMapping,
   searchCustomers,
   getExportLogs,
   getLastSuccessfulExport,

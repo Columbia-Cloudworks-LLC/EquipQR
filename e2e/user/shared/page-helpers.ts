@@ -58,7 +58,29 @@ async function openMobileNavigationIfAvailable(page: Page): Promise<void> {
   await expect(sheet).toBeVisible({ timeout: 10_000 });
 }
 
+export async function workspaceMenu(page: Page) {
+  const sidebar = page.locator('.device-shell > aside');
+  if (await sidebar.count()) return sidebar;
+  // Radix temporarily hides the header from assistive tech while a menu closes.
+  const trigger = page.getByRole('button', { name: 'Menu', exact: true });
+  await expect(trigger).toBeVisible();
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await clickWithDemoCue(trigger, 'Open menu');
+  const menu = page.locator('#workspace-menu');
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+async function workspaceLink(page: Page, linkName: RegExp | string) {
+  const tab = page.getByRole('navigation', { name: 'Bottom navigation' }).getByRole('link', { name: linkName });
+  if (await tab.isVisible()) return tab;
+  const menu = await workspaceMenu(page);
+  const forms = menu.getByRole('button', { name: 'Forms & checklists' });
+  if (await forms.isVisible() && await forms.getAttribute('aria-expanded') === 'false') await forms.click();
+  return menu.getByRole('link', { name: linkName });
+}
+
 async function getVisibleNavigationLink(page: Page, linkName: RegExp | string) {
+  if (await page.locator('.device-shell').isVisible()) return workspaceLink(page, linkName);
   const sidebarNav = page.getByRole('navigation', { name: 'Main navigation' });
   if (await sidebarNav.isVisible({ timeout: 5_000 }).catch(() => false)) {
     const sidebarLink = sidebarNav.getByRole('link', { name: linkName }).first();
@@ -99,6 +121,11 @@ export async function expectNavigationLinkHidden(
   page: Page,
   linkName: RegExp | string,
 ): Promise<void> {
+  await expect(page.locator('main#main-content').first()).toBeAttached();
+  if (await page.locator('.device-shell').isVisible()) {
+    await expect(await workspaceLink(page, linkName)).toHaveCount(0);
+    return;
+  }
   const sidebarNav = page.getByRole('navigation', { name: 'Main navigation' });
   if (await sidebarNav.isVisible({ timeout: 2_000 }).catch(() => false)) {
     await expect(sidebarNav.getByRole('link', { name: linkName })).toHaveCount(0);
@@ -115,7 +142,7 @@ export function attachConsoleErrorCollector(page: Page): string[] {
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
-      if (/favicon|hcaptcha|google.*maps|ResizeObserver/i.test(text)) {
+      if (/favicon|google.*maps|ResizeObserver/i.test(text)) {
         return;
       }
       errors.push(text);
@@ -133,7 +160,7 @@ export function assertNoCriticalConsoleErrors(
 ): void {
   const allow404 = options?.allowResourceNotFound === true;
   const critical = errors.filter((e) => {
-    if (/favicon|hcaptcha|google.*maps|ResizeObserver/i.test(e)) {
+    if (/favicon|google.*maps|ResizeObserver/i.test(e)) {
       return false;
     }
     if (allow404 && /Failed to load resource.*(404|406)/i.test(e)) {

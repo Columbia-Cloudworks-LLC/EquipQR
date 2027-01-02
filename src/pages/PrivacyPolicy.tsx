@@ -1,3 +1,4 @@
+import { PublicDocument } from '@/components/legal/PublicDocument';
 import { PageBackButton } from '@/components/layout/PageBackButton';
 import { PageSEO } from '@/components/seo/PageSEO';
 import {
@@ -8,7 +9,7 @@ import { privacyPolicySectionComponents } from '@/pages/legal/privacy/privacyPol
 
 export default function PrivacyPolicy() {
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
+    <PublicDocument>
       <PageSEO
         title={PRIVACY_POLICY_SEO.title}
         description={PRIVACY_POLICY_SEO.description}
@@ -22,11 +23,17 @@ export default function PrivacyPolicy() {
         </div>
       </div>
 
+      <nav className="policy-links" aria-label="Privacy topics">
+        <a href="#notice-at-collection">Data collected</a>
+        <a href="#cookies">Cookies & storage</a>
+        <a href="#rights">Your rights</a>
+        <a href="/privacy-request">Make a request</a>
+      </nav>
       <div className="space-y-8">
         {privacyPolicySectionComponents.map(({ id, Component }) => (
           <Component key={id} />
         ))}
       </div>
-    </div>
+    </PublicDocument>
   );
 }

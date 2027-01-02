@@ -5,54 +5,41 @@ import type { Benefit, Capability, FeaturePageContent, ImageScreenshot, Step } f
 export const content: FeaturePageContent = {
   benefitsTitle: 'Use what is on the shelf',
   benefitsDescription:
-    'Search the part number. See stock and approved substitutes. Put the alternate on the work order when the preferred SKU is out.',
+    'When a preferred part is out of stock, check approved alternates before placing another order.',
   capabilitiesTitle: 'What lookup covers',
   capabilitiesDescription:
-    'Search, compare, and substitute parts across inventory and catalogs.',
-  stepsTitle: 'How it works',
+    'Compare part numbers and find substitutes in your inventory.',
+  stepsTitle: 'Find an approved substitute',
   stepsDescription:
     'Search a number, compare alternates, use the one you have on the job.',
   stepsClassName: 'bg-muted/30',
   showcaseTitle: 'Part lookup',
   showcaseDescription:
-    'Search by part number, OEM number, or description. Results show inventory stock, alternates, and cost.',
+    'Search by part number or SKU. Check recorded stock and unit costs for the parts your shop has linked.',
   ctaTitle: 'Search the first part number',
   ctaDescription:
     'Create a free account and search your inventory for the next substitute.',
-  ctaPrimaryText: 'Search the first part number',
   ctaClassName: 'bg-muted/30',
 };
 
 export const benefits: Benefit[] = [
   {
     icon: Zap,
-    iconColor: 'success',
-    title: 'Search the part number',
-    subtitle: 'Inventory, alternates, and OEM numbers',
+    title: 'Search the catalog',
     description:
-      'Search by part number, description, or manufacturer. Results include your inventory, alternate groups, and linked cross-references so you never miss a match.',
-    benefits: ['Instant search results', 'Fuzzy matching', 'Cross-catalog lookup'],
-    benefitColor: 'success',
+      'Enter the first few characters of a part number or SKU to find matching inventory and alternate groups.',
   },
   {
     icon: GitCompare,
-    iconColor: 'info',
-    title: 'Use the substitute on the shelf',
-    subtitle: 'Approved alternates with stock',
+    title: 'Choose a substitute',
     description:
-      'Create alternate groups for interchangeable parts. When the preferred part is unavailable, see approved substitutes with stock levels and use them on work orders without second-guessing.',
-    benefits: ['Approved alternates only', 'One-click substitution', 'Reduce downtime'],
-    benefitColor: 'info',
+      'Group interchangeable parts so a technician can select an approved replacement on the work order.',
   },
   {
     icon: DollarSign,
-    iconColor: 'warning',
-    title: 'Stock & Cost Comparison',
-    subtitle: 'Make informed decisions',
+    title: 'Compare stock and cost',
     description:
-      'See real-time stock availability and cost for each part and its alternates. Compare options before committing to a work order or purchase.',
-    benefits: ['Stock visibility', 'Cost comparison', 'Smarter ordering'],
-    benefitColor: 'warning',
+      'Check the quantity and price of each option before issuing a part or ordering more.',
   },
 ];
 
@@ -60,7 +47,7 @@ export const capabilities: Capability[] = [
   {
     name: 'Part Number Search',
     description:
-      'Search by part number, description, or keyword across your inventory. Fast, fuzzy matching helps you find what you need even with partial IDs.',
+      'If the end of a number has worn off, start with the characters you can read. Compare the full numbers in the results.',
     icon: Search,
   },
   {
@@ -78,13 +65,13 @@ export const capabilities: Capability[] = [
   {
     name: 'Stock Availability',
     description:
-      'See real-time stock levels and locations for each part and its alternates. Know instantly what you can use on a work order.',
+      'Check the quantity on hand and look for a shelf location on the inventory record.',
     icon: Search,
   },
   {
-    name: 'Catalog Integration',
+    name: 'Check before ordering',
     description:
-      'Search external catalogs and alternate sources alongside your inventory. Compare availability and cost before ordering.',
+      'Compare recorded alternate part numbers with your shop’s inventory and confirm the supplier’s current price before ordering.',
     icon: BookOpen,
   },
 ];
@@ -94,19 +81,19 @@ export const steps: Step[] = [
     number: 1,
     title: 'Search by Part Number',
     description:
-      'Enter a part number, description, or keyword in Part Lookup. Results include matching inventory items, alternate groups, and cross-references. Filter by availability or equipment compatibility as needed.',
+      'In Part Lookup, enter a part number, SKU or external ID. Use the beginning of the number if you only have part of it.',
   },
   {
     number: 2,
     title: 'View Alternates & Stock',
     description:
-      'Open any part to see its alternate group and stock levels. Compare availability and cost across preferred and alternate options. Use what\'s in stock or plan reorders accordingly.',
+      'Check the matching group for substitutes. Compare the quantity on hand and the recorded unit cost before picking a part.',
   },
   {
     number: 3,
     title: 'Use in Work Orders',
     description:
-      'When adding parts to a work order, search from Part Lookup or pick from equipment-linked inventory. Select an alternate if the primary is out of stock. Consumption and history stay accurate.',
+      'Confirm the substitute fits the machine, then record the inventory item you used on the work order.',
   },
   {
     number: 4,
@@ -123,8 +110,6 @@ export const showcases: ImageScreenshot[] = [
     imageAlt: 'Part Lookup page with search by part number tab and example search suggestions',
     title: 'Search by Part Number or Make/Model',
     description:
-      'Enter any OEM, aftermarket, or internal part number and see matching inventory, alternate groups, and cross-references side by side. Switch to the Make/Model tab to filter by equipment type.',
+      'Search for a number your shop has recorded or switch to Make/Model to look up parts for a particular machine.',
   },
 ];
-
-export const heroIcon = Search;

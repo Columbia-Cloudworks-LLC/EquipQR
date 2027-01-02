@@ -139,8 +139,15 @@ VALUES
   ((SELECT id FROM test_context WHERE label = 'org_admin'), '11000000-0000-0000-0000-000000000001'::uuid, 'owner', 'active'),
   ((SELECT id FROM test_context WHERE label = 'org_admin'), '11000000-0000-0000-0000-000000000002'::uuid, 'member', 'active');
 
+-- The member needs membership of this machine's team to see its history.
+INSERT INTO public.teams (id, organization_id, name)
+VALUES ('11000000-bbbb-0000-0000-000000000001',(SELECT id FROM test_context WHERE label = 'org_admin'),'Service team');
+INSERT INTO public.team_members (team_id,user_id,role)
+VALUES ('11000000-bbbb-0000-0000-000000000001','11000000-0000-0000-0000-000000000002','technician');
+
 -- Equipment fixture
 INSERT INTO public.equipment (
+  team_id,
   id,
   organization_id,
   name,
@@ -151,6 +158,7 @@ INSERT INTO public.equipment (
   location,
   installation_date
 ) VALUES (
+  '11000000-bbbb-0000-0000-000000000001',
   '21000000-0000-0000-0000-000000000001'::uuid,
   (SELECT id FROM test_context WHERE label = 'org_admin'),
   'Loader B',

@@ -11,18 +11,10 @@ import {
 import { SUPPORT_DOCS_URL } from '@/lib/documentationUrl';
 import { APP_VERSION } from '@/lib/version';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
+import { legalLinks } from './legalLinks';
 
 const linkClassName =
   'whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors no-underline hover:underline';
-
-const legalLinks = [
-  { to: '/releases', label: 'Releases' },
-  { to: '/terms-of-service', label: 'Terms of Service' },
-  { to: '/security', label: 'Security' },
-  { to: '/right-to-repair', label: 'Right to Repair' },
-  { to: '/privacy-policy', label: 'Privacy Policy' },
-  { to: '/do-not-sell-or-share', label: 'Do Not Sell or Share' },
-] as const;
 
 type LegalFooterProps = {
   contextAware?: boolean;
@@ -44,13 +36,10 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
             <Link
               to="/releases"
               className={`${linkClassName} font-medium`}
-              aria-label={`View release notes for EquipQR version ${APP_VERSION}`}
+              aria-label={`View release notes for EquipQR version v${APP_VERSION}`}
             >
               v{APP_VERSION}
             </Link>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
             <ExternalLink
               href="https://columbiacloudworks.com"
               className={`${linkClassName} inline-flex items-center gap-1`}
@@ -67,14 +56,11 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
 
           <nav
             aria-label="Legal and support links"
-            className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+            className="flex flex-wrap items-center gap-x-4 gap-y-0.5"
           >
             <ExternalLink href={SUPPORT_DOCS_URL} className={linkClassName} showIcon={false}>
               Help Center
             </ExternalLink>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
 
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -102,15 +88,12 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
             <ExternalLink href="https://status.equipqr.app" className={linkClassName} showIcon={false}>
               Status
             </ExternalLink>
           </nav>
         </div>
-        <p className="mt-1 text-[11px] leading-tight text-muted-foreground/80">
+        <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
           EquipQR® is a registered trademark of Columbia Cloudworks LLC.
         </p>
       </div>
@@ -121,7 +104,7 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
 function ContextAwareLegalFooter(): JSX.Element {
   const organization = useSimpleOrganizationSafe();
   const role = organization?.currentOrganization?.userRole;
-  const canManageDsr = role === 'owner' || role === 'admin';
+  const canManageDsr = !organization?.currentOrganization?.isSupportAccess && (role === 'owner' || role === 'admin');
 
   return <LegalFooterView canManageDsr={canManageDsr} />;
 }

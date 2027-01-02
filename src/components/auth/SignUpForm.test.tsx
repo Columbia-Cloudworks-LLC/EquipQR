@@ -10,7 +10,9 @@ import type { AuthError } from '@supabase/supabase-js';
 import {
   defaultSignUpFormProps,
   fillSignUpFormFast,
+  mockGetCurrentAuthSession,
   mockSignUpWithEmail,
+  signupSession,
   revealEmailSignup,
   setupFastUser,
   setupSignUpFormBeforeEach,
@@ -37,7 +39,7 @@ describe('SignUpForm', () => {
       expect(screen.queryByLabelText(/full name/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-      expect(screen.queryByRole('group', { name: /hcaptcha/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: /turnstile/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /create account & organization/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /retry saving legal acceptance/i })).not.toBeInTheDocument();
     });
@@ -51,7 +53,7 @@ describe('SignUpForm', () => {
       expect(screen.getByLabelText(/organization name/i)).toBeInTheDocument();
       expect(screen.getByLabelText('Password')).toBeInTheDocument();
       expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
-      expect(screen.getByRole('group', { name: /hcaptcha/i })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: /turnstile/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /create account & organization/i })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign up with email/i })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /sign up with google/i })).not.toBeInTheDocument();
@@ -251,7 +253,7 @@ describe('SignUpForm', () => {
     });
   });
 
-  describe('HCaptcha Integration', () => {
+  describe('Turnstile Integration', () => {
     it('should handle captcha error', () => {
       const onError = vi.fn();
       withRouter(<SignUpForm {...defaultSignUpFormProps} onError={onError} />);
@@ -274,6 +276,52 @@ describe('SignUpForm', () => {
   });
 
   describe('Form Submission', () => {
+    it('refuses to save the agreement for another account after a session switch', async () => {
+      const onError = vi.fn();
+      const onSuccess = vi.fn();
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const first = 'equipqr_pending_terms_acceptance:u1';
+      const other = 'equipqr_pending_terms_acceptance:u2';
+      localStorage.setItem(other, 'other-agreement');
+      try {
+        withRouter(<SignUpForm {...defaultSignUpFormProps} onSuccess={onSuccess} onError={onError} />);
+        fillSignUpFormFast();
+        fireEvent.click(screen.getByRole('button', { name: /create account & organization/i }));
+        const retry = await screen.findByRole('button', { name: /retry saving legal acceptance/i });
+        mockGetCurrentAuthSession.mockResolvedValueOnce({ session: signupSession('u2') });
+        fireEvent.click(retry);
+        await waitFor(() => expect(onError).toHaveBeenLastCalledWith(expect.stringContaining('original account'), true));
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(localStorage.getItem(first)).toBeTruthy();
+        expect(localStorage.getItem(other)).toBe('other-agreement');
+
+        fireEvent.click(retry);
+        await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(localStorage.getItem(first)).toBeNull();
+        expect(localStorage.getItem(other)).toBe('other-agreement');
+      } finally {
+        localStorage.removeItem(first);
+        localStorage.removeItem(other);
+      }
+    });
+
+    it('keeps agreement retry available without creating the account twice', async () => {
+      const onError = vi.fn();
+      const onSuccess = vi.fn();
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+      withRouter(<SignUpForm {...defaultSignUpFormProps} onSuccess={onSuccess} onError={onError} />);
+      fillSignUpFormFast({ organization: 'Test Organization' });
+      fireEvent.click(screen.getByRole('button', { name: /create account & organization/i }));
+      const retry = await screen.findByRole('button', { name: 'Retry saving legal acceptance' });
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining('Account created'), true);
+      expect(screen.queryByRole('button', { name: /create account & organization/i })).toBeNull();
+      fireEvent.click(retry);
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('Legal acceptance recorded successfully.'));
+      expect(mockSignUpWithEmail).toHaveBeenCalledOnce();
+    });
+
     it('should submit form with correct data', async () => {
       const onSuccess = vi.fn();
       withRouter(<SignUpForm {...defaultSignUpFormProps} onSuccess={onSuccess} />);
@@ -298,10 +346,7 @@ describe('SignUpForm', () => {
         });
       });
 
-      expect(onSuccess).toHaveBeenCalledWith(
-        'Account created successfully! Please check your email to verify your account and complete organization setup.',
-        'john@example.com',
-      );
+      expect(onSuccess).toHaveBeenCalledWith('Account created. Opening your shop.');
     });
 
     it('should handle submission with incomplete form', async () => {
@@ -406,8 +451,7 @@ describe('SignUpForm', () => {
 
   describe('Loading State', () => {
     it('should show loading spinner when isLoading is true', () => {
-      withRouter(<SignUpForm {...defaultSignUpFormProps} isLoading={true} />);
-      revealEmailSignup();
+      withRouter(<SignUpForm {...defaultSignUpFormProps} isLoading prefillEmail="user@example.com" />);
 
       expect(screen.getByLabelText(/creating account/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /create account & organization/i })).toBeDisabled();
@@ -456,6 +500,10 @@ describe('SignUpForm', () => {
 
       await waitFor(() => {
         expect(submitButton).toBeDisabled();
+        expect(screen.getByLabelText(/organization name/i)).toBeDisabled();
+        expect(screen.getByLabelText(/^email$/i)).toBeDisabled();
+        expect(screen.getByRole('checkbox')).toBeDisabled();
+        expect(screen.getByRole('button', { name: /back to google/i })).toBeDisabled();
       });
 
       fireEvent.click(submitButton);
@@ -526,8 +574,11 @@ describe('SignUpForm', () => {
       fireEvent.change(screen.getByLabelText(/organization name/i), {
         target: { value: '  Fleet Co  ' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /sign up with google/i }));
-
+      const google = screen.getByRole('button', { name: /sign up with google/i });
+      expect(google).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox'));
+      expect(google).toBeEnabled();
+      fireEvent.click(google);
       expect(onGoogleSignUp).toHaveBeenCalledWith('Fleet Co');
     });
 
@@ -544,6 +595,7 @@ describe('SignUpForm', () => {
       fireEvent.change(screen.getByLabelText(/organization name/i), {
         target: { value: 'Acme Corporation' },
       });
+      fireEvent.click(screen.getByRole('checkbox'));
       fireEvent.click(screen.getByRole('button', { name: /sign up with google/i }));
 
       expect(onGoogleSignUp).not.toHaveBeenCalled();
@@ -567,11 +619,20 @@ describe('SignUpForm', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} />);
 
       await user.tab();
-      expect(screen.getByRole('link', { name: /Privacy Notice at Collection/i })).toHaveFocus();
+      const notice = screen.getByRole('link', { name: /Privacy Notice at Collection/i });
+      expect(notice).toHaveFocus();
+      expect(notice).toHaveAttribute('target', '_blank');
+      expect(notice).toHaveAttribute('rel', 'noopener noreferrer');
 
       await user.tab();
       expect(screen.getByLabelText(/organization name/i)).toHaveFocus();
 
+      await user.tab();
+      expect(screen.getByRole('checkbox')).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveFocus();
       await user.tab();
       expect(screen.getByRole('button', { name: /sign up with email/i })).toHaveFocus();
     });
@@ -698,7 +759,7 @@ describe('SignUpForm', () => {
     it('should show info banner when invitedOrgName is provided', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} invitedOrgName="Acme Corporation" />);
 
-      expect(screen.getByText(/You'll join/i)).toBeInTheDocument();
+      expect(screen.getByText(/sign in and accept the invitation/i)).toBeInTheDocument();
       expect(screen.getByText(/Acme Corporation/i)).toBeInTheDocument();
       expect(screen.getByText(/choose a different name for your own workspace/i)).toBeInTheDocument();
     });
@@ -761,7 +822,7 @@ describe('SignUpForm', () => {
         expect(mockSignUpWithEmail).toHaveBeenCalledWith({
           email: 'john@example.com',
           password: 'SecurePass1!',
-          emailRedirectTo: expect.any(String),
+          emailRedirectTo: `${window.location.origin}/auth?next=%2Finvitation%2Fpending`,
           data: {
             name: 'John Doe',
             organization_name: 'My Company',
@@ -782,13 +843,13 @@ describe('SignUpForm', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} invitedOrgName="Acme Corporation" />);
 
       const orgInput = screen.getByLabelText(/organization name/i);
-      expect(orgInput).toHaveAttribute('placeholder', 'Enter your organization name (not Acme Corporation)');
+      expect(orgInput).toHaveAttribute('placeholder', 'Your own workspace name');
     });
 
     it('should not show banner when no invitation', () => {
       withRouter(<SignUpForm {...defaultSignUpFormProps} />);
 
-      expect(screen.queryByText(/You'll join/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sign in and accept the invitation/i)).not.toBeInTheDocument();
     });
   });
 });

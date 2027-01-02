@@ -80,12 +80,13 @@ vi.mock('@/hooks/useAppToast', () => ({
 }));
 
 // Mock useSearchParams
+let mockParams = new URLSearchParams();
 const mockSetSearchParams = vi.fn();
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
-    useSearchParams: () => [new URLSearchParams(), mockSetSearchParams],
+    useSearchParams: () => [mockParams, mockSetSearchParams],
   };
 });
 
@@ -125,9 +126,18 @@ describe('WorkspaceOnboarding', () => {
     mockOnboardingState.mockReset();
     mockConnectionStatus.mockReset();
     mockDirectoryUsers.mockReset();
-    mockSetSearchParams.mockReset();
+    mockParams = new URLSearchParams();
+    mockSetSearchParams.mockReset().mockImplementation(params => { mockParams = params; });
     mockCanManageWorkspace.mockReset();
     mockCanManageWorkspace.mockReturnValue(true);
+  });
+
+  it('retains the callback error when cleaning up the address', () => {
+    mockParams = new URLSearchParams('gw_error=access_denied');
+    mockOnboardingState.mockReturnValue({ domain: 'example.com', workspace_org_id: null });
+    customRender(<WorkspaceOnboarding />);
+    expect(mockParams.has('gw_error')).toBe(false);
+    expect(screen.getByText('Connection Failed')).toBeInTheDocument();
   });
 
   it('shows connect button for unclaimed domain', () => {
@@ -237,6 +247,13 @@ describe('WorkspaceOnboarding', () => {
     expect(screen.getByRole('button', { name: /disconnect google workspace/i })).toBeInTheDocument();
     expect(screen.getByText('alice@example.com')).toBeInTheDocument();
     expect(screen.getByText('Alice Smith')).toBeInTheDocument();
+    mockSelectMembers.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('checkbox', { name: /select alice/i }));
+    const add = screen.getByRole('button', { name: /add selected members/i });
+    fireEvent.click(add);
+    expect(add).toBeDisabled();
+    fireEvent.click(add);
+    expect(mockSelectMembers).toHaveBeenCalledTimes(1);
   });
 
   it('handles directory sync', async () => {

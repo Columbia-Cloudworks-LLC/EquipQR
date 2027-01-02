@@ -22,7 +22,7 @@ describe("SelectTrigger", () => {
       </Select>
     );
     const el = screen.getByRole("combobox", { name: /test select/i });
-    expect(el).toHaveClass("min-h-[44px]");
+    expect(el).toHaveClass("h-10", "min-h-10", "max-md:min-h-11", "pointer-coarse:min-h-11");
     expect(el).toHaveClass("focus:ring-[3px]");
   });
 });

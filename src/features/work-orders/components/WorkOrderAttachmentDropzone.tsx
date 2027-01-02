@@ -128,9 +128,12 @@ export const WorkOrderAttachmentDropzone: React.FC<WorkOrderAttachmentDropzonePr
           {label}
         </Button>
         <span className="text-xs text-muted-foreground">
-          {dragActive
-            ? 'Drop to attach'
-            : `Drop, paste (Ctrl+V), or click · ${images.length}/${WORK_ORDER_CREATION_MAX_IMAGES}`}
+          {dragActive ? 'Drop to attach' : (
+            <>
+              <span className="hidden md:inline pointer-coarse:hidden">Drop, paste (Ctrl+V), or click · </span>
+              {images.length}/{WORK_ORDER_CREATION_MAX_IMAGES} attached
+            </>
+          )}
         </span>
       </div>
       <input

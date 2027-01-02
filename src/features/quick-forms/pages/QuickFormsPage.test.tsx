@@ -22,6 +22,7 @@ vi.mock('@/hooks/useSimpleOrganization', () => ({
 }));
 
 vi.mock('@/features/quick-forms/services/quickFormsService', () => ({
+  getQuickFormToken: vi.fn().mockRejectedValue(new Error('Link unavailable')),
   listQuickForms: (...args: unknown[]) => listQuickForms(...args),
   createQuickForm: vi.fn(),
   updateQuickForm: vi.fn(),
@@ -63,6 +64,35 @@ function renderPage() {
 describe('Quick Forms request states', () => {
   beforeEach(() => {
     listQuickForms.mockReset();
+  });
+
+  it('keeps an edited draft through list refresh and explains the shared limit', async () => {
+    const user = userEvent.setup({ delay: null });
+    listQuickForms.mockResolvedValue([form]);
+    const { client } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const input = screen.getByLabelText('Form name');
+    await user.clear(input);
+    await user.type(input, 'Daily walk');
+    listQuickForms.mockResolvedValue([{ ...form, name: 'Other admin change', updated_at: '2026-10-02T00:00:00Z' }]);
+    await client.invalidateQueries({ queryKey: quickFormKeys.list('org-1') });
+    expect(await screen.findByText('Other admin change')).toBeInTheDocument();
+    expect(input).toHaveValue('Daily walk');
+    expect(screen.getByText(/all users share/i)).toHaveTextContent(/10 minutes/i);
+  });
+
+  it('never offers link replacement when a QR link could not be fetched', async () => {
+    listQuickForms.mockResolvedValue([form]);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /qr link/i }));
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate|rotate/i })).not.toBeInTheDocument();
+  });
+
+  it('disables sharing an inactive form', async () => {
+    listQuickForms.mockResolvedValue([{ ...form, is_active: false }]);
+    renderPage();
+    expect(await screen.findByRole('button', { name: /qr link/i })).toBeDisabled();
   });
 
   it('shows a retryable error when the first forms request fails', async () => {

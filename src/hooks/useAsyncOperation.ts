@@ -1,5 +1,10 @@
+import { useCallback, useRef, useState } from 'react';
 
-import { useState, useCallback } from 'react';
+type OperationState<T> =
+  | { status: 'idle'; data: null }
+  | { status: 'pending'; data: T | null }
+  | { status: 'success'; data: T }
+  | { status: 'failure'; data: null; error: string };
 
 export interface AsyncOperationState<T = unknown> {
   data: T | null;
@@ -23,82 +28,52 @@ export const useAsyncOperation = <T = unknown, TArgs extends unknown[] = unknown
     resetOnExecute?: boolean;
   } = {}
 ): AsyncOperationHook<T, TArgs> => {
-  const [state, setState] = useState<AsyncOperationState<T>>({
-    data: null,
-    isLoading: false,
-    error: null,
-    isSuccess: false
-  });
+  const [state, setState] = useState<OperationState<T>>({ status: 'idle', data: null });
+  // A newer execution, reset or manual result supersedes pending work.
+  // Each promise still settles for its caller, but only the current one publishes.
+  const revision = useRef(0);
 
   const execute = useCallback(async (...args: TArgs): Promise<T | null> => {
-    if (options.resetOnExecute) {
-      setState({
-        data: null,
-        isLoading: true,
-        error: null,
-        isSuccess: false
-      });
-    } else {
-      setState(prev => ({
-        ...prev,
-        isLoading: true,
-        error: null,
-        isSuccess: false
-      }));
-    }
+    const request = ++revision.current;
+    setState(prev => ({
+      status: 'pending',
+      data: options.resetOnExecute ? null : prev.data,
+    }));
 
     try {
       const result = await operation(...args);
-      setState({
-        data: result,
-        isLoading: false,
-        error: null,
-        isSuccess: true
-      });
-      
-      if (options.onSuccess) {
-        options.onSuccess(result);
+      if (request === revision.current) {
+        setState({ status: 'success', data: result });
+        options.onSuccess?.(result);
       }
-      
       return result;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Operation failed';
-      setState({
-        data: null,
-        isLoading: false,
-        error: errorMessage,
-        isSuccess: false
-      });
-      
-      if (options.onError) {
-        options.onError(errorMessage);
+      if (request === revision.current) {
+        const message = error instanceof Error ? error.message : 'Operation failed';
+        setState({ status: 'failure', data: null, error: message });
+        options.onError?.(message);
       }
-      
       return null;
     }
   }, [operation, options]);
 
   const reset = useCallback(() => {
-    setState({
-      data: null,
-      isLoading: false,
-      error: null,
-      isSuccess: false
-    });
+    revision.current++;
+    setState({ status: 'idle', data: null });
   }, []);
 
   const setData = useCallback((data: T) => {
-    setState(prev => ({
-      ...prev,
-      data,
-      isSuccess: true
-    }));
+    revision.current++;
+    setState({ status: 'success', data });
   }, []);
 
   return {
-    ...state,
+    data: state.data,
+    isLoading: state.status === 'pending',
+    error: state.status === 'failure' ? state.error : null,
+    isSuccess: state.status === 'success',
     execute,
     reset,
-    setData
+    setData,
   };
 };

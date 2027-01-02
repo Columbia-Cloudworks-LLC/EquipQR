@@ -44,9 +44,8 @@ const AlternateGroupsToolbar: React.FC<AlternateGroupsToolbarProps> = ({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Single toolbar row */}
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2">
+        <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-2 lg:basis-0">
           {/* Search */}
           <ToolbarSearchInput
             value={search}
@@ -61,10 +60,10 @@ const AlternateGroupsToolbar: React.FC<AlternateGroupsToolbarProps> = ({
                 ? 'Search alternate groups or parts'
                 : 'Search alternate groups'
             }
-            className="max-w-[280px]"
+            className="basis-full sm:max-w-[280px] sm:basis-48"
           />
 
-          <Separator orientation="vertical" className="h-5" />
+          <Separator orientation="vertical" className="hidden h-5 sm:block" />
 
           {/* Filter popover */}
           <AlternateGroupsFilterPopover
@@ -80,7 +79,7 @@ const AlternateGroupsToolbar: React.FC<AlternateGroupsToolbarProps> = ({
         </div>
 
         {(canEdit || onViewModeChange) && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             {canEdit && <AlternateGroupsDownloadMenu groups={filteredGroups} />}
 
             {canEdit && onViewModeChange && (

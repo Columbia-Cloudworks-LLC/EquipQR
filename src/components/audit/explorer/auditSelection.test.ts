@@ -24,8 +24,6 @@ function makeEntry(id: string): FormattedAuditEntry {
     created_at: '2026-04-20T10:00:00.000Z',
     actionLabel: 'Updated',
     entityTypeLabel: 'Equipment',
-    formattedDate: 'Apr 20, 2026',
-    relativeTime: 'just now',
     changeCount: 0,
   };
 }

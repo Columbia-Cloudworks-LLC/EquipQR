@@ -6,6 +6,7 @@
  */
 
 import { Tables } from '@/integrations/supabase/types';
+import type { WorkPlan } from '../utils/workPlan';
 import type { EffectiveLocation } from '@/utils/effectiveLocation';
 
 // ============================================
@@ -72,6 +73,7 @@ export type WorkOrderRow = Tables<'work_orders'>;
  * out a second `useEquipmentById` round-trip just to display them on Slow 4G.
  */
 export interface WorkOrderEmbeddedEquipment {
+  updated_at?: string;
   id: string;
   organization_id: string;
   name: string;
@@ -112,7 +114,7 @@ export interface WorkOrderEmbeddedEquipment {
  * `quickbooks_sync_excluded` is optional here: rows built client-side (offline
  * queue, optimistic updates) predate the flag and are treated as not excluded.
  */
-export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded'> {
+export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded' | 'quickbooks_sync_token' | 'quickbooks_modified_at'> {
   quickbooks_sync_excluded?: boolean;
   quickbooksInvoiceId?: string | null;
   quickbooksInvoiceNumber?: string | null;
@@ -124,6 +126,7 @@ export interface WorkOrder extends Omit<WorkOrderRow, 'quickbooks_sync_excluded'
   invoiceDueDate?: string | null;
   invoiceLastSyncedAt?: string | null;
   // Computed fields from joins (camelCase for React conventions)
+  visitPlan?: WorkPlan;
   assigneeName?: string;
   teamId?: string;
   teamName?: string;
@@ -257,6 +260,7 @@ export interface WorkOrderData {
 // ============================================
 
 export interface WorkOrderCreateData {
+  id?: string;
   title: string;
   description: string;
   equipment_id: string;
@@ -271,13 +275,4 @@ export interface WorkOrderCreateData {
   historical_start_date?: string;
   historical_notes?: string;
   has_pm?: boolean;
-}
-
-// ============================================
-// UI State Types
-// ============================================
-
-export interface WorkOrderAcceptanceModalState {
-  open: boolean;
-  workOrder: WorkOrder | null;
 }

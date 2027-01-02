@@ -16,6 +16,7 @@ interface InventoryToolbarProps {
   onClearFilters: () => void;
   canExport?: boolean;
   items?: InventoryItem[];
+  scope?: import('../utils/inventoryScope').DownloadScope;
   selectedItems?: InventoryItem[];
   toolbarControls?: React.ReactNode;
   density?: InventoryTableDensity;
@@ -29,6 +30,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
   uniqueLocations,
   onFilterChange,
   onClearFilters,
+  scope,
   canExport = false,
   items = [],
   selectedItems = [],
@@ -49,12 +51,12 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
     <div className="flex flex-col gap-2">
       {healthSummary}
 
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="relative max-w-[300px] flex-1">
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
+          <div className="relative min-w-48 max-w-[320px] flex-1">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search by name, SKU, or external ID..."
+              placeholder="Search name, SKU, barcode or bin..."
               value={filters.search ?? ''}
               onChange={(e) => onFilterChange({ search: e.target.value })}
               className="h-8 pl-8 text-sm bg-transparent"
@@ -78,7 +80,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
             uniqueLocations={uniqueLocations}
             activeFilterCount={activeFilterCount}
             onFilterChange={onFilterChange}
-            onClearFilters={onClearFilters}
+            onClearFilters={() => onFilterChange({ location: undefined, lowStockOnly: false })}
           />
 
           {toolbarControls && (
@@ -89,11 +91,11 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <InventoryDownloadMenu
             canExport={canExport}
             items={items}
-            selectedItems={selectedItems}
+            scope={scope} selectedItems={selectedItems}
           />
 
           {density && onDensityChange && (
@@ -128,7 +130,7 @@ const InventoryToolbar: React.FC<InventoryToolbarProps> = ({
           {filters.lowStockOnly && (
             <Badge variant="secondary" className="flex items-center gap-1 text-xs h-5 px-2">
               <AlertTriangle className="h-3 w-3 text-destructive" />
-              Low Stock
+              At or below threshold
               <button
                 onClick={() => onFilterChange({ lowStockOnly: false })}
                 className="ml-0.5 hover:text-foreground"

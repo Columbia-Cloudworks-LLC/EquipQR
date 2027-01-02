@@ -77,16 +77,31 @@ describe('Quick form ledger states and export scope', () => {
     renderLedger();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't load submissions/i);
-    expect(screen.queryByText('No submissions yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('No matching submissions')).not.toBeInTheDocument();
   });
 
   it('shows the empty state only after a successful request with no rows', async () => {
     listQuickFormSubmissionPage.mockResolvedValue(page([], 0, null));
     renderLedger();
 
-    expect(await screen.findByText('No submissions yet')).toBeInTheDocument();
+    expect(await screen.findByText('No matching submissions')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /export/i })).toBeDisabled();
+  });
+
+  it('retries the failed next cursor without reloading the first page', async () => {
+    const user = userEvent.setup({ delay: null });
+    const cursor = { submittedAt: submission('one').submitted_at, id: 'one' };
+    listQuickFormSubmissionPage
+      .mockResolvedValueOnce(page(['one'], 2, cursor))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(page(['two'], 2, null));
+    renderLedger();
+    await user.click(await screen.findByRole('button', { name: /load more/i }));
+    await user.click(await screen.findByRole('button', { name: /try again/i }));
+    expect(await screen.findByText(/Name: two/)).toBeInTheDocument();
+    expect(screen.getByText(/Name: one/)).toBeInTheDocument();
+    expect(listQuickFormSubmissionPage.mock.calls[2]?.[2]).toEqual(cursor);
   });
 
   it('loads another page and exports the full match set rather than the visible page', async () => {
@@ -126,21 +141,21 @@ describe('Quick form ledger states and export scope', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/last loaded submissions/i);
     expect(screen.getByText(/Name: visible/)).toBeInTheDocument();
-    expect(screen.queryByText('No submissions yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('No matching submissions')).not.toBeInTheDocument();
   });
 
   it('shows a refresh failure when the cached ledger is empty', async () => {
     listQuickFormSubmissionPage.mockResolvedValue(page([], 0, null));
     const { client } = renderLedger();
 
-    expect(await screen.findByText('No submissions yet')).toBeInTheDocument();
+    expect(await screen.findByText('No matching submissions')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     listQuickFormSubmissionPage.mockRejectedValue(new Error('HTTP 500'));
     await client.invalidateQueries();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/last loaded submissions/i);
-    expect(screen.getByText('No submissions yet')).toBeInTheDocument();
+    expect(screen.getByText('No matching submissions')).toBeInTheDocument();
     expect(screen.queryByText(/couldn't load submissions/i)).not.toBeInTheDocument();
   });
 });

@@ -4,12 +4,14 @@ GitHub is the source of truth for automation and deployment configuration. Workf
 
 ## Environments
 
+The workflows deploy to the following environments:
+
 | Environment | Branch policy | What belongs there |
 | --- | --- | --- |
 | `preview` | `preview` | Preview Edge and integration secrets |
 | `production` | `main` | Production Edge secrets, production database password, production Supabase and Vercel tokens |
 
-`production-release-readiness.yml` is the job that declares `environment: production`. It runs on pushes to `main`. Pull-request jobs do not receive that environment.
+`production-release-readiness.yml` is the job that declares `environment: production`. The job runs on pushes to `main`. Pull-request jobs do not receive that environment.
 
 `SUPABASE_ACCESS_TOKEN` also remains a repository secret so schema drift checks on same-repo pull requests can read production migration history without receiving the production database password. Fork pull requests do not receive repository secrets.
 
@@ -17,7 +19,7 @@ GitHub is the source of truth for automation and deployment configuration. Workf
 
 ## Syncing to Vercel and Supabase
 
-`sync-deploy-config.yml` copies an environment into Vercel env vars (`VITE_*`) and, for production, Supabase Edge secrets, using `dev/ci/sync-deploy-config.mjs`. It applies `preview` on every push to `preview`. Run it manually with `mode=check` to see drift, or `mode=apply` to write. `production-release-readiness.yml` applies the production environment before promoting Vercel and deploying Edge Functions. See [agent secrets and access](../../docs/ops/agent-secrets-and-access.md) for the managed keys and safety rules.
+`sync-deploy-config.yml` copies an environment into Vercel env vars (`VITE_*`) and, for production, Supabase Edge secrets, using `dev/ci/sync-deploy-config.mjs`. The workflow applies `preview` on every push to `preview`. Run the workflow manually with `mode=check` to see drift, or `mode=apply` to write. `production-release-readiness.yml` applies the production environment before promoting Vercel and deploying Edge Functions. See [agent secrets and access](../../docs/operations/reference/agent-secrets-and-access.md) for the managed keys and safety rules.
 
 Human logins and personal MCP tokens are not automation configuration and are not stored in GitHub. Developers export them locally when a helper needs them. GitHub Actions uses `GITHUB_TOKEN` instead of personal access tokens.
 
@@ -34,6 +36,8 @@ Every write is idempotent. Labels are created on first use, adding a label that 
 Run the tests with `npm run test:gh-scripts` (all `.github/scripts/*.test.js` suites). CI runs them in the `Edge Function & Script Tests` job of `ci.yml`, alongside `npm run test:edge` for the Supabase Edge Function Deno tests.
 
 ### Label scheme
+
+The triage workflow uses the following labels:
 
 | Label | Applied when |
 | --- | --- |
@@ -54,6 +58,8 @@ Area labels come from keywords and file paths in the title and body. Empty issue
 
 ### Triage rules (`issues: opened, edited`)
 
+The triage workflow applies the following rules:
+
 - An issue is a bug report if it has the `bug` label, a `[Bug]` or `bug:` title prefix, or a "Steps to reproduce" form field.
 - On open, a bug report missing reproduction steps (a filled form field or a numbered list) or logs (a filled log/error/screenshot field, code block, screenshot, or error text) gets `status:needs-info` and a checklist comment naming what is missing. A complete bug report gets `status:needs-triage`.
 - On open, `status:in-progress` and `status:blocked` are removed.
@@ -65,7 +71,7 @@ Area labels come from keywords and file paths in the title and body. Empty issue
 
 Pull request comments and bot comments are ignored. When the issue author comments on an issue in `status:needs-info`, it moves to `status:needs-triage`.
 
-Slash commands must be on the first line of the comment. Only users with `write`, `maintain`, or `admin` permission can run them. The bot reacts 👍 when a command is applied and 😕 when the commenter is not authorized. GitHub does not guarantee that queued runs execute in comment order, so a command is skipped when a maintainer has already posted a newer command that undoes it (for example, `/block` followed by `/unblock`). The newest command always wins.
+Slash commands must be on the first line of the comment. Only users with `write`, `maintain`, or `admin` permission can run them. The bot reacts 👍 when a command is applied and 😕 when the commenter is not authorized. GitHub does not guarantee that queued runs execute in comment order, so a command is skipped when a maintainer has already posted a newer command that undoes it (for example, `/block` followed by `/unblock`). The newest command always wins:
 
 | Command | Effect |
 | --- | --- |

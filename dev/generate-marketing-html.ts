@@ -6,6 +6,9 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'node:url';
+import { compactMarketingHead } from './compact-marketing-head.mjs';
+import { scanPhoto } from '../src/lib/landingImage';
+import { shopPages } from '../src/lib/shopPages';
 import {
   MARKETING_ROUTES,
   resolveCanonicalPath,
@@ -112,6 +115,22 @@ export function prerenderMarketingHtmlTemplate(template: string, route: Marketin
 
   let out = template;
 
+  // Discover the first viewport's assets while the browser is still fetching the SPA.
+  const path = resolveCanonicalPath(route);
+  const home = path === '/';
+  if (home || shopPages.some(page => page.path === path) || path.startsWith('/features/') || path.startsWith('/solutions/')) {
+    const hints = [
+      '<link rel="preload" href="/fonts/barlow-condensed-latin-700.woff2" as="font" type="font/woff2" crossorigin />',
+    ];
+    if (home) {
+      hints.push(`<link rel="preload" as="image" href="${scanPhoto.src}" imagesrcset="${scanPhoto.srcSet}" imagesizes="${scanPhoto.sizes}" fetchpriority="high" />`);
+    } else if (!path.startsWith('/features/')) {
+      const photo = path === '/pricing' || path === '/faq' ? 'workshop-tools' : 'equipment-yard';
+      hints.push(`<link rel="preload" as="image" href="/images/landing/stock/${photo}-1200.webp" />`);
+    }
+    out = out.replace('<title>', hints.join('\n    ') + '\n    <title>');
+  }
+
   out = replaceOne(out, /<title>[^<]*<\/title>/, `<title>${escapeHtml(fullTitle)}</title>`, 'title');
 
   out = replaceOne(
@@ -203,11 +222,12 @@ export function writeMarketingHtmlFiles(cwd: string = process.cwd()): void {
 
   const template = readFileSync(sourceIndex, 'utf-8');
   writeAppShellHtml(distDir, template);
+  const marketingTemplate = compactMarketingHead(template);
 
   for (const route of MARKETING_ROUTES) {
     const outPath = distPathForRoute(route.path, distDir);
     mkdirSync(dirname(outPath), { recursive: true });
-    const html = prerenderMarketingHtmlTemplate(template, route);
+    const html = prerenderMarketingHtmlTemplate(marketingTemplate, route);
     writeFileSync(outPath, html, 'utf-8');
   }
 

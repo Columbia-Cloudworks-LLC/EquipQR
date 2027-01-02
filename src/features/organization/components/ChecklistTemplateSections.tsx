@@ -1,3 +1,4 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -90,7 +91,7 @@ export function ChecklistTemplateSections({
             value={inlineSectionName}
             onChange={(e) => onInlineSectionNameChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') onConfirmInlineAddSection();
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) onConfirmInlineAddSection();
               if (e.key === 'Escape') onCancelInlineAddSection();
             }}
             placeholder="New section name"
@@ -164,7 +165,7 @@ export function ChecklistTemplateSections({
                         <div className="flex items-center justify-between w-full min-w-0 gap-2 pr-2">
                           <div className="font-medium truncate min-w-0">{section}</div>
                           <div className="text-sm text-muted-foreground shrink-0 whitespace-nowrap">
-                            {sectionItems.length} items
+                            {formatItemCount(sectionItems.length)}
                           </div>
                         </div>
                       </AccordionTrigger>

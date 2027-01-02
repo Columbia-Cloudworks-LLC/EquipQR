@@ -59,13 +59,14 @@ export async function fetchWorkOrderImagesWithUploaderProfiles(
     throw new Error('Organization ID is required to fetch work order images');
   }
 
-  const { data: allImages } = await supabase
+  const { data: allImages, error } = await supabase
     .from('work_order_images')
-    .select('*, work_orders!inner(organization_id)')
+    .select('*, work_orders!work_order_images_work_order_id_fkey!inner(organization_id)')
     .eq('work_order_id', workOrderId)
     .eq('work_orders.organization_id', organizationId)
     .order('created_at', { ascending: false });
 
+  if (error) throw error;
   const imagesList = (
     (allImages ?? []) as (WorkOrderNoteImageRow & { work_orders?: unknown })[]
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

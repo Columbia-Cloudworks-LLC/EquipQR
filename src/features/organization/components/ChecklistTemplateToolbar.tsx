@@ -39,13 +39,13 @@ export function ChecklistTemplateToolbar({
       )}
     >
       <div className="text-sm text-muted-foreground">
-        {sectionCount} section{sectionCount !== 1 ? 's' : ''} · {totalItemCount} item
+        {sectionCount} section{sectionCount !== 1 ? 's' : ''}, {totalItemCount} item
         {totalItemCount !== 1 ? 's' : ''}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Preview</span>
-          <Switch checked={previewMode} onCheckedChange={onPreviewModeChange} />
+          <span className="text-sm text-muted-foreground">Preview items</span>
+          <Switch aria-label="Preview items" checked={previewMode} onCheckedChange={onPreviewModeChange} />
         </div>
         {isLargeTemplate && (
           <Button

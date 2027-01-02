@@ -39,6 +39,18 @@ describe('MobileWorkOrderCompactSummary', () => {
     equipmentTeamId: 'team-1',
   };
 
+  it('shows the recorded completion date separately from the due date', () => {
+    const completed = '2026-06-21T12:00:00Z';
+    render(
+      <MobileWorkOrderCompactSummary
+        workOrder={{ ...baseWorkOrder, status: 'completed', completed_date: completed }}
+        organizationId="org-1"
+      />,
+    );
+    expect(screen.getByText('Completed on').nextElementSibling).toHaveAttribute('datetime', completed);
+    expect(screen.getByText('Due date')).toBeInTheDocument();
+  });
+
   it('labels status, priority, and due date without badges', () => {
     render(
       <MobileWorkOrderCompactSummary
@@ -99,7 +111,7 @@ describe('MobileWorkOrderCompactSummary', () => {
       />,
     );
 
-    const badge = screen.getByText('Invoice Overdue - $1000.00 - #WO-4C387D1F');
+    const badge = screen.getByText('Invoice Overdue · Saved balance $1,000.00 · #WO-4C387D1F');
     expect(badge).toHaveClass(
       'min-w-0',
       'max-w-full',
@@ -129,8 +141,9 @@ describe('MobileWorkOrderCompactSummary', () => {
     await user.click(screen.getByRole('button', { name: 'Edit due date' }));
     const dateInput = screen.getByDisplayValue('2026-06-23');
     fireEvent.change(dateInput, { target: { value: '2026-06-25' } });
-    // Inline fields save on Enter (or blur); there is no separate Save button.
-    fireEvent.keyDown(dateInput, { key: 'Enter' });
+    fireEvent.blur(dateInput);
+    expect(savePatch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(savePatch).toHaveBeenCalled());
 
     expect(savePatch).toHaveBeenCalledWith(expect.objectContaining({

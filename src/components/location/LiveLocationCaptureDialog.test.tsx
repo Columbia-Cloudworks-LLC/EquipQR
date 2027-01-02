@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
@@ -65,6 +66,32 @@ describe('LiveLocationCaptureDialog', () => {
     await waitFor(() => {
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('ignores a cancelled location request that arrives after the next pin', async () => {
+    const fixes: PositionCallback[] = [];
+    Object.defineProperty(global.navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: (success: PositionCallback) => fixes.push(success) },
+    });
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    const dialog = (open: boolean) => (
+      <LiveLocationCaptureDialog open={open} onOpenChange={vi.fn()} onConfirm={onConfirm} />
+    );
+    const { rerender } = render(dialog(true));
+    fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(dialog(false));
+    rerender(dialog(true));
+    fireEvent.click(screen.getByRole('button', { name: /use my current location/i }));
+    const fix = (latitude: number) => ({
+      coords: { latitude, longitude: 10 },
+      timestamp: Date.now(),
+    } as GeolocationPosition);
+    await act(async () => fixes[1](fix(20)));
+    await act(async () => fixes[0](fix(10)));
+    fireEvent.click(screen.getByRole('button', { name: /set equipment location/i }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ lat: 20, lng: 10 }));
   });
 
   it('shows a map preview after geolocation succeeds and confirms only on explicit save', async () => {

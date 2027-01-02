@@ -147,7 +147,7 @@ export const WorkOrderDueTimePicker: React.FC<WorkOrderDueTimePickerProps> = ({
 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex min-w-0 flex-[1_1_14.5rem] items-center gap-1.5">
         <Select
           value={parsed?.hour12 ?? ''}
           onValueChange={handleHourChange}
@@ -156,7 +156,7 @@ export const WorkOrderDueTimePicker: React.FC<WorkOrderDueTimePickerProps> = ({
           <SelectTrigger
             id={`${idPrefix}-hour`}
             aria-label="Due hour"
-            className="min-w-0 flex-1 px-2.5 touch-manipulation"
+            className="min-w-0 flex-1 px-1.5 touch-manipulation"
           >
             <SelectValue placeholder="Hour" />
           </SelectTrigger>
@@ -181,7 +181,7 @@ export const WorkOrderDueTimePicker: React.FC<WorkOrderDueTimePickerProps> = ({
           <SelectTrigger
             id={`${idPrefix}-minute`}
             aria-label="Due minute"
-            className="min-w-0 flex-1 px-2.5 touch-manipulation"
+            className="min-w-0 flex-1 px-1.5 touch-manipulation"
           >
             <SelectValue placeholder="Min" />
           </SelectTrigger>
@@ -202,7 +202,7 @@ export const WorkOrderDueTimePicker: React.FC<WorkOrderDueTimePickerProps> = ({
           <SelectTrigger
             id={`${idPrefix}-period`}
             aria-label="Due period"
-            className="min-w-0 flex-1 px-2.5 touch-manipulation"
+            className="min-w-0 flex-1 px-1.5 touch-manipulation"
           >
             <SelectValue placeholder="AM/PM" />
           </SelectTrigger>

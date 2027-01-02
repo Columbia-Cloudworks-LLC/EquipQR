@@ -12,7 +12,8 @@ export default function AnimationTestPage() {
   const initial = new URLSearchParams(location.search).get('animation');
   const [selected, setSelected] = useState(animationCatalog.find((entry) => entry.id === initial)?.id ?? animationCatalog[0].id);
   const [state, setState] = useState('TX');
-  const [seed, setSeed] = useState(1);
+  const [seedDraft, setSeedDraft] = useState('1');
+  const seed = Math.max(0, Math.min(99999, Math.trunc(Number(seedDraft))));
   const [width, setWidth] = useState(480);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -91,7 +92,7 @@ export default function AnimationTestPage() {
           <label className="block space-y-2 text-sm font-medium"><span>Animation · {animationCatalog.length} fixtures</span><select aria-label="Animation" className={fieldClass} value={selected} onChange={(event) => { setSelected(event.target.value); restart(); history.replaceState(null, '', `?animation=${encodeURIComponent(event.target.value)}`); }}>{[...new Set(animationCatalog.map((entry) => entry.group))].map((group) => <optgroup key={group} label={group}>{animationCatalog.filter((entry) => entry.group === group).map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</optgroup>)}</select></label>
           <p className="text-sm leading-relaxed text-muted-foreground">{fixture.description}</p>
           <label className="block space-y-2 text-sm"><span>State · isolated map phases</span><select className={fieldClass} value={state} onChange={(event) => { setState(event.target.value); restart(); }}>{ALL_STATE_CODES.map((code) => <option key={code}>{code}</option>)}</select></label>
-          <label className="block space-y-2 text-sm"><span>Random seed / variant</span><input className={fieldClass} type="number" min="0" max="99999" value={seed} onChange={(event) => { setSeed(Math.max(0, Math.min(99999, Number(event.target.value)))); restart(); }} /></label>
+          <label className="block space-y-2 text-sm"><span>Random seed / variant</span><input className={fieldClass} type="number" min="0" max="99999" inputMode="numeric" value={seedDraft} onBlur={() => setSeedDraft(String(seed))} onChange={(event) => { setSeedDraft(event.target.value); restart(); }} /></label>
           <label className="block space-y-2 text-sm"><span>Stage width</span><select className={fieldClass} value={width} onChange={(event) => { setWidth(Number(event.target.value)); restart(); }}><option value={320}>Mobile · 320 px</option><option value={480}>Default · 480 px</option><option value={768}>Wide · 768 px</option></select></label>
           <p className="text-xs leading-relaxed text-muted-foreground">Your system’s reduced-motion preference is respected. Replay uses the same seed. Future hero stories appear here automatically.</p>
         </aside>
@@ -108,7 +109,7 @@ export default function AnimationTestPage() {
                 <Button variant="outline" disabled={!snapshot || playing || seeking} onClick={() => advance(FRAME_MS)}><SkipForward className="mr-2 h-4 w-4" />Step one frame</Button>
                 <label className="flex items-center gap-2 text-sm">Speed<select aria-label="Playback speed" className="h-10 rounded border bg-background px-2" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{[0.1, 0.25, 0.5, 1, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label>
               </div>
-              <div className="flex flex-wrap items-center gap-3"><output aria-label="Elapsed time" className="font-mono text-lg tabular-nums">{(time / 1000).toFixed(3)} s</output><span className="text-xs text-muted-foreground">Frame {Math.round(time / FRAME_MS)} · 60 fps stepping</span><form className="ml-auto flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); seek(Number(seekInput) * 1000); }}><label className="text-sm" htmlFor="seek-time">Seek to (s)</label><input id="seek-time" type="number" min="0" max="120" step="0.1" className="h-9 w-20 rounded border bg-background px-2 text-sm" value={seekInput} onChange={(event) => setSeekInput(event.target.value)} /><Button variant="secondary" size="sm" disabled={!snapshot || seeking}>Go</Button></form></div>
+              <div className="flex flex-wrap items-center gap-3"><output aria-label="Elapsed time" className="font-mono text-lg tabular-nums">{(time / 1000).toFixed(3)} s</output><span className="text-xs text-muted-foreground">Frame {Math.round(time / FRAME_MS)} · 60 fps stepping</span><form className="ml-auto flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); seek(Number(seekInput) * 1000); }}><label className="text-sm" htmlFor="seek-time">Seek to (s)</label><input id="seek-time" type="number" inputMode="decimal" min="0" max="120" step="0.1" className="h-9 w-20 rounded border bg-background px-2 text-sm" value={seekInput} onChange={(event) => setSeekInput(event.target.value)} /><Button variant="secondary" size="sm" disabled={!snapshot || seeking}>Go</Button></form></div>
               <p className="text-xs text-muted-foreground">Backward steps replay from the beginning to preserve timers and phase changes. Seek up to 120 seconds.</p>
             </div>
           </div>

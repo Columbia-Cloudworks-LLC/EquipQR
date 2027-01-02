@@ -30,8 +30,18 @@ export interface ColumnMapping {
   duplicateIndex?: number;
 }
 
-export interface CSVImportState {
-  step: 1 | 2 | 3;
+interface ApprovedImport {
+  result: ImportDryRunResult;
+  snapshot: {
+    organizationId: string;
+    importId: string;
+    teamId: string | null;
+    rows: Record<string, string>[];
+    mappings: ColumnMapping[];
+  };
+}
+
+export type CSVImportState = {
   file: File | null;
   parsedData: Record<string, string>[] | null;
   headers: string[];
@@ -39,16 +49,21 @@ export interface CSVImportState {
   rowCount: number;
   mappings: ColumnMapping[];
   selectedTeamId: string | null;
-  dryRunResult: ImportDryRunResult | null;
   importProgress: {
     processed: number;
+    created: number;
+    merged: number;
+    failed: number;
     total: number;
     isImporting: boolean;
     completed: boolean;
     errors: Array<{ row: number; reason: string }>;
   };
   importId: string;
-}
+} & (
+  | { step: 1 | 2; approval: null }
+  | { step: 3; approval: ApprovedImport }
+);
 
 export interface FieldSynonyms {
   [key: string]: string[];

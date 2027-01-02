@@ -79,6 +79,16 @@ function createDetailedPermissions(userContext: UserContext, workOrder: WorkOrde
 }
 
 describe('buildWorkOrderPermissions', () => {
+  it('restricts new work to writable teams and excludes viewer-only access', () => {
+    const viewer = createMemberContextWithTeamRole('viewer');
+    const build = () => buildWorkOrderPermissions(() => false, () => false, () => true, () => false, viewer);
+    expect(build().canCreateAny).toBe(false);
+    viewer.teamMemberships.push({ teamId: 'writable', role: 'requestor' });
+    expect(build().canCreateForTeam('writable')).toBe(true);
+    expect(build().canCreateForTeam(viewer.teamMemberships[0].teamId)).toBe(false);
+    expect(build().canCreateForTeam(null)).toBe(false);
+  });
+
   describe('getDetailedPermissions', () => {
     it('denies PM edit to viewer team members while keeping PM view access', () => {
       const permissions = createDetailedPermissions(createMemberContextWithTeamRole('viewer'));

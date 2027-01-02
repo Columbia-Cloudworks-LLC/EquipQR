@@ -14,6 +14,7 @@ import { IDENTIFIER_TYPES } from '@/features/inventory/constants/partIdentifierT
 import type { PartIdentifierType } from '@/features/inventory/types/inventory';
 
 type AlternateGroupAddIdentifierDialogProps = {
+  groupName: string;
   isMobile: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -65,7 +66,7 @@ function AddIdentifierDialogBody({
           Part Number <span className="text-destructive">*</span>
         </Label>
         <Input
-          id="identifier-value"
+          id="identifier-value" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           placeholder="e.g., CAT-1R-0750, WIX 51773"
           value={identifierValue}
           onChange={(e) => onIdentifierValueChange(e.target.value)}
@@ -106,7 +107,7 @@ export function AlternateGroupAddIdentifierDialog(props: AlternateGroupAddIdenti
       open={open}
       onOpenChange={onOpenChange}
       title="Add Part Number"
-      description="Add an OEM, aftermarket, or cross-reference part number to this group."
+      description={'Add a part number to ' + props.groupName + '.'}
     >
       <AddIdentifierDialogBody {...props} />
     </AlternateGroupResponsiveDialog>

@@ -24,6 +24,23 @@ function installItemMock() {
   return () => { globalThis.fetch = original; };
 }
 
+Deno.test("reconciled labor uses the saved hours on both the review and provider invoice", async () => {
+  const restore = installItemMock();
+  try {
+    const costs = [{ description: "Labor", quantity: 1.5, unit_price_cents: 12000, total_price_cents: 18000 }];
+    const notes = [{ content: "Shop time", hours_worked: 3, is_private: true, author_name: null, created_at: "2026-12-01" }];
+    const ctx = { workOrder, pm: null, useSavedLabor: true };
+    const services = getInvoiceServiceDescriptors(costs, notes, ctx);
+    const lines = await buildInvoiceLines("token", "realm", costs, notes, ctx);
+    assertEquals(services[0].quantity, 1.5);
+    assertEquals(services[0].unit_price, 120);
+    assertEquals(lines[0].SalesItemLineDetail.Qty, 1.5);
+    assertEquals(lines[0].SalesItemLineDetail.UnitPrice, 120);
+    assertEquals(lines[0].Amount, 180);
+    assertEquals(getInvoiceServiceDescriptors(costs, notes, { workOrder, pm: null })[0].quantity, 3);
+  } finally { restore(); }
+});
+
 Deno.test("PM-only invoice is a distinct editable zero-price service despite item's default price", async () => {
   const restore = installItemMock();
   try {

@@ -32,6 +32,8 @@ export interface FetchReportRowsParams {
   columns: string[];
   /** When set, work-order exports are limited to these team IDs. Empty array yields no rows. */
   accessibleTeamIds?: string[];
+  /** A background worker must fetch rows as the verified job owner. */
+  exportJobId?: string;
   /** Max rows to return (default 50_000). */
   limit?: number;
   /** Zero-based row offset for bounded pagination within the export cap. */

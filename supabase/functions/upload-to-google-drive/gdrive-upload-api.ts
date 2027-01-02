@@ -1,3 +1,4 @@
+import { googleCreationError } from "../_shared/google-create.ts";
 import { googleApiFetch } from "../_shared/google-api-retry.ts";
 import {
   GoogleWorkspaceTokenError,
@@ -77,14 +78,14 @@ export async function uploadToDrive(
 
     if (response.status === 403) {
       if (errorBody.includes("insufficientPermissions") || errorBody.includes("access")) {
-        throw new GoogleWorkspaceTokenError(
+        throw googleCreationError(response.status, new GoogleWorkspaceTokenError(
           "Insufficient permissions. Please reconnect Google Workspace to grant Drive access.",
           "insufficient_scopes",
-        );
+        ));
       }
     }
 
-    throw new Error(`Failed to upload file to Google Drive: ${response.status}`);
+    throw googleCreationError(response.status, new Error(`Failed to upload file to Google Drive: ${response.status}`));
   }
 
   return await response.json();

@@ -14,6 +14,8 @@ import { WorkOrderCostLineList } from './WorkOrderCostLineList';
 interface WorkOrderCostsEditorProps {
   costs: WorkOrderCostItem[];
   onAddCost: () => void;
+  newDescriptionRef: React.Ref<HTMLInputElement>;
+  isSaving?: boolean;
   onRemoveCost: (id: string) => void;
   onUpdateCost: (id: string, field: keyof WorkOrderCostItem, value: string | number) => void;
   hasError?: boolean;
@@ -26,6 +28,8 @@ interface WorkOrderCostsEditorProps {
 const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
   costs,
   onAddCost,
+  newDescriptionRef,
+  isSaving = false,
   onRemoveCost,
   onUpdateCost,
   hasError = false,
@@ -40,7 +44,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
     return calculateWorkOrderCostsSubtotal(costs);
   }, [costs]);
 
-  const canRemove = costs.length > 1;
+  const canRemove = !isSaving && (costs.length > 1 || !!costs[0]?.inventory_item_id);
 
   return (
     <div className="space-y-4 overflow-x-hidden">
@@ -49,7 +53,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
           <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
             Cost Items
           </h3>
-          <Button type="button" variant="outline" size="sm" onClick={onAddCost}>
+          <Button type="button" variant="default" size="sm" onClick={onAddCost} disabled={isSaving}>
             <Plus className="h-4 w-4 mr-1" />
             Add Cost Item
           </Button>
@@ -58,11 +62,12 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
 
       {hasError ? (
         <p className="text-sm text-destructive" role="alert">
-          All cost items must have a description and valid quantities/prices
+          Enter a description and valid quantities and prices. Quantities must be positive. Prices can be zero. Use up to two decimal places.
         </p>
       ) : null}
 
       <WorkOrderCostLineList
+        editing
         costs={costs}
         isMobile={isMobile}
         formatCurrency={formatCurrency}
@@ -70,6 +75,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
         renderMobileCost={(cost) => (
           <MobileCostItem
             cost={cost}
+            descriptionRef={cost.isNew ? newDescriptionRef : undefined}
             onRemoveCost={onRemoveCost}
             onUpdateCost={onUpdateCost}
             canRemove={canRemove}
@@ -78,6 +84,7 @@ const WorkOrderCostsEditor: React.FC<WorkOrderCostsEditorProps> = ({
         renderDesktopCost={(cost) => (
           <DesktopCostItem
             cost={cost}
+            descriptionRef={cost.isNew ? newDescriptionRef : undefined}
             onRemoveCost={onRemoveCost}
             onUpdateCost={onUpdateCost}
             canRemove={canRemove}

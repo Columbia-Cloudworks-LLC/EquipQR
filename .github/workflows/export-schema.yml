@@ -4,7 +4,7 @@ name: Export Database Schema
 # Reference-only: does not modify migrations or apply schema changes.
 #
 # PREVIEW_DATABASE_URL (GitHub secret name unchanged) should point at the production
-# pooler after #1033 cutover — see docs/ops/preview-architecture-migration.md.
+# pooler after #1033 cutover — see docs/archive/preview-architecture-migration.md.
 #
 # Artifacts:
 # - supabase/schema.sql (public, storage, auth, pgmq_public)
@@ -35,7 +35,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Supabase CLI
-        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.72.8
 

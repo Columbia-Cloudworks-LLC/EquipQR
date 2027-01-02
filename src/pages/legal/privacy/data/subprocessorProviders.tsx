@@ -70,29 +70,28 @@ export const subprocessorProviders: SubprocessorProvider[] = [
               ],
   },
   {
-    title: "4.3 hCaptcha (Intuition Machines, Inc.)",
+    title: "4.3 Cloudflare Turnstile (Cloudflare, Inc.)",
     items: [
                 {
                   label: 'Purpose:',
-                  content: 'Bot and abuse protection on account signup forms.',
+                  content: 'Protection against automated abuse during password authentication and public form submissions.',
                 },
                 {
-                  label: 'Data sent to hCaptcha:',
+                  label: 'Data sent to Cloudflare Turnstile:',
                   content: (
                     <>
-                      The CAPTCHA response token generated in your browser, plus the originating page URL.
-                      hCaptcha may also collect your IP address and browser characteristics as part of its
-                      challenge evaluation per its own{' '}
-                      <ExternalLink href="https://www.hcaptcha.com/privacy" className="hover:text-foreground">
-                        privacy policy
+                      Cloudflare processes a short-lived token and browser signals, including your IP address
+                      and device characteristics, to assess the request. See the{' '}
+                      <ExternalLink href="https://developers.cloudflare.com/turnstile/reference/turnstile-privacy-addendum/" className="hover:text-foreground">
+                        Turnstile Privacy Addendum
                       </ExternalLink>
                       .
                     </>
                   ),
                 },
                 {
-                  label: 'Data received from hCaptcha:',
-                  content: 'A pass/fail verification result.',
+                  label: 'Data received from Cloudflare Turnstile:',
+                  content: 'A verification result and the associated hostname and action.',
                 },
                 {
                   label: 'Data stored in EquipQR:',
@@ -132,12 +131,12 @@ export const subprocessorProviders: SubprocessorProvider[] = [
     items: [
                 {
                   label: 'Purpose:',
-                  content: 'Hosting and content delivery network (CDN) for the EquipQR frontend web application.',
+                  content: 'Hosting, content delivery and performance measurement. Speed Insights is optional in the app. The public Help Center measures page performance separately.',
                 },
                 {
                   label: 'Data sent to Vercel:',
                   content:
-                    'Standard HTTP requests from your browser when you access EquipQR (URL, headers, IP address).',
+                    'Standard HTTP requests from your browser when you access EquipQR (URL, headers, IP address). Performance reports include page timings, browser and device information and a public or general page path.',
                 },
                 {
                   label: 'Data received from Vercel:',
@@ -145,7 +144,7 @@ export const subprocessorProviders: SubprocessorProvider[] = [
                 },
                 {
                   label: 'Data stored in EquipQR:',
-                  content: 'None. Vercel is a hosting platform only.',
+                  content: 'Your app analytics choice is stored in this browser. Vercel provides aggregate performance reports.',
                 },
                 {
                   label: 'Note:',
@@ -217,35 +216,35 @@ export const subprocessorProviders: SubprocessorProvider[] = [
                 {
                   label: 'Purpose:',
                   content:
-                    'Synchronize your Google Workspace directory users with EquipQR memberships, export work order data to Google Sheets, and upload PDF reports to Google Drive.',
+                    'Synchronize your Google Workspace directory users with EquipQR memberships, export work order data to Google Sheets, upload reports to Google Drive, and bring selected files into Private documents.',
                 },
                 {
                   label: 'Activation:',
                   content:
-                    'Only active when an organization administrator explicitly connects their Google Workspace account via OAuth.',
+                    'Admins and owners can choose individual Drive files. Folder scanning requires a separate opt-in by the administrator who connected Workspace.',
                 },
                 {
                   label: 'Data sent to Google:',
                   content:
-                    'OAuth authorization requests, directory user listing requests (Admin SDK), spreadsheet creation requests (Sheets API), and file upload requests (Drive API).',
+                    'OAuth authorization requests, directory user listing requests (Admin SDK), spreadsheet creation requests (Sheets API), and requests to list folders, read selected files or upload reports (Drive API).',
                 },
                 {
                   label: 'Data received from Google:',
                   content:
-                    'OAuth tokens (access and refresh), directory user details (name, email, suspended status), spreadsheet and file IDs, and web view links.',
+                    'OAuth tokens (access and refresh), directory user details (name, email, suspended status), spreadsheet and file IDs, web view links, file metadata, and the contents of files you choose to preview, read or import.',
                 },
                 {
                   label: 'Data stored in EquipQR:',
                   content:
-                    'OAuth tokens (encrypted at rest using AES with a server-side encryption key), directory user records (name, email, suspended status), domain verification records, and OAuth session metadata.',
+                    'OAuth tokens (encrypted at rest using AES with a server-side encryption key), directory user records (name, email, suspended status), domain verification records, OAuth session metadata, selected Drive references, folder listings and fingerprints, and private copies you choose to save. Folder scans refresh the list until paused or disconnected. Disconnecting a folder clears its inventory. Saved documents remain in the shop. Text recognition and optional AI classification run on the user’s device.',
                 },
                 {
                   label: 'OAuth scopes requested:',
                   content: (
                     <>
                       <code>admin.directory.user.readonly</code> (directory sync), <code>spreadsheets</code>{' '}
-                      (Sheets export), <code>drive.file</code> (Drive uploads — limited to files created by
-                      EquipQR).
+                      (Sheets export), <code>documents</code> (Docs export), <code>drive.file</code> (created or individually selected files)
+                      and <code>drive.readonly</code> (Workspace Drive access to browse destinations and read files in the selected inbox).
                     </>
                   ),
                 },

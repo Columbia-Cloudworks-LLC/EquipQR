@@ -91,6 +91,25 @@ describe('waitForExportJob', () => {
     vi.mocked(supabase.rpc).mockReset();
   });
 
+  it('S7 backs off for five minutes and stops immediately on cancellation', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(supabase.rpc).mockResolvedValue({ data: { success: true, status: 'pending' }, error: null } as never);
+      const done = expect(waitForExportJob('pending')).rejects.toThrow('timed out');
+      await vi.advanceTimersByTimeAsync(300000);
+      await done;
+      expect(vi.mocked(supabase.rpc).mock.calls.length).toBeLessThanOrEqual(25);
+      const controller = new AbortController();
+      const cancelled = expect(waitForExportJob('cancel', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(30);
+      const calls = vi.mocked(supabase.rpc).mock.calls.length;
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(30000);
+      await cancelled;
+      expect(supabase.rpc).toHaveBeenCalledTimes(calls);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('fails immediately when get_export_job_status returns not_found', async () => {
     vi.mocked(supabase.rpc).mockResolvedValue({
       data: { success: false, code: 'not_found' },
@@ -101,6 +120,17 @@ describe('waitForExportJob', () => {
       waitForExportJob('missing-job', { intervalMs: 10, timeoutMs: 1000 }),
     ).rejects.toThrow('Export job not found');
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the expiry reason immediately without retrying or starting a download', async () => {
+    const failed = {
+      success: true, status: 'failed', jobId: 'expired', errorMessage: 'Export expired. Run it again.',
+    };
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: failed, error: null } as never);
+
+    await expect(waitForExportJob('expired')).resolves.toEqual(failed);
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(supabase.functions.invoke).not.toHaveBeenCalled();
   });
 
   it('returns when status reaches a terminal state', async () => {

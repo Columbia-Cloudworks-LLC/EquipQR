@@ -19,7 +19,7 @@ export const timezoneOptions = [
   { value: 'America/Phoenix', label: 'Arizona Time' },
   { value: 'America/Anchorage', label: 'Alaska Time' },
   { value: 'Pacific/Honolulu', label: 'Hawaii Time' },
-  { value: 'Europe/London', label: 'Greenwich Mean Time (GMT)' },
+  { value: 'Europe/London', label: 'London (UK)' },
   { value: 'Europe/Paris', label: 'Central European Time (CET)' },
   { value: 'Europe/Berlin', label: 'Germany Time' },
   { value: 'Asia/Tokyo', label: 'Japan Standard Time (JST)' },
@@ -28,3 +28,13 @@ export const timezoneOptions = [
   { value: 'Australia/Sydney', label: 'Australian Eastern Time (AET)' },
   { value: 'UTC', label: 'Coordinated Universal Time (UTC)' },
 ];
+
+export function timezoneOptionsFor(current: string, browser = defaultUserSettings.timezone) {
+  const options = [...timezoneOptions];
+  for (const zone of new Set([browser, current])) {
+    if (zone && !options.some(item => item.value === zone)) {
+      options.push({ value: zone, label: zone.replaceAll('_', ' ') });
+    }
+  }
+  return options;
+}

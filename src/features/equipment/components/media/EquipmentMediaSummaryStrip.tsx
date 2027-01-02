@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Images } from 'lucide-react';
 import type { EquipmentImageData } from '@/features/equipment/services/equipmentImagesService';
+import { EquipmentThumbnail } from './EquipmentThumbnail';
 import { displayableImageSrc } from '@/services/imageUploadService';
 import { cn } from '@/lib/utils';
 
@@ -48,17 +49,9 @@ export function EquipmentMediaSummaryStrip({
               return (
                 <div
                   key={image.id}
-                  className="h-10 w-10 overflow-hidden rounded-md border-2 border-background bg-muted"
+                  className="size-11 shrink-0 overflow-hidden rounded-md border-2 border-background bg-muted"
                 >
-                  {src ? (
-                    <img
-                      src={src}
-                      alt=""
-                      className="h-full w-full object-cover"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : null}
+                  <EquipmentThumbnail src={src} retryLabel={`Retry photo for ${image.file_name}`} />
                 </div>
               );
             })

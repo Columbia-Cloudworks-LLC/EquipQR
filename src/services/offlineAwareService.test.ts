@@ -29,6 +29,11 @@ const {
   mockDeletePM: vi.fn(),
 }));
 
+const mockEquipmentNote = vi.hoisted(() => vi.fn());
+vi.mock('@/features/equipment/services/equipmentNotesService', () => ({
+  createEquipmentNoteWithImages: mockEquipmentNote,
+}));
+
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (...args: unknown[]) => mockSupabaseFrom(...args),
@@ -113,6 +118,20 @@ describe('OfflineAwareWorkOrderService', () => {
     localStorage.clear();
     vi.clearAllMocks();
     queueReader = new OfflineQueueService(USER_ID, ORG_ID);
+  });
+
+  it('N1 preserves note and photo IDs when a connected equipment upload loses its reply', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    mockEquipmentNote.mockRejectedValueOnce({ message: 'TypeError: Failed to fetch' });
+    const service = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
+    const result = await service.createEquipmentNote('unit', 'Oil', 2, false, 120, [jpegFile()]);
+    expect(result.queuedOffline).toBe(true);
+    const [, , , , , , , noteRequestId, photoIds] = mockEquipmentNote.mock.calls[0];
+    expect(noteRequestId).toEqual(expect.any(String));
+    expect(photoIds).toEqual([expect.any(String)]);
+    expect(queueReader.getAll()).toMatchObject([{
+      type: 'equipment_note', payload: { noteRequestId, photoIds, hoursWorked: 2, machineHours: 120 },
+    }]);
   });
 
   describe('createWorkOrder', () => {
@@ -268,6 +287,7 @@ describe('OfflineAwareWorkOrderService', () => {
       mockSupabaseFrom.mockReturnValue({
         update: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnThis(),
             select: vi.fn().mockReturnValue({
               single: vi.fn().mockResolvedValue({ data: { id: 'wo-1' }, error: null }),
             }),
@@ -414,7 +434,7 @@ describe('OfflineAwareWorkOrderService', () => {
       const result = await svc.createEquipmentQuick(quickData);
 
       expect(result).toEqual({ data: { id: 'eq-1' }, queuedOffline: false });
-      expect(mockEquipmentCreateQuick).toHaveBeenCalledWith(ORG_ID, quickData);
+      expect(mockEquipmentCreateQuick).toHaveBeenCalledWith(ORG_ID, quickData, expect.any(String));
       expect(mockEquipmentCreate).not.toHaveBeenCalled();
     });
 
@@ -425,7 +445,10 @@ describe('OfflineAwareWorkOrderService', () => {
       const result = await svc.createEquipmentFull(fullData);
 
       expect(result.queuedOffline).toBe(true);
-      expect(mockEquipmentCreate).toHaveBeenCalledWith(ORG_ID, fullData);
+      const queued = queueReader.getAll()[0];
+      expect(queued.payload).toMatchObject({ requestId: expect.any(String) });
+      expect(mockEquipmentCreate).toHaveBeenCalledWith(ORG_ID, fullData, mockEquipmentCreate.mock.calls[0][2]);
+      expect(queued.payload).toMatchObject({ requestId: mockEquipmentCreate.mock.calls[0][2] });
       expect(queueReader.getAll().map(i => i.type)).toEqual(['equipment_create_full']);
     });
 
@@ -448,6 +471,20 @@ describe('OfflineAwareWorkOrderService', () => {
     afterEach(() => {
       vi.restoreAllMocks();
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+    });
+
+    it('P1 submits one complete disable operation and preserves neither half on quota failure', async () => {
+      const enqueue = vi.spyOn(OfflineQueueService.prototype, 'enqueue').mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+      const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
+      const inspection = { action: 'remove' as const, id: 'pm-1', status: 'pending', version: 'v1' };
+      await expect(svc.updateWorkOrder('wo-1', { hasPM: false }, 'v0', undefined, inspection)).rejects.toThrow('Cannot save offline');
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enqueue.mock.calls[0][0]).toMatchObject({
+        type: 'work_order_update', payload: { data: { hasPM: false }, inspection, requestId: expect.any(String) },
+      });
+      expect(queueReader.getAll()).toEqual([]);
     });
 
     it('replaces an unexpected enqueue error with "Cannot save offline", keeping the cause', async () => {
@@ -473,7 +510,7 @@ describe('OfflineAwareWorkOrderService', () => {
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
 
-      await expect(svc.deletePM('pm-1')).rejects.toBe(validationError);
+      await expect(svc.deletePM('pm-1', { version: 'v1', status: 'pending' })).rejects.toBe(validationError);
       expect(logger.error).not.toHaveBeenCalled();
     });
 
@@ -635,6 +672,7 @@ describe('OfflineAwareWorkOrderService', () => {
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
       const result = await svc.updatePM(pmId, updateData, serverUpdatedAt);
+      expect(mockUpdatePM).toHaveBeenCalledWith(pmId, updateData, ORG_ID, serverUpdatedAt);
 
       expect(result.queuedOffline).toBe(false);
       expect(result.data).toEqual(fakePM);
@@ -702,7 +740,7 @@ describe('OfflineAwareWorkOrderService', () => {
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
-      const result = await svc.deletePM(pmId);
+      const result = await svc.deletePM(pmId, { version: 'v1', status: 'pending' });
 
       expect(result.queuedOffline).toBe(true);
       expect(result.data).toBeNull();
@@ -720,7 +758,7 @@ describe('OfflineAwareWorkOrderService', () => {
       mockDeletePM.mockResolvedValueOnce(true);
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
-      const result = await svc.deletePM(pmId);
+      const result = await svc.deletePM(pmId, { version: 'v1', status: 'pending' });
 
       expect(result.queuedOffline).toBe(false);
       expect(result.data).toBeNull();
@@ -732,7 +770,7 @@ describe('OfflineAwareWorkOrderService', () => {
       mockDeletePM.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
-      const result = await svc.deletePM(pmId);
+      const result = await svc.deletePM(pmId, { version: 'v1', status: 'pending' });
 
       expect(result.queuedOffline).toBe(true);
       expect(result.data).toBeNull();
@@ -747,7 +785,7 @@ describe('OfflineAwareWorkOrderService', () => {
       mockDeletePM.mockRejectedValueOnce(new Error('Forbidden'));
 
       const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
-      await expect(svc.deletePM(pmId)).rejects.toThrow('Forbidden');
+      await expect(svc.deletePM(pmId, { version: 'v1', status: 'pending' })).rejects.toThrow('Forbidden');
       expect(queueReader.getCount()).toBe(0);
     });
   });

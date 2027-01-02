@@ -211,7 +211,7 @@ const WorkOrderStatusManager: React.FC<WorkOrderStatusManagerProps> = ({
             </div>
           )}
 
-          {workOrder.teamName && (
+          {workOrder.teamName && workOrder.teamName !== contextData?.team?.name && (
             <div className="flex items-center gap-2 text-sm">
               <Users className="h-4 w-4 text-muted-foreground" />
               <span>Team: {workOrder.teamName}</span>
@@ -229,7 +229,7 @@ const WorkOrderStatusManager: React.FC<WorkOrderStatusManagerProps> = ({
 
           {/* Inline Assignment + Start for Accepted Status */}
           {workOrder.status === 'accepted' && (isManager || isTechnician) && (
-            <div className="space-y-3 p-3 border rounded-lg bg-muted/30">
+            <div className="space-y-3 border-t pt-3">
               {needsStartAssigneeSelection && (
                 <div className="space-y-2">
                   <Label htmlFor={startAssigneeFieldId} className="text-sm font-medium">Assign to start work</Label>

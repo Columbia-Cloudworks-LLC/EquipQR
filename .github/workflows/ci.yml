@@ -26,8 +26,9 @@ permissions:
 env:
   # Node 24.x LTS is the supported runtime (aligned with @types/node 24.x). See
   # https://nodejs.org/en/about/releases/ for the current release line status.
+  # Cache npm's download store via setup-node only. npm ci replaces
+  # node_modules, including any restored Vite transform directories.
   NODE_VERSION: 24.17.0
-  CACHE_VERSION: v3
 
 jobs:
   release-metadata:
@@ -95,16 +96,6 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
     - name: Enforce npm usage (Linux)
       shell: bash
       run: |
@@ -122,8 +113,13 @@ jobs:
     - name: Verify AGENTS.md links and GitHub shortcut redirect
       run: npm run verify:docs-index
 
-    - name: Install ShellCheck
-      run: sudo apt-get update && sudo apt-get install -y shellcheck
+    - name: Ensure ShellCheck is available
+      run: |
+        if ! command -v shellcheck >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+        fi
+        shellcheck --version
 
     - name: Verify Linux workflow contracts
       run: npm run test:linux
@@ -172,6 +168,9 @@ jobs:
         bash dev/linux/install-deno.sh
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+    - name: Type check Edge Function entry points
+      run: npm run type-check:edge
+
     - name: Run Edge Function Deno tests
       run: npm run test:edge
 
@@ -182,19 +181,16 @@ jobs:
       run: npm run test:gh-scripts
 
   test:
-    # Sharded test execution. Each shard runs roughly 1/N of the suite in
-    # parallel. Per-shard Vitest also uses up to 2 file workers on Linux CI
-    # (see vitest.config.ts; #1199). Coverage ratchet stays on the merged
-    # report for every PR — do not defer floors to main-only.
-    name: Test Suite (shard ${{ matrix.shard }}/${{ matrix.shard_total }})
+    # Eight balanced shards, each with two isolated file workers. All runners
+    # partition the same Vitest discovery set using committed duration weights.
+    name: Test Suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 10
 
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        shard_total: [4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
 
     steps:
     - name: Checkout code
@@ -205,26 +201,6 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
-
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Cache Vite/SWC transform output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          node_modules/.vite
-          node_modules/.cache
-        key: ${{ runner.os }}-vite-${{ env.CACHE_VERSION }}-${{ hashFiles('vite.config.ts', 'vitest.config.ts', 'package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-vite-${{ env.CACHE_VERSION }}-
 
     - name: Enforce npm usage
       shell: bash
@@ -237,8 +213,31 @@ jobs:
     - name: Install locked dependencies
       run: bash dev/ci/install-locked.sh
 
-    - name: Run shard ${{ matrix.shard }}/${{ matrix.shard_total }}
-      run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ matrix.shard_total }}
+    # Reuse only Istanbul and its transitive dependencies from the reviewed
+    # install. The common parent of these paths is node_modules.
+    - name: Locate locked coverage tools
+      id: coverage-tools
+      if: matrix.shard == 1
+      shell: bash
+      run: |
+        {
+          echo 'paths<<EOF'
+          npm query ':is(#istanbul-lib-coverage, #istanbul-lib-report, #istanbul-reports), :is(#istanbul-lib-coverage, #istanbul-lib-report, #istanbul-reports) *' |
+            jq -er '.[].location'
+          echo 'EOF'
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Stage coverage tools for the merge
+      if: matrix.shard == 1
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: coverage-tools
+        path: ${{ steps.coverage-tools.outputs.paths }}
+        retention-days: 1
+        if-no-files-found: error
+
+    - name: Run shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      run: node dev/test-ci-shard.mjs --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       env:
         CI: 'true'
         NODE_OPTIONS: '--max-old-space-size=4096'
@@ -279,20 +278,12 @@ jobs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
       with:
         node-version: ${{ env.NODE_VERSION }}
-        cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - name: Restore locked coverage tools
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Install locked dependencies
-      run: bash dev/ci/install-locked.sh
+        name: coverage-tools
+        path: node_modules
 
     - name: Download shard coverage artifacts
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -347,7 +338,7 @@ jobs:
         path: coverage
 
     - name: Post coverage report
-      uses: davelosert/vitest-coverage-report-action@c4bbc33a89b7ace0e63d35f1f7d4bcee31155a73
+      uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         json-summary-path: coverage/coverage-summary.json
@@ -404,10 +395,12 @@ jobs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: node dev/vitest-perf/publish-duration-pr-comment.mjs
 
-  security:
-    name: Security Scan
+  dependency-audit:
+    name: Locked Dependency Audit
     runs-on: ubuntu-latest  # Keep security scans on GitHub-hosted for isolation
     timeout-minutes: 10
+    permissions:
+      contents: read
 
     steps:
     - name: Checkout code
@@ -418,16 +411,6 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
-
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
 
     - name: Enforce npm usage
       run: |
@@ -442,14 +425,31 @@ jobs:
     - name: Audit the locked dependency graph
       run: npm audit --audit-level=moderate
 
+  # The JS/TS extractor needs Node, and analyzes the checked-out sources.
+  # Keep the locked install and audit independent and require both at the gate.
+  security:
+    name: Security Scan
+    runs-on: ubuntu-24.04-arm  # Keep security scans on GitHub-hosted for isolation
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+    - name: Setup Node.js
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        package-manager-cache: false
+
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2
+      uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
       with:
         languages: javascript
         queries: security-and-quality
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2
+      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
       with:
         category: "/language:javascript"
 
@@ -457,7 +457,6 @@ jobs:
     name: Build & Bundle Analysis
     runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 15
-    needs: [lint-and-typecheck]
 
     steps:
     - name: Checkout code
@@ -469,26 +468,6 @@ jobs:
         node-version: ${{ env.NODE_VERSION }}
         cache: 'npm'
 
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Cache Vite build output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          node_modules/.vite
-          node_modules/.cache
-        key: ${{ runner.os }}-vite-build-${{ env.CACHE_VERSION }}-${{ hashFiles('vite.config.ts', 'package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-vite-build-${{ env.CACHE_VERSION }}-
-
     - name: Enforce npm usage (Linux)
       shell: bash
       run: |
@@ -499,12 +478,6 @@ jobs:
 
     - name: Install locked dependencies
       run: bash dev/ci/install-locked.sh
-
-    - name: Cache build output
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: dist
-        key: ${{ runner.os }}-build-${{ github.sha }}
 
     - name: Read app version from package.json (Linux)
       id: ver
@@ -537,7 +510,7 @@ jobs:
         VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         VITE_APP_VERSION: ${{ env.VITE_APP_VERSION }}
         # Isolated browser fixture only. Hosted builds get the live key from deployment sync.
-        VITE_HCAPTCHA_SITEKEY: '10000000-ffff-ffff-ffff-000000000001'
+        VITE_TURNSTILE_SITEKEY: '1x00000000000000000000AA'
 
     - name: Verify SPA routing contract
       run: npm run verify:spa-routing
@@ -545,7 +518,7 @@ jobs:
     - name: Verify the proposed script policy in Chromium
       run: |
         node_modules/.bin/playwright install chromium --only-shell
-        npm run verify:csp -- --require-hcaptcha
+        npm run verify:csp -- --require-turnstile
 
     - name: Analyze bundle size
       run: npx size-limit --json || echo "Size limit check completed with warnings"
@@ -559,60 +532,10 @@ jobs:
         path: dist/
         retention-days: 7
 
-  quality-gates:
-    name: Quality Gates
-    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
-    needs: [coverage-merge, security, build]
-    timeout-minutes: 10
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-
-    - name: Setup Node.js
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-        cache: 'npm'
-
-    - name: Cache dependencies
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          ~/.npm
-          node_modules
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-${{ hashFiles('**/package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-${{ env.CACHE_VERSION }}-
-
-    - name: Enforce npm usage (Linux)
-      shell: bash
-      run: |
-        if [ -f "yarn.lock" ] || [ -f "pnpm-lock.yaml" ]; then
-          echo "Detected non-npm lockfile. This project uses npm only."
-          exit 1
-        fi
-
-    - name: Install locked dependencies
-      run: bash dev/ci/install-locked.sh
-
-    - name: Restore build cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: dist
-        key: ${{ runner.os }}-build-${{ github.sha }}
-
-    # Note: Test coverage is already validated in the Coverage Merge job.
-    # Quality Gates validates build artifacts and bundle sizes only.
-
+    # Validate the exact directory that produced build-files on this runner.
     - name: Check bundle size limits (Linux)
       shell: bash
       run: |
-        if [ ! -d "dist" ]; then
-          echo "Build directory not found, running build..."
-          npm run build
-        fi
-
         build_size=$(du -sb dist/ | cut -f1)
         max_size=$((13 * 1024 * 1024)) # 13MB in bytes
 
@@ -626,9 +549,6 @@ jobs:
           exit 1
         fi
         echo "✅ Build size within limits!"
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
     - name: Performance budget check (Linux)
       shell: bash
@@ -644,11 +564,6 @@ jobs:
     - name: Check gzipped JS bundle sizes (Linux)
       shell: bash
       run: |
-        if [ ! -d "dist" ]; then
-          echo "Build directory not found, running build..."
-          npm run build
-        fi
-
         echo "📦 Checking gzipped JavaScript bundle sizes:"
         max_gzip_size=512000 # 500KB in bytes
         failed=false
@@ -673,9 +588,18 @@ jobs:
           exit 1
         fi
         echo "✅ All JS bundles within 500KB gzipped limit"
-      env:
-        VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-        VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+  quality-gates:
+    name: Quality Gates
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux"]') || fromJSON('["ubuntu-24.04"]') }}
+    needs: [lint-and-typecheck, edge-and-script-tests, coverage-merge, dependency-audit, security, build]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+    - name: Require every prerequisite
+      if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped')
+      run: exit 1
 
     - name: Success notification
       run: |

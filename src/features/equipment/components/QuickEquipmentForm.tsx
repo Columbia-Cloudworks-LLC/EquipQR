@@ -92,6 +92,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
   const name = watch('name');
 
   // Track if name has been manually edited
+  const [creatingTeam, setCreatingTeam] = useState(false);
   const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
 
   // Auto-generate name when manufacturer/model changes (if not manually edited)
@@ -118,6 +119,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
 
   // Handle form submission
   const handleSubmit = form.handleSubmit(async (data) => {
+    if (creatingTeam || createMutation.isPending) return;
     try {
       const result = await createMutation.mutateAsync(data);
       onEquipmentCreated(result.id);
@@ -232,7 +234,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
           <div className="space-y-2">
             <Label htmlFor="serial_number">Serial Number *</Label>
             <Input
-              id="serial_number"
+              id="serial_number" autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder="Enter serial number"
               {...form.register('serial_number')}
               disabled={isSubmitting}
@@ -252,9 +254,10 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
               id="working_hours"
               type="number"
               min="0"
-              step="0.1"
+              inputMode="decimal"
+              step="any"
               placeholder="e.g., 1250.5"
-              {...form.register('working_hours', { valueAsNumber: true })}
+              {...form.register('working_hours', { setValueAs: (raw: string) => raw == null || raw === '' ? null : Number(raw) })}
               disabled={isSubmitting}
             />
             {errors.working_hours && (
@@ -276,6 +279,8 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Alert>
           ) : (
             <TeamPickerWithCreate
+              onCreateModeChange={setCreatingTeam}
+              disabled={isSubmitting}
               value={form.watch('team_id')}
               onChange={(value) => setValue('team_id', value, { shouldValidate: true })}
               requireTeam
@@ -298,7 +303,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Label>
             <Input
               id="name"
-              placeholder="Auto-generated from manufacturer + model"
+              placeholder="Uses make and model"
               value={name}
               onChange={handleNameChange}
               disabled={isSubmitting}
@@ -329,7 +334,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || availableTeams.length === 0}
+              disabled={isSubmitting || creatingTeam || availableTeams.length === 0}
             >
               {isSubmitting ? (
                 <>

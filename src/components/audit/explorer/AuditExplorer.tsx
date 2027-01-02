@@ -11,7 +11,11 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDebounced } from '@/hooks/useDebounced';
 import { useDefaultLayout, type LayoutStorage } from 'react-resizable-panels';
+import { getPreferenceLocalStorage, setPreferenceLocalStorage } from '@/lib/cookieConsent';
+import { formatInTimeZone } from 'date-fns-tz';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { History } from 'lucide-react';
 import EmptyState from '@/components/ui/empty-state';
 import {
@@ -28,15 +32,17 @@ import {
 } from '@/hooks/useAuditLog';
 import { usePermissions } from '@/hooks/usePermissions';
 import AuditLogToolbar from '@/components/audit/AuditLogToolbar';
+import { LoadError } from '@/components/common/LoadError';
 import { AuditStatsCards } from '@/components/audit/AuditStatsCards';
 import {
+  AUDIT_EXPORT_MAX_RECORDS,
   AuditLogFilters,
   AuditLogTimelineBucket,
   AuditLogTimePreset,
   DEFAULT_AUDIT_TIME_PRESET,
   FormattedAuditEntry,
 } from '@/types/audit';
-import { BUCKET_MS, startOfBucketUtc } from './aggregate-bucket';
+import { BUCKET_MS } from './aggregate-bucket';
 import { runAuditExport } from './runAuditExport';
 import { AuditTimelineHistogram } from './AuditTimelineHistogram';
 import { AuditLogList } from './AuditLogList';
@@ -59,18 +65,7 @@ const AUDIT_LIST_ROW_HEIGHT = 36;
 const AUDIT_EXPLORER_LAYOUT_ID = 'audit-explorer-split';
 const AUDIT_EXPLORER_PANEL_IDS = ['audit-explorer-list', 'audit-explorer-detail'] as const;
 
-/** No-op persistence when `localStorage` is unavailable (SSR / tests). Matches `LayoutStorage`. */
-const NOOP_LAYOUT_STORAGE: LayoutStorage = {
-  getItem: () => null,
-  setItem: () => {},
-};
-
-/**
- * Bar count + bucket size for each rolling-window preset. Drives both the
- * range that gets queried and the number of bars the histogram renders, so
- * `last_30d` lands at exactly 30 day bars (today + 29 prior), `last_24h` at
- * 24 hour bars, `last_7d` at 7 day bars, etc.
- */
+// Rolling durations are exact. The first and last UTC chart buckets may be partial.
 const PRESET_CONFIG: Record<
   Exclude<AuditLogTimePreset, 'custom' | 'all'>,
   { count: number; bucket: AuditLogTimelineBucket }
@@ -95,46 +90,65 @@ function presetToRange(preset: Exclude<AuditLogTimePreset, 'custom'>): {
   }
   const { count, bucket } = PRESET_CONFIG[preset];
   const span = BUCKET_MS[bucket];
-  // Anchor at the start of the current bucket so every preset produces
-  // exactly `count` bars, with the trailing bar covering the in-progress
-  // bucket. dateTo is exclusive (end of current bucket) so the SQL filter
-  // `created_at < dateTo` includes everything in the current bucket.
-  const startOfCurrent = startOfBucketUtc(bucket, now).getTime();
-  const dateFromMs = startOfCurrent - (count - 1) * span;
-  const dateToMs = startOfCurrent + span;
   return {
-    dateFrom: new Date(dateFromMs).toISOString(),
-    dateTo: new Date(dateToMs).toISOString(),
+    dateFrom: new Date(now.getTime() - count * span).toISOString(),
+    dateTo: now.toISOString(),
   };
 }
 
 export interface AuditExplorerProps {
   organizationId: string;
+  layoutScope?: string;
   /** Seed for the non-time filters, used by ?entityType/?entityId deep links. */
+  onRecordFilterChange?: (filters: Pick<AuditLogFilters, 'entityType' | 'entityId'>) => void;
   initialFilters?: Omit<AuditLogFilters, 'dateFrom' | 'dateTo'>;
 }
 
-export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerProps) {
+export function AuditExplorer({ organizationId, layoutScope, initialFilters, onRecordFilterChange }: AuditExplorerProps) {
+  const { timeZone } = useFormatTimestamp();
+  const rangeLabel = (iso: string) => formatInTimeZone(iso, timeZone, 'MMM d, yyyy HH:mm:ss.SSS xxx');
   const { canManageOrganization } = usePermissions();
   const canExport = canManageOrganization();
 
+  const splitStorage = useMemo<LayoutStorage>(() => {
+    const key = AUDIT_EXPLORER_LAYOUT_ID + ':' + layoutScope;
+    return {
+      getItem: () => layoutScope ? getPreferenceLocalStorage(key) : null,
+      setItem: (_, value) => { if (layoutScope) setPreferenceLocalStorage(key, value); },
+    };
+  }, [layoutScope]);
   const explorerLayout = useDefaultLayout({
     id: AUDIT_EXPLORER_LAYOUT_ID,
-    storage:
-      typeof globalThis !== 'undefined' && 'localStorage' in globalThis
-        ? globalThis.localStorage
-        : NOOP_LAYOUT_STORAGE,
+    storage: splitStorage,
+    onlySaveAfterUserInteractions: true,
     panelIds: [...AUDIT_EXPLORER_PANEL_IDS],
   });
 
-  const [preset, setPreset] = useState<AuditLogTimePreset>(DEFAULT_AUDIT_TIME_PRESET);
-  const [range, setRange] = useState(() => presetToRange(DEFAULT_AUDIT_TIME_PRESET));
+  const initialPreset = initialFilters?.entityId ? 'all' : DEFAULT_AUDIT_TIME_PRESET;
+  const [preset, setPreset] = useState<AuditLogTimePreset>(initialPreset);
+  const [requestedRange, setRange] = useState(() => presetToRange(initialPreset));
+  const [snapshot, setSnapshot] = useState(Date.now);
+  // Keep the requested calendar end for the picker, but freeze the upper
+  // bound shared by pages, the chart and downloads until explicit refresh.
+  const range = useMemo(() => {
+    if (preset !== 'custom' || Date.parse(requestedRange.dateTo) <= snapshot) return requestedRange;
+    return {
+      dateFrom: requestedRange.dateFrom,
+      dateTo: new Date(Math.max(Date.parse(requestedRange.dateFrom), snapshot)).toISOString(),
+    };
+  }, [requestedRange, preset, snapshot]);
+  const [actorName, setActorName] = useState<string>();
 
   // Non-time filters (entity type / action / actor / search). Pagination resets
   // whenever any filter or the time range changes.
-  const [otherFilters, setOtherFilters] = useState<
+  const [localFilters, setOtherFilters] = useState<
     Omit<AuditLogFilters, 'dateFrom' | 'dateTo'>
   >(() => initialFilters ?? {});
+  const otherFilters = useMemo(() => onRecordFilterChange ? {
+    ...localFilters,
+    entityId: initialFilters?.entityId,
+    entityType: initialFilters?.entityType,
+  } : localFilters, [localFilters, initialFilters, onRecordFilterChange]);
   const [page, setPage] = useState(1);
   const [selection, setSelection] = useState<AuditSelectionState>(EMPTY_AUDIT_SELECTION);
 
@@ -152,22 +166,27 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     [range.dateFrom, range.dateTo]
   );
 
+  const settledSearch = useDebounced(otherFilters.search, 250);
+  const searching = !!otherFilters.search && settledSearch !== otherFilters.search;
   const listQuery = useOrganizationAuditLog(organizationId, filtersForQuery, {
     page,
     pageSize: PAGE_SIZE,
-  });
+  }, { enabled: !searching });
   const timelineQuery = useAuditTimeline(organizationId, {
     bucket,
     dateFrom: range.dateFrom,
     dateTo: range.dateTo,
     filters: otherFilters,
-  });
+  }, { enabled: !searching });
 
+  const eventsPaused = listQuery.isPaused && !listQuery.data;
+  const timelinePaused = timelineQuery.isPaused && !timelineQuery.data;
   const entries = useMemo(
     () => listQuery.data?.data ?? [],
     [listQuery.data]
   );
   const totalCount = listQuery.data?.totalCount ?? 0;
+  const overExportLimit = totalCount > AUDIT_EXPORT_MAX_RECORDS;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   const [isExporting, setIsExporting] = useState(false);
@@ -212,6 +231,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     setPage(1);
     clearSelection();
     if (nextPreset === 'custom' && isoFrom && isoTo) {
+      setSnapshot(Date.now());
       setRange({ dateFrom: isoFrom, dateTo: isoTo });
     } else if (nextPreset !== 'custom') {
       setRange(presetToRange(nextPreset));
@@ -219,27 +239,29 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
   };
 
   const handleBucketClick = (bucketIso: string) => {
-    const bucketStart = new Date(bucketIso);
-    if (Number.isNaN(bucketStart.getTime())) return;
-    const bucketSpanMs = bucket === 'minute' ? 60_000 : bucket === 'hour' ? 3_600_000 : 86_400_000;
-    const bucketEnd = new Date(bucketStart.getTime() + bucketSpanMs);
-    setPreset('custom');
-    setRange({
-      dateFrom: bucketStart.toISOString(),
-      dateTo: bucketEnd.toISOString(),
-    });
-    setPage(1);
-    clearSelection();
+    // Boundary bars can represent only a fraction of a UTC bucket.
+    const start = Date.parse(bucketIso);
+    const from = Math.max(start, Date.parse(range.dateFrom));
+    const to = Math.min(start + BUCKET_MS[bucket], Date.parse(range.dateTo));
+    if (from < to) {
+      handlePresetChange('custom', new Date(from).toISOString(), new Date(to).toISOString());
+    }
   };
 
   const handleFilterChange = (next: AuditLogFilters) => {
     // The time range is owned by the picker, not the filter popover, so we
     // intentionally drop dateFrom / dateTo when reading filter changes back.
-    setOtherFilters({
+    const nextRecord = {
       entityType: next.entityType,
+      entityId: next.entityType === otherFilters.entityType ? next.entityId : undefined,
+    };
+    if (nextRecord.entityId !== otherFilters.entityId || nextRecord.entityType !== otherFilters.entityType) {
+      onRecordFilterChange?.(nextRecord);
+    }
+    setOtherFilters({
+      ...nextRecord,
       action: next.action,
       actorId: next.actorId,
-      entityId: next.entityId,
       search: next.search,
     });
     setPage(1);
@@ -247,9 +269,20 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
   };
 
   const handleClearFilters = () => {
+    if (otherFilters.entityId || otherFilters.entityType) onRecordFilterChange?.({});
     setOtherFilters({});
-    setPage(1);
-    clearSelection();
+    handlePresetChange(DEFAULT_AUDIT_TIME_PRESET);
+  };
+
+  const refreshRange = () => {
+    if (preset === 'custom' && Date.parse(requestedRange.dateTo) > snapshot) {
+      handlePresetChange('custom', requestedRange.dateFrom, requestedRange.dateTo);
+    } else if (preset === 'custom') {
+      void listQuery.refetch();
+      void timelineQuery.refetch();
+    } else {
+      handlePresetChange(preset);
+    }
   };
 
   const handleExportCsv = async () => {
@@ -270,9 +303,27 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     );
   };
 
-  const renderEventsWidget = (contentHeight: number) => {
-    const paginationHeight = totalPages > 1 ? 40 : 0;
-    const listHeight = Math.max(AUDIT_LIST_ROW_HEIGHT, contentHeight - paginationHeight);
+  const renderEventsWidget = (contentHeight: number, contentWidth: number) => {
+    if (eventsPaused) return <p role="status" className="p-3">Reconnect to load audit events.</p>;
+    if (listQuery.isError) return <LoadError label="audit events" retry={listQuery.refetch} />;
+    const stacked = contentWidth < 760;
+    const paginationHeight = totalPages > 1 ? (contentWidth < 520 ? 68 : 44) : 0;
+    const available = contentHeight - paginationHeight - 2;
+    const listHeight = Math.max(AUDIT_LIST_ROW_HEIGHT,
+      stacked && selectedCount ? Math.floor(available * 0.36) : available);
+    const inspector = selectedCount === 1 ? (
+      <AuditLogDetailPanel
+        key={selectedEntries[0].id}
+        entry={selectedEntries[0]}
+        onFilterActor={(actorId, name) => {
+          setActorName(name);
+          handleFilterChange({ ...otherFilters, actorId });
+        }}
+        onClearSelection={clearSelection}
+      />
+    ) : selectedCount > 1 ? (
+      <AuditLogBulkActionsPanel entries={selectedEntries} onClearSelection={clearSelection} canExport={canExport} />
+    ) : null;
 
     const list = (
       <AuditLogList
@@ -282,7 +333,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
         onCheckboxToggle={handleCheckboxToggle}
         onEscape={clearSelection}
         height={listHeight}
-        isLoading={listQuery.isLoading}
+        isLoading={searching || listQuery.isLoading}
         emptyState={
           <EmptyState
             icon={History}
@@ -296,44 +347,30 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
 
     return (
       <div className="h-full flex flex-col" data-testid="audit-events-widget">
-        <div className="flex-1 min-h-0">
-          {selectedCount === 0 ? (
-            // Full-width table until events are selected (#1166).
-            <div style={{ height: listHeight }}>{list}</div>
-          ) : (
-            <ResizablePanelGroup
-              direction="horizontal"
-              style={{ height: listHeight }}
-              id={AUDIT_EXPLORER_LAYOUT_ID}
-              defaultLayout={explorerLayout.defaultLayout}
-              onLayoutChanged={explorerLayout.onLayoutChanged}
-              resizeTargetMinimumSize={{ coarse: 20, fine: 8 }}
-            >
-              <ResizablePanel id={AUDIT_EXPLORER_PANEL_IDS[0]} defaultSize={60} minSize={30}>
-                {list}
+        <div style={{ height: listHeight }}>
+          <ResizablePanelGroup
+            direction="horizontal"
+            id={AUDIT_EXPLORER_LAYOUT_ID}
+            defaultLayout={inspector && !stacked ? explorerLayout.defaultLayout : undefined}
+            onLayoutChanged={inspector && !stacked ? explorerLayout.onLayoutChanged : undefined}
+            resizeTargetMinimumSize={{ coarse: 20, fine: 8 }}
+          >
+            <ResizablePanel id={AUDIT_EXPLORER_PANEL_IDS[0]} defaultSize="60%" minSize={stacked ? 0 : 320}>
+              {list}
+            </ResizablePanel>
+            {!stacked && inspector && <ResizableHandle withHandle />}
+            {!stacked && inspector && (
+              <ResizablePanel id={AUDIT_EXPLORER_PANEL_IDS[1]} defaultSize="40%" minSize={320}>
+                {inspector}
               </ResizablePanel>
-              <ResizableHandle withHandle />
-              <ResizablePanel id={AUDIT_EXPLORER_PANEL_IDS[1]} defaultSize={40} minSize={25}>
-                {selectedCount === 1 ? (
-                  <AuditLogDetailPanel
-                    entry={selectedEntries[0] ?? null}
-                    onClearSelection={clearSelection}
-                  />
-                ) : (
-                  <AuditLogBulkActionsPanel
-                    entries={selectedEntries}
-                    onClearSelection={clearSelection}
-                    canExport={canExport}
-                  />
-                )}
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          )}
+            )}
+          </ResizablePanelGroup>
         </div>
+        {stacked && inspector && <div className="min-h-0 flex-1 border-t">{inspector}</div>}
 
         {totalPages > 1 && (
           <div
-            className="flex items-center justify-between border-t px-3 shrink-0"
+            className="flex flex-wrap items-center justify-around gap-x-2 border-t px-1 shrink-0"
             style={{ height: paginationHeight }}
           >
             <span className="text-xs text-muted-foreground">
@@ -347,7 +384,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => { clearSelection(); setPage((p) => Math.max(1, p - 1)); }}
                 disabled={page === 1}
               >
                 Previous
@@ -359,7 +396,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => { clearSelection(); setPage((p) => Math.min(totalPages, p + 1)); }}
                 disabled={page === totalPages}
               >
                 Next
@@ -371,6 +408,9 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     );
   };
 
+  const timelineCount = timelineQuery.data?.reduce((total, row) => total + Number(row.count), 0);
+  const incomplete = !!listQuery.data && timelineCount !== undefined && timelineCount !== totalCount;
+
   const widgets: AuditDashboardWidgetDef[] = [
     {
       id: 'metrics',
@@ -379,22 +419,35 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
       minH: 4,
       render: () => (
         <div className="h-full overflow-y-auto p-3">
-          <AuditStatsCards organizationId={organizationId} />
+          {eventsPaused ? <p role="status">Reconnect to load totals.</p>
+            : listQuery.isError ? <p role="status">Totals unavailable. Retry the events list.</p>
+            : (searching || listQuery.isLoading) ? <p role="status">Loading totals…</p>
+              : <AuditStatsCards totalCount={totalCount} timeline={incomplete || timelineQuery.isError ? undefined : timelineQuery.data} />}
         </div>
       ),
     },
     {
       id: 'timeline',
-      title: 'Timeline',
+      title: 'Timeline (UTC)',
       defaultH: 5,
       minH: 3,
-      render: (contentHeight) => (
+      render: (contentHeight) => timelinePaused ? (
+        <p role="status" className="p-3">Reconnect to load the timeline.</p>
+      ) : timelineQuery.isError ? (
+        <div className="h-full overflow-y-auto">
+          <LoadError label="the activity timeline" retry={timelineQuery.refetch} />
+        </div>
+      ) : incomplete ? (
+        <div className="flex flex-wrap items-center gap-2 p-3 text-sm" role="status">
+          Timeline counts differ from the event total. Refresh or narrow the date range.
+        </div>
+      ) : (
         <AuditTimelineHistogram
           data={timelineQuery.data ?? []}
           bucket={bucket}
           dateFrom={range.dateFrom}
           dateTo={range.dateTo}
-          isLoading={timelineQuery.isLoading}
+          isLoading={searching || timelineQuery.isLoading}
           onBucketClick={handleBucketClick}
           height={Math.max(64, contentHeight)}
         />
@@ -404,7 +457,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
       id: 'events',
       title: 'Events',
       defaultH: 14,
-      minH: 8,
+      minH: 11,
       render: renderEventsWidget,
     },
   ];
@@ -416,6 +469,7 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
     >
       <AuditLogToolbar
         filters={filtersForQuery}
+        actorName={actorName}
         onFilterChange={handleFilterChange}
         onClear={handleClearFilters}
         onExportCsv={handleExportCsv}
@@ -423,14 +477,32 @@ export function AuditExplorer({ organizationId, initialFilters }: AuditExplorerP
         isExporting={isExporting}
         exportProgressLabel={exportProgressLabel}
         canExport={canExport}
-        resultCount={totalCount}
+        downloadDisabled={overExportLimit || searching || listQuery.isPaused || listQuery.isLoading || listQuery.isError}
+        resultCount={listQuery.isError ? undefined : listQuery.data?.totalCount}
         timePreset={preset}
         timeFromIso={preset === 'custom' ? range.dateFrom : undefined}
-        timeToIso={preset === 'custom' ? range.dateTo : undefined}
+        timeToIso={preset === 'custom' ? requestedRange.dateTo : undefined}
         onTimeRangeChange={handlePresetChange}
       />
 
-      <AuditDashboardGrid widgets={widgets} />
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        {canExport && overExportLimit && !searching && (
+          <span role="status">
+            Narrow the date range or add filters to download up to {AUDIT_EXPORT_MAX_RECORDS.toLocaleString()} entries.
+          </span>
+        )}
+        {(listQuery.isPaused || timelineQuery.isPaused) && (
+          <span role="status">Offline. Cached events may be out of date.</span>
+        )}
+        <span>
+          {preset === 'all' ? 'All events before ' : rangeLabel(range.dateFrom) + ' to '}
+          {rangeLabel(range.dateTo)} ({timeZone}{preset !== 'all' && ', end excluded'})
+        </span>
+        <Button variant="outline" onClick={refreshRange} disabled={searching || listQuery.isFetching || timelineQuery.isFetching}>
+          Refresh
+        </Button>
+      </div>
+      <AuditDashboardGrid widgets={widgets} layoutScope={layoutScope} />
     </div>
   );
 }

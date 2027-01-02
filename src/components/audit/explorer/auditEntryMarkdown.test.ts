@@ -24,8 +24,6 @@ function makeEntry(overrides: Partial<FormattedAuditEntry> = {}): FormattedAudit
     created_at: '2026-07-07T21:58:00.000Z',
     actionLabel: 'Updated',
     entityTypeLabel: 'Inventory Item',
-    formattedDate: 'Jul 7, 2026',
-    relativeTime: '2 minutes ago',
     changeCount: 2,
     ...overrides,
   };

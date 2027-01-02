@@ -36,6 +36,9 @@ describe('SupportAccessCard', () => {
     expect(screen.getByText(/ops@example.test/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Reason for access'), { target: { value: 'Ticket 42' } });
     fireEvent.click(screen.getByRole('button', { name: 'Grant access' }));
+    expect(state.grantMutate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Ticket 42');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm access' }));
     expect(state.grantMutate).toHaveBeenCalledWith({ durationHours: 24, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }, expect.any(Object));
     expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
@@ -46,6 +49,9 @@ describe('SupportAccessCard', () => {
     expect(screen.getByText(/Active until/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Reason for access'), { target: { value: 'Ticket 42' } });
     fireEvent.click(screen.getByRole('button', { name: 'Extend access' }));
+    expect(state.grantMutate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Ticket 42');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm access' }));
     expect(state.grantMutate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(state.revokeMutate).toHaveBeenCalledTimes(1);

@@ -48,6 +48,7 @@ vi.mock('@/integrations/supabase/client', () => {
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       nullsFirst: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn(() => mockSingleResult),
       single: vi.fn(() => mockSingleResult || Promise.resolve({ data: null, error: null })),
       then: vi.fn((callback) => {
         const result = mockListResult || { data: [], error: null };
@@ -142,7 +143,7 @@ describe('pmChecklistTemplatesService', () => {
     });
 
     it('returns null when template not found', async () => {
-      mockSingleResult = Promise.resolve({ data: null, error: { code: 'PGRST116' } });
+      mockSingleResult = Promise.resolve({ data: null, error: null });
       
       const result = await pmChecklistTemplatesService.getTemplate('non-existent');
       expect(result).toBeNull();

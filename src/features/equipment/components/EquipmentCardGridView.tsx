@@ -1,10 +1,12 @@
+import { DotStatus } from '@/components/ui/dot-status';
 import React from 'react';
+import type { EquipmentClassification } from '../types/equipment';
+import { ownershipLabel } from '../utils/classification';
 import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   QrCode,
-  Forklift,
   History,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -13,19 +15,22 @@ import { PendingSyncBadge } from '@/features/offline-queue/components/PendingSyn
 import { EquipmentCardWorkOrderMenu } from '@/features/equipment/components/EquipmentCardWorkOrderMenu';
 import type { EquipmentCardDisplayModel } from '@/features/equipment/utils/getEquipmentCardDisplayModel';
 import type { EquipmentCardPmReadout } from '@/features/equipment/utils/getEquipmentCardPmReadout';
-import { displayableImageSrc } from '@/services/imageUploadService';
+import { EquipmentCardImage } from './EquipmentCardImage';
 import { getPMComplianceLevel } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import type { EquipmentPMStatus } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { getEquipmentViewTransitionStyle } from '@/features/equipment/transitions/equipmentViewTransitionNames';
 
 interface EquipmentCardGridViewProps {
-  equipment: {
+  equipment: EquipmentClassification & {
     id: string;
     name: string;
+    status?: string;
+    service_released_at?: string | null;
     image_url?: string | null;
     team_name?: string;
   };
   display: EquipmentCardDisplayModel;
+  canCreateWorkOrder?: boolean;
   pmReadout: EquipmentCardPmReadout;
   pmStatus?: EquipmentPMStatus;
   isPendingSync?: boolean;
@@ -66,6 +71,7 @@ function TelemetryCell({
 
 export function EquipmentCardGridView({
   equipment,
+  canCreateWorkOrder = true,
   display,
   pmReadout,
   pmStatus,
@@ -77,7 +83,6 @@ export function EquipmentCardGridView({
 }: EquipmentCardGridViewProps) {
   const pmLevel = getPMComplianceLevel(pmStatus);
   const isPmOverdue = pmLevel === 'overdue';
-  const resolvedImageSrc = displayableImageSrc(equipment.image_url);
 
   return (
     <div className="hidden md:flex md:flex-col md:h-full">
@@ -96,6 +101,7 @@ export function EquipmentCardGridView({
               >
                 {equipment.name}
               </CardTitle>
+              {equipment.status && !equipment.service_released_at && <DotStatus status={equipment.status} showLabel />}
               {display.unitNumber ? (
                 <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-xs font-mono font-medium">
                   Unit #{display.unitNumber}
@@ -105,6 +111,7 @@ export function EquipmentCardGridView({
             </div>
             <div style={getEquipmentViewTransitionStyle('meta', isTransitionActive)}>
               <p className="text-sm text-muted-foreground truncate">{display.assetDescriptor}</p>
+              {equipment.ownership_type && <p className="text-xs font-medium">{ownershipLabel(equipment)}</p>}
               <p className="font-tabular text-xs text-muted-foreground truncate">{display.serialDisplay}</p>
             </div>
           </div>
@@ -130,22 +137,7 @@ export function EquipmentCardGridView({
           className="relative aspect-[16/10] w-full overflow-hidden rounded-md border border-border/80 bg-muted"
           style={getEquipmentViewTransitionStyle('image', isTransitionActive)}
         >
-          {resolvedImageSrc ? (
-            <img
-              src={resolvedImageSrc}
-              alt={display.imageAlt}
-              className="h-full w-full object-cover"
-              loading={imageLoading}
-              decoding="async"
-              onError={(e) => {
-                e.currentTarget.src = display.imageFallbackSrc;
-              }}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">
-              <Forklift className="h-12 w-12 text-muted-foreground/50" />
-            </div>
-          )}
+          <EquipmentCardImage url={equipment.image_url} alt={display.imageAlt} loading={imageLoading} />
         </div>
 
         <div
@@ -205,11 +197,15 @@ export function EquipmentCardGridView({
         role="group"
         aria-label="Equipment actions"
       >
-        <EquipmentCardWorkOrderMenu
-          equipmentId={equipment.id}
-          pmStatus={pmStatus}
-          onQuickAction={onQuickAction}
-        />
+        {equipment.service_released_at ? (
+          <span className="text-xs font-medium text-muted-foreground">Released</span>
+        ) : canCreateWorkOrder && (
+          <EquipmentCardWorkOrderMenu
+            equipmentId={equipment.id}
+            pmStatus={pmStatus}
+            onQuickAction={onQuickAction}
+          />
+        )}
         <Button
           variant="ghost"
           size="sm"

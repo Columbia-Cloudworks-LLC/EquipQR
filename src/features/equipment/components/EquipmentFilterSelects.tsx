@@ -15,14 +15,16 @@ export type EquipmentStatusSelectLabels = {
   maintenance: string;
   inactive: string;
   out_of_service: string;
+  archived: string;
 };
 
 const DEFAULT_STATUS_LABELS: EquipmentStatusSelectLabels = {
-  all: 'All Status',
+  all: 'All statuses',
   active: 'Active',
   maintenance: 'Maintenance',
   inactive: 'Inactive',
-  out_of_service: 'Out of Service',
+  out_of_service: 'Needs attention',
+  archived: 'Released archive',
 };
 
 type EquipmentStatusSelectProps = {

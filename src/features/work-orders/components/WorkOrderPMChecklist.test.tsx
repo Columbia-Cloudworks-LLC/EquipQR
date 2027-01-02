@@ -27,6 +27,19 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderPMChecklist', () => ({
 }));
 
 describe('WorkOrderPMChecklist', () => {
+  it('asks for a replacement without referring to a draft or an optional checklist', () => {
+    mockHookState = {
+      ...mockHookState,
+      isError: false,
+      isLoading: false,
+      selectValue: 'none',
+      templates: [{ id: 'a', name: 'Annual inspection', organization_id: 'org' }],
+    };
+    render(<WorkOrderPMChecklist mode="replace" values={{ hasPM: false, pmTemplateId: null }} setValue={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Replacement template' })).toHaveTextContent('Choose a template');
+    expect(screen.queryByText(/optional|draft stays/i)).toBeNull();
+  });
+
   it('renders a message that PM checklist is optional when no template is selected', () => {
     mockHookState = {
       templates: [],

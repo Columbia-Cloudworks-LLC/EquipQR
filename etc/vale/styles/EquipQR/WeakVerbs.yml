@@ -1,0 +1,18 @@
+extends: existence
+message: "Replace the weak construction '%s' with a specific action verb."
+level: warning
+ignorecase: true
+tokens:
+  - there is
+  - there are
+  - there was
+  - there were
+  - there exists
+  - it is (?:possible|necessary|important|recommended|required) to
+  - occurs?
+  - occurred
+  - happens?
+  - happened
+  - exists?
+  - is able to
+  - are able to

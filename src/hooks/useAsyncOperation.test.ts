@@ -11,26 +11,13 @@
  * - setData() helper
  * - Non-Error thrown values
  * - Multiple sequential executions
- *
- * Intentionally deferred: concurrent/overlapping execute() calls where
- * Promise interleaving would require more invasive concurrency control.
+ * - Manual recovery, resets and overlapping executions
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
+import { deferred as createDeferred } from '@vitest-harness/utils/deferred';
 import { useAsyncOperation } from './useAsyncOperation';
-
-const createDeferred = <T>() => {
-  let resolve: (value: T) => void = () => {
-    throw new Error('Deferred promise resolved before initialization');
-  };
-
-  const promise = new Promise<T>(res => {
-    resolve = res;
-  });
-
-  return { promise, resolve };
-};
 
 const startExecution = <T>(execute: () => Promise<T>): Promise<T> => {
   let executePromise: Promise<T> | undefined;
@@ -344,6 +331,45 @@ describe('useAsyncOperation', () => {
       expect(operation).not.toHaveBeenCalled();
     });
 
+    it('replaces a failed execution with a clean manual success', async () => {
+      const operation = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error('retry later'));
+      const onSuccess = vi.fn();
+      const { result } = renderAsyncOp(operation, { onSuccess });
+
+      await act(async () => { await result.current.execute(); });
+      expect(result.current.error).toBe('retry later');
+
+      act(() => result.current.setData('manual result'));
+
+      expect(result.current).toMatchObject({
+        data: 'manual result', isLoading: false, isSuccess: true, error: null,
+      });
+      expect(operation).toHaveBeenCalledTimes(1);
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    it.each(['resolve', 'reject'] as const)('keeps a manual result when an earlier request settles (%s)', async outcome => {
+      const pending = createDeferred<string>();
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const { result } = renderAsyncOp(() => pending.promise, { onSuccess, onError });
+      const execution = startExecution(result.current.execute);
+      expect(result.current.isLoading).toBe(true);
+
+      act(() => result.current.setData('manual result'));
+      const manual = { data: 'manual result', isLoading: false, isSuccess: true, error: null };
+      expect(result.current).toMatchObject(manual);
+
+      await act(async () => {
+        if (outcome === 'resolve') pending.resolve('older result');
+        else pending.reject(new Error('older error'));
+        expect(await execution).toBe(outcome === 'resolve' ? 'older result' : null);
+      });
+      expect(result.current).toMatchObject(manual);
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
     it('can override data even after a prior successful execution', async () => {
       const operation = vi.fn<() => Promise<string>>().mockResolvedValue('original');
       const { result } = renderAsyncOp(operation);
@@ -360,6 +386,47 @@ describe('useAsyncOperation', () => {
 
       expect(result.current.data).toBe('override');
       expect(result.current.isSuccess).toBe(true);
+    });
+  });
+
+  describe('superseded executions', () => {
+    it('stays idle when a request fails after reset', async () => {
+      const pending = createDeferred<string>();
+      const onError = vi.fn();
+      const { result } = renderAsyncOp(() => pending.promise, { onError });
+      const execution = startExecution(result.current.execute);
+      act(() => result.current.reset());
+
+      await act(async () => {
+        pending.reject(new Error('cancelled'));
+        await execution;
+      });
+      expect(result.current).toMatchObject({
+        data: null, isLoading: false, isSuccess: false, error: null,
+      });
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('keeps the newer success when an earlier request fails last', async () => {
+      const first = createDeferred<string>();
+      const operation = vi.fn<() => Promise<string>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce('fresh result');
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const { result } = renderAsyncOp(operation, { onSuccess, onError });
+      const older = startExecution(result.current.execute);
+
+      await act(async () => { await result.current.execute(); });
+      await act(async () => {
+        first.reject(new Error('stale error'));
+        await older;
+      });
+      expect(result.current).toMatchObject({
+        data: 'fresh result', isLoading: false, isSuccess: true, error: null,
+      });
+      expect(onSuccess).toHaveBeenCalledExactlyOnceWith('fresh result');
+      expect(onError).not.toHaveBeenCalled();
     });
   });
 

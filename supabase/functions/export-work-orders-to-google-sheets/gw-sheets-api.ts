@@ -1,3 +1,4 @@
+import { googleCreationError } from "../_shared/google-create.ts";
 import { googleApiFetch } from "../_shared/google-api-retry.ts";
 import { GoogleWorkspaceTokenError } from "../_shared/google-workspace-token.ts";
 import {
@@ -62,13 +63,13 @@ export async function createSpreadsheet(
     logStep("Failed to create spreadsheet", { status: response.status, error: errorBody });
 
     if (response.status === 403) {
-      throw new GoogleWorkspaceTokenError(
+      throw googleCreationError(response.status, new GoogleWorkspaceTokenError(
         "Insufficient permissions. Please reconnect Google Workspace to grant Sheets access.",
         "insufficient_scopes",
-      );
+      ));
     }
 
-    throw new Error(`Failed to create Google Sheets spreadsheet: ${response.status}`);
+    throw googleCreationError(response.status, new Error(`Failed to create Google Sheets spreadsheet: ${response.status}`));
   }
 
   const data = await response.json();

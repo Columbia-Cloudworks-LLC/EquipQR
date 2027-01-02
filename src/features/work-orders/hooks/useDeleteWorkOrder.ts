@@ -1,3 +1,4 @@
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { deleteWorkOrderCascade } from '@/features/work-orders/services/deleteWorkOrderService';
 import { useToast } from '@/hooks/use-toast';
@@ -20,6 +21,7 @@ export const useDeleteWorkOrder = () => {
         queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', currentOrganization.id] });
         queryClient.invalidateQueries({ queryKey: ['team-based-work-orders', currentOrganization.id] });
         queryClient.invalidateQueries({ queryKey: ['dashboardStats', currentOrganization.id] });
+        queryClient.invalidateQueries({ predicate: ({ queryKey }) => isDashboardQuery(queryKey, currentOrganization.id) });
         queryClient.invalidateQueries({ queryKey: ['notifications', currentOrganization.id] });
         
         // Also invalidate with partial matching to catch any other work order queries

@@ -42,6 +42,13 @@ export interface InventoryItem extends InventoryItemRow {
   // Computed fields from joins (camelCase for React conventions)
   createdByName?: string;
   compatibleEquipmentCount?: number;
+  crossReferences?: Array<{ number: string; group: string; verified: boolean }>;
+  pickableBins?: Record<string, number>;
+  shopBins?: Record<string, number>;
+  reservedUnits?: number;
+  pendingLabelUnits?: number;
+  availableUnits?: number;
+  part_identifiers?: Array<{ norm_value: string }>;
   isLowStock?: boolean;
 }
 
@@ -107,6 +114,7 @@ export interface PartCompatibilityRuleFormData {
  * PartAlternateGroup - A group of interchangeable parts.
  */
 export interface PartAlternateGroup {
+  replaces_primary?: boolean;
   id: string;
   organization_id: string;
   name: string;
@@ -139,6 +147,7 @@ export interface AlternateGroupMemberSummary {
  * AlternateGroupMemberDetail - Member fields used by the desktop table view.
  */
 export interface AlternateGroupMemberDetail {
+  availableUnits?: number;
   id: string;
   is_primary: boolean;
   member_type: 'inventory' | 'identifier';
@@ -197,6 +206,7 @@ export interface PartIdentifier {
  * AlternatePartResult - Result from get_alternates_for_part_number RPC.
  */
 export interface AlternatePartResult {
+  availableUnits?: number;
   // Group info
   group_id: string;
   group_name: string;
@@ -231,6 +241,7 @@ export interface AlternatePartResult {
  * MakeModelCompatiblePart - Result from get_compatible_parts_for_make_model RPC.
  */
 export interface MakeModelCompatiblePart {
+  availableUnits?: number;
   inventory_item_id: string;
   name: string;
   sku: string | null;
@@ -279,7 +290,7 @@ export interface EquipmentMatchedByRules {
  * Consumers should NOT rely on metadata fields (created_by, created_at, updated_at)
  * from this type. If those fields are needed, fetch the full item directly.
  */
-export interface PartialInventoryItem {
+export interface PartialInventoryItem extends Pick<InventoryItem, 'shopBins' | 'pickableBins' | 'crossReferences' | 'part_identifiers' | 'reservedUnits' | 'availableUnits' | 'pendingLabelUnits'> {
   id: string;
   organization_id: string;
   name: string;

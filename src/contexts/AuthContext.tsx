@@ -7,17 +7,20 @@ import {
   buildGoogleOAuthRedirectTo,
   clearPendingRedirect,
   getPendingRedirect,
-  toSameOriginPath,
+  getSafeNextParam,
 } from '@/utils/redirectValidation';
 import { schedulePendingTermsAcceptanceFlush } from '@/lib/termsAcceptanceRecording';
 import { activateOfflineAccount } from '@/lib/offlineAccount';
 import { hasOfflineKey } from '@/lib/offlineKeys';
+import { syncRecoverySession } from '@/lib/recoverySession';
 import { readStoredAuthSession } from '@/lib/offlineSession';
 import { setActivePersistenceUser } from '@/lib/queryPersistence';
 import {
   applyPendingSignupOrganizationName,
   clearPendingSignupOrganizationName,
   setPendingSignupOrganizationName,
+  takeGoogleSignupAcceptance,
+  isFirstGoogleSignIn,
 } from '@/services/pendingSignupOrganization';
 
 /**
@@ -30,17 +33,25 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   isLoading: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signInWithGoogle: (options?: { organizationName?: string }) => Promise<{ error: Error | null }>;
-  signOut: () => Promise<void>;
+  recoveringPassword?: boolean;
+  reviewGoogleTerms?: boolean;
+  finishGoogleTermsReview?: (userId: string) => void;
+  signUp: (email: string, password: string, name: string, captchaToken?: string) => Promise<{ error: Error | null }>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: Error | null }>;
+  signInWithGoogle: (options?: { organizationName?: string; termsAccepted?: boolean }) => Promise<{ error: Error | null }>;
+  signOut: (options?: { scope: 'local' }) => Promise<void>;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AuthProvider: React.FC<{ children: React.ReactNode; preserveAuthForm?: boolean }> = ({
+  children, preserveAuthForm = false,
+}) => {
+  const [recoveryUserId, setRecoveryUserId] = useState<string | null>(null);
+  const [googleReviewId, setGoogleReviewId] = useState<string | null>(null);
+  const [reviewedId, setReviewedId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -122,6 +133,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const activeSession =
           session ?? (event === 'INITIAL_SESSION' ? readStoredAuthSession() : null);
 
+        if (event === 'PASSWORD_RECOVERY' || event === 'INITIAL_SESSION' ||
+            event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+          setRecoveryUserId(syncRecoverySession(event, session));
+        }
+        if (event === 'SIGNED_OUT') {
+          setGoogleReviewId(null);
+          setReviewedId(null);
+        }
         setSession(activeSession);
         setUser(activeSession?.user ?? null);
         setIsLoading(false);
@@ -131,23 +150,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           session?.user &&
           (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')
         ) {
-          schedulePendingTermsAcceptanceFlush(session.user);
+          const accepted = takeGoogleSignupAcceptance(session.user);
+          // Recheck the recorded agreement on Google callbacks, including a
+          // later login after someone left the original signup unfinished.
+          if (accepted) setReviewedId(session.user.id);
+          if (session.user.app_metadata?.provider === 'google' &&
+              (window.location.pathname === '/auth' || isFirstGoogleSignIn(session.user))) {
+            setGoogleReviewId(session.user.id);
+          }
+          schedulePendingTermsAcceptanceFlush(session.user, accepted);
           void applyPendingSignupOrganizationName(session.user);
         }
 
-        // Handle post-login redirect for QR code scans (only for actual sign-ins)
+        // Auth and SmartLanding own navigation after session and MFA resolution.
         if (isSignIn && session?.user) {
-          const pendingRedirect = getPendingRedirect();
-          if (pendingRedirect) {
-            clearPendingRedirect();
-            // Validate + rebuild via URL parser before location assignment
-            const safePath = toSameOriginPath(pendingRedirect);
-            // Use setTimeout to ensure the redirect happens after state updates
-            setTimeout(() => {
-              window.location.assign(safePath);
-            }, 100);
-          }
-
           // Apply pending admin grants for Google-verified users.
           // Note: The handle_new_user trigger also calls this for NEW users, but this
           // client-side call is needed for EXISTING users who may have pending grants
@@ -163,8 +179,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // organizations they belong to, so organization context isn't needed.
           const adminGrantsCacheKey = `equipqr_admin_grants_${session.user.id}`;
           // Throttle key is strictly necessary (RPC rate limiting), not a UI preference.
-          const lastAppliedStr = localStorage.getItem(adminGrantsCacheKey);
-          const lastAppliedAt = lastAppliedStr ? parseInt(lastAppliedStr, 10) : 0;
+          let lastAppliedAt = 0;
+          try {
+            lastAppliedAt = Number(localStorage.getItem(adminGrantsCacheKey)) || 0;
+          } catch {
+            // Storage is optional. The grant RPC is idempotent.
+          }
           const shouldApplyGrants = Date.now() - lastAppliedAt > ADMIN_GRANTS_THROTTLE_MS;
 
           if (shouldApplyGrants) {
@@ -195,7 +215,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       p_user_id: userIdAtSignIn,
                     }),
                   )
-                    .then(() => {
+                    .then(({ error }) => {
+                      if (error) throw error;
                       localStorage.setItem(adminGrantsCacheKey, String(Date.now()));
                     })
                     .catch((error) => {
@@ -237,6 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string,
     name: string,
+    captchaToken?: string,
   ): Promise<{ error: Error | null }> => {
     const redirectUrl = `${window.location.origin}/`;
     const trimmedEmail = email.trim();
@@ -251,6 +273,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password,
       options: {
         emailRedirectTo: redirectUrl,
+        ...(captchaToken ? { captchaToken } : {}),
         data: {
           name: trimmedName
         }
@@ -260,88 +283,110 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { error };
   };
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, captchaToken?: string) => {
     clearPendingSignupOrganizationName();
-    setIsLoading(true);
+    // The form owns submission progress. Global loading would unmount it on failure.
     const { error } = await supabase.auth.signInWithPassword({
       email,
-      password
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
     });
 
-    if (error) {
-      setIsLoading(false);
-    }
-    
     return { error };
   };
 
-  const signInWithGoogle = async (options?: { organizationName?: string }) => {
+  const signInWithGoogle = async (options?: { organizationName?: string; termsAccepted?: boolean }) => {
     const organizationName = options?.organizationName?.trim();
     if (organizationName) {
-      setPendingSignupOrganizationName(organizationName);
+      if (!options?.termsAccepted) {
+        return { error: new Error('Accept the Terms of Service and Privacy Policy to continue.') };
+      }
+      if (!setPendingSignupOrganizationName(organizationName, options.termsAccepted)) {
+        return { error: new Error('Google signup needs browser storage. Enable it or sign up with email.') };
+      }
     } else {
       clearPendingSignupOrganizationName();
     }
 
     const redirectTo = buildGoogleOAuthRedirectTo(
       window.location.origin,
-      getPendingRedirect(),
+      getSafeNextParam(window.location.search) ?? getPendingRedirect(),
     );
 
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo,
-      },
-    });
-
-    return { error };
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo },
+      });
+      if (error) clearPendingSignupOrganizationName();
+      return { error };
+    } catch (error) {
+      clearPendingSignupOrganizationName();
+      throw error;
+    }
   };
 
-  const signOut = async () => {
+  const signOut = async (options?: { scope: 'local' }) => {
     try {
       // Let Supabase handle all auth storage cleanup
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut(options);
       
       if (error) {
         logger.warn('Server-side logout failed', error);
-        // Continue with cleanup even if server logout fails
+        if (recoveryUserId || options?.scope === 'local') throw error;
       }
     } catch (error) {
+      // Let a recovery page offer Retry while the provider still has a session.
+      if (recoveryUserId || options?.scope === 'local') throw error;
       logger.error('Exception during logout', error);
-    } finally {
-      // Clear application-specific storage
-      try {
-        clearPendingRedirect();
-        clearPendingSignupOrganizationName();
-        // Clear admin grants cache keys from localStorage (they start with equipqr_admin_grants_)
-        Object.keys(localStorage)
-          .filter(key => key.startsWith('equipqr_admin_grants_'))
-          .forEach(key => localStorage.removeItem(key));
-      } catch (storageError) {
-        logger.warn('Error clearing storage', storageError);
-      }
-      
-      // Reset local state
-      setUser(null);
-      setSession(null);
-
-      setActivePersistenceUser(null);
-      await activateOfflineAccount(null).catch(() => logger.warn('Offline cleanup incomplete'));
     }
+
+    // A failed storage operation can leave a session that bootstrap would restore.
+    // Confirm sign-out before a public flow switches accounts or closes recovery.
+    if (options?.scope === 'local' || recoveryUserId) {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (data.session || readStoredAuthSession()) {
+        throw new Error('The current browser session is still active.');
+      }
+    }
+
+    // Clear application-specific storage
+    try {
+      clearPendingRedirect();
+      clearPendingSignupOrganizationName();
+      // Clear admin grants cache keys from localStorage (they start with equipqr_admin_grants_)
+      Object.keys(localStorage)
+        .filter(key => key.startsWith('equipqr_admin_grants_'))
+        .forEach(key => localStorage.removeItem(key));
+    } catch (storageError) {
+      logger.warn('Error clearing storage', storageError);
+    }
+
+    // Reset local state
+    syncRecoverySession('SIGNED_OUT', null);
+    setRecoveryUserId(null);
+    setUser(null);
+    setSession(null);
+
+    setActivePersistenceUser(null);
+    await activateOfflineAccount(null).catch(() => logger.warn('Offline cleanup incomplete'));
   };
 
   return (
     <AuthContext.Provider value={{ 
       user, 
       session, 
-      isLoading, 
+      isLoading,
+      recoveringPassword: !!userId && recoveryUserId === userId,
+      reviewGoogleTerms: !!userId && googleReviewId === userId && reviewedId !== userId,
+      finishGoogleTermsReview: setReviewedId,
       signUp, 
       signIn, 
       signInWithGoogle,
       signOut 
     }}>
-      {userId && storage?.id !== userId && !hasOfflineKey(userId) ? (
+      {!preserveAuthForm && userId && storage?.id !== userId && !hasOfflineKey(userId) ? (
         <div role="status">Opening saved changes…</div>
       ) : (
         <>

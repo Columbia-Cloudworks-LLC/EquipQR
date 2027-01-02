@@ -1,4 +1,5 @@
 import type { ComponentType, CSSProperties } from 'react';
+import { PricingCollageBackground } from '@/components/landing/pricing-collage/PricingCollageBackground';
 import { HERO_SLIDES } from '@/components/landing/hero-gallery/heroSlides';
 import { HeroGallery } from '@/components/landing/hero-gallery/HeroGallery';
 import QRScanPhase from '@/components/landing/QRScanPhase';
@@ -59,7 +60,7 @@ export const animationCatalog: AnimationFixture[] = [
   { id: 'skeleton-shimmer', label: 'Skeleton shimmer', group: 'Interface', description: 'The actual shared Skeleton component, including its animated pseudo-element.', Stage: () => <div className="grid h-full place-content-center"><Skeleton className="h-24 w-48" /></div> },
   { id: 'list-entrance', label: 'Staggered list entrance', group: 'Interface', description: 'Shared list reveal with staggered delays.', Stage: () => <div className="space-y-3 p-8">{[0, 1, 2, 3].map((i) => <div key={i} className="animate-stagger-in rounded border p-4" style={{ animationDelay: `${i * 80}ms` }}>Equipment {i + 1}</div>)}</div> },
   { id: 'empty-state', label: 'Empty state entrance', group: 'Interface', description: 'Shared empty-state fade and scale.', Stage: () => <div className="grid h-full place-content-center"><div className="animate-empty-state-in rounded border p-10">No equipment yet</div></div> },
-  { id: 'pricing-scroll', label: 'Pricing collage scroll', group: 'Interface', description: 'The shared continuous collage motion at its 48-second speed.', Stage: () => <div className="h-full overflow-hidden"><div className="pricing-collage-track-animated pricing-collage-duration-48000">{[0, 1, 2, 0, 1, 2].map((i, index) => <div key={index} className="m-4 grid h-40 place-content-center rounded border bg-muted">Equipment view {i + 1}</div>)}</div></div> },
+  { id: 'pricing-scroll', label: 'Pricing collage scroll', group: 'Interface', description: 'The four equipment photo strips at their original speeds.', Stage: () => <div className="relative h-full overflow-hidden"><PricingCollageBackground /></div> },
   { id: 'overlay-enter', label: 'Overlay fade, zoom, and slide in', group: 'Interface', description: 'Shared dialog and popover entrance utilities.', Stage: () => <div className="grid h-full place-content-center"><div className="animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-200 rounded border bg-card p-10">Overlay content</div></div> },
   { id: 'overlay-exit', label: 'Overlay fade, zoom, and slide out', group: 'Interface', description: 'Shared overlay exit utilities.', Stage: () => <div className="grid h-full place-content-center"><div className="animate-out fade-out-0 zoom-out-95 slide-out-to-top-2 duration-200 rounded border bg-card p-10">Overlay content</div></div> },
   ...utilityAnimations.map((className) => ({

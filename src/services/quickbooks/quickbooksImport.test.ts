@@ -543,7 +543,7 @@ describe('QuickBooks Import', () => {
       expect(calls).not.toContain('quickbooks_team_customers');
     });
 
-    it('should fall back to legacy mapping when customer account has no QB ID', async () => {
+    it('does not authorize invoice export from an old mapping after unlinking', async () => {
       mockFrom.mockImplementation((table: string) => {
         if (table === 'teams') {
           return {
@@ -574,7 +574,8 @@ describe('QuickBooks Import', () => {
 
       const result = await resolveQuickBooksCustomerId(orgId, 'team-2');
 
-      expect(result).toBe('qb-legacy-99');
+      expect(result).toBeNull();
+      expect(mockFrom).not.toHaveBeenCalledWith('quickbooks_team_customers');
     });
 
     it('should return null when no mapping exists at all', async () => {

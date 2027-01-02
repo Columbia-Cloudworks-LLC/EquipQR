@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { createMockSessionOrganization } from '@vitest-harness/mocks/testTypes';
 import { render, screen, waitFor } from '@vitest-harness/utils/test-utils';
 import WorkOrderDetails from './WorkOrderDetails';
 import * as useWorkOrderDetailsDataModule from '@/features/work-orders/components/hooks/useWorkOrderDetailsData';
@@ -52,6 +53,18 @@ vi.mock('react-router-dom', async () => {
     Navigate: ({ to }: { to: string }) => <div data-testid="navigate">{to}</div>,
   };
 });
+
+vi.mock('@/features/work-orders/components/PaymentFollowUp', () => ({
+  PaymentFollowUp: ({ org, job, open }: { org: string; job: string; open: boolean }) => (
+    <div data-testid="payment-follow-up">{org}/{job}/{open ? 'open' : 'closed'}</div>
+  ),
+}));
+
+vi.mock('@/features/work-orders/components/OfficeReview', () => ({
+  OfficeReview: ({ org, job, open }: { org: string; job: string; open: boolean }) => (
+    <div data-testid="office-review">{org}/{job}/{open ? 'open' : 'closed'}</div>
+  ),
+}));
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => mockUseIsMobile(),
@@ -291,6 +304,55 @@ describe('WorkOrderDetails', () => {
     } as unknown as ReturnType<typeof useUnifiedPermissionsModule.useUnifiedPermissions>);
   });
 
+  it.each([true, false])('follows a delivered invoice even after reopening the job (mobile %s)', mobile => {
+    mockUseIsMobile.mockReturnValue(mobile);
+    mockUseSearchParams.mockReturnValue([new URLSearchParams('payments=review'), mockSetSearchParams]);
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue(
+      createWorkOrderDetailsDataMock({
+        workOrder: { id: 'wo-1', organization_id: 'org-1', status: 'in_progress' },
+      }),
+    );
+    render(<WorkOrderDetails />);
+    expect(screen.getByTestId('payment-follow-up')).toHaveTextContent('org-1/wo-1/open');
+    expect(screen.queryByTestId('office-review')).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('opens office review on completed jobs including eligible historical work (mobile %s)', mobile => {
+    mockUseIsMobile.mockReturnValue(mobile);
+    mockUseSearchParams.mockReturnValue([new URLSearchParams('billing=review'), mockSetSearchParams]);
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue(
+      createWorkOrderDetailsDataMock({
+        workOrder: { id: 'wo-1', organization_id: 'org-1', status: 'completed', is_historical: true },
+      }),
+    );
+    render(<WorkOrderDetails />);
+    expect(screen.getByTestId('office-review')).toHaveTextContent('org-1/wo-1/open');
+  });
+
+  it('keeps both private reviews hidden on a direct completed job link for non-admin members', () => {
+    mockUseSearchParams.mockReturnValue([new URLSearchParams('billing=review&payments=review'), mockSetSearchParams]);
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue(
+      createWorkOrderDetailsDataMock({
+        currentOrganization: createMockSessionOrganization({ userRole: 'member' }),
+        workOrder: { id: 'wo-1', organization_id: 'org-1', status: 'completed' },
+      }),
+    );
+    render(<WorkOrderDetails />);
+    expect(screen.queryByTestId('payment-follow-up')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('office-review')).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed work order link open with a retry and a route back', async () => {
+    const retryWorkOrder = vi.fn();
+    vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue({
+      ...createWorkOrderDetailsDataMock(), workOrder: undefined, retryWorkOrder,
+    });
+    render(<WorkOrderDetails />);
+    expect(screen.getByRole('link', { name: /back to work orders/i })).toHaveAttribute('href', '/dashboard/work-orders');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retryWorkOrder).toHaveBeenCalledOnce();
+  });
+
   it('shows mobile action footer with onAddNote for submitted work orders created by current user and keeps Next action', async () => {
     vi.mocked(useWorkOrderDetailsDataModule.useWorkOrderDetailsData).mockReturnValue({
       workOrder: {
@@ -409,8 +471,12 @@ describe('WorkOrderDetails', () => {
     expect(screen.getByText('Next action')).toBeInTheDocument();
 
     const pageText = document.body.textContent ?? '';
-    expect(pageText.indexOf('Compact summary')).toBeLessThan(pageText.indexOf('Next action'));
-    expect(pageText.indexOf('Next action')).toBeLessThan(pageText.indexOf('Job card'));
+    // The equipment selection hydrates after first paint. It must not remount
+    // the timer or leave a second set of controls next to the open orders.
+    expect(screen.getAllByRole('region', { name: 'Labor timer' })).toHaveLength(1);
+    expect(pageText.indexOf('Next action')).toBeLessThan(pageText.indexOf('Labor timer'));
+    expect(pageText.indexOf('Labor timer')).toBeLessThan(pageText.indexOf('Compact summary'));
+    expect(pageText.indexOf('Compact summary')).toBeLessThan(pageText.indexOf('Job card'));
     expect(pageText.indexOf('Job card')).toBeLessThan(pageText.indexOf('PM checklist'));
     expect(pageText.indexOf('Images section')).toBeLessThan(pageText.indexOf('Notes section'));
     expect(pageText.indexOf('Notes section')).toBeLessThan(pageText.indexOf('Costs section'));

@@ -8,7 +8,8 @@ export const useBatchAssignUnassignedWorkOrders = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (organizationId: string) => {
+    mutationFn: async ({ organizationId, ids }: { organizationId: string; ids: string[] }) => {
+      if (!ids.length) return 0;
       // Get current user
       const claims = await getAuthClaims();
       if (!claims) {
@@ -28,46 +29,44 @@ export const useBatchAssignUnassignedWorkOrders = () => {
         throw new Error('This function is only for single-user organizations');
       }
 
-      // Get all unassigned submitted work orders
-      const { data: unassignedOrders, error: ordersError } = await supabase
+      // Only update the records offered by the banner. A concurrent assignment
+      // or status change must win, and newer submissions belong to the next batch.
+      const { count, error } = await supabase
         .from('work_orders')
-        .select('id')
+        .update({
+          assignee_id: claims.sub,
+          status: 'assigned',
+          acceptance_date: new Date().toISOString(),
+        }, { count: 'exact' })
         .eq('organization_id', organizationId)
         .eq('status', 'submitted')
-        .is('assignee_id', null);
+        .is('assignee_id', null)
+        .not('equipment_id', 'is', null)
+        .in('id', ids);
 
-      if (ordersError) throw ordersError;
-
-      if (unassignedOrders && unassignedOrders.length > 0) {
-        // Batch update all unassigned work orders
-        const { error: updateError } = await supabase
-          .from('work_orders')
-          .update({
-            assignee_id: claims.sub,
-            status: 'assigned',
-            acceptance_date: new Date().toISOString()
-          })
-          .in('id', unassignedOrders.map(order => order.id));
-
-        if (updateError) throw updateError;
-
-        return unassignedOrders.length;
-      }
-
-      return 0;
+      if (error) throw error;
+      if (count == null) throw new Error('Could not verify the assignment count');
+      return count;
     },
-    onSuccess: (count, organizationId) => {
-      if (count > 0) {
+    onSuccess: (count, { ids }) => {
+      if (count !== ids.length) {
+        toast.info(`Assigned ${count} of ${ids.length}. Some orders are no longer eligible.`);
+      } else if (count > 0) {
         toast.success(`Assigned ${count} work order${count !== 1 ? 's' : ''} to you`);
-      } else {
-        toast.info('No unassigned work orders found');
       }
-      
-      queryClient.invalidateQueries({ queryKey: workOrders.pagedList(organizationId) });
+    },
+    onSettled: async (_data, _error, { organizationId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: workOrders.list(organizationId) }),
+        queryClient.invalidateQueries({ queryKey: workOrders.teamBasedList(organizationId) }),
+        queryClient.invalidateQueries({ queryKey: ['work-orders', 'list', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['work-orders', 'detail', organizationId] }),
+      ]);
       queryClient.invalidateQueries({ queryKey: ['enhanced-work-orders', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['workOrders', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', organizationId] });
       queryClient.invalidateQueries({ queryKey: ['dashboardStats', organizationId] });
+      queryClient.invalidateQueries({ queryKey: ['team-based-recent-work-orders', organizationId] });
     },
     onError: (error) => {
       console.error('Error batch assigning work orders:', error);

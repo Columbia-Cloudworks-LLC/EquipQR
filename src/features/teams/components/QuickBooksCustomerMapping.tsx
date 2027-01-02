@@ -29,18 +29,16 @@ import {
   Download,
 } from 'lucide-react';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getConnectionStatus,
   getTeamCustomerMapping,
-  updateTeamCustomerMapping,
-  clearTeamCustomerMapping,
   searchCustomers,
   type QuickBooksCustomer,
 } from '@/services/quickbooks';
 import { isQuickBooksEnabled } from '@/lib/flags';
 import { useQuickBooksAccess } from '@/hooks/useQuickBooksAccess';
-import { usePermissions } from '@/hooks/usePermissions';
+import { listAccountTeams } from '@/features/teams/services/customerAccountService';
 import { useCustomerMutations, useCustomersByOrg } from '@/features/teams/hooks/useCustomerAccount';
 import { useCustomer } from '@/features/teams/hooks/useCustomerAccount';
 import type { QBCustomerPayload } from '@/features/teams/services/customerAccountService';
@@ -87,8 +85,9 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
   const [accountSearchQuery, setAccountSearchQuery] = useState('');
 
   const { data: canManageQuickBooks = false, isLoading: permissionLoading } = useQuickBooksAccess();
-  const { canManageTeam } = usePermissions();
-  const canManageAccount = canManageTeam(teamId);
+  const canManageAccount = !currentOrganization?.isSupportAccess &&
+    (currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin');
+  const [checkingTeams, setCheckingTeams] = useState(false);
   const featureEnabled = isQuickBooksEnabled();
 
   const { data: connectionStatus } = useQuery({
@@ -100,7 +99,6 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
 
   const isQuickBooksConnected = connectionStatus?.isConnected === true;
   const showQuickBooksControls = canManageQuickBooks && isQuickBooksConnected;
-  const canWriteLegacyMapping = canManageQuickBooks;
 
   const { data: existingMapping, isLoading: mappingLoading } = useQuery({
     queryKey: ['quickbooks', 'team-mapping', currentOrganization?.id, teamId],
@@ -115,7 +113,8 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
 
   const {
     data: customerSearchResult,
-    isLoading: searchLoading,
+    isFetching: searchLoading,
+    isError: searchFailed,
     refetch: refetchCustomers,
   } = useQuery({
     queryKey: ['quickbooks', 'customers', currentOrganization?.id, searchQuery],
@@ -124,76 +123,54 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
     staleTime: 30 * 1000,
   });
 
-  const { data: linkedCustomer } = useCustomer(customerId ?? undefined);
+  const { data: linkedCustomer, isLoading: loadingLinked, refetch: reloadLinked } = useCustomer(customerId ?? undefined);
 
-  const { data: orgCustomers } = useCustomersByOrg(
+  const { data: orgCustomers, isLoading: loadingAccounts, isError: accountsFailed,
+    refetch: retryAccounts } = useCustomersByOrg(
     mode === 'link' ? currentOrganization?.id : undefined
   );
 
   const customerMutations = useCustomerMutations(currentOrganization?.id);
 
-  const updateLegacyMapping = useMutation({
-    mutationFn: ({ custId, displayName }: { custId: string; displayName: string }) =>
-      updateTeamCustomerMapping(currentOrganization!.id, teamId, custId, displayName),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['quickbooks', 'team-mapping'] });
-      queryClient.invalidateQueries({ queryKey: ['quickbooks', 'resolved-mapping'] });
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || 'Could not update QuickBooks customer mapping.');
-    },
-  });
-
-  const clearLegacyMapping = useMutation({
-    mutationFn: () => clearTeamCustomerMapping(currentOrganization!.id, teamId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['quickbooks', 'team-mapping'] });
-      queryClient.invalidateQueries({ queryKey: ['quickbooks', 'resolved-mapping'] });
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || 'Could not clear QuickBooks customer mapping.');
-    },
-  });
-
   const invalidateTeamQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['team', teamId] });
     queryClient.invalidateQueries({ queryKey: ['teams'] });
+    queryClient.invalidateQueries({ queryKey: ['quickbooks', 'team-mapping'] });
+    queryClient.invalidateQueries({ queryKey: ['quickbooks', 'resolved-mapping'] });
   };
 
-  const syncLegacyQuickBooksMapping = async (
-    account: { quickbooks_customer_id?: string | null; quickbooks_display_name?: string | null; name: string } | undefined,
-    qbOverride?: { id: string; displayName: string },
-  ) => {
-    if (!canWriteLegacyMapping || !currentOrganization) return;
-
-    if (qbOverride) {
-      await updateLegacyMapping.mutateAsync({
-        custId: qbOverride.id,
-        displayName: qbOverride.displayName,
-      });
-      return;
-    }
-
-    if (account?.quickbooks_customer_id) {
-      await updateLegacyMapping.mutateAsync({
-        custId: account.quickbooks_customer_id,
-        displayName: account.quickbooks_display_name ?? account.name,
-      });
-    } else {
-      await clearLegacyMapping.mutateAsync();
-    }
-  };
+  const customers = customerSearchResult?.customers ?? [];
+  const selection = searchLoading || searchFailed || customerSearchResult?.error
+    ? undefined : customers.find(c => c.Id === selectedCustomer?.Id);
 
   const handleImportAndLink = async () => {
-    if (!selectedCustomer || !currentOrganization) return;
-    if (!showQuickBooksControls) {
+    if (!selection || !currentOrganization || (customerId && !linkedCustomer) || isImportLinkPending) return;
+    if (!showQuickBooksControls || !canManageAccount) {
       toast.error('You do not have permission to manage QuickBooks customers.');
       return;
     }
     try {
-      const payload = qbCustomerToPayload(selectedCustomer);
+      const payload = qbCustomerToPayload(selection);
 
       if (customerId && linkedCustomer) {
+        setCheckingTeams(true);
+        try {
+          const teams = await listAccountTeams(currentOrganization.id, linkedCustomer.id);
+          if (!teams.some(team => team.id === teamId)) {
+            toast.error('This team’s customer changed. Reload the team and try again.');
+            return;
+          }
+          if (!window.confirm(
+            `Change “${linkedCustomer.name}” to “${selection.DisplayName}” for ${teams.length} ${teams.length === 1 ? 'team' : 'teams'}?\n` +
+            teams.map(team => team.name).join(', ') +
+            '\nThis replaces invoice, tax and contact details for all listed teams. To change only this team, cancel and choose Link different account.'
+          )) return;
+        } catch {
+          toast.error('Could not verify which teams share this customer. Try again.');
+          return;
+        } finally {
+          setCheckingTeams(false);
+        }
         await customerMutations.remapFromQB.mutateAsync({
           customerId: linkedCustomer.id,
           qb: payload,
@@ -203,10 +180,6 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
         await customerMutations.link.mutateAsync({ teamId, customerId: created.id });
       }
 
-      await syncLegacyQuickBooksMapping(undefined, {
-        id: selectedCustomer.Id,
-        displayName: selectedCustomer.DisplayName,
-      });
       invalidateTeamQueries();
       closeDialog();
     } catch {
@@ -243,8 +216,6 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
     }
     try {
       await customerMutations.link.mutateAsync({ teamId, customerId: accountId });
-      const account = orgCustomers?.find((c) => c.id === accountId);
-      await syncLegacyQuickBooksMapping(account);
       invalidateTeamQueries();
       closeDialog();
       toast.success(`Team "${teamName}" linked to account`);
@@ -261,9 +232,6 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
     if (!window.confirm('Remove the customer account link from this team?')) return;
     try {
       await customerMutations.link.mutateAsync({ teamId, customerId: null });
-      if (canWriteLegacyMapping) {
-        await clearLegacyMapping.mutateAsync();
-      }
       invalidateTeamQueries();
       toast.success('Customer account unlinked');
     } catch {
@@ -279,9 +247,11 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
   };
 
   if (!featureEnabled || permissionLoading) return null;
-  if (!canManageAccount && !canManageQuickBooks) return null;
-
-  const customers = customerSearchResult?.customers || [];
+  if (!canManageAccount) return null;
+  if (customerId && loadingLinked) return <p role="status">Loading customer…</p>;
+  if (customerId && !linkedCustomer) return (
+    <Button variant="outline" onClick={() => void reloadLinked()}>Retry loading customer</Button>
+  );
   const filteredAccounts = (orgCustomers ?? []).filter((a) =>
     a.name.toLowerCase().includes(accountSearchQuery.toLowerCase())
   );
@@ -289,7 +259,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
     customerMutations.importFromQB.isPending ||
     customerMutations.remapFromQB.isPending ||
     customerMutations.link.isPending ||
-    updateLegacyMapping.isPending;
+    checkingTeams;
 
   const isLinked = !!customerId && !!linkedCustomer;
   const isChangingExisting = isLinked && mode === 'import';
@@ -370,8 +340,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
             <span className="text-sm font-medium">{existingMapping.display_name}</span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Import this QuickBooks customer to create a full customer account and enable contact
-            sync.
+            Invoice export is paused. Verify the customer before importing it to this team.
           </p>
           <Button variant="outline" size="sm" onClick={() => setMode('import')}>
             <Download className="h-3.5 w-3.5 mr-1.5" />
@@ -405,7 +374,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
       <Dialog
         open={mode === 'import'}
         onOpenChange={(open) => {
-          if (!open) closeDialog();
+          if (!open && !isImportLinkPending) closeDialog();
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -425,7 +394,8 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
               <Input
                 placeholder="Search customers..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                disabled={isImportLinkPending}
+                  onChange={(e) => { setSearchQuery(e.target.value); setSelectedCustomer(null); }}
                 className="pl-9"
               />
             </div>
@@ -434,10 +404,10 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
                 <div className="flex items-center justify-center py-8">
                   <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
-              ) : customerSearchResult?.error ? (
+              ) : searchFailed || customerSearchResult?.error ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center">
                   <AlertTriangle className="h-8 w-8 text-destructive mb-2" />
-                  <p className="text-sm text-muted-foreground">{customerSearchResult.error}</p>
+                  <p className="text-sm text-muted-foreground">{customerSearchResult?.error || 'Customer search failed.'}</p>
                   <Button variant="outline" size="sm" className="mt-2" onClick={() => refetchCustomers()}>
                     Retry
                   </Button>
@@ -455,7 +425,8 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
                     <button
                       key={c.Id}
                       type="button"
-                      onClick={() => setSelectedCustomer(c)}
+                      disabled={isImportLinkPending}
+                          onClick={() => setSelectedCustomer(c)}
                       className={`w-full p-3 rounded-lg border text-left transition-colors ${
                         selectedCustomer?.Id === c.Id
                           ? 'border-primary bg-primary/5'
@@ -479,12 +450,12 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
               )}
             </ScrollArea>
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={closeDialog}>
+              <Button variant="outline" disabled={isImportLinkPending} onClick={closeDialog}>
                 Cancel
               </Button>
               <Button
                 onClick={handleImportAndLink}
-                disabled={!selectedCustomer || isImportLinkPending}
+                disabled={!selection || isImportLinkPending}
               >
                 {isImportLinkPending && <RefreshCw className="h-4 w-4 animate-spin mr-2" />}
                 {isChangingExisting ? 'Update link' : 'Import & link'}
@@ -497,7 +468,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
       <Dialog
         open={mode === 'link'}
         onOpenChange={(open) => {
-          if (!open) closeDialog();
+          if (!open && !isImportLinkPending) closeDialog();
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -518,7 +489,14 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
               />
             </div>
             <ScrollArea className="h-75 pr-4">
-              {filteredAccounts.length === 0 ? (
+              {loadingAccounts ? (
+                  <p role="status">Loading customer accounts…</p>
+                ) : accountsFailed ? (
+                  <div role="alert">
+                    <p>Customer accounts couldn’t load.</p>
+                    <Button variant="outline" onClick={() => void retryAccounts()}>Retry</Button>
+                  </div>
+                ) : filteredAccounts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center">
                   <Building2 className="h-8 w-8 text-muted-foreground mb-2" />
                   <p className="text-sm text-muted-foreground">
@@ -531,7 +509,8 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
                     <button
                       key={acct.id}
                       type="button"
-                      onClick={() => handleLinkExisting(acct.id)}
+                      disabled={isImportLinkPending}
+                          onClick={() => handleLinkExisting(acct.id)}
                       className="w-full p-3 rounded-lg border text-left transition-colors border-border hover:border-primary/50 hover:bg-muted/50"
                     >
                       <div className="font-medium text-sm">{acct.name}</div>
@@ -549,7 +528,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
               )}
             </ScrollArea>
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={closeDialog}>
+              <Button variant="outline" disabled={isImportLinkPending} onClick={closeDialog}>
                 Cancel
               </Button>
             </div>
@@ -576,7 +555,7 @@ export const QuickBooksCustomerMapping: React.FC<QuickBooksCustomerMappingProps>
           QuickBooks invoice export
         </CardTitle>
         <CardDescription className="text-xs">
-          Connect this team&apos;s customer account to a QuickBooks customer for draft invoice export
+          Connect this team&apos;s customer account to a QuickBooks customer for unsent invoice export
         </CardDescription>
       </CardHeader>
       <CardContent>{body}</CardContent>

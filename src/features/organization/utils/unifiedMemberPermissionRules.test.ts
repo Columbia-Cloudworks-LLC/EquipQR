@@ -60,8 +60,13 @@ describe('unifiedMemberPermissionRules', () => {
     expect(getPartsManagerPermissionDisplay(activeAdmin, adminContext)).toBe('not-applicable');
   });
 
-  it('shows mobile permission section for toggles only', () => {
+  it('shows mobile toggles and inherited parts access only to permitted viewers', () => {
     expect(shouldShowMobilePermissionSection(activeMember, adminContext)).toBe(true);
-    expect(shouldShowMobilePermissionSection(activeAdmin, adminContext)).toBe(false);
+    expect(shouldShowMobilePermissionSection(activeAdmin, adminContext)).toBe(true);
+    expect(shouldShowMobilePermissionSection(activeAdmin, {
+      ...adminContext,
+      canManagePartsManagers: false,
+      canManagePartsConsumers: false,
+    })).toBe(false);
   });
 });

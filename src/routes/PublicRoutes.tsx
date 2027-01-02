@@ -4,6 +4,8 @@ import { Route } from 'react-router-dom';
 import SmartLanding from '@/components/landing/SmartLanding';
 import {
   Auth,
+  PasswordRecovery,
+  ShopGuide,
   AnimationTest,
   DebugAuth,
   DebugScanFeedback,
@@ -34,15 +36,22 @@ import {
   RightToRepair,
   OperatorCheckInPublicPage,
   QuickFormPublicPage,
+  ReviewEstimate,
 } from '@/routes/lazyPublicPages';
+import { shopPages } from '@/lib/shopPages';
 import { LazyRoute } from '@/routes/LazyRoute';
 import { LandingCanonicalRedirect } from '@/routes/redirects';
 import { qrRouteFallback } from '@/routes/routerConfig';
 
 export const publicRouteElements = (
   <>
+    <Route path="/estimate" element={<LazyRoute><ReviewEstimate /></LazyRoute>} />
     <Route path="/" element={<SmartLanding />} />
+    {shopPages.map(page => (
+      <Route key={page.path} path={page.path} element={<LazyRoute><ShopGuide page={page} /></LazyRoute>} />
+    ))}
     <Route path="/landing" element={<LandingCanonicalRedirect />} />
+    <Route path="/auth/reset-password" element={<LazyRoute><PasswordRecovery /></LazyRoute>} />
     <Route path="/auth" element={<LazyRoute><Auth /></LazyRoute>} />
     {AnimationTest && <Route path="/debug/animation-test" element={<LazyRoute><AnimationTest /></LazyRoute>} />}
     {import.meta.env.DEV && DebugAuth && (

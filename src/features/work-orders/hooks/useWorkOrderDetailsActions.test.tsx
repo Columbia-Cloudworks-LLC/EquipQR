@@ -1,13 +1,16 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@vitest-harness/utils/test-utils';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/queryKeys';
+import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { useWorkOrderDetailsActions } from './useWorkOrderDetailsActions';
 import type { WorkOrderFormData } from '@/features/work-orders/schemas/workOrderSchema';
 import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { PMTemplate } from '@/features/pm-templates/services/pmChecklistTemplatesService';
 
 // Mock dependencies
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
 vi.mock('@/integrations/supabase/client', async () => {
   const { createMockSupabaseClient } = await import('@vitest-harness/utils/mock-supabase');
   return { supabase: createMockSupabaseClient() };
@@ -67,17 +70,18 @@ interface TestComponentProps {
   workOrderId: string;
   organizationId: string;
   pmData?: HookPMData | null;
-  onReady?: (actions: ReturnType<typeof useWorkOrderDetailsActions>) => void;
+  onReady?: (actions: ReturnType<typeof useWorkOrderDetailsActions>, client: QueryClient) => void;
 }
 
 const TestComponent = ({ workOrderId, organizationId, pmData, onReady }: TestComponentProps) => {
-  const actions = useWorkOrderDetailsActions(workOrderId, organizationId, pmData);
+  const client = useQueryClient();
+  const actions = useWorkOrderDetailsActions(workOrderId, organizationId, pmData && { status: 'pending', ...pmData }, 'order-v1');
   
   React.useEffect(() => {
     if (onReady) {
-      onReady(actions);
+      onReady(actions, client);
     }
-  }, [actions, onReady]);
+  }, [actions, client, onReady]);
 
   return (
     <div>
@@ -160,154 +164,25 @@ describe('useWorkOrderDetailsActions - Equipment ID Prioritization', () => {
     return capturedActions!;
   }
 
-  describe('PM Creation Equipment ID Prioritization', () => {
-    it('should use data.equipmentId when both data.equipmentId and equipmentId parameter are present', async () => {
-      const capturedActions = await renderActionsHarness();
-
-      const formData = buildPmFormData({
-        equipmentId: 'eq-from-form',
-      }) as WorkOrderFormData;
-
-      // Call handleUpdateWorkOrder with both data.equipmentId and equipmentId parameter
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false, // originalHasPM = false (PM is being enabled)
-        'eq-from-parameter' // This should be ignored
-      );
-
-      // Wait for async operations to complete
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Verify createPM was called with data.equipmentId (prioritized)
-      expect(createPM).toHaveBeenCalledWith(
-        expect.objectContaining({
-          workOrderId: 'wo-1',
-          equipmentId: 'eq-from-form', // Should use form's equipmentId
-          organizationId: 'org-1',
-          templateId: 'template-1',
-        })
-      );
-
-      // Verify getTemplateChecklistData was called
-      expect(pmChecklistTemplatesService.getTemplate).toHaveBeenCalledWith('template-1');
-    });
-
-    it('should fall back to equipmentId parameter when data.equipmentId is unavailable', async () => {
-      const capturedActions = await renderActionsHarness();
-
-      const formData = buildPmFormData();
-
-      // Call handleUpdateWorkOrder with only equipmentId parameter
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false, // originalHasPM = false (PM is being enabled)
-        'eq-from-parameter' // This should be used as fallback
-      );
-
-      // Wait for async operations to complete
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Verify createPM was called with equipmentId parameter (fallback)
-      expect(createPM).toHaveBeenCalledWith(
-        expect.objectContaining({
-          workOrderId: 'wo-1',
-          equipmentId: 'eq-from-parameter', // Should use parameter as fallback
-          organizationId: 'org-1',
-          templateId: 'template-1',
-        })
-      );
-    });
-
-    it('should skip PM creation when both data.equipmentId and equipmentId parameter are nullish', async () => {
-      const capturedActions = await renderActionsHarness();
-
-      const formData = buildPmFormData();
-
-      // Call handleUpdateWorkOrder without equipmentId parameter
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false, // originalHasPM = false (PM is being enabled)
-        undefined // No equipmentId parameter
-      );
-
-      // Wait for async operations to complete
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Verify createPM was NOT called (both values are nullish)
-      expect(createPM).not.toHaveBeenCalled();
-
-      // Verify getTemplateChecklistData was NOT called (PM creation was skipped)
-      expect(pmChecklistTemplatesService.getTemplate).not.toHaveBeenCalled();
-    });
-
-    it('should skip PM creation when data.equipmentId is null and equipmentId parameter is undefined', async () => {
-      const capturedActions = await renderActionsHarness();
-
-      const formData = buildPmFormData({ equipmentId: null });
-
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false,
-        undefined
-      );
-
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Verify createPM was NOT called
-      expect(createPM).not.toHaveBeenCalled();
-    });
-
-    it('should skip PM creation when data.equipmentId is undefined and equipmentId parameter is empty string', async () => {
-      const capturedActions = await renderActionsHarness();
-
-      const formData = buildPmFormData();
-
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false,
-        '' // Empty string parameter
-      );
-
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Verify createPM was NOT called (both are falsy)
-      expect(createPM).not.toHaveBeenCalled();
-    });
+  it.each([
+    ['form', 'other', 'form'], [undefined, 'fallback', 'fallback'],
+  ])('chooses the reviewed equipment for PM creation (%s, %s)', async (equipmentId, fallback, expected) => {
+    const actions = await renderActionsHarness();
+    await actions.handleUpdateWorkOrder(buildPmFormData({ equipmentId }), false, fallback);
+    expect(mockMutateAsync.mock.calls[0][0].inspection.equipmentId).toBe(expected);
+    expect(createPM).not.toHaveBeenCalled();
   });
 
-  describe('PM Creation Edge Cases', () => {
-    it('should not create PM when pmTemplateId is missing even if equipmentId is present', async () => {
-      const capturedActions = await renderActionsHarness();
+  it.each([undefined, null, ''])('rejects a missing equipment id (%s) without changing has_pm', async equipmentId => {
+    const actions = await renderActionsHarness();
+    await expect(actions.handleUpdateWorkOrder(buildPmFormData({ equipmentId }), false)).rejects.toThrow();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
 
-      const formData = buildPmFormData({
-        equipmentId: 'eq-1',
-        pmTemplateId: null,
-      }) as WorkOrderFormData;
-
-      await capturedActions!.handleUpdateWorkOrder(
-        formData,
-        false,
-        'eq-1'
-      );
-
-      await waitFor(() => {
-        expect(mockMutateAsync).toHaveBeenCalled();
-      });
-
-      // Should not create PM because pmTemplateId is null
-      // The condition is: pmBeingEnabled && data.pmTemplateId
-      expect(createPM).not.toHaveBeenCalled();
-    });
+  it('rejects a missing template before enabling PM', async () => {
+    const actions = await renderActionsHarness();
+    await expect(actions.handleUpdateWorkOrder(buildPmFormData({ pmTemplateId: null }), false, 'eq')).rejects.toThrow();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
   });
 });
 
@@ -321,7 +196,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       mutateAsync: mockMutateAsync,
       isPending: false,
     } as unknown as ReturnType<typeof useUpdateWorkOrder>);
-    vi.mocked(pmChecklistTemplatesService.getTemplate).mockResolvedValue(mockPMTemplate);
+    vi.mocked(pmChecklistTemplatesService.getTemplate).mockResolvedValue({ ...mockPMTemplate, id: 'template-2' });
     vi.mocked(createPM).mockResolvedValue({ id: 'pm-new' } as Awaited<ReturnType<typeof createPM>>);
     vi.mocked(updatePM).mockResolvedValue({ id: 'pm-1' } as Awaited<ReturnType<typeof updatePM>>);
     vi.mocked(deletePM).mockResolvedValue(true);
@@ -373,20 +248,10 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
 
     await capturedActions.handleUpdateWorkOrder(formData, false, 'eq-1');
 
-    await waitFor(() => {
-      expect(createPM).toHaveBeenCalledWith(
-        expect.objectContaining({
-          workOrderId: 'wo-1',
-          equipmentId: 'eq-1',
-          templateId: 'template-2',
-        }),
-      );
-      expect(mockMutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ hasPM: true }),
-        }),
-      );
+    expect(mockMutateAsync.mock.calls[0][0]).toMatchObject({
+      serverUpdatedAt: 'order-v1', inspection: { action: 'create', equipmentId: 'eq-1', templateId: 'template-2' },
     });
+    expect(createPM).not.toHaveBeenCalled();
   });
 
   it('changes PM template and resets PM checklist data only', async () => {
@@ -394,6 +259,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       id: 'pm-1',
       equipment_id: 'eq-1',
       template_id: 'template-1',
+      updated_at: 'reviewed',
     });
 
     const formData = buildPmFormData({
@@ -403,26 +269,15 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
 
     await capturedActions.handleUpdateWorkOrder(formData, true, 'eq-1');
 
-    await waitFor(() => {
-      expect(updatePM).toHaveBeenCalledWith(
-        'pm-1',
-        expect.objectContaining({
-          templateId: 'template-2',
-          status: 'pending',
-          completedAt: null,
-          completedBy: null,
-        }),
-        'org-1',
-      );
-      expect(deletePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync.mock.calls[0][0].inspection).toMatchObject({
+      action: 'replace', id: 'pm-1', version: 'reviewed', templateId: 'template-2', status: 'pending',
     });
+    expect(updatePM).not.toHaveBeenCalled();
   });
 
-  it('removes PM from an active work order while preserving work-order fields', async () => {
+  it('P1/P2 submits the reviewed removal and work order as a single operation', async () => {
     const capturedActions = await renderActionsHarness({
-      id: 'pm-1',
-      equipment_id: 'eq-1',
-      template_id: 'template-1',
+      id: 'pm-1', equipment_id: 'eq-1', template_id: 'template-1', updated_at: 'reviewed',
     });
 
     const formData = buildPmFormData({
@@ -433,17 +288,9 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
 
     await capturedActions.handleUpdateWorkOrder(formData, true, 'eq-1');
 
-    await waitFor(() => {
-      expect(deletePM).toHaveBeenCalledWith('pm-1', 'org-1');
-      expect(mockMutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            title: 'Test Work Order',
-            description: 'Test Description',
-            hasPM: false,
-          }),
-        }),
-      );
+    expect(deletePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync.mock.calls[0][0]).toMatchObject({
+      data: { title: formData.title }, inspection: { action: 'remove', version: 'reviewed', status: 'pending' },
     });
   });
 
@@ -473,6 +320,7 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
       equipment_id: 'eq-1',
       template_id: 'template-1',
       checklist_data: [{ id: 'item-1', condition: 'good' }],
+      updated_at: 'reviewed',
     });
 
     const formData = buildPmFormData({
@@ -484,9 +332,89 @@ describe('useWorkOrderDetailsActions - PM template management', () => {
     await capturedActions.handleConfirmPMChange();
 
     await waitFor(() => {
-      expect(updatePM).toHaveBeenCalled();
+      expect(mockMutateAsync.mock.calls[0][0].inspection.version).toBe('reviewed');
       expect(mockMutateAsync).toHaveBeenCalled();
     });
+  });
+
+  it('requires an available offline template before queueing either change, then retries from the org cache', async () => {
+    const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const enqueue = vi.spyOn(OfflineAwareWorkOrderService.prototype, 'updatePM')
+      .mockResolvedValue({ queuedOffline: true, data: null });
+    try {
+      let actions!: ReturnType<typeof useWorkOrderDetailsActions>;
+      let cache!: QueryClient;
+      render(<TestComponent
+        workOrderId="wo-1"
+        organizationId="org-1"
+        pmData={{ id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed' }}
+        onReady={(next, client) => { actions = next; cache = client; }}
+      />);
+      const template = { ...mockPMTemplate, id: 'template-2' };
+      cache.setQueryData(queryKeys.pmTemplates.list('other-org'), [template]);
+      vi.mocked(pmChecklistTemplatesService.getTemplate).mockRejectedValue(new Error('Offline'));
+      const confirm = async () => {
+        await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+        return actions.handleConfirmPMChange();
+      };
+      expect(await confirm()).toBe(false);
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+      cache.setQueryData(queryKeys.pmTemplates.list('org-1'), [template]);
+      expect(await confirm()).toBe(true);
+      expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+      expect(mockMutateAsync.mock.calls[0][0].inspection).toMatchObject({
+        version: 'v1', templateId: 'template-2', items: [expect.objectContaining({ id: 'item-1' })],
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      connection.mockRestore();
+      enqueue.mockRestore();
+    }
+  });
+
+  it('refuses a replacement without a reviewed revision', async () => {
+    const actions = await renderActionsHarness({ id: 'pm-1', template_id: 'template-1', notes: 'Reviewed' });
+    await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not transfer confirmation to a newer signature during a refetch', async () => {
+    const pm = { id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed' };
+    let actions!: ReturnType<typeof useWorkOrderDetailsActions>;
+    const props = {
+      workOrderId: 'wo-1', organizationId: 'org-1',
+      onReady: (value: typeof actions) => { actions = value; },
+    };
+    const view = render(<TestComponent {...props} pmData={pm} />);
+    await actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    view.rerender(<TestComponent {...props} pmData={{ ...pm, status: 'completed', updated_at: 'v2' }} />);
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['rejection', 'missing', 'empty', 'invalid'])('keeps the inspection on template %s and permits a fresh retry', async failure => {
+    const actions = await renderActionsHarness({
+      id: 'pm-1', template_id: 'template-1', updated_at: 'v1', notes: 'Reviewed',
+    });
+    const lookup = vi.mocked(pmChecklistTemplatesService.getTemplate);
+    if (failure === 'rejection') lookup.mockRejectedValueOnce(new Error('unavailable'));
+    else lookup.mockResolvedValueOnce(failure === 'missing' ? null : {
+      ...mockPMTemplate, id: 'template-2',
+      template_data: failure === 'empty' ? [] : [{ ...mockChecklistData[0], id: '' }],
+    });
+    const submit = () => actions.handleUpdateWorkOrder(buildPmFormData(), true, 'eq-1');
+    await submit();
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+    expect(await submit()).toBe('confirmation_required');
+    await actions.handleConfirmPMChange();
+    expect(updatePM).not.toHaveBeenCalled();
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
   });
 });
 

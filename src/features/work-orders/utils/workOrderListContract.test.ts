@@ -103,6 +103,15 @@ describe('matchesWorkOrderListContract vs filterWorkOrders', () => {
     vi.useRealTimers()
   })
 
+  it('keeps only open work on the active team shortcut', () => {
+    const input = parseInput({ filters: { statusFilter: 'active' } })
+    const expected = ALL_LIST_CONTRACT_FIXTURES.filter(order =>
+      !['completed', 'cancelled'].includes(order.status)).map(order => order.id)
+    expect(parseWorkOrderListContract(input).status).toBe('active')
+    expect(idsMatchingContract(input)).toEqual(expected)
+    expect(idsMatchingFilters(input.filters)).toEqual(expected)
+  })
+
   it('matches mine', () => {
     const filters = { assigneeFilter: 'mine' as const }
     const input = parseInput({ filters })
@@ -112,13 +121,14 @@ describe('matchesWorkOrderListContract vs filterWorkOrders', () => {
     expect(idsMatchingContract(input)).toEqual(expected)
   })
 
-  it('matches assignee unassigned only when there is no assignee and no effective team', () => {
+  it('matches orders with no assignee independently of the equipment team', () => {
     const filters = { assigneeFilter: 'unassigned' as const }
     const input = parseInput({ filters })
     const expected = idsMatchingFilters({ ...input.filters }, 'user-1')
 
-    expect(expected).toEqual(['wo-unassigned-no-team'])
-    expect(expected).not.toContain('wo-unassigned-with-team')
+    expect(expected).toEqual([
+      'wo-unassigned-no-team', 'wo-unassigned-with-team', 'wo-equipment-topbar-team', 'wo-equipment-other-team',
+    ])
     expect(idsMatchingContract(input)).toEqual(expected)
   })
 

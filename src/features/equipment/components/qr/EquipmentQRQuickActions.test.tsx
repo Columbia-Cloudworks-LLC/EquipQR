@@ -246,7 +246,9 @@ function mockCreatedWorkOrder(id: string) {
 }
 
 describe('EquipmentQRQuickActions', () => {
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Load the real lazy dialog outside the first permission assertion's wait window.
+    await import('@/features/equipment/components/qr/QRWorkOrderDialog');
     for (const key of POINTER_CAPTURE_KEYS) {
       originalPointerCaptureDescriptors[key] = Object.getOwnPropertyDescriptor(Element.prototype, key);
     }
@@ -281,6 +283,22 @@ describe('EquipmentQRQuickActions', () => {
         delete proto[key];
       }
     }
+  });
+
+  it('leaves a known viewer in read-only mode', () => {
+    renderQuickActions({ customerRole: 'viewer' });
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers a requestor only the service request and rechecks the live role', async () => {
+    mockFetchMemberships.mockResolvedValue([{ teamId: 'team-1', role: 'requestor' }]);
+    renderQuickActions({ customerRole: 'requestor' });
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Request service' }));
+    expect(await screen.findByRole('button', { name: 'Submit request' })).toBeVisible();
+    expect(mockFetchMemberships).toHaveBeenCalled();
+    expect(screen.queryByLabelText(/pm template/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Description')).toHaveValue('');
   });
 
   it('denies work order and note actions when the user is only a team viewer', async () => {

@@ -69,7 +69,9 @@ describe('inventoryItemFormSchema', () => {
 
   it('requires a name of at most 255 characters', () => {
     expect(messages({ ...valid, name: '' })).toEqual(['name: Name is required']);
-    expect(messages({ ...valid, name: 'x'.repeat(256) })).toEqual(['name: Name must be less than 255 characters']);
+    expect(messages({ ...valid, name: 'x'.repeat(256) })).toEqual(['name: Use at most 255 characters for the name.']);
+    expect(messages({ ...valid, name: '🚜'.repeat(255) })).toEqual([]);
+    expect(messages({ ...valid, name: '🚜'.repeat(256) })).toHaveLength(1);
   });
 
   it.each([
@@ -95,9 +97,10 @@ describe('inventoryItemFormSchema', () => {
     expect(messages({ ...valid, quantity_on_hand: 1.5 })).toEqual(['quantity_on_hand: Quantity must be an integer']);
   });
 
-  it('requires a whole low-stock threshold of at least 1', () => {
-    expect(messages({ ...valid, low_stock_threshold: 0 })).toEqual([
-      'low_stock_threshold: Low stock threshold must be at least 1',
+  it('requires a nonnegative whole threshold and supports non-replenished stock', () => {
+    expect(messages({ ...valid, low_stock_threshold: 0 })).toEqual([]);
+    expect(messages({ ...valid, low_stock_threshold: -1 })).toEqual([
+      'low_stock_threshold: Low stock threshold cannot be negative',
     ]);
     expect(messages({ ...valid, low_stock_threshold: 2.5 })).toEqual([
       'low_stock_threshold: Low stock threshold must be an integer',

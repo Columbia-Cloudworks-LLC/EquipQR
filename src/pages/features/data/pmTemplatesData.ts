@@ -1,5 +1,4 @@
 import {
-  FileCheck,
   CheckCircle2,
   ClipboardCheck,
   Settings2,
@@ -13,8 +12,8 @@ import type { Benefit, FeaturePageContent, ShowcaseItem, Step } from './featureP
 export const content: FeaturePageContent = {
   benefitsTitle: 'Same checklist on every machine',
   benefitsDescription:
-    'Attach a PM template to the work order. Every tech works the same items. The finished checklist stays on that machine.',
-  stepsTitle: 'How it works',
+    'Attach a checklist to a PM work order. The completed inspection stays with the machine.',
+  stepsTitle: 'Run a scheduled inspection',
   stepsDescription: 'Pick a template, work the checklist, keep the record on the closed job.',
   stepsClassName: 'bg-muted/30',
   showcaseTitle: 'PM templates',
@@ -22,40 +21,27 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Attach a PM template',
   ctaDescription:
     'Create a free account and attach a built-in checklist to the next work order.',
-  ctaPrimaryText: 'Attach a PM template',
   ctaClassName: 'bg-muted/30',
 };
 
 export const benefits: Benefit[] = [
   {
     icon: CheckCircle2,
-    iconColor: 'success',
-    title: 'Same items every time',
-    subtitle: 'No forgotten checkboxes',
+    title: 'Standardize an inspection',
     description:
-      'Every technician follows the same checklist. No guesswork, no forgotten items. The inspection looks the same on every machine.',
-    benefits: ['Standardized procedures', 'Training simplified'],
-    benefitColor: 'success',
+      'Technicians working on the same model follow the same sequence of checks.',
   },
   {
     icon: ClipboardCheck,
-    iconColor: 'info',
-    title: 'Complete Records',
-    subtitle: 'Permanent maintenance history',
+    title: 'Review a completed PM',
     description:
-      'Every completed checklist is saved on the work order. Track what was inspected, who did it, and when. Use it for compliance, audits, and warranty documentation.',
-    benefits: ['Audit-ready records', 'Warranty protection', 'Compliance tracking'],
-    benefitColor: 'info',
+      'The work order shows what was inspected, who completed it, and when. Keep that record for warranty claims or audits.',
   },
   {
     icon: Settings2,
-    iconColor: 'warning',
-    title: 'Clone and edit items',
-    subtitle: 'Built-ins stay as-is until you clone',
+    title: 'Adapt the checklist',
     description:
-      'Start with built-in templates and edit them, or create new ones from scratch. Add sections, items, and descriptions that match how your shop inspects.',
-    benefits: ['Custom templates', 'Flexible sections', 'Equipment-specific'],
-    benefitColor: 'warning',
+      'Clone a built-in template or start from scratch. Add sections and instructions for the equipment your shop maintains.',
   },
 ];
 
@@ -71,7 +57,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Excavator PM',
     items: 84,
-    sections: 10,
+    sections: 11,
     description:
       'Checklist for track-type excavators including undercarriage, boom, and bucket inspection.',
     icon: Wrench,
@@ -79,7 +65,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Scissor Lift PM',
     items: 74,
-    sections: 9,
+    sections: 10,
     description: 'Safety-focused checklist covering platform, hydraulics, electrical, and emergency systems.',
     icon: ClipboardCheck,
   },
@@ -93,15 +79,15 @@ export const builtInTemplates: BuiltInTemplate[] = [
   },
   {
     name: 'Pull Trailer PM',
-    items: 65,
-    sections: 8,
-    description: 'DOT-compliant trailer inspection covering lights, brakes, tires, and coupling systems.',
+    items: 51,
+    sections: 9,
+    description: 'Trailer inspection covering lights, brakes, tires, and coupling systems.',
     icon: Truck,
   },
   {
     name: 'Compressor PM',
-    items: 58,
-    sections: 7,
+    items: 53,
+    sections: 8,
     description: 'Industrial compressor maintenance checklist for air systems, filters, and safety valves.',
     icon: Settings2,
   },
@@ -118,7 +104,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Complete Checklist',
     description:
-      'Work through the checklist items organized by section. Mark items as OK, flag issues that need attention, or add notes for specific items. Use "Set All OK" to quickly mark completed sections.',
+      'Check each item and flag any issues. After inspecting a section, choose "Mark Section OK" ("All OK" on a phone) next to its heading to mark the remaining unrated items. Flagged items keep their findings.',
   },
   {
     number: 3,
@@ -128,9 +114,9 @@ export const steps: Step[] = [
   },
   {
     number: 4,
-    title: 'Permanent Record',
+    title: 'Review completed checks',
     description:
-      'When the work order is completed, the PM checklist becomes a permanent record. Access the full inspection details anytime from the work order history or equipment service records.',
+      'Open the completed work order from the machine’s service history to review the inspection results.',
   },
 ];
 
@@ -160,5 +146,3 @@ export const showcases: ShowcaseItem[] = [
       'Drill into any template to see the full structure. The Forklift PM template includes 12 sections with 103 total items covering visual inspection, engine, hydraulics, brakes, electrical systems, and more.',
   },
 ];
-
-export const heroIcon = FileCheck;

@@ -18,7 +18,7 @@ function post(body: Record<string, unknown>): Request {
   return new Request("https://example.test/functions/v1/support-access", {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: "https://equipqr.app", Authorization: "Bearer t" },
-    body: JSON.stringify({ expectedOperators: ["ops@equipqr.test"], reason: "Review ticket", ...body }),
+    body: JSON.stringify({ requestId:ORG_ID,expectedVersion:"none",expectedOperators: ["ops@equipqr.test"], reason: "Review ticket", ...body }),
   });
 }
 
@@ -94,6 +94,7 @@ Deno.test("defaults to 24 hours and passes the caller as the granter", () =>
     const res = await handleSupportAccess(post({ organizationId: ORG_ID }), "c", deps);
     assertEquals(res.status, 200);
     assertEquals(calls.grants[0], {
+      expectedVersion:"none",requestId:ORG_ID,
       organizationId: ORG_ID,
       grantedBy: OWNER_ID,
       operatorIds: [OPERATOR_ID],

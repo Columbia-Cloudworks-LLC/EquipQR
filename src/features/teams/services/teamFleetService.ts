@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { supabase } from '@/integrations/supabase/client';
 import { parseLatLng } from '@/utils/geoUtils';
 import { parseLastKnownLocation, resolveEquipmentCoordinates, type FleetMapSource } from '@/utils/effectiveLocation';
@@ -39,6 +40,7 @@ export interface TeamEquipmentData {
   teamId: string;
   teamName: string;
   equipment: EquipmentLocation[];
+  unlocated?: Array<Pick<EquipmentLocation, 'id' | 'name' | 'manufacturer' | 'model' | 'serial_number' | 'team_name'>>;
   equipmentCount: number;
   locatedCount: number;
 }
@@ -73,14 +75,7 @@ export const getAccessibleTeams = async (
       return [];
     }
     
-    const { data: teams, error } = await query.order('name');
-    
-    if (error) {
-      logger.error('Error fetching accessible teams', error);
-      throw error;
-    }
-    
-    return teams || [];
+    return await readPages(query.order('name').order('id'));
   } catch (error) {
     logger.error('Error in getAccessibleTeams', error);
     throw error;
@@ -92,7 +87,8 @@ export const getAccessibleTeams = async (
  */
 export const getTeamEquipmentWithLocations = async (
   organizationId: string,
-  teamIds: string[]
+  teamIds: string[],
+  isOrgAdmin = false
 ): Promise<TeamEquipmentData[]> => {
   try {
     // Get all equipment in the organization (team-assigned + unassigned)
@@ -131,21 +127,13 @@ export const getTeamEquipmentWithLocations = async (
       `)
       .eq('organization_id', organizationId);
 
-    // Filter by team IDs + unassigned, or just unassigned if no teams
-    if (teamIds.length > 0) {
-      queryBuilder = queryBuilder.or(`team_id.in.(${teamIds.join(',')}),team_id.is.null`);
-    } else {
-      queryBuilder = queryBuilder.is('team_id', null);
+    if (!isOrgAdmin) {
+      if (teamIds.length === 0) return [];
+      queryBuilder = queryBuilder.in('team_id', teamIds);
     }
 
-    const { data: equipment, error } = await queryBuilder;
-
-    if (error) {
-      logger.error('Error fetching team equipment', error);
-      throw error;
-    }
-
-    if (!equipment || equipment.length === 0) {
+    const equipment = await readPages(queryBuilder.order('id'));
+    if (equipment.length === 0) {
       return [];
     }
 
@@ -181,6 +169,7 @@ export const getTeamEquipmentWithLocations = async (
           teamId,
           teamName,
           equipment: [],
+          unlocated: [],
           equipmentCount: 0,
           locatedCount: 0,
         });
@@ -228,29 +217,21 @@ export const getTeamEquipmentWithLocations = async (
       resolved.push({ item, teamId, teamName, coords, source, formatted_address, location_updated_at });
     }
 
-    // Single bounded scan lookup for everything that fell through to "last scan".
+    // Keep each scan batch within the API row limit.
     const latestScanByEquipmentId = new Map<string, { location: string; scanned_at: string }>();
-    if (scanCandidates.length > 0) {
-      try {
-        const { data: scans, error: scansError } = await supabase
-          .rpc('latest_scans_for_equipment_ids', {
-            p_organization_id: organizationId,
-            p_equipment_ids: scanCandidates,
-          });
-
-        if (scansError) {
-          logger.error('Failed to batch-fetch scan locations', scansError);
-        } else {
-          for (const scan of scans || []) {
-            if (!scan.location) continue;
-            latestScanByEquipmentId.set(scan.equipment_id, {
-              location: scan.location,
-              scanned_at: scan.scanned_at,
-            });
-          }
-        }
-      } catch (error) {
-        logger.error('Unexpected error in batched scan fetch', error);
+    for (let offset = 0; offset < scanCandidates.length; offset += 1000) {
+      const { data: scans, error: scansError } = await supabase
+        .rpc('latest_scans_for_equipment_ids', {
+          p_organization_id: organizationId,
+          p_equipment_ids: scanCandidates.slice(offset, offset + 1000),
+        });
+      if (scansError) throw new Error('Scan locations could not be loaded. Please retry.');
+      for (const scan of scans || []) {
+        if (!scan.location) continue;
+        latestScanByEquipmentId.set(scan.equipment_id, {
+          location: scan.location,
+          scanned_at: scan.scanned_at,
+        });
       }
     }
 
@@ -296,6 +277,11 @@ export const getTeamEquipmentWithLocations = async (
           team_id: item.team_id,
           team_name: teamName
         });
+      } else {
+        teamData.unlocated?.push({
+          id: item.id, name: item.name, manufacturer: item.manufacturer,
+          model: item.model, serial_number: item.serial_number, team_name: teamName,
+        });
       }
     }
 
@@ -318,7 +304,7 @@ export const getTeamFleetData = async (
     // Get accessible teams
     const teams = await getAccessibleTeams(organizationId, userTeamIds, isOrgAdmin);
     
-    if (teams.length === 0) {
+    if (!isOrgAdmin && teams.length === 0) {
       return {
         teams: [],
         teamEquipmentData: [],
@@ -331,7 +317,8 @@ export const getTeamFleetData = async (
     // Get equipment data for accessible teams
     const teamEquipmentData = await getTeamEquipmentWithLocations(
       organizationId,
-      teams.map(t => t.id)
+      teams.map(t => t.id),
+      isOrgAdmin
     );
 
     // Calculate totals

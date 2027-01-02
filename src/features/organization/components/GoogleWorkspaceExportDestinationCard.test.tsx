@@ -52,6 +52,7 @@ vi.mock('@/services/google-workspace', async (importOriginal) => {
 });
 
 vi.mock('@/services/google-workspace/auth', () => ({
+  isGoogleWorkspaceConfigured: () => true,
   GOOGLE_EXPORT_DESTINATION_REQUIRED_SCOPES: [
     'https://www.googleapis.com/auth/drive.file',
     'https://www.googleapis.com/auth/drive.readonly',

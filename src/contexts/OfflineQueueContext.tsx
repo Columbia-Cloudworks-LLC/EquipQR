@@ -66,8 +66,6 @@ interface OfflineQueueContextValue {
   syncNow: () => Promise<ProcessResult | null>;
   /** Remove a single item from the queue. */
   removeItem: (id: string) => void;
-  /** Clear the entire queue. */
-  clearQueue: () => void;
   /** Reset all failed items back to pending and retry. */
   retryFailed: () => Promise<ProcessResult | null>;
   /** Re-read the queue from localStorage (call after external writes). */
@@ -213,11 +211,8 @@ export const OfflineQueueProviderForOrganization: React.FC<{
       stalledRunsRef.current = result.succeeded > 0 ? 0 : stalledRunsRef.current + 1;
 
       if (result.succeeded > 0) {
-        const conflictNote = result.conflicts && result.conflicts.length > 0
-          ? ` (${result.conflicts.length} with conflicts resolved)`
-          : '';
         const remainingNote = result.remaining > 0 ? `, ${result.remaining} still to sync` : '';
-        toast.success(`Synced ${result.succeeded} offline item${result.succeeded > 1 ? 's' : ''}${conflictNote}${remainingNote}`);
+        toast.success(`Synced ${result.succeeded} offline item${result.succeeded > 1 ? 's' : ''}${remainingNote}`);
         // Once everything is on the server, save a fresh copy for the next
         // time the signal drops (the old copy predates these changes).
         if (result.remaining === 0 && user?.id && organizationId) {
@@ -226,11 +221,12 @@ export const OfflineQueueProviderForOrganization: React.FC<{
       }
       if (result.conflicts && result.conflicts.length > 0) {
         for (const conflict of result.conflicts) {
-          toast.warning('Sync conflict resolved', { description: conflict.details });
+          toast.warning('Sync conflict needs review', { description: conflict.details });
         }
       }
-      if (result.failed > 0) {
-        toast.error(`${result.failed} item${result.failed > 1 ? 's' : ''} failed to sync`);
+      const otherFailures = result.failed - (result.conflicts?.length ?? 0);
+      if (otherFailures > 0) {
+        toast.error(`${otherFailures} item${otherFailures > 1 ? 's' : ''} failed to sync`);
       }
 
       return result;
@@ -316,7 +312,7 @@ export const OfflineQueueProviderForOrganization: React.FC<{
     [queueService, refresh],
   );
 
-  // ── Remove / Clear ─────────────────────────────────────────────────────
+  // ── Remove / Retry ─────────────────────────────────────────────────────
 
   const removeItem = useCallback(
     (id: string) => {
@@ -325,11 +321,6 @@ export const OfflineQueueProviderForOrganization: React.FC<{
     },
     [queueService, refresh],
   );
-
-  const clearQueue = useCallback(() => {
-    queueService?.clear();
-    refresh();
-  }, [queueService, refresh]);
 
   const retryFailed = useCallback(async (): Promise<ProcessResult | null> => {
     queueService?.retryFailedItems();
@@ -349,12 +340,11 @@ export const OfflineQueueProviderForOrganization: React.FC<{
       enqueue,
       syncNow,
       removeItem,
-      clearQueue,
       retryFailed,
       refresh,
       queueServiceInstance: queueService,
     }),
-    [queuedItems, pendingCount, failedCount, isOnline, isSyncing, enqueue, syncNow, removeItem, clearQueue, retryFailed, refresh, queueService],
+    [queuedItems, pendingCount, failedCount, isOnline, isSyncing, enqueue, syncNow, removeItem, retryFailed, refresh, queueService],
   );
 
   return (

@@ -22,3 +22,16 @@ describe('WorkOrdersViewToggle', () => {
     expect(screen.getByRole('radio', { name: 'List view' })).toHaveAttribute('aria-checked', 'false');
   });
 });
+
+it('treats cards as an alternate list layout and preserves the calendar surface', () => {
+  const changeLayout = vi.fn();
+  const changeSurface = vi.fn();
+  render(<WorkOrdersViewToggle surface="list" showCards onShowCardsChange={changeLayout} onChange={changeSurface} />);
+  expect(screen.getByRole('radio', { name: 'Cards view' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'List view' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: 'List view' }));
+  expect(changeLayout).toHaveBeenCalledWith(false);
+  fireEvent.click(screen.getByRole('radio', { name: 'Cards view' }));
+  expect(changeSurface).toHaveBeenLastCalledWith('list');
+  expect(changeLayout).toHaveBeenLastCalledWith(true);
+});

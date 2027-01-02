@@ -34,9 +34,25 @@ describe('App', () => {
     expect(screen.getByText('Navigating to /#pricing')).toBeInTheDocument();
   });
 
+  it.each([
+    ['/how-it-works', 'How It Works'],
+    ['/pricing', 'Pricing'],
+    ['/security-and-data', 'Data & Security'],
+    ['/field-proof', 'Field Proof'],
+    ['/faq', 'FAQ'],
+  ])('renders the public guide at %s', (path, name) => {
+    renderApp([path]);
+    expect(screen.getByText(name)).toBeInTheDocument();
+  });
+
   it('renders auth page for /auth path', () => {
     renderApp(['/auth']);
     expect(screen.getByText('Auth')).toBeInTheDocument();
+  });
+
+  it('renders password recovery without a dashboard session', () => {
+    renderApp(['/auth/reset-password']);
+    expect(screen.getByText('Password recovery')).toBeInTheDocument();
   });
 
   it('renders support page for /support path', () => {
@@ -84,6 +100,12 @@ describe('App', () => {
     expect(screen.getByText('Navigating to /dashboard/equipment/test-equipment')).toBeInTheDocument();
   });
 
+  it('renders a customer estimate without the signed-in dashboard', () => {
+    renderApp(['/estimate']);
+    expect(screen.getByText('Review estimate')).toBeInTheDocument();
+    expect(screen.queryByText('TopBar')).not.toBeInTheDocument();
+  });
+
   it('renders lean equipment QR scan route outside the dashboard shell', () => {
     renderApp(['/qr/equipment/test-equipment']);
     expect(screen.getByText('Equipment QR Scan')).toBeInTheDocument();
@@ -106,8 +128,9 @@ describe('App', () => {
     expect(screen.getByText('Equipment Scanner')).toBeInTheDocument();
   });
 
-  it('renders DSR cockpit route for dashboard users', () => {
+  it('renders the DSR cockpit inside settings for dashboard users', async () => {
     renderApp(['/dashboard/dsr']);
-    expect(screen.getByText('DSR Cockpit')).toBeInTheDocument();
+    const frame = await screen.findByTestId('settings-frame');
+    expect(frame).toContainElement(screen.getByText('DSR Cockpit'));
   });
 });

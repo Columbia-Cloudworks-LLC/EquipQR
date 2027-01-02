@@ -22,10 +22,34 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
     vi.clearAllMocks();
   });
 
-  it('shows helper copy, the new label, and requires confirmation before reopening', async () => {
+  it.each([
+    { hasPm: false, pmStatus: undefined },
+    { hasPm: false, pmStatus: 'completed' },
+    { hasPm: true, pmStatus: undefined },
+    { hasPm: true, pmStatus: 'pending' },
+  ])('omits checklist promises for has_pm=$hasPm, status=$pmStatus', async ({ hasPm, pmStatus }) => {
     render(
       <WorkOrderDetailsStatusLockWarning
-        workOrder={{ id: 'wo-1', status: 'completed' }}
+        workOrder={{ id: 'wo-1', status: 'completed', title: 'Hydraulic service', has_pm: hasPm }}
+        pmStatus={pmStatus}
+        isWorkOrderLocked
+        baseCanAddNotes
+        isAdmin
+      />,
+    );
+
+    expect(screen.queryByText(/checklist/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /reopen work order/i }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Hydraulic service');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/from completed to accepted/i);
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent(/checklist/i);
+  });
+
+  it('explains what happens to a completed checklist before reopening', async () => {
+    render(
+      <WorkOrderDetailsStatusLockWarning
+        workOrder={{ id: 'wo-1', status: 'completed', has_pm: true }}
+        pmStatus="completed"
         isWorkOrderLocked
         baseCanAddNotes
         isAdmin
@@ -33,10 +57,10 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
     );
 
     expect(
-      screen.getByText(/need to edit the work order without changing the pm checklist\?/i),
+      screen.getByText(/reopen this work order to make changes/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/the pm stays completed\./i),
+      screen.getByText(/the pm checklist stays completed\./i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /reopen work order/i }),
@@ -48,7 +72,7 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
     await userEvent.click(screen.getByRole('button', { name: /reopen work order/i }));
 
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText(/the pm checklist stays completed\./i)).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/the pm checklist stays completed\./i);
     expect(mockRevertWorkOrderStatus).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
@@ -125,7 +149,7 @@ describe('WorkOrderDetailsStatusLockWarning', () => {
     expect(screen.getByText(/this work order is completed/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /reopen work order/i })).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/need to edit the work order without changing the pm checklist\?/i),
+      screen.queryByText(/reopen this work order to make changes/i),
     ).not.toBeInTheDocument();
   });
 });

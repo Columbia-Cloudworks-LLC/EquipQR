@@ -1,4 +1,5 @@
 
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import React, { useState, useCallback } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -6,12 +7,11 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from '@/hooks/useAuth';
 import { useTeamMutations } from '@/features/teams/hooks/useTeamManagement';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCustomerMutations } from '@/features/teams/hooks/useCustomerAccount';
 import { TeamCreateFields } from '@/features/teams/components/TeamCreateFields';
 import {
   buildTeamCreatePayload,
+  validateTeamCreateFields,
   emptyTeamCreateFieldsValue,
-  resolveTeamCreateCustomerId,
 } from '@/features/teams/utils/teamCreateFields';
 
 interface CreateTeamDialogProps {
@@ -27,7 +27,6 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
   const { user } = useAuth();
   const { createTeamWithCreator } = useTeamMutations();
   const queryClient = useQueryClient();
-  const customerMutations = useCustomerMutations(organizationId);
 
   const resetForm = useCallback(() => {
     setFields(emptyTeamCreateFieldsValue());
@@ -36,9 +35,11 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!fields.name.trim()) {
-      setNameError('Team name is required');
+    if (createTeamWithCreator.isPending) return;
+    const error = validateTeamCreateFields(fields);
+    if (error) {
+      if (error.field === 'name') setNameError(error.message);
+      else toast({ title: error.message, variant: 'destructive' });
       return;
     }
 
@@ -52,14 +53,9 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
     }
 
     try {
-      const customerId = await resolveTeamCreateCustomerId(
-        organizationId,
-        fields,
-        (input) => customerMutations.create.mutateAsync(input),
-      );
-
       await createTeamWithCreator.mutateAsync({
-        teamData: buildTeamCreatePayload(organizationId, fields, customerId),
+        teamData: buildTeamCreatePayload(organizationId, fields),
+        ...(fields.showNewAccount && { newCustomerName: fields.newAccountName.trim() }),
         creatorId: user.id
       });
 
@@ -78,13 +74,14 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
   };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !createTeamWithCreator.isPending) onClose(); }}>
       <DialogContent className="sm:max-w-120">
         <DialogHeader>
           <DialogTitle>Create New Team</DialogTitle>
           <DialogDescription>
             Create a new team to organize your maintenance work and assign team members.
           </DialogDescription>
+          <VideoGuideLink article="teams/create-team">Watch how to create a team</VideoGuideLink>
         </DialogHeader>
         
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -100,7 +97,7 @@ const CreateTeamDialog: React.FC<CreateTeamDialogProps> = ({ open, onClose, orga
           />
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={createTeamWithCreator.isPending} onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={createTeamWithCreator.isPending}>

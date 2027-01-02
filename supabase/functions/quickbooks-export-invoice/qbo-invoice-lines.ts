@@ -28,6 +28,9 @@ export interface WorkOrderData {
   equipment_working_hours_at_creation: number | null;
   has_pm: boolean;
   quickbooks_sync_excluded?: boolean;
+  quickbooks_invoice_id?: string | null;
+  quickbooks_realm_id?: string | null;
+  quickbooks_invoice_environment?: string | null;
   equipment?: {
     name: string;
     manufacturer: string;
@@ -466,11 +469,16 @@ export function buildPartsLineDescription(partCosts: WorkOrderCost[]): string {
 function getInvoiceAmounts(
   costs: WorkOrderCost[],
   notes: WorkOrderNote[],
+  useSavedLabor = false,
 ) {
   const laborMatchedCosts = costs.filter(isExplicitLaborCostRow);
   const partCosts = costs.filter((cost) => !isExplicitLaborCostRow(cost));
 
-  const loggedHours = notes.reduce((sum, note) => sum + (note.hours_worked ?? 0), 0);
+  // On reconciled tickets, notes track time worked. The saved charges
+  // determine how many hours the customer actually agreed to buy.
+  const loggedHours = useSavedLabor && laborMatchedCosts.length
+    ? laborMatchedCosts.reduce((sum, cost) => sum + cost.quantity, 0)
+    : notes.reduce((sum, note) => sum + (note.hours_worked ?? 0), 0);
 
   // Same rounded/clamped quantity as QuickBooks Qty for descriptions and default-rate billing.
   const laborQty = loggedHours > 0
@@ -488,6 +496,7 @@ function getInvoiceAmounts(
   let laborTotalCents = laborCostsOnlyCents;
   if (
     loggedHours > 0 &&
+    !(useSavedLabor && laborMatchedCosts.length) &&
     laborCostsOnlyCents === 0 &&
     defaultLaborRateCents > 0
   ) {
@@ -506,6 +515,7 @@ function getInvoiceAmounts(
 }
 
 export interface InvoiceLineContext {
+  useSavedLabor?: boolean;
   workOrder: WorkOrderData;
   pm: PreventativeMaintenanceInvoiceRow | null;
   publicNotesText?: string;
@@ -526,7 +536,7 @@ export function getInvoiceServiceDescriptors(
   notes: WorkOrderNote[],
   ctx: InvoiceLineContext,
 ): InvoiceServiceDescriptor[] {
-  const { laborQty, laborTotalCents, partsTotalCents, loggedHours } = getInvoiceAmounts(costs, notes);
+  const { laborQty, laborTotalCents, partsTotalCents, loggedHours } = getInvoiceAmounts(costs, notes, ctx.useSavedLabor);
   const descriptors: InvoiceServiceDescriptor[] = [];
   if (ctx.pm) descriptors.push({ key: `pm:${ctx.pm.id}`, description: getPMLineDescription(ctx.pm), quantity: 1, unit_price: 0, amount: 0 });
   if (laborTotalCents > 0 || (partsTotalCents === 0 && !ctx.pm)) {
@@ -544,7 +554,7 @@ export async function buildInvoiceLines(
   notes: WorkOrderNote[],
   ctx: InvoiceLineContext,
 ): Promise<InvoiceSalesLines> {
-  const { laborQty, laborTotalCents, partsTotalCents, loggedHours } = getInvoiceAmounts(costs, notes);
+  const { laborQty, laborTotalCents, partsTotalCents, loggedHours } = getInvoiceAmounts(costs, notes, ctx.useSavedLabor);
   const descriptors = getInvoiceServiceDescriptors(costs, notes, ctx);
   const withServiceDates = (lines: InvoiceSalesLines): InvoiceSalesLines => lines.map((line, index) => {
     const serviceDate = ctx.serviceDates?.[descriptors[index].key];

@@ -144,21 +144,23 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$ INSERT INTO public.equipment (organization_id, team_id, name, manufacturer, model, serial_number, status, location, installation_date)
      VALUES ('36000000-aaaa-0000-0000-000000000001', '36000000-bbbb-0000-0000-00000000000a', 'Denied', 'Acme', 'X1', 'SN-EQRLS-D2', 'active', 'Yard', CURRENT_DATE) $$,
-  '42501', NULL,
+  -- The team is invisible to this caller under service-passport RLS. The
+  -- invoker trigger now rejects the link before the INSERT policy runs.
+  '23514', 'Team must belong to the equipment organization',
   'member without a team role cannot insert equipment for a team'
 );
 
 SELECT is(
   (SELECT count(*)::int FROM public.equipment WHERE organization_id = '36000000-aaaa-0000-0000-000000000001'),
-  4,
-  'member without a team role can still read equipment in their org'
+  0,
+  'member without a team role cannot read equipment in their org'
 );
 
 WITH u AS (
   UPDATE public.equipment SET location = 'Yard 2'
   WHERE id = '36000000-cccc-0000-0000-000000000004' RETURNING 1
 )
-SELECT is((SELECT count(*)::int FROM u), 1, 'member UPDATE behavior is unchanged');
+SELECT is((SELECT count(*)::int FROM u), 0, 'member without a team cannot update unassigned equipment');
 
 WITH d AS (
   DELETE FROM public.equipment WHERE id = '36000000-cccc-0000-0000-000000000004' RETURNING 1

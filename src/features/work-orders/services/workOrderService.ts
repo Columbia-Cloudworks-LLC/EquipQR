@@ -1,3 +1,5 @@
+import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
+import { beginSubmission } from '@/utils/replayKey';
 import { BaseService, ApiResponse, PaginationParams, FilterParams } from '@/services/base/BaseService';
 import { applySupabasePaginationRange } from '@/services/supabaseQueryPagination';
 import { supabase } from '@/integrations/supabase/client';
@@ -97,17 +99,28 @@ export class WorkOrderService extends BaseService {
         return this.handleError(error);
       }
 
-      const workOrders = (data || []).map(wo => mapWorkOrderRow(wo as unknown as Record<string, unknown>));
-      return this.handleSuccess(workOrders);
+      const rows: unknown[] = data ?? [];
+      const workOrders = rows.filter(isWorkOrderRow).map(mapWorkOrderRow);
+      return this.handleSuccess(filters.isOrgAdmin ? workOrders : workOrders.map(fieldWorkOrder));
     } catch (error) {
       return this.handleError(error);
     }
   }
 
-  /**
-   * Get work order by ID with organization validation
-   * Uses optimized query with joins
-   */
+  async getOfflineDetails(ids: string[], filters: { userTeamIds?: string[]; isOrgAdmin?: boolean }) {
+    const scope = resolveWorkOrderTeamScope(filters);
+    if (!ids.length || scope.userTeams?.length === 0) return [];
+    const projection = requiresEquipmentInnerJoin(scope)
+      ? withWorkOrderEquipmentInnerJoin(WORK_ORDER_SELECT) : WORK_ORDER_SELECT;
+    let query = supabase.from('work_orders').select(projection)
+      .eq('organization_id', this.organizationId).in('id', ids);
+    if (scope.userTeams?.length) query = query.in('equipment.team_id', scope.userTeams);
+    const { data, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
+    if (error) throw error;
+    const rows = data.map(mapWorkOrderRow);
+    return filters.isOrgAdmin ? rows : rows.map(fieldWorkOrder);
+  }
+
   async getById(
     id: string,
     filters: { userTeamIds?: string[]; isOrgAdmin?: boolean } = {},
@@ -134,18 +147,20 @@ export class WorkOrderService extends BaseService {
         query = query.in('equipment.team_id', teamScope.userTeams);
       }
 
-      const { data, error } = await query.single();
+      const { data, error } = await query.maybeSingle();
 
       if (error) {
         logger.error('Error fetching work order by ID:', error);
         return this.handleError(error);
       }
 
-      if (!data) {
+      // The equipment join is dynamic, so validate the result before mapping it.
+      if (!isWorkOrderRow(data)) {
         return this.handleError(new Error('Work order not found'));
       }
 
-      return this.handleSuccess(mapWorkOrderRow(data as unknown as Record<string, unknown>));
+      const row = mapWorkOrderRow(data);
+      return this.handleSuccess(filters.isOrgAdmin ? row : fieldWorkOrder(row));
     } catch (error) {
       return this.handleError(error);
     }
@@ -161,9 +176,10 @@ export class WorkOrderService extends BaseService {
         return this.handleError(new Error('Missing required fields: title, description, equipment_id'));
       }
 
-      const { data: newWorkOrder, error } = await supabase
-        .from('work_orders')
-        .insert({
+      const submission = beginSubmission(['work-order', this.organizationId, data]);
+      const { data: newWorkOrderId, error } = await supabase.rpc('create_work_order_once', {
+        p_order: {
+          id: data.id ?? submission.requestId,
           organization_id: this.organizationId,
           title: data.title,
           description: data.description,
@@ -179,9 +195,8 @@ export class WorkOrderService extends BaseService {
           historical_start_date: data.historical_start_date || null,
           historical_notes: data.historical_notes || null,
           has_pm: data.has_pm || false,
-        })
-        .select()
-        .single();
+        },
+      });
 
       if (error) {
         logger.error('Error creating work order:', error);
@@ -189,7 +204,9 @@ export class WorkOrderService extends BaseService {
       }
 
       // Fetch the complete work order with joins
-      return this.getById(newWorkOrder.id);
+      const result = await this.getById(newWorkOrderId);
+      if (result.success) submission.acknowledge();
+      return result;
     } catch (error) {
       return this.handleError(error);
     }
@@ -244,4 +261,8 @@ export class WorkOrderService extends BaseService {
       return this.handleError(error);
     }
   }
+}
+
+function isWorkOrderRow(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -58,7 +58,9 @@ const DESTINATION_RULES: DestinationRule[] = [
     match: (notification) => notification.type.startsWith('ownership_transfer'),
     build: (notification) =>
       go(
-        ORGANIZATION_SETTINGS_PATH,
+        notification.type === 'ownership_transfer_request'
+          ? `${ORGANIZATION_SETTINGS_PATH}#access`
+          : ORGANIZATION_SETTINGS_PATH,
         transferSwitchId(notification),
         notification.type === 'ownership_transfer_request'
           ? { compact: 'Respond →', detail: 'Click to respond to transfer request' }
@@ -86,7 +88,12 @@ const DESTINATION_RULES: DestinationRule[] = [
   },
   {
     match: (notification) => notification.type === 'export_ready',
-    build: () => go('/dashboard/reports', null, VIEW('Click to view reports')),
+    build: ({ data }) => {
+      const id = data.export_log_id;
+      return typeof id === 'string' && id
+        ? go('/dashboard/reports?export=' + encodeURIComponent(id), null, VIEW('Open your completed export'))
+        : go('/dashboard/reports', null, VIEW('Click to view reports'));
+    },
   },
   {
     match: (notification) => notification.type === 'audit_export',
@@ -120,6 +127,12 @@ const DESTINATION_RULES: DestinationRule[] = [
   {
     match: (notification) => notification.type === 'member_removed',
     build: () => go('/dashboard', null, VIEW('Click to go to dashboard')),
+  },
+  {
+    match: ({ type, data }) => type === 'general' && typeof data.equipment_id === 'string',
+    build: ({ data }) => typeof data.equipment_id === 'string'
+      ? go('/dashboard/equipment/' + encodeURIComponent(data.equipment_id), dataOrgSwitchId(data), VIEW('Click to view equipment'))
+      : null,
   },
   {
     match: (notification) => Boolean(notification.data.work_order_id),

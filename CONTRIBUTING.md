@@ -2,7 +2,9 @@
 
 This file covers branching, reviews, and how to land a change.
 
-## Table of Contents
+## Table of contents
+
+This page contains the following sections:
 
 - [Project Overview](#project-overview)
 - [Branching Model](#branching-model)
@@ -19,17 +21,19 @@ This file covers branching, reviews, and how to land a change.
 EquipQR is a QR-first work order app for heavy equipment repair shops, built with React, TypeScript, and Supabase.
 
 **Key Technologies:**
-- Frontend: React 18, TypeScript, Vite
+- Frontend: React 19, TypeScript, Vite
 - Backend: Supabase (PostgreSQL, Auth, Storage, Edge Functions)
 - Styling: Tailwind CSS, shadcn/ui
 - State: TanStack Query
 - Testing: Vitest, React Testing Library
 
-## Branching Model
+## Branching model
 
-EquipQR uses a **feat → preview → main** train (#1282). Authoritative policy: [`docs/ops/git-and-deploy.md`](docs/ops/git-and-deploy.md).
+EquipQR uses a **feat → preview → main** train (#1282). Authoritative policy: [`docs/operations/concepts/git-and-deploy.md`](./docs/operations/concepts/git-and-deploy.md).
 
-### Branch Environments
+### Branch environments
+
+Each branch has the following purpose and deployment:
 
 | Branch | Purpose | Deployment | Public URL |
 |--------|---------|------------|------------|
@@ -39,10 +43,12 @@ EquipQR uses a **feat → preview → main** train (#1282). Authoritative policy
 
 > Current live preview still uses production Supabase. The approved target is a
 > new persistent dataless preview branch documented in
-> [`docs/ops/preview-persistent-branch.md`](./docs/ops/preview-persistent-branch.md).
+> [`docs/operations/concepts/preview-persistent-branch.md`](./docs/operations/concepts/preview-persistent-branch.md).
 > Ephemeral Supabase PR branches still validate `supabase/**` changes only.
 
-### Branch Flow
+### Branch flow
+
+A change moves through the following branches:
 
 1. **Feature branches** (off `preview`)
    - `git fetch origin preview` then `git switch -c feat/<short-name> origin/preview`
@@ -61,18 +67,20 @@ EquipQR uses a **feat → preview → main** train (#1282). Authoritative policy
 4. **Stacked pull requests**
    - A stack is several branches and several pull requests. The bottom PR targets `preview`. Each next PR targets the branch immediately below it.
    - Many commits on one branch are not a stacked PR. One PR that mixes separable changes is not a stacked PR.
-   - Authoritative workflow: [`docs/ops/stacked-pull-requests.md`](./docs/ops/stacked-pull-requests.md).
+   - Authoritative workflow: [`docs/engineering/concepts/stacked-pull-requests.md`](./docs/engineering/concepts/stacked-pull-requests.md).
 
 5. **Hotfixes**
    - Prefer `fix/*` → `preview` then promote; emergencies may PR into `main` then back-merge `preview`
 
 **Note**: Version tags are created automatically when `package.json` is updated on `main`. See [Versioning & Release Process](#versioning--release-process) below.
 
-## Versioning & Release Process
+## Versioning & release process
 
 EquipQR uses **semantic versioning**. GitHub Actions creates tags when a bumped `package.json` lands on `main`. Keep entries user-focused in [`CHANGELOG.md`](CHANGELOG.md).
 
-### How It Works
+### How it works
+
+Versioning works as follows:
 
 1. **Feature PRs into `preview`**:
    - Accumulate short `[Unreleased]` bullets
@@ -89,18 +97,20 @@ EquipQR uses **semantic versioning**. GitHub Actions creates tags when a bumped 
    - Creates annotated git tag `vX.Y.Z` if it does not already exist
    - Pushes the tag to origin
 
-### Semantic Versioning Guidelines
+### Semantic versioning guidelines
+
+Choose the version increment with the following guidelines:
 
 - **Major** (X.0.0): Only when the user requests a breaking customer-visible change
 - **Minor** (X.Y.0): New customer-visible capability or meaningful workflow expansion
 - **Patch** (X.Y.Z): Fixes, security without product-shape change, batched dependencies, small UX corrections
 - Do not cut a patch for a single Dependabot bump
 
-### Version Display
+### Version display
 
 The application displays the current version in the footer:
 - Local development: `vdev`
-- Deployed environments: Shows the version from the latest git tag (e.g., `v1.2.3`)
+- Deployed environments: Shows the version from the latest git tag (for example, `v1.2.3`)
 
 ### Rollback
 
@@ -118,13 +128,15 @@ git revert <commit-sha>
 git push origin <branch>
 ```
 
-### Reference Documentation
+### Reference documentation
 
-For technical details on CI/CD workflows including version tagging, see [`docs/ops/ci-cd-pipeline.md`](./docs/ops/ci-cd-pipeline.md).
+For technical details on CI/CD workflows including version tagging, see [`docs/operations/reference/ci-cd-pipeline.md`](./docs/operations/reference/ci-cd-pipeline.md).
 
-## Development Workflow
+## Development workflow
 
-### Setting Up Your Development Environment
+### Setting up your development environment
+
+To set up your development environment, complete the following steps:
 
 1. **Clone the repository**:
    ```bash
@@ -146,7 +158,9 @@ For technical details on CI/CD workflows including version tagging, see [`docs/o
    npm run dev
    ```
 
-### Making Changes
+### Making changes
+
+To make a change, complete the following steps:
 
 1. Branch off `origin/preview`: `git switch -c feat/<short-name> origin/preview`
 2. Follow the coding guidelines below
@@ -158,7 +172,7 @@ For technical details on CI/CD workflows including version tagging, see [`docs/o
    npm run test
    ```
 
-### Pushing Your Work
+### Pushing your work
 
 ```bash
 # Push your feature branch
@@ -168,11 +182,11 @@ git push -u origin feat/<short-name>
 gh pr create --base preview --head feat/<short-name> --title "Your feature description"
 ```
 
-## CI/CD Policy
+## CI/CD policy
 
 ### Pull requests to `preview`
 
-**On Pull Requests** (e.g., `feat/*` → `preview`):
+**On Pull Requests** (for example, `feat/*` → `preview`):
 - ✅ Linting (ESLint)
 - ✅ Type checking (TypeScript)
 - ✅ Unit tests with coverage
@@ -180,7 +194,7 @@ gh pr create --base preview --head feat/<short-name> --title "Your feature descr
 - ✅ Security scan (npm audit)
 - ✅ Preview release-metadata (Unreleased notes; no package version bump)
 
-### Main Branch (`main`)
+### Main branch (`main`)
 
 **Strict Requirements**:
 - ✅ All CI checks must pass
@@ -188,17 +202,19 @@ gh pr create --base preview --head feat/<short-name> --title "Your feature descr
 - ✅ At least 1 maintainer review
 - ✅ No force pushes or deletions
 
-## Reporting Issues
+## Reporting issues
 
-We welcome bug reports, feature requests, and questions!
+The project welcomes bug reports, feature requests, and questions.
 
-### Before Reporting
+### Before reporting
+
+Before you report an issue, complete the following checks:
 
 1. Search existing issues to avoid duplicates
 2. Check the [documentation](./docs/)
 3. Verify the issue on the latest version
 
-### Creating an Issue
+### Creating an issue
 
 Include the following information:
 
@@ -210,7 +226,7 @@ Include the following information:
 - **Environment**:
   - Browser/OS version
   - EquipQR version (check footer)
-  - Organization role (admin, technician, etc.)
+  - Organization role (admin, technician, and so on)
 - **Screenshots/Logs**: If applicable
 - **Additional Context**: Any other relevant information
 
@@ -234,9 +250,9 @@ Use these labels to categorize your issue:
 - `documentation`: Improvements or additions to docs
 - `good first issue`: Good for newcomers
 
-## Support Contact
+## Support contact
 
-### For Customers
+### For customers
 
 If you're a EquipQR customer experiencing issues or need support:
 
@@ -248,20 +264,22 @@ Please include:
 - Any error messages or screenshots
 - Urgency level (critical, high, normal, low)
 
-### For General Bugs/Features
+### For general bugs and features
 
 Please use GitHub Issues for:
 - Bug reports
 - Feature requests
 - General questions about the codebase
 
-This helps maintain a public record and benefits the entire community.
+A public issue keeps a record that benefits the entire community.
 
-## Coding Guidelines
+## Coding guidelines
 
 EquipQR follows strict coding standards to maintain quality and consistency.
 
-### Language & Style
+### Language & style
+
+Follow these language and style rules:
 
 - **TypeScript**: Use TypeScript for all new code
 - **Strict Mode**: Enable strict type checking
@@ -269,13 +287,13 @@ EquipQR follows strict coding standards to maintain quality and consistency.
 - **ESLint**: Follow the project's ESLint configuration
 - **Formatting**: Code is auto-formatted (handled by tooling)
 
-### Architecture Patterns
+### Architecture patterns
 
-Follow the patterns documented in [`docs/architecture/`](./docs/architecture/):
+Follow the patterns in the [architecture page](./docs/engineering/concepts/architecture.md):
 
 1. **Component Hierarchy**:
    - Pages: `src/pages/` (route-level, <300 LOC)
-   - Features: `src/components/[feature]/` (e.g., `equipment/`, `work-orders/`)
+   - Features: `src/components/[feature]/` (for example, `equipment/`, `work-orders/`)
    - UI Primitives: `src/components/ui/` (shadcn-style, no business logic)
 
 2. **Data Patterns**:
@@ -284,11 +302,11 @@ Follow the patterns documented in [`docs/architecture/`](./docs/architecture/):
    - Contexts: `src/contexts/` for global state (Auth, Organization, Settings)
 
 3. **File Naming**:
-   - Components: PascalCase (e.g., `EquipmentList.tsx`)
-   - Files/folders: kebab-case (e.g., `equipment-list.tsx`)
-   - Hooks: `use` prefix (e.g., `useEquipment.ts`)
+   - Components: PascalCase (for example, `EquipmentList.tsx`)
+   - Files/folders: kebab-case (for example, `equipment-list.tsx`)
+   - Hooks: `use` prefix (for example, `useEquipment.ts`)
 
-### Multi-Tenancy
+### Multi-tenancy
 
 **Critical**: Every database query must filter by `organization_id`:
 
@@ -307,7 +325,7 @@ const { data } = await supabase
 
 ### Testing
 
-EquipQR follows a **journey-first** testing strategy. See [`docs/technical/testing-guidelines.md`](./docs/technical/testing-guidelines.md) for complete details.
+EquipQR follows a **journey-first** testing strategy. See [`docs/engineering/reference/testing-guidelines.md`](./docs/engineering/reference/testing-guidelines.md) for complete details.
 
 **Key principles**:
 - **Default to journey tests**: Render real pages, use `userEvent`, assert on visible outcomes
@@ -358,21 +376,25 @@ describe('Feature Journey', () => {
 
 ### Documentation
 
+Follow these documentation rules:
+
 - Add JSDoc comments for public APIs
 - Update relevant docs in `docs/` for major changes
 - Include inline comments for complex logic
 - Reference architecture docs when applicable
 
-## Change Management Policy
+## Change management policy
 
 **CRITICAL**: All code changes to EquipQR must follow this Change Management Policy to ensure security, quality, and compliance.
 
 ### Requirements
 
+Every change must meet the following requirements:
+
 1. **All Changes Require Pull Requests**
    - No direct commits to `main` (except emergency hotfixes with post-merge review)
    - All changes must go through a Pull Request (PR) workflow
-   - PRs must be created from feature branches (`feat/`, `fix/`, etc.)
+   - PRs must be created from feature branches (`feat/`, `fix/`, and so on)
 
 2. **Pull Request Approval Required**
    - At least **one maintainer approval** is required before merging
@@ -408,7 +430,7 @@ describe('Feature Journey', () => {
    - API changes require API documentation updates
    - Breaking changes require migration guides
 
-### Emergency Hotfixes
+### Emergency hotfixes
 
 In rare cases, emergency hotfixes may bypass normal PR approval:
 - Only for critical production issues (security vulnerabilities, data loss, service outages)
@@ -418,13 +440,17 @@ In rare cases, emergency hotfixes may bypass normal PR approval:
 
 ### Enforcement
 
+The following mechanisms enforce the policy:
+
 - GitHub branch protection rules enforce these policies
 - Automated CI/CD pipelines block merges that don't meet requirements
 - Manual review by maintainers ensures compliance
 
-## Pull Request Guidelines
+## Pull request guidelines
 
-### Before Submitting
+### Before submitting
+
+Confirm every item before you submit a pull request:
 
 - [ ] Code follows the style guidelines
 - [ ] Tests pass (`npm run test`)
@@ -433,16 +459,16 @@ In rare cases, emergency hotfixes may bypass normal PR approval:
 - [ ] Build succeeds (`npm run build`)
 - [ ] Documentation updated if needed
 
-### PR Structure
+### PR structure
 
-**Title**: Use conventional commit format
+**Title**: Use conventional commit format:
 - `feat: add equipment photo upload`
 - `fix: resolve work order assignment bug`
 - `docs: update API reference`
 - `refactor: simplify auth context`
 - `chore: refresh dependency lockfile`
 
-**Description**: Include
+**Description**: Include:
 - Summary of changes
 - Related issue(s): `Fixes #123`, `Relates to #456`
 - Testing performed
@@ -451,14 +477,18 @@ In rare cases, emergency hotfixes may bypass normal PR approval:
 - For a stack layer: position (`Stack: 2 of 3`), the PR it depends on, and the next PR. Closing keywords belong on the layer that finishes the issue.
 - Migration steps (if any)
 
-### Size Guidelines
+### Size guidelines
+
+Follow these size guidelines:
 
 - Keep PRs focused and small (<500 lines changed)
 - Break large features into multiple PRs
 - Separate refactoring from feature changes
 - One concern per PR
 
-### Review Process
+### Review process
+
+A pull request moves through the following review stages:
 
 1. Create PR from a feature branch to `preview`
 2. CI checks run automatically
@@ -469,7 +499,9 @@ In rare cases, emergency hotfixes may bypass normal PR approval:
 7. Promote via `preview` → `main` / `/release` when shipping; **Production Release Readiness** runs migrations, schema drift, and **`vercel promote`**
 8. Version tags are created automatically when `package.json` changes on `main`
 
-### Merge Strategy
+### Merge strategy
+
+Use the following merge strategies:
 
 - **Squash and merge** for feature PRs (clean history)
 

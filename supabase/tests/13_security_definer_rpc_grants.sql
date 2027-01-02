@@ -3,7 +3,10 @@
 -- (validated by dev/validate-security-definer-allowlist-sync.mjs).
 
 BEGIN;
-SELECT plan(24);
+SELECT plan(26);
+
+SELECT ok(has_function_privilege('anon','public.review_estimate(text,text,text,boolean)','EXECUTE'),
+  'anon may review an estimate through its link');
 
 -- 1. Only intentional pre-auth / token RPCs remain callable by anon
 --    (covers INVOKER + DEFINER — not DEFINER-only).
@@ -14,8 +17,8 @@ SELECT is(
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
       AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  3,
-  'exactly three public functions are executable by anon'
+  5,
+  'exactly five public functions are executable by anon'
 );
 
 SELECT is(
@@ -26,8 +29,8 @@ SELECT is(
       AND p.prokind = 'f'
       AND p.prosecdef
       AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  3,
-  'exactly three public SECURITY DEFINER functions are executable by anon'
+  0,
+  'no public SECURITY DEFINER function is executable by anon'
 );
 
 SELECT is(
@@ -175,7 +178,7 @@ SELECT is(
   'anon cannot execute submit_operator_checkin_public (edge service_role only)'
 );
 
--- 2b. Allowlisted DEFINER overloads all keep authenticated EXECUTE
+-- 2b. Both public invoker overloads retain authenticated EXECUTE
 --     (create_historical_work_order_with_pm has legacy + timeline signatures).
 SELECT is(
   (SELECT count(*)::integer
@@ -183,7 +186,7 @@ SELECT is(
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
-      AND p.prosecdef
+      AND NOT p.prosecdef
       AND p.proname = 'create_historical_work_order_with_pm'
       AND has_function_privilege('authenticated', p.oid, 'EXECUTE')),
   2,
@@ -196,10 +199,10 @@ SELECT is(
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
-      AND p.prosecdef
+      AND NOT p.prosecdef
       AND p.proname = 'create_historical_work_order_with_pm'),
   2,
-  'create_historical_work_order_with_pm has exactly two SECURITY DEFINER overloads'
+  'create_historical_work_order_with_pm has exactly two SECURITY INVOKER overloads'
 );
 
 -- 3. Dashboard RPC is authenticated-only.
@@ -212,12 +215,12 @@ SELECT is(
   'anon cannot execute get_dashboard_trends'
 );
 
--- 4. Every authenticated-executable public SECURITY DEFINER is allowlisted.
+-- 4. Every authenticated-executable private SECURITY DEFINER is allowlisted.
 SELECT is(
   (SELECT count(*)::integer
      FROM pg_proc p
      JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
+    WHERE n.nspname = 'rpc_private'
       AND p.prokind = 'f'
       AND p.prosecdef
       AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -225,6 +228,7 @@ SELECT is(
         SELECT unnest(ARRAY[
           'accept_invitation_atomic',
           'adjust_inventory_quantity',
+          'adjust_inventory_quantity_once',
           'apply_pending_admin_grants_for_user',
           'assert_inventory_read_access',
           'bulk_set_compatibility_rules',
@@ -245,6 +249,8 @@ SELECT is(
           'count_equipment_matching_rules',
           'create_google_workspace_oauth_session',
           'create_historical_work_order_with_pm',
+          'create_historical_work_order_with_pm_legacy',
+          'create_inventory_item_once',
           'create_invitation_atomic',
           'create_manual_external_customer_contact',
           'create_operator_checkin_assignment',
@@ -256,6 +262,7 @@ SELECT is(
           'delete_manual_external_customer_contact',
           'delete_operator_checklist_template',
           'delete_organization',
+          'delete_equipment_atomic',
           'delete_work_order_cascade',
           'delete_work_order_note',
           'delete_work_order_note_image_audited',
@@ -335,7 +342,7 @@ SELECT is(
         ])
       )),
   0,
-  'no unexpected authenticated EXECUTE on public SECURITY DEFINER functions'
+  'no unexpected authenticated EXECUTE on private SECURITY DEFINER functions'
 );
 
 -- 5. RBAC helper: anon blocked, authenticated allowed for policy evaluation.
@@ -355,6 +362,13 @@ SELECT is(
             'EXECUTE')),
   true,
   'authenticated may execute is_org_member for RLS policies'
+);
+
+SELECT is(
+  (SELECT prosecdef FROM pg_proc
+   WHERE oid = 'public.record_work_order_charge(uuid,uuid,uuid,text,numeric,integer,uuid)'::regprocedure),
+  false,
+  'record_work_order_charge runs with caller privileges'
 );
 
 SELECT * FROM finish();

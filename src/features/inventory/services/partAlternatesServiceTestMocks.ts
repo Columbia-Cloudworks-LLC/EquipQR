@@ -68,3 +68,11 @@ export function rpcResult(data: unknown, error: Pick<PostgrestError, 'message'> 
     success: error === null,
   } as RpcResponse;
 }
+export const balances = () => rpcResult({
+  total: 2,
+  counts: {},
+  rows: [
+    { id: 'inv-1', quantity_on_hand: 4, shopBins: { A: 2, B: 2 }, pickableBins: { A: 2, B: 1 }, reservedUnits: 1, availableUnits: 3 },
+    { id: 'inv-2', quantity_on_hand: 1, shopBins: { C: 1 }, pickableBins: { C: 0 }, pendingLabelUnits: 1, availableUnits: 0 },
+  ],
+});

@@ -112,7 +112,7 @@ export async function expandEquipQrTemplatesIfCollapsed(page: Page): Promise<voi
 }
 
 const DEFAULT_DOCS_BASE = process.env.PR_EVIDENCE_DOCS_URL ?? 'http://localhost:5174';
-const OPERATOR_GUIDE_PATH = '/support/administration/operator-daily-check-ins';
+const OPERATOR_GUIDE_PATH = '/product/how-to/administration/set-up-operator-daily-check-ins';
 
 /** Fails fast when equipqr.info local docs are not running for discovery evidence. */
 export async function assertDocsDevServerReady(

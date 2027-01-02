@@ -1,3 +1,4 @@
+import { inventoryLocation } from '../../utils/inventorySearch';
 import React from 'react';
 import { FileText, Image as ImageIcon, Package2, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,7 @@ interface InventoryItemOverviewTabProps {
   onSaveStructuredLocation: (location: InventoryStructuredLocationFields) => Promise<void>;
   onDeleteImage: (image: InventoryItemImage) => Promise<void>;
   onUploadImages: (files: File[]) => Promise<void>;
-  onDeleteItemRequest: () => void;
+  onDeleteItemRequest?: () => void;
 }
 
 const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
@@ -59,9 +60,11 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">Name</Label>
+              <Label htmlFor="part-name" className="text-sm font-medium text-muted-foreground">Name</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-name"
+                  editAriaLabel="Edit name"
                   value={item.name || ''}
                   onSave={(value) => onFieldUpdate('name', value)}
                   canEdit={canEdit}
@@ -71,9 +74,11 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">Description</Label>
+              <Label htmlFor="part-description" className="text-sm font-medium text-muted-foreground">Description</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-description"
+                  editAriaLabel="Edit description"
                   value={item.description || ''}
                   onSave={(value) => onFieldUpdate('description', value)}
                   canEdit={canEdit}
@@ -84,9 +89,11 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">SKU</Label>
+              <Label htmlFor="part-sku" className="text-sm font-medium text-muted-foreground">SKU</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-sku"
+                  editAriaLabel="Edit SKU"
                   value={item.sku || ''}
                   onSave={(value) => onFieldUpdate('sku', value)}
                   canEdit={canEdit}
@@ -96,9 +103,11 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">External ID</Label>
+              <Label htmlFor="part-external-id" className="text-sm font-medium text-muted-foreground">External ID</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-external-id"
+                  editAriaLabel="Edit external id"
                   value={item.external_id || ''}
                   onSave={(value) => onFieldUpdate('external_id', value)}
                   canEdit={canEdit}
@@ -108,9 +117,14 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">Location Name</Label>
+              {Object.keys(item.shopBins ?? {}).length > 0 && (
+                <p className="text-sm font-medium">Current shop bins · {inventoryLocation(item)}</p>
+              )}
+              <Label htmlFor="part-location" className="text-sm font-medium text-muted-foreground">Location Name</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-location"
+                  editAriaLabel="Edit location name"
                   value={item.location || ''}
                   onSave={(value) => onFieldUpdate('location', value)}
                   canEdit={canEdit}
@@ -142,6 +156,9 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-1.5">
+              {item.availableUnits != null && item.availableUnits !== item.quantity_on_hand && (
+                <p className="text-lg font-semibold">{item.availableUnits} available</p>
+              )}
               <Label className="text-muted-foreground">Quantity on Hand</Label>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 <p className="text-2xl font-bold">{item.quantity_on_hand}</p>
@@ -151,9 +168,10 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-muted-foreground">Low Stock Threshold</Label>
+              <Label htmlFor="part-low-stock" className="text-muted-foreground">Low Stock Threshold</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-low-stock"
                   value={String(item.low_stock_threshold)}
                   onSave={(value) => onNumericFieldUpdate('low_stock_threshold', value)}
                   canEdit={canEdit}
@@ -165,9 +183,10 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-muted-foreground">Default Unit Cost</Label>
+              <Label htmlFor="part-unit-cost" className="text-muted-foreground">Default Unit Cost</Label>
               <div className="mt-0.5">
                 <InlineEditField
+                  fieldId="part-unit-cost"
                   value={item.default_unit_cost != null ? String(item.default_unit_cost) : ''}
                   onSave={(value) => onNumericFieldUpdate('default_unit_cost', value)}
                   canEdit={canEdit}
@@ -253,7 +272,7 @@ const InventoryItemOverviewTab: React.FC<InventoryItemOverviewTabProps> = ({
         </CardContent>
       </Card>
 
-      {canEdit && (
+      {canEdit && onDeleteItemRequest && (
         <div className="mt-8 space-y-4">
           <Separator />
           <Card className="border-destructive/80 bg-destructive/[0.06] dark:bg-destructive/10">

@@ -11,6 +11,7 @@ export type HistoricalTimelineEditorRow = {
   id: string;
   newStatus: WorkOrderStatus | '';
   changedAt: Date | undefined;
+  estimated?: boolean;
   assigneeId: string | null;
 };
 
@@ -169,13 +170,14 @@ export function hasIncompleteTimelineRows(rows: HistoricalTimelineEditorRow[]): 
   });
 }
 
-export function timelineEventsToRows(events: HistoricalTimelineEvent[]): HistoricalTimelineEditorRow[] {
+export function timelineEventsToRows(events: HistoricalTimelineEvent[], estimatedCount = 0): HistoricalTimelineEditorRow[] {
   if (events.length === 0) {
     return [createInitialTimelineRow()];
   }
 
-  return events.map((event) => ({
+  return events.map((event, index) => ({
     id: crypto.randomUUID(),
+    ...(index > 0 && index <= estimatedCount ? { estimated: true } : {}),
     newStatus: event.newStatus,
     changedAt: new Date(event.changedAt),
     assigneeId: event.assigneeId ?? null,

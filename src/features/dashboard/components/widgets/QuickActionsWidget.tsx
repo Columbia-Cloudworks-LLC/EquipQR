@@ -4,56 +4,31 @@ import { Plus, Forklift, ClipboardList } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
-const ACTIONS = [
-  {
-    label: 'New Work Order',
-    icon: Plus,
-    to: '/dashboard/work-orders/create',
-    variant: 'default' as const,
-  },
-  {
-    label: 'Add Equipment',
-    icon: Forklift,
-    to: '/dashboard/equipment/create',
-    variant: 'outline' as const,
-  },
-  {
-    label: 'All Work Orders',
-    icon: ClipboardList,
-    to: '/dashboard/work-orders',
-    variant: 'outline' as const,
-  },
-] as const;
+import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
+import { openNewWorkOrder } from '@/features/work-orders/launcher/newWorkOrderLauncher';
 
-/**
- * Quick action buttons for common dashboard operations.
- */
 const QuickActionsWidget: React.FC = () => {
+  const { workOrders, equipment } = useUnifiedPermissions();
+  const linkStyle = 'h-auto min-h-11 justify-start whitespace-normal text-left';
   return (
     <Card className="h-full">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Quick Actions</CardTitle>
       </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-2 gap-2">
-          {ACTIONS.map((action) => {
-            const Icon = action.icon;
-            return (
-              <Button
-                key={action.label}
-                variant={action.variant}
-                size="sm"
-                asChild
-                className="h-auto py-3 flex-col gap-1.5"
-              >
-                <Link to={action.to}>
-                  <Icon className="h-4 w-4" />
-                  <span className="text-xs">{action.label}</span>
-                </Link>
-              </Button>
-            );
-          })}
-        </div>
+      <CardContent className="grid gap-2">
+        {workOrders.getPermissions().canCreate && (
+          <Button className={linkStyle} onClick={() => openNewWorkOrder()}>
+            <Plus aria-hidden /> New Work Order
+          </Button>
+        )}
+        {(equipment.canCreateAny || equipment.canCreateForAnyTeam) && (
+          <Button className={linkStyle} variant="outline" asChild>
+            <Link to="/dashboard/equipment?create=true"><Forklift aria-hidden /> Add Equipment</Link>
+          </Button>
+        )}
+        <Button className={linkStyle} variant="outline" asChild>
+          <Link to="/dashboard/work-orders"><ClipboardList aria-hidden /> All Work Orders</Link>
+        </Button>
       </CardContent>
     </Card>
   );

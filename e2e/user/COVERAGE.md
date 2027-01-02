@@ -14,7 +14,7 @@ Local command matrix:
 
 Out of scope for default regression: live Google Workspace OAuth/sync, QuickBooks OAuth/connect/export success.
 
-Opt-in real-auth project (`real-auth-integrations`, tag `@real-auth`): preview + captured storage state for connected Google Workspace and production QuickBooks export. See [docs/ops/playwright-real-auth-integrations.md](../../docs/ops/playwright-real-auth-integrations.md).
+Opt-in real-auth project (`real-auth-integrations`, tag `@real-auth`): preview + captured storage state for connected Google Workspace and production QuickBooks export. See [docs/engineering/how-to/test-real-auth-integrations.md](../../docs/engineering/how-to/test-real-auth-integrations.md).
 
 ## Coverage map
 

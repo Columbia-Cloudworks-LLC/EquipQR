@@ -107,7 +107,7 @@ export const ChecklistItemRow = memo(function ChecklistItemRow({
   };
 
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       commitTitle();
       onAddBelow(item.id);

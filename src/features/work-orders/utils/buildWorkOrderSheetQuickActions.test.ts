@@ -120,3 +120,11 @@ describe('buildWorkOrderSheetQuickActions', () => {
     ]);
   });
 });
+
+it('opens review instead of completing an answered PM that has not been signed off', () => {
+  const actions = buildWorkOrderSheetQuickActions({
+    ...baseInput, workOrderStatus: 'in_progress', canCompletePmGate: false, pmActionLabel: 'Review PM',
+  });
+  expect(actions[0]).toMatchObject({ id: 'checklist', label: 'Review PM' });
+  expect(actions.some(action => action.id === 'complete')).toBe(false);
+});

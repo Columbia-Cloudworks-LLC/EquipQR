@@ -26,8 +26,9 @@ function getStatusLeftBorder(status: string): string {
   switch (status) {
     case 'completed': return 'bg-success';
     case 'in_progress': return 'bg-warning';
-    case 'overdue': return 'bg-destructive';
-    case 'open': return 'bg-info';
+    case 'on_hold': return 'bg-warning';
+    case 'submitted':
+    case 'accepted':
     case 'assigned': return 'bg-info';
     case 'cancelled': return 'bg-muted-foreground/40';
     default: return 'bg-muted-foreground/40';
@@ -42,7 +43,6 @@ export const DashboardRecentWorkOrdersCard: React.FC<DashboardRecentWorkOrdersCa
   <DashboardRecentListCard
     sectionId="recent-work-orders-heading"
     heading="Recent Work Orders"
-    description="Latest work order activity"
     icon={ClipboardList}
     items={workOrders}
     isLoading={isLoading}
@@ -58,7 +58,7 @@ export const DashboardRecentWorkOrdersCard: React.FC<DashboardRecentWorkOrdersCa
       />
     )}
     renderTitle={(order) => order.title}
-    renderSubtitle={(order) => `${order.priority} priority · ${order.assigneeName || 'Unassigned'}`}
+    renderSubtitle={(order) => `${order.priority} priority, ${order.assigneeName || 'Unassigned'}`}
     renderBadge={(order) => (
       <Badge
         variant="outline"

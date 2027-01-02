@@ -5,6 +5,7 @@
  * notice attempts, and evidence export state handling.
  */
 
+import { getCorsHeaders } from "../_shared/cors.ts";
 import {
   createAdminSupabaseClient,
   createUserSupabaseClient,
@@ -12,6 +13,7 @@ import {
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
+  withCorrelationId,
 } from "../_shared/supabase-clients.ts";
 import {
   areRequiredChecklistStepsComplete,
@@ -31,7 +33,7 @@ export const __testables = {
   buildSlaBucket,
 };
 
-export async function handleManageDsrRequest(req: Request): Promise<Response> {
+async function dispatchManageDsrRequest(req: Request): Promise<Response> {
   const corsResponse = handleCorsPreflightIfNeeded(req);
   if (corsResponse) return corsResponse;
 
@@ -59,7 +61,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       summary,
       details,
       expected_updated_at,
-      noticeShouldFail,
     } = body as {
       dsrRequestId?: string;
       organizationId?: string;
@@ -69,7 +70,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       summary?: string;
       details?: Record<string, unknown>;
       expected_updated_at?: string;
-      noticeShouldFail?: boolean;
     };
 
     if (!action || !isValidAction(action)) {
@@ -109,7 +109,9 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
     }
 
     const earlyResponse = await handleMutatingAction(typedAction, {
-      admin,
+        admin: typedAction === "fulfill_deletion" ? createAdminSupabaseClient({
+          "x-expected-version": expected_updated_at, "x-organization-id": organizationId,
+        }) : admin,
       dsr,
       dsrRequestId,
       organizationId,
@@ -120,7 +122,6 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
       verificationMethod,
       summary,
       details,
-      noticeShouldFail,
     });
 
     if (earlyResponse) {
@@ -137,6 +138,19 @@ export async function handleManageDsrRequest(req: Request): Promise<Response> {
     console.error("[MANAGE-DSR] Unexpected error:", err);
     return createErrorResponse("Failed to manage privacy request", 500);
   }
+}
+
+const dispatchWithCorrelation = withCorrelationId(dispatchManageDsrRequest);
+
+export async function handleManageDsrRequest(req: Request): Promise<Response> {
+  // Nested read and write handlers also produce responses. Apply the same
+  // origin allowlist as preflight after all success and error paths converge.
+  const response = await dispatchWithCorrelation(req);
+  for (const [name, value] of Object.entries(getCorsHeaders(req))) {
+    response.headers.set(name, value);
+  }
+  response.headers.append("Vary", "Origin");
+  return response;
 }
 
 if (import.meta.main) {

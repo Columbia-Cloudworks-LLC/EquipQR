@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { toast } from 'sonner';
 import type { DsrRequest, DsrRequestEvent } from '@/features/dsr/api/dsrApi';
-import { DsrChecklistPanel } from '@/features/dsr/components/DsrChecklistPanel';
+import { Button } from '@/components/ui/button';
+import { checklistComplete, DsrChecklistPanel } from '@/features/dsr/components/DsrChecklistPanel';
 import { DsrEvidencePanel } from '@/features/dsr/components/DsrEvidencePanel';
 import { DsrLifecycleActions } from '@/features/dsr/components/DsrLifecycleActions';
 
@@ -32,6 +33,10 @@ export function DsrCaseWorkspace({ request, events, canManageDsr, pending, onMut
     [events],
   );
 
+  const closed = request.status === 'completed' || request.status === 'denied';
+  const notice = timeline.find(event => ['notice_sent', 'notice_failed'].includes(event.event_type));
+  const noticeAction = notice?.details?.action;
+
   const runMutation = async (
     action:
       | 'verify'
@@ -53,7 +58,8 @@ export function DsrCaseWorkspace({ request, events, canManageDsr, pending, onMut
 
     try {
       await onMutate(action, payload);
-      toast.success(`Action applied: ${action}`);
+      toast.success(action === 'request_export' || action === 'retry_export'
+        ? 'Evidence download started.' : 'Case updated. Review the timeline for details.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Action failed';
       toast.error(message);
@@ -61,25 +67,45 @@ export function DsrCaseWorkspace({ request, events, canManageDsr, pending, onMut
   };
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4 wrap-anywhere">
       <div className="rounded-md border p-3">
         <h2 className="text-lg font-semibold">Case Details</h2>
         <p className="text-sm text-muted-foreground mt-1">Requester: {request.requester_email}</p>
         <p className="text-sm text-muted-foreground">Type: {request.request_type}</p>
         <p className="text-sm text-muted-foreground">Status: {request.status}</p>
+        {canManageDsr && request.details?.trim() && (
+          <div className="mt-3">
+            <h3 className="text-sm font-medium">Requester’s instructions</h3>
+            <p className="mt-1 whitespace-pre-wrap text-sm">{request.details}</p>
+          </div>
+        )}
       </div>
 
-      <DsrLifecycleActions
+      {notice?.event_type === 'notice_failed' && (
+        <div role="alert" className="space-y-2 rounded-md border p-3 text-sm">
+          <p>{notice.summary}</p>
+          {canManageDsr && notice.details?.outcome !== 'disabled' && typeof noticeAction === 'string' && (
+            <Button disabled={pending} onClick={() => runMutation('resend_notice', { details: { action: noticeAction } })}>
+              Retry notice
+            </Button>
+          )}
+        </div>
+      )}
+
+      {!closed && <DsrLifecycleActions
         canManageDsr={canManageDsr}
         canVerify={request.status === 'received' || request.status === 'verifying'}
-        isProcessing={request.status === 'processing'}
+        isProcessing={request.status === 'processing' && checklistComplete(request)}
+        pending={pending}
+        extended={!!request.extended_due_at}
         onVerify={(verificationMethod) => runMutation('verify', { verificationMethod })}
         onComplete={() => runMutation('complete')}
         onDeny={(reason) => runMutation('deny', { reason })}
         onExtend={(reason) => runMutation('extend', { reason })}
-      />
+      />}
 
-      <DsrChecklistPanel request={request} />
+      <DsrChecklistPanel request={request} pending={pending || !canManageDsr}
+        onRecord={(step, summary) => runMutation('record_fulfillment_step', { summary, details: { step } })} />
 
       <DsrEvidencePanel
         canManageDsr={canManageDsr}
@@ -97,7 +123,7 @@ export function DsrCaseWorkspace({ request, events, canManageDsr, pending, onMut
             <div key={event.id} className="rounded-sm border p-2">
               <p className="text-sm font-medium">{event.summary}</p>
               <p className="text-xs text-muted-foreground">
-                {event.event_type} • {new Date(event.created_at).toLocaleString()}
+                {event.event_type.replaceAll('_', ' ')} • {new Date(event.created_at).toLocaleString()}
               </p>
             </div>
           ))}

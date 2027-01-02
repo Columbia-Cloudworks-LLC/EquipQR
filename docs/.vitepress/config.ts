@@ -2,212 +2,274 @@ import tailwindcssPostcss from "@tailwindcss/postcss";
 import { defineConfig } from "vitepress";
 import type { DefaultTheme } from "vitepress";
 
-const supportSidebarArticles: Record<string, { text: string; link: string }[]> =
+const preview = process.env.VERCEL_GIT_COMMIT_REF === "preview";
+const appOrigin = preview ? "https://preview.equipqr.app" : "https://equipqr.app";
+
+type SidebarLink = { text: string; link: string };
+
+const howToCategories: { id: string; label: string; articles: SidebarLink[] }[] = [
   {
-    "start-here": [
-      { text: "Welcome to EquipQR", link: "/support/start-here/welcome-to-equipqr" },
-      { text: "Navigation tour", link: "/support/start-here/navigation-tour" },
-      { text: "Invite your team", link: "/support/start-here/invite-team-members" },
-      { text: "Role overview", link: "/support/start-here/role-overview" },
+    id: "get-started",
+    label: "Get started",
+    articles: [
+      { text: "Create an account and organization", link: "create-account-and-organization" },
+      { text: "Invite your team", link: "invite-team-members" },
     ],
-    "technician-field-work": [
-      {
-        text: "Scan equipment QR",
-        link: "/support/technician-field-work/scan-equipment-qr",
-      },
-      {
-        text: "Create work order from equipment",
-        link: "/support/technician-field-work/create-work-order-from-equipment",
-      },
-      {
-        text: "Update work order status",
-        link: "/support/technician-field-work/update-work-order-status",
-      },
-      {
-        text: "Add notes and photos",
-        link: "/support/technician-field-work/add-notes-and-photos",
-      },
-      { text: "PM checklist", link: "/support/technician-field-work/pm-checklist" },
-      {
-        text: "Consume inventory on work order",
-        link: "/support/technician-field-work/consume-inventory-on-wo",
-      },
-      {
-        text: "Mobile quick actions",
-        link: "/support/technician-field-work/mobile-quick-actions",
-      },
+  },
+  {
+    id: "account",
+    label: "Your account",
+    articles: [
+      { text: "Reset your EquipQR password", link: "reset-password" },
+      { text: "Accept an invitation", link: "accept-an-invitation" },
+      { text: "Change your personal settings", link: "change-personal-settings" },
+      { text: "Manage notifications", link: "manage-notifications" },
+      { text: "Set up two-factor authentication", link: "set-up-two-factor-authentication" },
+      { text: "Delete your account", link: "delete-your-account" },
     ],
-    "work-orders": [
-      {
-        text: "Work order lifecycle",
-        link: "/support/work-orders/work-order-lifecycle",
-      },
-      {
-        text: "Manage PM template on work order",
-        link: "/support/work-orders/manage-pm-template-on-work-order",
-      },
-      {
-        text: "Triage submitted requests",
-        link: "/support/work-orders/triage-submitted-requests",
-      },
-      { text: "Assign a work order", link: "/support/work-orders/assign-work-order" },
-      { text: "Reports overview", link: "/support/work-orders/reports-overview" },
-      {
-        text: "Submit request as Requestor",
-        link: "/support/work-orders/submit-request-as-requestor",
-      },
+  },
+  {
+    id: "field-work",
+    label: "Technician field work",
+    articles: [
+      { text: "Request access from a QR tag", link: "request-qr-access" },
+      { text: "Fill out a QR form", link: "submit-a-quick-form" },
+      { text: "Submit a daily operator check-in", link: "submit-an-operator-check-in" },
+      { text: "Scan equipment QR", link: "scan-equipment-qr" },
+      { text: "Create work order from equipment", link: "create-work-order-from-equipment" },
+      { text: "Update work order status", link: "update-work-order-status" },
+      { text: "Add notes and photos", link: "add-notes-and-photos" },
+      { text: "Complete a PM checklist", link: "complete-pm-checklist" },
+      { text: "Consume inventory on a work order", link: "consume-inventory-on-work-order" },
+      { text: "Use mobile quick actions", link: "use-mobile-quick-actions" },
+      { text: "Work without a signal", link: "work-without-a-signal" },
     ],
-    "equipment-qr": [
-      { text: "Add equipment", link: "/support/equipment-qr/add-equipment" },
-      { text: "Print equipment QR", link: "/support/equipment-qr/print-equipment-qr" },
-      {
-        text: "Set display image",
-        link: "/support/equipment-qr/set-equipment-display-image",
-      },
-      { text: "Bulk edit equipment", link: "/support/equipment-qr/bulk-import-equipment" },
-      { text: "Fleet map", link: "/support/equipment-qr/fleet-map-basics" },
-      {
-        text: "Location sources and maps",
-        link: "/support/equipment-qr/location-sources-and-maps",
-      },
+  },
+  {
+    id: "work-orders",
+    label: "Work orders",
+    articles: [
+      { text: "Take a service call before dispatch", link: "take-a-service-call" },
+      { text: "Track a service request and parts", link: "track-a-service-request" },
+      { text: "Log finished paperwork", link: "log-finished-paperwork" },
+      { text: "Respond to a repair estimate", link: "respond-to-an-estimate" },
+      { text: "Follow up on unpaid invoices", link: "follow-up-on-invoices" },
+      { text: "Review completed work and invoices", link: "review-completed-work" },
+      { text: "Check a visit with no recorded start", link: "confirm-starts" },
+      { text: "Check work still in progress after 24 hours", link: "review-progress" },
+      { text: "Follow up on held jobs and parts", link: "review-holds" },
+      { text: "Find accepted work that needs planning", link: "review-planning" },
+      { text: "Plan a visit and set the deadline", link: "plan-a-visit" },
+      { text: "Request and review preventive maintenance", link: "request-preventive-maintenance" },
+      { text: "Tell a requestor about a parts delay", link: "wait-for-parts" },
+      { text: "Log labor on a work order", link: "log-labor" },
+      { text: "Manage PM template on a work order", link: "manage-pm-template-on-work-order" },
+      { text: "Triage submitted requests", link: "triage-submitted-requests" },
+      { text: "Assign a work order", link: "assign-work-order" },
+      { text: "Submit a request as Requestor", link: "submit-request-as-requestor" },
+      { text: "Add follow-up notes as Requestor", link: "add-follow-up-notes-as-requestor" },
+      { text: "Review work order reports", link: "read-reports" },
+      { text: "Export a work order", link: "export-a-work-order" },
     ],
-    "inventory-parts": [
-      { text: "Add inventory item", link: "/support/inventory-parts/add-inventory-item" },
-      {
-        text: "Storage locations",
-        link: "/support/inventory-parts/inventory-storage-locations",
-      },
-      {
-        text: "Adjust quantity",
-        link: "/support/inventory-parts/adjust-inventory-quantity",
-      },
-      {
-        text: "Parts Access",
-        link: "/support/inventory-parts/parts-managers-setup",
-      },
-      {
-        text: "Alternate part groups",
-        link: "/support/inventory-parts/alternate-groups-setup",
-      },
-      {
-        text: "Bulk edit inventory",
-        link: "/support/inventory-parts/bulk-import-inventory",
-      },
-      { text: "Part lookup", link: "/support/inventory-parts/part-lookup-search" },
+  },
+  {
+    id: "equipment",
+    label: "Equipment and QR codes",
+    articles: [
+      { text: "Claim a tag and continue service history", link: "claim-tag-and-continue-history" },
+      { text: "Build a preventive maintenance checklist", link: "create-pm-template" },
+      { text: "Review a changed equipment manual", link: "review-manual-updates" },
+      { text: "Review a service passport before release", link: "release-a-service-passport" },
+      { text: "Set up automatic PM drafts", link: "automatic-pm-drafts" },
+      { text: "Attach a PDF to equipment", link: "attach-equipment-documents" },
+      { text: "Add an equipment note", link: "add-equipment-notes" },
+      { text: "Find equipment by serial number", link: "find-equipment" },
+      { text: "Acquire and sell equipment", link: "acquire-and-sell-equipment" },
+      { text: "Rent and return equipment", link: "rent-and-return-equipment" },
+      { text: "Deliver and transport equipment", link: "deliver-and-transport-equipment" },
+      { text: "Track equipment financing and liens", link: "track-equipment-financing-and-liens" },
+      { text: "Add equipment", link: "add-equipment" },
+      { text: "Print equipment QR", link: "print-equipment-qr" },
+      { text: "Set display image", link: "set-equipment-display-image" },
+      { text: "Bulk edit equipment", link: "bulk-edit-equipment" },
+      { text: "Use the fleet map", link: "use-fleet-map" },
+      { text: "Apply a PM template to equipment", link: "apply-pm-template-to-equipment" },
     ],
-    "teams-roles": [
-      {
-        text: "Organization roles",
-        link: "/support/teams-roles/organization-roles",
-      },
-      { text: "Team role matrix", link: "/support/teams-roles/team-role-matrix" },
-      {
-        text: "Example: Apex Repair",
-        link: "/support/teams-roles/apex-example-hierarchy",
-      },
-      { text: "Add team members", link: "/support/teams-roles/add-team-member" },
-      { text: "Dedicated team views", link: "/support/teams-roles/team-views" },
-      {
-        text: "Teams & roles FAQ",
-        link: "/support/teams-roles/multi-team-questions",
-      },
+  },
+  {
+    id: "inventory",
+    label: "Inventory and parts",
+    articles: [
+      { text: "Recount and verify a received lot", link: "check-a-receipt" },
+      { text: "Find parts to reorder", link: "find-parts-to-reorder" },
+      { text: "Add inventory item", link: "add-inventory-item" },
+      { text: "Manage storage locations", link: "manage-storage-locations" },
+      { text: "Adjust quantity", link: "adjust-inventory-quantity" },
+      { text: "Set up Parts Access", link: "set-up-parts-access" },
+      { text: "Set up alternate part groups", link: "set-up-alternate-part-groups" },
+      { text: "Bulk edit inventory", link: "bulk-edit-inventory" },
+      { text: "Look up parts", link: "look-up-parts" },
     ],
-    administration: [
-      {
-        text: "Daily Operator Check-Ins",
-        link: "/support/administration/operator-daily-check-ins",
-      },
+  },
+  {
+    id: "teams",
+    label: "Teams and roles",
+    articles: [
+      { text: "Create a team", link: "create-team" },
+      { text: "Add team members", link: "add-team-member" },
+      { text: "Use dedicated team views", link: "use-team-views" },
     ],
-    "admin-integrations": [
-      {
-        text: "Organization settings",
-        link: "/support/admin-integrations/organization-settings",
-      },
-      {
-        text: "Connect QuickBooks",
-        link: "/support/admin-integrations/connect-quickbooks",
-      },
-      {
-        text: "Map teams to QB customers",
-        link: "/support/admin-integrations/map-teams-to-qb-customers",
-      },
-      {
-        text: "Export work order to QB",
-        link: "/support/admin-integrations/export-work-order-to-qb",
-      },
-      {
-        text: "Connect Google Workspace",
-        link: "/support/admin-integrations/google-workspace-connect",
-      },
+  },
+  {
+    id: "administration",
+    label: "Administration",
+    articles: [
+      { text: "Export shop data", link: "export-shop-data" },
+      { text: "Import a CSV file into your shop", link: "import-csv" },
+      { text: "Review a QR access request", link: "review-qr-access" },
+      { text: "Change organization settings", link: "change-organization-settings" },
+      { text: "Transfer shop ownership", link: "transfer-ownership" },
+      { text: "Set up daily operator check-ins", link: "set-up-operator-daily-check-ins" },
+      { text: "Set up Quick Forms", link: "set-up-quick-forms" },
+      { text: "Track private documents", link: "track-private-documents" },
+      { text: "Grant EquipQR Support access", link: "grant-equipqr-support-access" },
     ],
-    "privacy-support": [
-      { text: "Report an issue (in app)", link: "/support/privacy-support/report-an-issue" },
-      {
-        text: "Track reported issues (in app)",
-        link: "/support/privacy-support/track-my-tickets",
-      },
-      {
-        text: "Submit privacy request",
-        link: "/support/privacy-support/submit-privacy-request",
-      },
-      { text: "Audit log", link: "/support/privacy-support/audit-log-basics" },
-      { text: "DSR cockpit", link: "/support/privacy-support/dsr-cockpit-overview" },
-      { text: "System status", link: "/support/privacy-support/system-status" },
+  },
+  {
+    id: "integrations",
+    label: "Integrations",
+    articles: [
+      { text: "Connect QuickBooks", link: "connect-quickbooks" },
+      { text: "Map teams to QuickBooks customers", link: "map-teams-to-quickbooks-customers" },
+      { text: "Export work order to QuickBooks", link: "export-work-order-to-quickbooks" },
+      { text: "Connect Google Workspace", link: "connect-google-workspace" },
     ],
-  };
+  },
+  {
+    id: "privacy-and-support",
+    label: "Privacy and support",
+    articles: [
+      { text: "Report an issue", link: "report-an-issue" },
+      { text: "Track reported issues", link: "track-reported-issues" },
+      { text: "Submit a privacy request", link: "submit-privacy-request" },
+      { text: "Check system status", link: "check-system-status" },
+      { text: "Use the audit log", link: "use-audit-log" },
+      { text: "Process privacy requests", link: "process-privacy-requests" },
+    ],
+  },
+];
 
-function supportSidebar(): DefaultTheme.SidebarItem[] {
-  const categories: { id: string; label: string }[] = [
-    { id: "start-here", label: "Start Here" },
-    { id: "technician-field-work", label: "Technician Field Work" },
-    { id: "work-orders", label: "Work Orders" },
-    { id: "equipment-qr", label: "Equipment & QR Codes" },
-    { id: "inventory-parts", label: "Inventory & Parts" },
-    { id: "teams-roles", label: "Teams & Roles" },
-    { id: "administration", label: "Administration" },
-    { id: "admin-integrations", label: "Admin & Integrations" },
-    { id: "privacy-support", label: "Privacy & Support" },
+const tutorials: SidebarLink[] = [
+  { text: "Navigation tour", link: "/product/tutorials/navigation-tour" },
+  {
+    text: "Upload images as a technician",
+    link: "/product/tutorials/upload-images-as-a-technician",
+  },
+  {
+    text: "Complete a PM job and invoice the job",
+    link: "/product/tutorials/invoice-pm-job-in-quickbooks",
+  },
+];
+
+const concepts: SidebarLink[] = [
+  { text: "Welcome to EquipQR", link: "/product/concepts/welcome-to-equipqr" },
+  { text: "Role overview", link: "/product/concepts/role-overview" },
+  { text: "Work order lifecycle", link: "/product/concepts/work-order-lifecycle" },
+  { text: "Example organization: Apex Repair", link: "/product/concepts/example-organization" },
+  { text: "Teams and roles FAQ", link: "/product/concepts/teams-and-roles-faq" },
+  { text: "Location sources and maps", link: "/product/concepts/location-sources-and-maps" },
+  { text: "Daily Operator Check-Ins", link: "/product/concepts/operator-daily-check-ins" },
+  { text: "Working offline", link: "/product/concepts/working-offline" },
+  { text: "QuickBooks integration", link: "/product/concepts/quickbooks-integration" },
+];
+
+const pmTemplates: SidebarLink[] = [
+  { text: "Overview", link: "/product/reference/pm-templates/" },
+  { text: "Compressor PM", link: "/product/reference/pm-templates/compressor-pm-checklist" },
+  { text: "Excavator PM", link: "/product/reference/pm-templates/excavator-pm-checklist" },
+  { text: "Forklift PM", link: "/product/reference/pm-templates/forklift-pm-checklist" },
+  { text: "Pull trailer PM", link: "/product/reference/pm-templates/pull-trailer-pm-checklist" },
+  { text: "Scissor lift PM", link: "/product/reference/pm-templates/scissor-lift-pm-checklist" },
+  { text: "Skid steer PM", link: "/product/reference/pm-templates/skid-steer-pm-checklist" },
+];
+
+const reference: DefaultTheme.SidebarItem[] = [
+  { text: "Permissions", link: "/product/reference/permissions" },
+  { text: "Organization roles", link: "/product/reference/organization-roles" },
+  { text: "Team role matrix", link: "/product/reference/team-role-matrix" },
+  { text: "Workflows", link: "/product/reference/workflows" },
+  { text: "QuickBooks invoice mapping", link: "/product/reference/quickbooks-invoice-mapping" },
+  { text: "Image upload quick reference", link: "/product/reference/image-upload-quick-reference" },
+  { text: "PM templates", collapsed: true, items: pmTemplates },
+];
+
+/** One sidebar for all published product pages, grouped by document type. */
+function productSidebar(): DefaultTheme.SidebarItem[] {
+  return [
+    { text: "Help Center", link: "/product/" },
+    { text: "Tutorials", collapsed: false, items: tutorials },
+    {
+      text: "How-to guides",
+      collapsed: false,
+      items: howToCategories.map(({ id, label, articles }) => ({
+        text: label,
+        collapsed: true,
+        items: [
+          { text: "Overview", link: `/product/how-to/${id}/` },
+          ...articles.map(({ text, link }) => ({ text, link: `/product/how-to/${id}/${link}` })),
+        ],
+      })),
+    },
+    { text: "Concepts", collapsed: true, items: concepts },
+    { text: "Reference", collapsed: true, items: reference },
   ];
-
-  return categories.map(({ id, label }) => ({
-    text: label,
-    collapsed: id !== "start-here",
-    items: [
-      { text: "Overview", link: `/support/${id}/` },
-      ...supportSidebarArticles[id],
-    ],
-  }));
 }
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
-  title: "EquipQR Docs",
+  title: "EquipQR Help Center",
   description:
     "User guides, workflows, and how-tos for EquipQR fleet equipment management — technicians, managers, admins, and equipment owners.",
   lang: "en-US",
-  // Mission Control is dark-only — force dark and hide the ineffective light toggle.
+  // The shop interface is dark-only — force dark and hide the ineffective light toggle.
   appearance: "force-dark",
   lastUpdated: true,
   cleanUrls: true,
   srcDir: ".",
+  // Only product/ is published. Engineering, operations, and records stay in the repository.
   srcExclude: [
-    "ops/**",
-    "getting-started/**",
-    "technical/**",
-    "edge-functions/**",
-    "database/**",
+    "engineering/**",
+    "operations/**",
+    "archive/**",
     "maintenance/**",
     "compliance/**",
     "rca/**",
-    "archive/**",
     "audit-readiness/**",
-    "features/**",
     "README.md",
   ],
-  sitemap: {
-    hostname: "https://equipqr.info",
+  sitemap: preview ? undefined : { hostname: "https://equipqr.info" },
+  markdown: {
+    config(md) {
+      if (!preview) return;
+      // Change only actual app links. Keep example URLs and other domains intact.
+      md.core.ruler.after("inline", "preview-app-links", (state) => {
+        for (const block of state.tokens) {
+          for (const token of block.children ?? []) {
+            if (token.type !== "link_open") continue;
+            const href = token.attrGet("href");
+            if (href?.match(/^https:\/\/equipqr\.app(?:\/|$)/)) {
+              token.attrSet("href", appOrigin + href.slice("https://equipqr.app".length));
+            }
+          }
+        }
+      });
+    },
   },
   vite: {
+    define: {
+      "import.meta.env.VITE_APP_ORIGIN": JSON.stringify(appOrigin),
+      "import.meta.env.VITE_DEPLOY_ENV": JSON.stringify(process.env.VERCEL_ENV ?? ""),
+    },
     css: {
       postcss: {
         plugins: [tailwindcssPostcss()],
@@ -215,10 +277,11 @@ export default defineConfig({
     },
   },
   head: [
+    ...(preview ? [["meta", { name: "robots", content: "noindex, nofollow" }] as ["meta", Record<string, string>]] : []),
     ["link", { rel: "icon", href: "/favicon.ico", sizes: "32x32" }],
     ["link", { rel: "icon", href: "/eqr-logo/icon.svg", type: "image/svg+xml" }],
     ["link", { rel: "apple-touch-icon", href: "/eqr-logo/icon.svg" }],
-    ["meta", { name: "theme-color", content: "#B79CFF" }],
+    ["meta", { name: "theme-color", content: "#101214" }],
     [
       "meta",
       {
@@ -230,107 +293,33 @@ export default defineConfig({
   ],
   themeConfig: {
     logo: { src: "/eqr-logo/icon.svg", alt: "EquipQR" },
-    // Primary wordmark; CSS appends a secondary " Docs" label.
-    siteTitle: "EquipQR",
+    // Primary wordmark; CSS appends a secondary help label.
+    siteTitle: preview ? "EquipQR Preview" : "EquipQR",
 
     search: {
       provider: "local",
     },
 
     nav: [
-      { text: "Home", link: "/" },
-      { text: "Help Center", link: "/support/" },
-      { text: "Permissions", link: "/guides/permissions" },
-      { text: "PM Templates", link: "/pm-templates/" },
+      { text: "Walkthroughs", link: "/#walkthroughs" },
+      { text: "All guides", link: "/product/" },
+      { text: "Permissions", link: "/product/reference/permissions" },
+      { text: "PM Templates", link: "/product/reference/pm-templates/" },
       {
         text: "Open App",
-        link: "https://equipqr.app",
+        link: appOrigin,
         target: "_blank",
         rel: "noopener noreferrer",
       },
     ],
 
     sidebar: {
-      "/support/": [
-        {
-          text: "Help Center",
-          link: "/support/",
-        },
-        ...supportSidebar(),
-        {
-          text: "More guides",
-          collapsed: true,
-          items: [
-            { text: "Workflows", link: "/guides/workflows" },
-            { text: "Image upload (overview)", link: "/how-to/image-upload/" },
-            {
-              text: "Technician image upload",
-              link: "/how-to/image-upload/technician-image-upload-guide",
-            },
-            { text: "QuickBooks", link: "/integrations/quickbooks" },
-          ],
-        },
-      ],
-
-      "/guides/": [
-        {
-          text: "Guides",
-          items: [
-            { text: "Workflows", link: "/guides/workflows" },
-            { text: "Permissions (RBAC)", link: "/guides/permissions" },
-          ],
-        },
-      ],
-
-      "/how-to/": [
-        {
-          text: "How-to",
-          items: [
-            { text: "Image upload (overview)", link: "/how-to/image-upload/" },
-            {
-              text: "Quick reference card",
-              link: "/how-to/image-upload/quick-reference-card",
-            },
-            {
-              text: "Technician image upload guide",
-              link: "/how-to/image-upload/technician-image-upload-guide",
-            },
-          ],
-        },
-      ],
-
-      "/integrations/": [
-        {
-          text: "Integrations",
-          items: [{ text: "QuickBooks", link: "/integrations/quickbooks" }],
-        },
-      ],
-
-      "/pm-templates/": [
-        {
-          text: "PM templates",
-          items: [
-            { text: "Overview", link: "/pm-templates/" },
-            { text: "Compressor PM", link: "/pm-templates/compressor-pm-checklist" },
-            { text: "Excavator PM", link: "/pm-templates/excavator-pm-checklist" },
-            { text: "Forklift PM", link: "/pm-templates/forklift-pm-checklist" },
-            {
-              text: "Pull trailer PM",
-              link: "/pm-templates/pull-trailer-pm-checklist",
-            },
-            {
-              text: "Scissor lift PM",
-              link: "/pm-templates/scissor-lift-pm-checklist",
-            },
-            { text: "Skid steer PM", link: "/pm-templates/skid-steer-pm-checklist" },
-          ],
-        },
-      ],
+      "/product/": productSidebar(),
     },
 
     footer: {
       message:
-        "EquipQR Docs — product app at equipqr.app · status at status.equipqr.app",
+        preview ? "EquipQR Help Center · Preview" : "EquipQR Help Center — product app at equipqr.app · status at status.equipqr.app",
       copyright: "Copyright © Columbia Cloudworks LLC",
     },
   },

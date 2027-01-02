@@ -13,7 +13,7 @@ describe('WorkOrderPMManagementActions', () => {
     expect(screen.queryByRole('button', { name: /manage pm template/i })).not.toBeInTheDocument();
   });
 
-  it('left-aligns the mobile PM action clear of the FAB lane while preserving desktop end alignment', () => {
+  it('left-aligns the mobile PM action at full width while preserving desktop end alignment', () => {
     const onManage = vi.fn();
     render(<WorkOrderPMManagementActions canManage={true} hasPm={false} onManage={onManage} />);
 
@@ -21,8 +21,7 @@ describe('WorkOrderPMManagementActions', () => {
     expect(button).toBeInTheDocument();
     expect(button.parentElement).toHaveClass('justify-start');
     expect(button.parentElement).toHaveClass('md:justify-end');
-    expect(button.parentElement).toHaveClass('pr-12');
-    expect(button.parentElement).toHaveClass('md:pr-0');
+    expect(button.parentElement).not.toHaveClass('pr-12');
 
     fireEvent.click(button);
     expect(onManage).toHaveBeenCalledTimes(1);

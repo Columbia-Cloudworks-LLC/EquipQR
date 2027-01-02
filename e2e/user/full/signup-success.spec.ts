@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/equipqr-test';
-import { solveHcaptchaIfPresent } from '../shared/hcaptcha-helpers';
+import { waitForTurnstileTestToken } from '../shared/turnstile-helpers';
 
 test.describe('signup success UX @full', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -24,15 +24,21 @@ test.describe('signup success UX @full', () => {
       await terms.check();
     }
 
-    const captchaState = await solveHcaptchaIfPresent(page);
-    test.skip(captchaState === 'manual', 'Real hCaptcha sitekey configured; signup requires manual captcha.');
+    const captchaState = await waitForTurnstileTestToken(page);
+    test.skip(captchaState === 'manual', 'Real Turnstile sitekey configured; signup requires manual captcha.');
 
     await page
       .getByRole('button', { name: /^Create Account & Organization$/i })
       .click();
 
     await expect(page.getByTestId('signup-success-page')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText(/check your email/i).first()).toBeVisible({ timeout: 30_000 });
+    const success = page.getByTestId('signup-success-page');
+    await expect(success.getByRole('heading', { name: 'Check your email', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(success.getByText(uniqueEmail, { exact: true })).toBeVisible();
+    await expect(success.getByRole('alert')).toContainText('Signup was accepted');
+    await expect(success.getByRole('button', { name: 'I verified my email - sign in', exact: true })).toBeVisible();
     await expect(page.getByLabel(/^email/i)).toHaveCount(0);
   });
 });
