@@ -18,6 +18,16 @@ describe('github environment secret names', () => {
     expect(missingSecretNames(present)).toEqual([]);
   });
 
+  it('requires the two heartbeat names in production only', () => {
+    const keys = ['BETTER_STACK_QUEUE_HEARTBEAT_URL', 'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL'];
+    const present = {
+      production: new Set(expectedSecretNames.production.filter(name => !keys.includes(name))),
+      preview: new Set(expectedSecretNames.preview),
+    };
+    expect(missingSecretNames(present).sort()).toEqual(keys.map(name => `production/${name}`).sort());
+    for (const key of keys) expect(expectedSecretNames.preview).not.toContain(key);
+  });
+
   it('keeps the production database password out of the preview list', () => {
     expect(expectedSecretNames.preview).not.toContain('SUPABASE_DB_PASSWORD');
     expect(expectedSecretNames.production).toContain('SUPABASE_DB_PASSWORD');

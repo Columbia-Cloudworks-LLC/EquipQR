@@ -4,6 +4,14 @@ Stable preview uses a persistent Supabase branch with its own Auth and test data
 The production application uses a separate backend. Each PR that changes
 `supabase/**` also gets a temporary branch for validation.
 
+## Check deployed functions
+
+When preview Edge sync runs, the workflow compares [active functions](https://supabase.com/docs/reference/api/v1-list-all-functions) with the checkout.
+The workflow warns about extra deployments or missing entry points without calling or deleting functions.
+A deployment in progress can cause a temporary difference. Check again after deployment.
+Before retiring a function, confirm its owner, scheduled jobs, traffic and external callers, including webhooks.
+A quiet day does not rule out infrequent use.
+
 ## Verify the deployed client
 
 Before using seeded accounts, open `https://preview.equipqr.app/auth`. Follow
@@ -38,9 +46,8 @@ Important constraints locked by Product:
 - The target is a **persistent Supabase Database Branch**, not an ephemeral PR branch.
 - The target is **not** a second paid Supabase project.
 - Production remains `ymxkzronkhwxzcdcbnwq` / `https://supabase.equipqr.app`.
-- The branch must be created with **`with_data: false`**.
-- Production rows, including 3-A Equipment shop data, must never be cloned or
-  seeded into the preview branch.
+- Create the branch with **`with_data: false`**.
+- Never copy production rows, including 3-A Equipment shop data, into the preview branch.
 
 ---
 
@@ -54,7 +61,7 @@ The decision covers the following surfaces:
 | Branch data | Create with **`with_data: false`** | Never clone production rows. Never seed production. |
 | Vercel Preview env for git `preview` | Point `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at the persistent branch | The stable hostname remains `https://preview.equipqr.app`. |
 | Edge Function secrets | Set the `preview` variables `SUPABASE_PROJECT_REF=<branch ref>` and `SYNC_PREVIEW_EDGE=true`, then run *Sync deployment configuration* (`environment=preview`, `mode=apply`) | Set `PUBLIC_SITE_URL=https://preview.equipqr.app` in the `preview` environment first. The sync refuses the production project. |
-| Preview Auth | Seed preview-only Quick Login and email/password personas through the **Auth Admin API** | Branch `service_role` is allowed for this seed on the persistent branch only. |
+| Preview Auth | Seed preview-only Quick Login and email/password personas through the **Auth Admin API** | Use the branch `service_role` for this seed on the persistent branch only. |
 | Production Auth | No change | Production never shows the Quick Login picker and never accepts preview-only passwords. |
 | PR schema validation | Keep existing ephemeral PR branches for `supabase/**` | This decision does **not** replace the GitHub Integration branching path. |
 | Cursor Cloud Agents | Keep existing `agent-*` ephemeral branches | This decision does **not** replace [`cloud-agent-ephemeral-stack.md`](../../engineering/how-to/run-cloud-agent-ephemeral-stack.md). |

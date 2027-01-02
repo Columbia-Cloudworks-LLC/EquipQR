@@ -395,6 +395,83 @@ describe('run', () => {
     });
   });
 
+  it.each([
+    ['missing', '', '', 1],
+    ['one missing', 'first', '', 1],
+    ['duplicated', 'first', 'first', 1],
+    ['malformed', 'first', 'not/valid', 1],
+    ['distinct', 'first', 'second', 0],
+  ] as const)('checks %s heartbeat destinations without printing or calling them', async (_label, first, second, expected) => {
+    const url = (id: string) => id ? `https://incidents.betterstack.com/api/v1/heartbeat/test-${id}` : '';
+    const keys = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: url(first),
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: url(second),
+    };
+    const secrets = { ...edgeSecrets(), ...keys };
+    const remote = Object.entries(secrets).filter(([, value]) => value).map(([name, value]) => ({
+      name, value: sha256Hex(value),
+    }));
+    const { calls, fetchImpl } = fakeApi({
+      ...existingCaptcha,
+      'GET /v1/projects/ref123/secrets': () => remote,
+    });
+    const code = await run({
+      env: {
+        SYNC_TARGET: 'production', SYNC_MODE: 'check', VERCEL_TOKEN: 't', SUPABASE_ACCESS_TOKEN: 's',
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
+        ...secretEnv(secrets),
+      },
+      fetchImpl,
+    });
+    expect(code).toBe(expected);
+    expect(calls.every(c => c.method === 'GET' && !c.path.includes('heartbeat'))).toBe(true);
+    const output = [...stdout.mock.calls, ...stderr.mock.calls].flat().join('');
+    expect(output).not.toContain('incidents.betterstack.com');
+    if (expected) expect(output).toContain('BETTER_STACK_');
+  });
+
+  it.each(['extra', 'unreadable', 'bad-name'] as const)(
+    'checks the preview inventory with a read-only request (%s)', async scenario => {
+      const ref = 'uzvtxxvgjzstndbyrwxg';
+      const secrets = { ...edgeSecrets(), PUBLIC_SITE_URL: 'https://preview.equipqr.app' };
+      const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
+      const functions = `/v1/projects/${ref}/functions`;
+      const { calls, fetchImpl } = fakeApi({
+        ...existingCaptcha,
+        [`GET /v1/projects/${ref}/secrets`]: () => remote,
+        [`GET ${functions}`]: () => {
+          if (scenario === 'unreadable') throw new Error('private-error-detail');
+          return [
+            { slug: scenario === 'extra' ? 'retired-example' : 'bad\n::warning::example', status: 'ACTIVE' },
+            { slug: 'stopped-example', status: 'REMOVED' },
+            { slug: 'queue-worker', status: 'ACTIVE', id: 'private-metadata' },
+          ];
+        },
+      });
+      const code = await run({
+        env: {
+          SYNC_TARGET: 'preview', SYNC_MODE: 'check', VERCEL_TOKEN: 't', SUPABASE_ACCESS_TOKEN: 's',
+          SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: ref, SYNC_PREVIEW_EDGE: 'true' }),
+          ...secretEnv(secrets),
+        },
+        fetchImpl,
+      });
+      expect(code).toBe(0);
+      expect(calls.filter(call => call.path.endsWith('/functions'))).toEqual([{ method: 'GET', path: functions }]);
+      expect(calls.every(call => call.method === 'GET')).toBe(true);
+      const output = stderr.mock.calls.flat().join('');
+      expect(output).toContain('::warning title=Preview Edge Functions::');
+      expect(output).not.toMatch(/stopped-example|queue-worker|private-metadata|private-error-detail|::warning::example/);
+      if (scenario === 'extra') {
+        expect(output).toContain('1 active without a source entry point');
+        expect(output).toContain('retired-example');
+        expect(output).toContain('source entries without an active deployment');
+      } else {
+        expect(output).toContain('Could not compare');
+      }
+    },
+  );
+
   it('production fails before any write when a required secret is missing', async () => {
     const secrets = edgeSecrets();
     delete secrets.RESEND_API_KEY;
@@ -559,6 +636,8 @@ describe('run', () => {
       fetchImpl,
     });
     expect(code).toBe(0);
+    expect(stderr.mock.calls.flat().join('')).toContain('::warning title=Production monitoring::');
+    expect(calls.some(call => call.path.endsWith('/functions'))).toBe(false);
     // Only the variable reaches Vercel; GOOGLE_WORKSPACE_CLIENT_ID is a secret here.
     const vercelWrites = calls.filter((c) => c.method === 'POST' && c.path === `/v10/projects/${project}/env`);
     expect(vercelWrites).toEqual([
@@ -592,7 +671,11 @@ describe('run', () => {
     createdId?: string;
     includeMissing?: boolean;
   } = {}) {
-    const secrets = edgeSecrets();
+    const secrets: Record<string, string> = {
+      ...edgeSecrets(),
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-queue',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-refresh',
+    };
     const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
     const vars = {
       SUPABASE_PROJECT_REF: 'ref123',

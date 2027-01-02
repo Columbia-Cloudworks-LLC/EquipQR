@@ -42,6 +42,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { waitForReadyDeployment } from '../release/wait-for-vercel-deployment.mjs';
+import { reportPreviewFunctions } from './preview-function-inventory.mjs';
 import { runAsCliEntry } from '../lib/scriptRuntime.mjs';
 
 const DEFAULT_TEAM = 'team_78VeGDURoofThjZNJOKEBpP5';
@@ -89,7 +90,7 @@ export const EDGE_REQUIRED_KEYS = [
 ];
 
 // A preview job must never keep a production heartbeat alive.
-const PRODUCTION_HEARTBEATS = [
+export const PRODUCTION_HEARTBEATS = [
   'BETTER_STACK_QUEUE_HEARTBEAT_URL',
   'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
 ];
@@ -340,6 +341,23 @@ export function shouldSyncEdge(target, vars) {
   return target === 'production' || (target === 'preview' && vars.SYNC_PREVIEW_EDGE === 'true');
 }
 
+// Match the sender's accepted URL shape without making a request. A job must
+// never keep the other timer alive, even when both secret names are present.
+function heartbeatProblems(edge) {
+  const problems = [];
+  const seen = new Set();
+  for (const name of PRODUCTION_HEARTBEATS) {
+    const url = edge[name]?.trim();
+    if (!url) problems.push(`Missing production heartbeat secret ${name}.`);
+    else if (!/^https:\/\/incidents\.betterstack\.com\/api\/v1\/heartbeat\/[A-Za-z0-9_-]+$/.test(url)) {
+      problems.push(`Invalid production heartbeat secret ${name}.`);
+    } else if (seen.has(url)) {
+      problems.push(`Use a distinct job destination for ${name}.`);
+    } else seen.add(url);
+  }
+  return problems;
+}
+
 export function collectDesired({ vars, secrets, target }) {
   const vercel = {};
   const skippedVercel = [];
@@ -562,6 +580,19 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
       );
       edgePlan = planEdge({ desired: edge, remote: Array.isArray(remoteSecrets) ? remoteSecrets : [] });
       errors.push(...edgePlan.errors);
+      if (target === 'preview') {
+        await reportPreviewFunctions({ projectRef, token: supabaseToken, fetchImpl });
+      }
+    }
+  }
+
+  // A dry run must flag missing monitoring. Keep optional pings from
+  // interrupting an actual rollout after database migrations have run.
+  if (target === 'production') {
+    const problems = heartbeatProblems(edge);
+    if (mode === 'check') errors.push(...problems);
+    else for (const problem of problems) {
+      process.stderr.write(`::warning title=Production monitoring::${problem}\n`);
     }
   }
 

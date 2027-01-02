@@ -1,8 +1,11 @@
 // Confirms GitHub environment secret names. Prints names and missing entries only.
 // Actions GITHUB_TOKEN receives 403 from this API. Run it with an admin token.
 // Workflows prove injection by declaring environment: preview instead.
+import { PRODUCTION_HEARTBEATS } from './sync-deploy-config.mjs';
+
 export const expectedSecretNames = {
   production: [
+    ...PRODUCTION_HEARTBEATS,
     'GOOGLE_MAPS_BROWSER_KEY',
     'GOOGLE_MAPS_SERVER_KEY',
     'GOOGLE_WORKSPACE_CLIENT_SECRET',
