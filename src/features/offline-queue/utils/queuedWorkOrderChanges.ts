@@ -39,6 +39,8 @@ export function applyQueuedWorkOrderChanges<T extends WorkOrder>(
 
     if (item.type === 'work_order_update' && item.payload.workOrderId === workOrder.id) {
       const fields = buildWorkOrderUpdatePayload(item.payload.data);
+      const inspection = item.payload.inspection;
+      if (inspection) fields.has_pm = inspection.action !== 'remove';
       delete fields.updated_at;
       next = { ...next, ...fields };
       continue;

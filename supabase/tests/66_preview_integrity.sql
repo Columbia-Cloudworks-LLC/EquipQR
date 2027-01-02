@@ -170,6 +170,29 @@ select is(public.edit_order_pm(:'org',:'log',:'enable'),:'log'::uuid,'P1 retry e
 select is(public.edit_order_pm(:'org',:'log',:'enable'),:'log'::uuid,'P1 acknowledgement replay');
 select ok((select has_pm and title='Changed' and
   (select count(*) from public.preventative_maintenance where work_order_id=:'log')=1 from public.work_orders where id=:'log'),'P1 flag agrees with checklist');
+select public.edit_order_inspection(:'org',:'log',:'enable') as creation \gset
+select ok((select w.updated_at=(:'creation'::jsonb->>'updated_at')::timestamptz
+  and p.id=(:'creation'::jsonb->>'pmId')::uuid and p.updated_at=(:'creation'::jsonb->>'pmRevision')::timestamptz
+  from public.work_orders w join public.preventative_maintenance p on p.work_order_id=w.id where w.id=:'log'),
+  'A queued inspection creation acknowledges the order and the new checklist');
+select jsonb_build_object('job',:'log','version',w.updated_at,'patch','{}'::jsonb,
+  'pm',jsonb_build_object('action','replace','id',p.id,'version',p.updated_at,'status',p.status,
+    'templateId',:'part','items','[{"id":"air","title":"Air filter"}]'::jsonb)) as swap
+  from public.work_orders w join public.preventative_maintenance p on p.work_order_id=w.id where w.id=:'log' \gset
+select public.edit_order_inspection(:'org',:'other',:'swap') as swapped \gset
+select ok((select checklist_data->0->>'id'='air' and updated_at=(:'swapped'::jsonb->>'pmRevision')::timestamptz
+  from public.preventative_maintenance where id=(:'creation'::jsonb->>'pmId')::uuid),
+  'A replacement retains the inspection identity and acknowledges its revision');
+select jsonb_build_object('job',:'log','version',w.updated_at,'patch','{}'::jsonb,
+  'pm',jsonb_build_object('action','remove','id',p.id,'version',p.updated_at,'status',p.status)) as removal
+  from public.work_orders w join public.preventative_maintenance p on p.work_order_id=w.id where w.id=:'log' \gset
+select public.edit_order_inspection(:'org',:'eq',:'removal') as removed \gset
+select ok((select not has_pm and updated_at=(:'removed'::jsonb->>'updated_at')::timestamptz
+  from public.work_orders where id=:'log') and not exists(
+    select from public.preventative_maintenance where work_order_id=:'log'),
+  'Disabling PM acknowledges the saved order after deleting the checklist');
+select is(public.edit_order_inspection(:'org',:'eq',:'removal'),:'removed'::jsonb,
+  'An interrupted checklist removal can be acknowledged on retry');
 reset role;
 select jsonb_build_object('p_equipment_id',:'other','p_title','History','p_description','Inspection',
   'p_priority','medium','p_status','completed','p_assignee_id',:'u','p_historical_start_date',now()-interval '3 days',

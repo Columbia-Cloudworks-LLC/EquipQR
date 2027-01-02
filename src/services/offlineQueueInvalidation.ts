@@ -34,6 +34,7 @@ function hasPmItems(items: OfflineQueueItem[]): boolean {
       i.type === 'pm_init' ||
       i.type === 'pm_update' ||
       i.type === 'pm_delete' ||
+      (i.type === 'work_order_update' && i.payload.inspection) ||
       (i.type === 'work_order_create' && i.payload.hasPM),
   );
 }

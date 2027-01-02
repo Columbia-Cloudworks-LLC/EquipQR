@@ -8201,12 +8201,32 @@ end $$;
 ALTER FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."edit_order_inspection"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  job uuid;
+  receipt jsonb;
+begin
+  job:=public.edit_order_pm(p_org,p_key,p_body);
+  select revisions into strict receipt from maintenance.completed_operations
+    where actor=auth.uid() and org=p_org and kind='edit-pm' and request_id=p_key;
+  -- Older receipts prove success only. Never adopt a later writer's revision.
+  return coalesce(receipt,jsonb_build_object('id',job));
+end $$;
+
+
+ALTER FUNCTION "public"."edit_order_inspection"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."edit_order_pm"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
     AS $$
 declare job uuid:=(p_body->>'job')::uuid; op jsonb:=p_body->'pm';
   row_before public.work_orders; edited public.work_orders;
+  saved timestamptz; inspection_saved timestamptz;
   unit uuid:=(op->>'equipmentId')::uuid; target uuid:=(op->>'id')::uuid;
 begin
   if maintenance.previous(p_org,'edit-pm',p_key,p_body) is not null then return job; end if;
@@ -8225,7 +8245,8 @@ begin
       update public.preventative_maintenance set template_id=(op->>'templateId')::uuid,checklist_data=op->'items',
         status='pending', completed_by=null, completed_at=null
         where id=target and work_order_id=job and organization_id=p_org
-          and updated_at=(op->>'version')::timestamptz and status=op->>'status';
+          and updated_at=(op->>'version')::timestamptz and status=op->>'status'
+        returning updated_at into inspection_saved;
       if not found then raise exception 'Inspection changed. Review before replacing.'; end if;
     else
       if unit is distinct from row_before.equipment_id or exists(select from public.preventative_maintenance
@@ -8234,15 +8255,18 @@ begin
       end if;
       insert into public.preventative_maintenance(work_order_id,equipment_id,organization_id,created_by,
         template_id,checklist_data,status)
-      values(job,unit,p_org,auth.uid(),(op->>'templateId')::uuid,op->'items','pending');
+      values(job,unit,p_org,auth.uid(),(op->>'templateId')::uuid,op->'items','pending')
+        returning id,updated_at into target,inspection_saved;
     end if;
   else raise exception 'Unknown inspection change'; end if;
   update public.work_orders set title=edited.title,description=edited.description,priority=edited.priority,
     due_date=edited.due_date,due_date_has_time=edited.due_date_has_time,estimated_hours=edited.estimated_hours,
     has_pm=exists(select from public.preventative_maintenance where organization_id=p_org and work_order_id=job)
-    where id=job and organization_id=p_org;
+    where id=job and organization_id=p_org returning updated_at into saved;
   if not found then raise exception 'Work order not saved'; end if;
-  insert into maintenance.completed_operations values(auth.uid(),p_org,'edit-pm',p_key,md5(p_body::text),job);
+  insert into maintenance.completed_operations(actor,org,kind,request_id,fingerprint,result,revisions)
+    values(auth.uid(),p_org,'edit-pm',p_key,md5(p_body::text),job,
+      jsonb_build_object('id',job,'updated_at',saved,'pmId',target,'pmRevision',inspection_saved));
   return job;
 end $$;
 
@@ -41902,6 +41926,12 @@ GRANT ALL ON FUNCTION "public"."edit_equipment_once"("p_org" "uuid", "p_key" "uu
 REVOKE ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."edit_inventory_item"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."edit_order_inspection"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."edit_order_inspection"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."edit_order_inspection"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
 
 
 

@@ -288,6 +288,7 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   followUpItems?: OfflineQueueEnqueueInput[];
   revision?: string;
   meter?: MeterReceipt;
+  inspection?: Awaited<ReturnType<typeof editOrderInspection>>;
   stock?: Pick<MeterReceipt, 'previousRevision' | 'savedRevision'>;
 }>;
 
@@ -457,9 +458,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   work_order_update: (async (item: OfflineQueueUpdateItem, replay) => {
     const { workOrderId, data, changedFields, serverUpdatedAt, serverSnapshot, inspection } = item.payload;
     if (inspection) {
-      await editOrderInspection(item.organizationId, replay.resolveWorkOrderId(workOrderId),
+      const saved = await editOrderInspection(item.organizationId, replay.resolveWorkOrderId(workOrderId),
         data, serverUpdatedAt, inspection, item.payload.requestId ?? item.id);
-      return { success: true };
+      return { success: true, revision: saved.updated_at, inspection: saved };
     }
     return syncWorkOrderOfflineUpdate(
       item.organizationId,
@@ -895,6 +896,7 @@ export class OfflineQueueProcessor {
       // A retrying or rejected reset still owns the checklist its edits expect.
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
+        if (earlier.type === 'work_order_update' && earlier.payload.inspection?.id === item.payload.pmId) return earlier;
         if (earlier.type === 'pm_update' && earlier.payload.pmId === item.payload.pmId &&
             earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt &&
             isPMTemplateReset(earlier.payload)) return earlier;
@@ -922,6 +924,8 @@ export class OfflineQueueProcessor {
     if (item.type === 'work_order_update' || (item.type === 'work_order_status' && !item.payload.acceptance)) {
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
+        if (item.type === 'work_order_update' && earlier.type === 'pm_update' &&
+            item.payload.inspection?.id === earlier.payload.pmId) return earlier;
         if ((earlier.type === 'work_order_status' || earlier.type === 'work_order_update') &&
             earlier.payload.workOrderId === item.payload.workOrderId &&
             earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt) return earlier;
@@ -993,13 +997,13 @@ export class OfflineQueueProcessor {
         return { outcome: 'failed', conflict: result.conflict };
       }
       if (result.stock && item.type === 'inventory_adjust') {
-        this.queueService.acknowledgeRevision(item, result.stock.savedRevision, result.stock.previousRevision);
+        this.queueService.acknowledgeRevision(item, result.stock.savedRevision, result.stock);
       } else if (result.meter && item.type === 'equipment_hours') {
         this.queueService.acknowledgeMeter(item, result.meter);
       } else if (result.revision &&
           (item.type === 'pm_update' || item.type === 'work_order_status' ||
            item.type === 'work_order_update' || item.type === 'inventory_update' || item.type === 'equipment_update')) {
-        this.queueService.acknowledgeRevision(item, result.revision);
+        this.queueService.acknowledgeRevision(item, result.revision, result.inspection);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.
         this.queueService.replaceWithFollowUps(item.id, result.followUpItems);

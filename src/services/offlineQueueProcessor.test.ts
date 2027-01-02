@@ -621,6 +621,56 @@ describe('OfflineQueueProcessor', () => {
       }));
     });
 
+    it.each([false, true])('completes after removing an inspection unless dispatch changed the order (%s)', async edited => {
+      const scope = { organizationId: ORG_ID, userId: USER_ID };
+      const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };
+      const inspection = { action: 'remove' as const, id: 'pm', status: 'pending', version: 'pm-v1' };
+      const remove = queueService.enqueue({ ...scope, type: 'work_order_update', payload: {
+        ...job, data: { description: 'Finished' }, inspection,
+      } });
+      queueService.enqueue({ ...scope, type: 'work_order_status', payload: { ...job, newStatus: 'completed' } });
+      const db = server();
+      const commit = detailRpc.getMockImplementation();
+      if (!commit) throw new Error('Missing test server');
+      detailRpc.mockImplementationOnce(async (...args: unknown[]) => {
+        await commit(...args);
+        throw new TypeError('Failed to fetch');
+      });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      expect(detailRpc).toHaveBeenCalledWith('edit_order_inspection', expect.objectContaining({
+        p_key: remove.id, p_body: expect.objectContaining({ version: 'v1', pm: inspection }),
+      }));
+      if (edited) db.dispatchEdit();
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(detailRpc.mock.calls.at(-1)).toEqual(detailRpc.mock.calls.at(-2));
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      if (edited) {
+        expect(result.conflicts).toHaveLength(1);
+        expect((await db.query.single()).data.updated_at).toBe('dispatcher');
+        expect(reopened.getAll()).toMatchObject([{ type: 'work_order_status', status: 'failed' }]);
+      } else {
+        expect(result).toMatchObject({ succeeded: 2, failed: 0, remaining: 0 });
+        expect((await db.query.single()).data.updated_at).toBe('v3');
+      }
+    });
+
+    it.each(['create', 'replace'] as const)('saves a %s receipt and its dependent checklist revision together', async action => {
+      const scope = { organizationId: ORG_ID, userId: USER_ID };
+      const edit = queueService.enqueue({ ...scope, type: 'work_order_update', payload: {
+        workOrderId: 'wo-123', serverUpdatedAt: 'v1', data: { title: 'Site' },
+        inspection: { action, id: action === 'create' ? undefined : 'pm', version: 'pm-v1', templateId: 'filters' },
+      } });
+      const pmId = action === 'create' ? 'offline-pm-' + edit.id : 'pm';
+      queueService.enqueue({ ...scope, type: 'pm_update', payload: { pmId, serverUpdatedAt: 'pm-v1', notes: 'Changed' } });
+      detailRpc.mockResolvedValueOnce({ data: { id: 'wo-123', updated_at: 'v2', pmId: 'pm', pmRevision: 'pm-v2' } });
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => queueService.getCount() > 1);
+      expect((await first.processAll()).succeeded).toBe(1);
+      expect(new OfflineQueueService(USER_ID, ORG_ID).getAll()).toMatchObject([{
+        type: 'pm_update', payload: { pmId: 'pm', serverUpdatedAt: 'pm-v2', notes: 'Changed' },
+      }]);
+    });
+
     function editThenStart() {
       const scope = { organizationId: ORG_ID, userId: USER_ID };
       const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };

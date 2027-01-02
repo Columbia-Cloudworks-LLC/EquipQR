@@ -29,6 +29,7 @@ import type { TeamInsert } from '@/features/teams/types/team';
 import type { InventoryItemFormData } from '@/features/inventory/schemas/inventorySchema';
 import type { InventoryQuantityAdjustment } from '@/features/inventory/types/inventory';
 import {
+  offlinePmPlaceholder,
   rewriteQueueItemsPlaceholders,
   type PlaceholderRemap,
 } from './offlineQueuePlaceholders';
@@ -710,7 +711,8 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
   for (const item of queue) {
     // A replacement must clear both sign-off fields before any later edit or
     // completion. Folding them together changes the meaning of the reset.
-    const replacement = item.type === 'pm_update' && item.payload.templateId && item.payload.status === 'pending';
+    const replacement = (item.type === 'pm_update' && item.payload.templateId && item.payload.status === 'pending') ||
+      (item.type === 'work_order_update' && item.payload.inspection);
     if (item.status === 'pending' && !replacement) {
       compactQueueItem(item, state);
     } else {
@@ -931,7 +933,7 @@ export class OfflineQueueService {
     item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem |
       OfflineQueueInventoryUpdateItem | OfflineQueueInventoryAdjustItem | OfflineQueueEquipmentUpdateItem,
     revision: string,
-    previousRevision?: string,
+    receipt?: { previousRevision?: string; pmId?: string; pmRevision?: string },
   ): void {
     this.acknowledge(item.id, entry => {
       if (item.type === 'equipment_update') {
@@ -941,11 +943,36 @@ export class OfflineQueueService {
         return true;
       }
       if (item.type === 'inventory_update' || item.type === 'inventory_adjust') {
-        const baseline = item.type === 'inventory_update' ? item.payload.version : previousRevision;
+        const baseline = item.type === 'inventory_update' ? item.payload.version : receipt?.previousRevision;
         if (entry.type !== 'inventory_update' || !baseline ||
             entry.payload.itemId !== item.payload.itemId || entry.payload.version !== baseline) return false;
         entry.payload.version = revision;
         return true;
+      }
+      // A checklist and its order can change together. Save both new baselines
+      // in the same queue write, before either dependent edit can run.
+      if (entry.type === 'work_order_update' && item.type === 'pm_update') {
+        const change = entry.payload.inspection;
+        if (!change || change.id !== item.payload.pmId || change.version !== item.payload.serverUpdatedAt) return false;
+        change.version = revision;
+        return true;
+      }
+      if (item.type === 'work_order_update' && item.payload.inspection && receipt?.pmRevision && receipt.pmId) {
+        const source = item.payload.inspection;
+        const created = source.action === 'create';
+        const id = created ? offlinePmPlaceholder(item.id) : source.id;
+        if (entry.type === 'pm_update' && entry.payload.pmId === id &&
+            (created || entry.payload.serverUpdatedAt === source.version)) {
+          entry.payload.pmId = receipt.pmId;
+          entry.payload.serverUpdatedAt = receipt.pmRevision;
+          return true;
+        }
+        if (entry.type === 'work_order_update' && entry.payload.workOrderId === item.payload.workOrderId &&
+            entry.payload.serverUpdatedAt === item.payload.serverUpdatedAt && entry.payload.inspection &&
+            entry.payload.inspection.id === id && (created || entry.payload.inspection.version === source.version)) {
+          entry.payload.inspection.id = receipt.pmId;
+          entry.payload.inspection.version = receipt.pmRevision;
+        }
       }
       if (entry.type === 'pm_update') {
         if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) return false;

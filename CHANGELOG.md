@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline checklists** — See checklist changes right away and finish a work order after removing an unfinished inspection, even without a connection.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added
