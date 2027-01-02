@@ -11,6 +11,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+## [3.43.0] - 2027-01-02
+
 ### Added
 
 - **First visit** — Try a sample repair on one phone and see which paperwork can go digital. Choose setup tips for your fleet, customer repairs or both.
@@ -3158,7 +3160,8 @@ Update package dependencies and versions
 
 ---
 
-[Unreleased]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.37.0...HEAD
+[Unreleased]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.43.0...HEAD
+[3.43.0]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.42.11...v3.43.0
 [3.37.0]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.36.0...v3.37.0
 [3.36.0]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.35.0...v3.36.0
 [3.35.0]: https://github.com/Columbia-Cloudworks-LLC/EquipQR/compare/v3.34.1...v3.35.0
