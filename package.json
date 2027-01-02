@@ -172,7 +172,7 @@
     "@radix-ui/react-visually-hidden": "^1.2.19",
     "@supabase/supabase-js": "~2.117.2",
     "@tanstack/react-query": "5.104.0",
-    "@tanstack/react-query-persist-client": "5.104.0",
+    "@tanstack/react-query-persist-client": "5.109.0",
     "@tanstack/react-table": "8.21.3",
     "@tesseract.js-data/eng": "1.0.0",
     "@vercel/speed-insights": "2.1.1",
