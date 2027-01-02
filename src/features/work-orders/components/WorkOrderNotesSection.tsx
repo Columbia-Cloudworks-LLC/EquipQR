@@ -81,7 +81,6 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   openFormTrigger,
   openCaptureTrigger,
 }) => {
-  const offlinePhotoMessage = 'Photos need a connection. Text notes can still be saved offline.';
   const { formatDate } = useFormatTimestamp();
   const { user } = useAuth();
   const { currentOrganization } = useOrganization();
@@ -108,9 +107,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   }, [openCaptureTrigger]);
   const [noteContent, setNoteContent] = useState('');
   const { attachedImages, handleImagesAdd, handleImageRemove, clearAttachedImages } =
-    useAttachedNoteImages({
-      onAddWhileOffline: () => toast.error(offlinePhotoMessage),
-    });
+    useAttachedNoteImages({ allowOffline: true });
 
   // Fetch notes with images
   const { data: serverNotes = [], isLoading } = useQuery({
@@ -122,7 +119,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   // Merge server notes with any pending offline note items
   const notes = useOfflineMergedNotes(serverNotes, 'work_order', workOrderId);
 
-  // Create note mutation — supports offline (text only; images when online)
+  // The offline service stages attachments before clearing the form.
   const createNoteMutation = useMutation({
     mutationFn: (input: NoteCreateMutationInput) =>
       runOfflineAwareNoteCreate<unknown>({
@@ -157,7 +154,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       }),
     ...createNoteCreateMutationCallbacks({
       onQueuedOffline: (hadImages) => {
-        showQueuedNoteCreateToasts(hadImages, { photoWarningMessage: offlinePhotoMessage });
+        showQueuedNoteCreateToasts(hadImages);
         offlineCtx?.refresh();
       },
       onOnlineSuccess: () => {
@@ -184,23 +181,13 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       });
     }
     
-    let submitData = data;
-    if (!navigator.onLine && data.images.length > 0) {
-      toast.error(offlinePhotoMessage);
-      clearAttachedImages();
-      if (!data.content.trim()) {
-        return;
-      }
-      submitData = { ...data, images: [] };
-    }
-
     const userName = user?.email?.split('@')[0] || 'User';
-    const finalContent = resolveNoteContentFromSubmit(submitData, userName, 'filenames');
-    if (import.meta.env.DEV && finalContent && !submitData.content.trim() && submitData.images.length > 0) {
+    const finalContent = resolveNoteContentFromSubmit(data, userName, 'filenames');
+    if (import.meta.env.DEV && finalContent && !data.content.trim() && data.images.length > 0) {
       logger.debug('Auto-generated note content', { finalContent });
     }
     
-    if (!finalContent && submitData.images.length === 0) {
+    if (!finalContent && data.images.length === 0) {
       if (import.meta.env.DEV) {
         logger.debug('No content or images provided for note creation');
       }
@@ -212,9 +199,9 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       await createNoteMutation.mutateAsync({
         content: finalContent,
         hoursWorked: 0,
-        isPrivate: showPrivateNotes ? (submitData.isPrivate || false) : false,
-        images: submitData.images,
-        machineHours: submitData.machineHours
+        isPrivate: showPrivateNotes ? (data.isPrivate || false) : false,
+        images: data.images,
+        machineHours: data.machineHours
       });
       
       if (import.meta.env.DEV) {

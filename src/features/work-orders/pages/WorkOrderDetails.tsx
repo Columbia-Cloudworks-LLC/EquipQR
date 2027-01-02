@@ -291,7 +291,6 @@ const WorkOrderDetails = () => {
   const { openNoteFormTrigger, openCaptureTrigger, openNotesComposer, openPhotoCapture } =
     useWorkOrderDetailsNotesComposer({
       notesSectionRef,
-      isOnline: offlineQueue.isOnline,
     });
 
   const { saveField } = useWorkOrderInlineFieldSave(workOrderId || '', workOrder?.updated_at);

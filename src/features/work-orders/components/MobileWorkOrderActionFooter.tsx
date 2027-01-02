@@ -73,7 +73,7 @@ function footerQueueMessage(sync: MobileFooterSyncState): { className: string; c
       content: (
         <>
           <WifiOff className="h-3.5 w-3.5" aria-hidden />
-          <span>Offline - text and status changes save locally</span>
+          <span>Offline - notes, photos and status save locally</span>
         </>
       ),
     };
