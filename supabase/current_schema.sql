@@ -8070,6 +8070,15 @@ declare item uuid:=(p_body->>'item')::uuid; old_item public.inventory_items;
 begin
   if maintenance.previous(p_org,'inventory-edit',p_key,p_body) is not null then
     select * into strict next_item from public.inventory_items where id=item and organization_id=p_org;
+    -- A lost response may be retried after someone else edited the part.
+    -- Never give the next offline edit a baseline it has not reviewed.
+    if not exists (
+      select 1 from maintenance.completed_operations
+      where actor=auth.uid() and org=p_org and kind='inventory-edit'
+        and request_id=p_key and inventory_revision=next_item.updated_at
+    ) then
+      raise exception 'Inventory changed. Reload this part.';
+    end if;
     return next_item;
   end if;
   select * into strict old_item from public.inventory_items where id=item and organization_id=p_org for update;
@@ -8096,7 +8105,8 @@ begin
     if n<>cardinality(links) then raise exception 'Equipment links not saved'; end if;
   end if;
   if p_body ? 'rules' then perform public.bulk_set_compatibility_rules(p_org,item,p_body->'rules'); end if;
-  insert into maintenance.completed_operations values(auth.uid(),p_org,'inventory-edit',p_key,md5(p_body::text),item);
+  insert into maintenance.completed_operations(actor,org,kind,request_id,fingerprint,result,inventory_revision)
+    values(auth.uid(),p_org,'inventory-edit',p_key,md5(p_body::text),item,next_item.updated_at);
   return next_item;
 end $$;
 
@@ -30643,7 +30653,8 @@ CREATE TABLE IF NOT EXISTS "maintenance"."completed_operations" (
     "kind" "text" NOT NULL,
     "request_id" "uuid" NOT NULL,
     "fingerprint" "text" NOT NULL,
-    "result" "uuid" NOT NULL
+    "result" "uuid" NOT NULL,
+    "inventory_revision" timestamp with time zone
 );
 
 

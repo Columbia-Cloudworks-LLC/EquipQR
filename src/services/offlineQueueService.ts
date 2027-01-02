@@ -886,7 +886,7 @@ export class OfflineQueueService {
 
   /** Persist the acknowledgement and the new baseline together, even across a restart. */
   acknowledgeRevision(
-    item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem,
+    item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem | OfflineQueueInventoryUpdateItem,
     revision: string,
   ): void {
     const queue = this.getAll();
@@ -895,6 +895,14 @@ export class OfflineQueueService {
     queue.splice(index, 1);
     for (const entry of queue.slice(index)) {
       if (entry.status !== 'pending') continue;
+      if (item.type === 'inventory_update') {
+        if (entry.type === 'inventory_update' && item.payload.version &&
+            entry.payload.itemId === item.payload.itemId && entry.payload.version === item.payload.version) {
+          entry.payload.version = revision;
+          entry.payloadSizeBytes = payloadSizeBytes(entry);
+        }
+        continue;
+      }
       if (entry.type === 'pm_update') {
         if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) continue;
       } else if (entry.type === 'work_order_status') {

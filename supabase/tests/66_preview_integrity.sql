@@ -87,6 +87,17 @@ set local role authenticated;
 select is((public.edit_inventory_item(:'org',:'part',:'patch')).name,'New','I1 retry');
 select is((select array_agg(equipment_id) from public.equipment_part_compatibility where inventory_item_id=:'part'),array[:'other'::uuid],'I1 replacement');
 select throws_ok(format('select public.edit_inventory_item(%L,%L,%L)',:'org',:'other',jsonb_set(:'patch','{version}','"2000-01-01"')),'P0001','Inventory changed. Reload this part.','I1 stale edit');
+select is((public.edit_inventory_item(:'org',:'part',:'patch')).updated_at,
+  (select inventory_revision from maintenance.completed_operations
+    where org=:'org' and actor=:'u' and kind='inventory-edit' and request_id=:'part'),
+  'I1 replay acknowledges the original inventory version');
+reset role;
+-- Simulate a subsequent transaction without relying on NOW() changing inside this test.
+update maintenance.completed_operations set inventory_revision=inventory_revision-interval '1 minute'
+  where actor=:'u' and org=:'org' and kind='inventory-edit' and request_id=:'part';
+set local role authenticated;
+select throws_ok(format('select public.edit_inventory_item(%L,%L,%L)',:'org',:'part',:'patch'),
+  'P0001','Inventory changed. Reload this part.','I1 replay never acknowledges a later revision');
 reset role;
 
 insert into public.pm_checklist_templates(id,organization_id,name,created_by) values(:'part',:'org','Oil check',:'u');

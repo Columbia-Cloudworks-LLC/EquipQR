@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Inventory sync** — Edit several fields on the same part offline and sync them in order. Retry a receiving manifest after a connection drop without losing the next edit.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

@@ -781,6 +781,54 @@ describe('manifest reconciliation and warehouse scanning', () => {
     expect(screen.getByLabelText('Match THREE')).toBeVisible();
   });
 
+  it('retries a lost manifest response with the identical request and no extra write', async () => {
+    const w = setup();
+    rpc.mockResolvedValueOnce({ error: { message: 'Failed to fetch' } });
+    render(<Manifest w={w} notify={vi.fn()} />);
+    await screen.findByLabelText('Manifest');
+    change('Manifest', 'source,tag,bin\nC1,ONE,A-02');
+    fireEvent.click(await screen.findByText('Retry save'));
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+    await waitFor(() => expect(store.has(scope(w.user, w.org, job) + 'manifest')).toBe(false));
+  });
+
+  it('recovers the uncertain save before sending newer local changes after a restart', async () => {
+    const w = setup();
+    const first = 'source,tag,bin\nC1,ONE,A-02';
+    const next = first + '\nC1,TWO,A-02';
+    const notify = vi.fn();
+    rpc.mockResolvedValueOnce({ error: { message: 'Failed to fetch' } });
+    const view = render(<Manifest w={w} notify={notify} />);
+    await screen.findByLabelText('Manifest');
+    change('Manifest', first);
+    await screen.findByText('Retry save');
+    view.rerender(<Manifest w={{ ...w, online: false }} notify={notify} />);
+    change('Manifest', next);
+    view.unmount();
+    render(<Manifest w={w} notify={notify} />);
+    await waitFor(() => expect(screen.getByLabelText('Manifest')).toHaveValue(next));
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+    const original = rpc.mock.calls[0][1].p_params;
+    expect(rpc.mock.calls[2][1].p_params).toMatchObject({
+      base: original.request, draft: { text: next }, remaining: 2,
+    });
+    expect(rpc.mock.calls[2][1].p_params.request).not.toBe(original.request);
+  });
+
+  it('allows a correction after a definitive server rejection', async () => {
+    rpc.mockResolvedValueOnce({ error: { code: 'P0001', message: 'Check manifest size and open containers' } });
+    render(<Manifest w={setup()} notify={vi.fn()} />);
+    await screen.findByLabelText('Manifest');
+    change('Manifest', 'source,tag,bin\nC1,ONE,A-02');
+    await screen.findByText('Retry save');
+    const corrected = 'source,tag,bin\nC2,TWO,A-02';
+    change('Manifest', corrected);
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    expect(rpc.mock.calls[1][1].p_params).toMatchObject({ base: null, draft: { text: corrected } });
+  });
+
   it('recovers a conflicting sheet only after confirmation, then saves against the current revision', async () => {
     const w = setup();
     const local = 'source,tag,bin\nC1,LOCAL,A-02';

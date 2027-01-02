@@ -253,6 +253,51 @@ describe('offline replay of teams and inventory', () => {
     expect(mockAdjust).not.toHaveBeenCalled();
   });
 
+  const editItem = (queue: OfflineQueueService, name: string, version = 'v1', itemId = ITEM_ID) =>
+    queue.enqueue({
+      type: 'inventory_update', organizationId: ORG, userId: USER,
+      payload: { itemId, version, requestId: crypto.randomUUID(), formData: { name } },
+    });
+
+  it('passes only acknowledged inventory versions to subsequent edits, including after restart', async () => {
+    const { queue, processor } = setup();
+    editItem(queue, 'First');
+    editItem(queue, 'Second');
+    const third = editItem(queue, 'Third');
+    mockUpdateItem.mockResolvedValueOnce({ updated_at: 'v2' })
+      .mockResolvedValueOnce({ updated_at: 'v3' })
+      .mockRejectedValueOnce(new Error('TypeError: Failed to fetch'));
+
+    expect((await processor.processAll()).interrupted).toBe(true);
+    expect(mockUpdateItem.mock.calls.map(call => call[3])).toEqual(['v1', 'v2', 'v3']);
+    const restarted = setup();
+    expect(restarted.queue.getAll()).toMatchObject([{ id: third.id, payload: { version: 'v3' } }]);
+    expect((await restarted.processor.processAll()).succeeded).toBe(1);
+    expect(mockUpdateItem.mock.calls[3]).toEqual(mockUpdateItem.mock.calls[2]);
+  });
+
+  it('leaves other parts and independently reviewed revisions unchanged', () => {
+    const { queue } = setup();
+    const first = editItem(queue, 'First');
+    editItem(queue, 'Other', 'v1', crypto.randomUUID());
+    editItem(queue, 'Independent', 'newer');
+    editItem(queue, 'Same part');
+    if (first.type !== 'inventory_update') throw Error('Expected inventory edit');
+    queue.acknowledgeRevision(first, 'v2');
+    expect(setup().queue.getAll().map(item => item.type === 'inventory_update' && item.payload.version))
+      .toEqual(['v1', 'newer', 'v2']);
+  });
+
+  it('keeps a dependent inventory edit behind a retrying write', async () => {
+    const { queue, processor } = setup();
+    editItem(queue, 'First');
+    editItem(queue, 'Second');
+    mockUpdateItem.mockRejectedValueOnce(new Error('Inventory changed. Reload this part.'));
+    await processor.processAll();
+    expect(mockUpdateItem).toHaveBeenCalledTimes(1);
+    expect(queue.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0, payload: { version: 'v1' } }]);
+  });
+
   it('replays an edit and a stock change in the order they were made', async () => {
     const { queue, processor } = setup();
     queue.enqueue({

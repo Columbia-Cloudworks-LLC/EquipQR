@@ -756,9 +756,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   }) as QueueItemHandler<never>,
 
   inventory_update: (async (item: OfflineQueueInventoryUpdateItem) => {
-    await updateInventoryItem(item.organizationId, item.payload.itemId, item.payload.formData,
+    const updated = await updateInventoryItem(item.organizationId, item.payload.itemId, item.payload.formData,
       item.payload.version, item.payload.requestId ?? item.id);
-    return { success: true };
+    return { success: true, revision: updated.updated_at };
   }) as QueueItemHandler<never>,
 
   inventory_adjust: (async (item: OfflineQueueInventoryAdjustItem, replay) => {
@@ -889,6 +889,14 @@ export class OfflineQueueProcessor {
             isPMTemplateReset(earlier.payload)) return earlier;
       }
     }
+    if (item.type === 'inventory_update' && item.payload.version) {
+      // Do not submit a dependent edit while its predecessor is retrying.
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (earlier.type === 'inventory_update' && earlier.payload.itemId === item.payload.itemId &&
+            earlier.payload.version === item.payload.version) return earlier;
+      }
+    }
     // A queued status must wait for an earlier edit or assignment on the same revision.
     if (item.type === 'work_order_status' && !item.payload.acceptance) {
       for (const earlier of this.queueService.getAll()) {
@@ -964,7 +972,8 @@ export class OfflineQueueProcessor {
         return { outcome: 'failed', conflict: result.conflict };
       }
       if (result.revision &&
-          (item.type === 'pm_update' || item.type === 'work_order_status' || item.type === 'work_order_update')) {
+          (item.type === 'pm_update' || item.type === 'work_order_status' ||
+           item.type === 'work_order_update' || item.type === 'inventory_update')) {
         this.queueService.acknowledgeRevision(item, result.revision);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.

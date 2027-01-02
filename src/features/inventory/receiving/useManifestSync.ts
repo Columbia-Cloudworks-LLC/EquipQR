@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { del } from 'idb-keyval';
 import { z } from 'zod';
-import { command, getJob, readPrivate, savePrivate, scope } from './client';
-import { manifestDraft, snapshot, type SourceRow, type Snapshot, type Work } from './model';
+import { command, getJob, ManifestRejected, readPrivate, savePrivate, scope } from './client';
+import { manifestDraft, snapshot, sourceRow, type SourceRow, type Snapshot, type Work } from './model';
 
 export type Draft = z.infer<typeof manifestDraft>;
 export type SavedSheet = Pick<Snapshot, 'revision' | 'draft' | 'remaining' | 'sheets'>;
 export type Intake = { job: string; pending: number; saving: boolean; message: string };
-const localDraft = z.object({ draft: manifestDraft, base: z.string().nullable(), revision: z.string() });
+const manifestWrite = z.object({
+  request: z.string(), base: z.string().nullable(), draft: manifestDraft,
+  remaining: z.number().int().nonnegative(), outcomes: z.array(sourceRow),
+});
+type ManifestWrite = z.infer<typeof manifestWrite>;
+const localDraft = z.object({
+  draft: manifestDraft, base: z.string().nullable(), revision: z.string(), attempt: manifestWrite.optional(),
+});
+// Normalize key order and defaults across a restore from device storage.
+const draftValue = (draft: Draft, remaining: number) => JSON.stringify([manifestDraft.parse(draft), remaining]);
 
 export function useManifestSync(
   w: Work,
@@ -25,12 +34,13 @@ export function useManifestSync(
   const [ready, setReady] = useState(!notify);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const initial = useRef(JSON.stringify([w.data.draft ?? draft, w.data.remaining ?? 0]));
+  const attempt = useRef<ManifestWrite | undefined>(undefined);
+  const initial = useRef(draftValue(w.data.draft ?? draft, w.data.remaining ?? 0));
   const last = useRef(initial.current);
   const chain = useRef(Promise.resolve());
   const active = useRef('');
   const [saving, setSaving] = useState(false);
-  const value = JSON.stringify([draft, pending]);
+  const value = draftValue(draft, pending);
   useEffect(() => {
     if (!notify) return;
     let live = true;
@@ -41,7 +51,11 @@ export function useManifestSync(
           const stored = localDraft.parse(raw);
           if (stored.revision !== base.current) {
             restore(stored.draft);
-            base.current = stored.base;
+            active.current = stored.revision;
+            if (stored.attempt?.request !== base.current) {
+              base.current = stored.base;
+              attempt.current = stored.attempt;
+            }
           }
         }
         setReady(true);
@@ -60,7 +74,7 @@ export function useManifestSync(
     active.current = revision;
     setSaving(true);
     setError('');
-    const stored = { draft, revision, base: base.current };
+    const stored = { draft, revision, base: base.current, attempt: attempt.current };
     void savePrivate(key, user, stored).catch(() =>
       setError('Device save failed. Keep this tab open until synced.')
     );
@@ -69,18 +83,29 @@ export function useManifestSync(
       chain.current = chain.current
         .then(async () => {
           if (active.current !== revision) return;
-          const parent = base.current;
-          const response = await command(org, job, 'manifest', {
-            request: revision,
-            base: parent,
-            draft,
-            remaining: pending,
-            outcomes,
-          });
-          base.current = revision;
-          const summary = snapshot.pick({ sheets: true }).parse(response);
-          onSaved?.({ revision, draft, remaining: pending, ...summary });
-          last.current = value;
+          const send = async (write: ManifestWrite) => {
+            const response = await command(org, job, 'manifest', write).catch((error: unknown) => {
+              // A validation failure rolled back. Allow the next edit to correct it.
+              if (error instanceof ManifestRejected) attempt.current = undefined;
+              throw error;
+            });
+            const summary = snapshot.pick({ sheets: true }).parse(response);
+            base.current = write.request;
+            last.current = draftValue(write.draft, write.remaining);
+            attempt.current = undefined;
+            onSaved?.({ revision: write.request, draft: write.draft, remaining: write.remaining, ...summary });
+          };
+
+          // A lost response leaves two possibilities. Replaying the identical
+          // operation either commits it or confirms its existing revision.
+          if (attempt.current) await send(attempt.current);
+          if (active.current !== revision) return;
+          if (value !== last.current) {
+            const write = { request: revision, base: base.current, draft, remaining: pending, outcomes };
+            attempt.current = write;
+            await savePrivate(key, user, { draft, revision, base: write.base, attempt: write });
+            await send(write);
+          }
           if (active.current === revision) {
             active.current = '';
             setSaving(false);
@@ -114,8 +139,9 @@ export function useManifestSync(
     };
     await del(key);
     active.current = '';
+    attempt.current = undefined;
     base.current = current.revision ?? null;
-    last.current = JSON.stringify([saved, current.remaining ?? 0]);
+    last.current = draftValue(saved, current.remaining ?? 0);
     setSaving(false);
     setError('');
     restore(saved);
