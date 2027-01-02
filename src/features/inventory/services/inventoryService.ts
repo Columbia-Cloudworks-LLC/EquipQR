@@ -355,22 +355,28 @@ export const deleteInventoryItem = async (
 // Quantity Adjustment (RPC)
 // ============================================
 
-export const adjustInventoryQuantity = async (
+export const adjustInventoryWithReceipt = async (
   organizationId: string,
   adjustment: InventoryQuantityAdjustment,
   requestId: string = crypto.randomUUID(),
-): Promise<number> => {
-  const { data, error } = await supabase.rpc('adjust_inventory_quantity_once', {
-    p_organization_id: organizationId,
-    p_request_id: requestId,
-    p_item_id: adjustment.itemId,
-    p_delta: adjustment.delta,
-    p_reason: adjustment.reason,
-    p_work_order_id: adjustment.workOrderId || undefined,
+) => {
+  const { data, error } = await supabase.rpc('adjust_stock_with_receipt', {
+    p_org: organizationId, p_key: requestId, p_body: { ...adjustment },
   });
   if (error) throw error;
-  return data;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.quantity !== 'number') {
+    throw new Error('Missing stock adjustment receipt');
+  }
+  const revision = typeof data.previousRevision === 'string' && typeof data.savedRevision === 'string'
+    ? { previousRevision: data.previousRevision, savedRevision: data.savedRevision } : undefined;
+  return { quantity: data.quantity, revision };
 };
+
+export const adjustInventoryQuantity = async (
+  organizationId: string,
+  adjustment: InventoryQuantityAdjustment,
+  requestId?: string,
+): Promise<number> => (await adjustInventoryWithReceipt(organizationId, adjustment, requestId)).quantity;
 
 // ============================================
 // Transactions

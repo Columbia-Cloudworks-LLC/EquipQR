@@ -226,6 +226,18 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(queue.getAll().map(item => item.type)).toEqual(['work_order_create', 'work_order_status']);
   });
 
+  it('keeps the original request for an equipment edit with a lost online reply', async () => {
+    setOnline(true);
+    mockEquipmentUpdate.mockResolvedValueOnce({ success: false, error: 'TypeError: Failed to fetch' });
+    const result = await service.updateEquipment('unit', { location: 'Shop' }, 'v1');
+    expect(result.queuedOffline).toBe(true);
+    const key = mockEquipmentUpdate.mock.calls[0][4];
+    expect(key).toEqual(expect.any(String));
+    expect(queue.getAll()).toMatchObject([{ type: 'equipment_update', payload: {
+      equipmentId: 'unit', data: { location: 'Shop' }, serverUpdatedAt: 'v1', requestId: key,
+    } }]);
+  });
+
   it('queues an edit to equipment created offline even when connected, behind its create', async () => {
     setOnline(true);
 

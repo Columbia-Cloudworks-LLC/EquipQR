@@ -241,6 +241,7 @@ export interface OfflineQueueEquipmentUpdateItem extends OfflineQueueItemBase {
   payload: {
     equipmentId: string;
     data: EquipmentUpdateData;
+    requestId?: string;
     /** Which fields the user changed — used for field-level conflict resolution. */
     changedFields?: string[];
     /** Snapshot of equipment updated_at when the edit was made. */
@@ -659,7 +660,8 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
       else compactWorkOrderStatus(state, item);
       break;
     case 'equipment_update':
-      compactEquipmentUpdate(state.equipmentUpdateMap, item);
+      if (item.payload.requestId) state.compacted.push(item);
+      else compactEquipmentUpdate(state.equipmentUpdateMap, item);
       break;
     case 'equipment_hours':
       if (item.payload.requestId) state.compacted.push(item);
@@ -926,13 +928,22 @@ export class OfflineQueueService {
   }
 
   acknowledgeRevision(
-    item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem | OfflineQueueInventoryUpdateItem,
+    item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem |
+      OfflineQueueInventoryUpdateItem | OfflineQueueInventoryAdjustItem | OfflineQueueEquipmentUpdateItem,
     revision: string,
+    previousRevision?: string,
   ): void {
     this.acknowledge(item.id, entry => {
-      if (item.type === 'inventory_update') {
-        if (entry.type !== 'inventory_update' || !item.payload.version ||
-            entry.payload.itemId !== item.payload.itemId || entry.payload.version !== item.payload.version) return false;
+      if (item.type === 'equipment_update') {
+        if (entry.type !== 'equipment_update' || entry.payload.equipmentId !== item.payload.equipmentId ||
+            entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) return false;
+        entry.payload.serverUpdatedAt = revision;
+        return true;
+      }
+      if (item.type === 'inventory_update' || item.type === 'inventory_adjust') {
+        const baseline = item.type === 'inventory_update' ? item.payload.version : previousRevision;
+        if (entry.type !== 'inventory_update' || !baseline ||
+            entry.payload.itemId !== item.payload.itemId || entry.payload.version !== baseline) return false;
         entry.payload.version = revision;
         return true;
       }

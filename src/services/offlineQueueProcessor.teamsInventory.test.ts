@@ -47,7 +47,7 @@ vi.mock('./offlineQueueSession', () => ({
 vi.mock('@/features/inventory/services/inventoryService', () => ({
   createInventoryItem: (...args: unknown[]) => mockCreateItem(...args),
   updateInventoryItem: (...args: unknown[]) => mockUpdateItem(...args),
-  adjustInventoryQuantity: (...args: unknown[]) => mockAdjust(...args),
+  adjustInventoryWithReceipt: (...args: unknown[]) => mockAdjust(...args),
   deleteInventoryItem: (...args: unknown[]) => mockDeleteItem(...args),
 }));
 
@@ -80,7 +80,7 @@ describe('offline replay of teams and inventory', () => {
     for (const table of Object.keys(lookupRows)) delete lookupRows[table];
     mockCreateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
     mockUpdateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
-    mockAdjust.mockReset().mockResolvedValue(5);
+    mockAdjust.mockReset().mockResolvedValue({ quantity: 5 });
     mockDeleteItem.mockReset().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   });
@@ -259,6 +259,46 @@ describe('offline replay of teams and inventory', () => {
       payload: { itemId, version, requestId: crypto.randomUUID(), formData: { name } },
     });
 
+  const receive = (queue: OfflineQueueService) => queue.enqueue({
+    type: 'inventory_adjust', organizationId: ORG, userId: USER,
+    payload: { itemId: ITEM_ID, delta: 2, reason: 'Received' },
+  });
+
+  it('advances a part edit from the stock receipt across a lost response and restart', async () => {
+    const { queue, processor } = setup();
+    const stock = receive(queue);
+    editItem(queue, 'Revised');
+    mockAdjust.mockRejectedValueOnce(new Error('TypeError: Failed to fetch')).mockResolvedValueOnce({
+      quantity: 7, revision: { previousRevision: 'v1', savedRevision: 'v2' },
+    });
+    expect((await processor.processAll()).interrupted).toBe(true);
+    await new OfflineQueueProcessor(queue, new QueryClient(), () => mockAdjust.mock.calls.length < 2).processAll();
+    const restarted = setup();
+    expect(mockAdjust.mock.calls.map(call => call[2])).toEqual([stock.id, stock.id]);
+    expect(restarted.queue.getAll()).toMatchObject([{ payload: { version: 'v2' } }]);
+    expect((await restarted.processor.processAll()).succeeded).toBe(1);
+    expect(mockUpdateItem.mock.calls[0][3]).toBe('v2');
+  });
+
+  it('retains the original edit baseline when stock changed under another writer', async () => {
+    const { queue, processor } = setup();
+    receive(queue);
+    editItem(queue, 'Stale');
+    mockAdjust.mockResolvedValueOnce({ quantity: 7, revision: { previousRevision: 'other', savedRevision: 'v3' } });
+    await processor.processAll();
+    expect(mockUpdateItem.mock.calls[0][3]).toBe('v1');
+  });
+
+  it('holds a dependent edit while the stock adjustment is retrying', async () => {
+    const { queue, processor } = setup();
+    receive(queue);
+    editItem(queue, 'Waiting');
+    mockAdjust.mockRejectedValueOnce(new Error('Failed adjustment'));
+    await processor.processAll();
+    expect(mockUpdateItem).not.toHaveBeenCalled();
+    expect(queue.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0 }]);
+  });
+
   it('passes only acknowledged inventory versions to subsequent edits, including after restart', async () => {
     const { queue, processor } = setup();
     editItem(queue, 'First');
@@ -355,7 +395,7 @@ describe('offline replay of teams and inventory', () => {
     expect(queue.getAll().every(item => !('lastMovementBeforeReplay' in item.payload))).toBe(true);
 
     // Stock arrives. The first one's movement must not count as the second one's.
-    mockAdjust.mockReset().mockResolvedValue(0);
+    mockAdjust.mockReset().mockResolvedValue({ quantity: 0 });
     const second = await processor.processAll();
 
     expect(second.succeeded).toBe(2);
@@ -420,7 +460,7 @@ describe('offline replay of teams and inventory', () => {
     mockAdjust.mockImplementationOnce(async () => {
       queue.updatePayload(changed.id, { delta: -5 });
       queue.remove(removed.id);
-      return 0;
+      return { quantity: 0 };
     });
 
     const result = await processor.processAll();
