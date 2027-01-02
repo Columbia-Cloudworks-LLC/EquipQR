@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline work orders** — Start a work order and then edit its details offline. Both changes sync in order, even if you close the app after the first change saves.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added
