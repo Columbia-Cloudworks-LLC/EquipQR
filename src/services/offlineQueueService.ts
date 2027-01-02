@@ -176,6 +176,8 @@ export interface InspectionChange {
 
 export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
   type: 'work_order_update';
+  /** Legacy edits use the queue item ID as a receipt key once attempted. */
+  interruptedWrite?: boolean;
   payload: {
     workOrderId: string;
     data: UpdateWorkOrderData;
@@ -649,7 +651,7 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
       state.compacted.push(item);
       break;
     case 'work_order_update':
-      if (item.payload.inspection) state.compacted.push(item);
+      if (item.payload.requestId || item.payload.inspection || item.interruptedWrite) state.compacted.push(item);
       else compactWorkOrderUpdate(state.updateMap, item);
       break;
     case 'work_order_status':
@@ -676,7 +678,9 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
   }
 }
 
-function buildCompactedQueue(state: OfflineQueueCompactionState): OfflineQueueItem[] {
+function buildCompactedQueue(
+  state: OfflineQueueCompactionState, order: ReadonlyMap<string, number>,
+): OfflineQueueItem[] {
   return [
     ...state.compacted,
     ...state.updateMap.values(),
@@ -685,7 +689,7 @@ function buildCompactedQueue(state: OfflineQueueCompactionState): OfflineQueueIt
     ...state.equipmentHoursMap.values(),
     ...state.pmUpdateMap.values(),
     ...state.inventoryUpdateMap.values(),
-  ].sort((a, b) => a.timestamp - b.timestamp);
+  ].sort((a, b) => a.timestamp - b.timestamp || (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
 
 function payloadSizeBytes(item: OfflineQueueItem): number {
@@ -697,6 +701,8 @@ function queueSizeBytes(queue: OfflineQueueItem[]): number {
 }
 
 function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
+  // Different writes can share a millisecond. Preserve their original order across maps.
+  const order = new Map(queue.map((item, index) => [item.id, index]));
   let state = createCompactionState();
   const result: OfflineQueueItem[] = [];
   for (const item of queue) {
@@ -708,11 +714,11 @@ function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
     } else {
       // An in-flight or failed write owns its payload and retry history.
       // Never fold later edits into it or move them ahead of it.
-      result.push(...buildCompactedQueue(state), item);
+      result.push(...buildCompactedQueue(state, order), item);
       state = createCompactionState();
     }
   }
-  return result.concat(buildCompactedQueue(state));
+  return result.concat(buildCompactedQueue(state, order));
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
@@ -729,7 +735,7 @@ export function reviewableStatus(items: readonly OfflineQueueItem[]): OfflineQue
 }
 
 function resumeInterrupted(item: OfflineQueueItem): OfflineQueueItem {
-  return item.type === 'work_order_status'
+  return item.type === 'work_order_status' || item.type === 'work_order_update'
     ? { ...item, status: 'pending', interruptedWrite: true }
     : { ...item, status: 'pending' };
 }
@@ -953,10 +959,10 @@ export class OfflineQueueService {
    */
   replaceWithFollowUps(removeId: string, followUps: OfflineQueueEnqueueInput[]): OfflineQueueItem[] {
     const current = this.getAll();
-    const remaining = current.filter(i => i.id !== removeId);
+    const position = current.findIndex(i => i.id === removeId);
     // Follow-ups keep the replaced item's place in line so items queued after
     // it (which may depend on the follow-up) still replay in causal order.
-    const followUpTimestamp = current.find(i => i.id === removeId)?.timestamp ?? Date.now();
+    const followUpTimestamp = current[position]?.timestamp ?? Date.now();
 
     // Build and validate each follow-up item before touching storage.
     const followUpItems: OfflineQueueItem[] = [];
@@ -982,7 +988,8 @@ export class OfflineQueueService {
       } as OfflineQueueItem);
     }
 
-    this.persist([...remaining, ...followUpItems]);
+    current.splice(position < 0 ? current.length : position, position < 0 ? 0 : 1, ...followUpItems);
+    this.persist(current);
     return followUpItems;
   }
 

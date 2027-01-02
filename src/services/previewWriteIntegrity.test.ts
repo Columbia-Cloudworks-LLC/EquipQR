@@ -85,18 +85,18 @@ describe('offline write contracts', () => {
     const save = () => syncWorkOrderOfflineUpdate('shop', 'job', { title: 'offline' }, {
       serverUpdatedAt: 'v0', changedFields: ['title'], serverSnapshot: { title: 'original' },
     });
-    const baseline = { updated_at: 'v0', title: 'original' };
+    const baseline = { updated_at: 'v1', title: 'original' };
     query.single.mockResolvedValueOnce({ data: baseline })
-      .mockResolvedValueOnce({ data: { updated_at: 'v1', title: 'dispatcher' } });
-    query.maybeSingle.mockResolvedValueOnce({ data: null });
+      .mockResolvedValueOnce({ data: { updated_at: 'v2', title: 'dispatcher' } });
+    stub.rpc.mockResolvedValue({ data: null });
     expect((await save()).conflict?.details).toContain('title');
-    expect(query.update).toHaveBeenCalledTimes(1);
+    expect(stub.rpc).toHaveBeenCalledTimes(2);
     query.single.mockResolvedValueOnce({ data: baseline })
       .mockResolvedValueOnce({ data: { ...baseline, updated_at: 'v2', description: 'new' } });
-    query.maybeSingle.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { id: 'job' } });
-    expect((await save()).success).toBe(true);
-    expect(query.eq).toHaveBeenLastCalledWith('updated_at', 'v2');
-    expect(query.update).toHaveBeenLastCalledWith({ title: 'offline' });
+    stub.rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: { id: 'job', updated_at: 'v3', advance: false } });
+    expect(await save()).toEqual({ success: true });
+    expect(stub.rpc.mock.calls.at(-1)?.[1].p_merge).toEqual({ version: 'v2', patch: { title: 'offline' } });
   });
 
   it('W1 guards a disjoint merge against another edit between the read and the write', async () => {
@@ -105,11 +105,12 @@ describe('offline write contracts', () => {
     const save = () => syncWorkOrderOfflineUpdate('shop','job', { description: 'replacement' }, {
       serverUpdatedAt: 'v0', changedFields: ['description'], serverSnapshot: { description: 'original' },
     });
-    query.maybeSingle.mockResolvedValue({ data: null });
+    stub.rpc.mockResolvedValue({ data: null });
     expect((await save()).success).toBe(false);
-    expect(query.eq).toHaveBeenCalledWith('updated_at','v1');
-    query.maybeSingle.mockResolvedValue({ data: { id: 'job' } });
-    expect((await save()).success).toBe(true);
-    expect(query.update).toHaveBeenLastCalledWith({ description: 'replacement' });
+    expect(stub.rpc.mock.calls.at(-1)?.[1].p_merge).toEqual({ version: 'v1', patch: { description: 'replacement' } });
+    stub.rpc.mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: { id: 'job', updated_at: 'v2', advance: false } });
+    expect(await save()).toEqual({ success: true });
+    expect(stub.rpc.mock.calls.at(-1)?.[1].p_key).toBe(stub.rpc.mock.calls.at(-2)?.[1].p_key);
   });
 });

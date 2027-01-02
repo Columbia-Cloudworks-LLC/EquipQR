@@ -34,8 +34,10 @@ vi.mock('@/features/equipment/services/equipmentNotesService', () => ({
   createEquipmentNoteWithImages: mockEquipmentNote,
 }));
 
+const detailRpc = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: detailRpc,
     from: (...args: unknown[]) => mockSupabaseFrom(...args),
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user-1' } } }) },
   },
@@ -265,6 +267,16 @@ describe('OfflineAwareWorkOrderService', () => {
   });
 
   describe('updateWorkOrder', () => {
+    it('queues the original detail request ID when the server response is lost', async () => {
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true, writable: true });
+      detailRpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const service = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
+      expect((await service.updateWorkOrder('wo-1', { title: 'Updated' }, 'v1')).queuedOffline).toBe(true);
+      const call = detailRpc.mock.calls[0][1];
+      expect(call.p_body).toEqual({ job: 'wo-1', version: 'v1', patch: { title: 'Updated' } });
+      expect(queueReader.getAll()).toMatchObject([{ payload: { requestId: call.p_key, serverUpdatedAt: 'v1' } }]);
+    });
+
     it('queues immediately when offline', async () => {
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
 

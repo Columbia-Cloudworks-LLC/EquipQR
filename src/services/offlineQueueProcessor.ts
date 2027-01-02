@@ -468,6 +468,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         changedFields,
         serverUpdatedAt,
         serverSnapshot,
+        requestId: item.payload.requestId ?? item.id,
       },
     );
   }) as QueueItemHandler<never>,

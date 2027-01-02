@@ -137,11 +137,33 @@ export function buildFieldLevelWorkOrderMerge(
   return { safeUpdate, conflictingFields };
 }
 
+/** The initial version and patch identify the intent across fallback and field merges. */
+export async function writeWorkOrderDetails(
+  org: string, job: string, data: UpdateWorkOrderData, version: string, key: string,
+  merge?: { version: string; patch: WorkOrderTableUpdate },
+) {
+  const patch = buildWorkOrderUpdatePayload(data);
+  delete patch.updated_at;
+  const { data: saved, error } = await supabase.rpc('edit_work_order_once', {
+    p_org: org, p_key: key, p_body: { job, version, patch },
+    ...(merge ? { p_merge: merge } : {}),
+  });
+  if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+  if (error) throw error;
+  if (saved === null) return null;
+  if (typeof saved !== 'object' || Array.isArray(saved) || saved.id !== job ||
+      typeof saved.updated_at !== 'string' || typeof saved.advance !== 'boolean') {
+    throw new Error('Missing work order edit receipt.');
+  }
+  return { id: job, updated_at: saved.updated_at, advance: saved.advance };
+}
+
 export async function syncWorkOrderOfflineUpdate(
   organizationId: string,
   workOrderId: string,
   data: UpdateWorkOrderData,
   options?: {
+    requestId?: string;
     changedFields?: string[];
     serverUpdatedAt?: string;
     serverSnapshot?: WorkOrderServerSnapshot;
@@ -157,12 +179,15 @@ export async function syncWorkOrderOfflineUpdate(
   });
   if (!serverUpdatedAt) return conflict('Missing work order revision. Review this edit.');
 
-  // A second writer can win after the merge read. Re-read once, and only
-  // reapply fields that still match the original snapshot.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let patch = buildWorkOrderUpdatePayload(data);
-    let revision = serverUpdatedAt;
-    if (changedFields?.length) {
+  // Check the durable receipt before treating a changed revision as another writer.
+  const key = options?.requestId ?? crypto.randomUUID();
+  const save = (merge?: { version: string; patch: WorkOrderTableUpdate }) =>
+    writeWorkOrderDetails(organizationId, workOrderId, data, serverUpdatedAt, key, merge);
+  let saved = await save();
+  // A second writer can win between a merge read and its guarded write.
+  // Re-read once, and reapply only fields still matching the original snapshot.
+  if (!saved && changedFields?.length) {
+    for (let attempt = 0; attempt < 2 && !saved; attempt++) {
       const { data: current, error: fetchErr } = await supabase
         .from('work_orders')
         .select('updated_at, title, description, priority, due_date, due_date_has_time, estimated_hours, has_pm')
@@ -171,27 +196,15 @@ export async function syncWorkOrderOfflineUpdate(
         .single();
       if (fetchErr) throw fetchErr;
       if (!current?.updated_at) return conflict('Work order unavailable. Review this edit.');
-      if (current.updated_at !== serverUpdatedAt) {
-        const { safeUpdate, conflictingFields } = buildFieldLevelWorkOrderMerge(
-          current, data, changedFields, serverSnapshot, workOrderId,
-        );
-        if (conflictingFields.length) return conflict('Review changes to ' + conflictingFields.join(', '));
-        if (!Object.keys(safeUpdate).length) return { success: true };
-        patch = safeUpdate;
-        revision = current.updated_at;
-      }
+      const { safeUpdate, conflictingFields } = buildFieldLevelWorkOrderMerge(
+        current, data, changedFields, serverSnapshot, workOrderId,
+      );
+      if (conflictingFields.length) return conflict('Review changes to ' + conflictingFields.join(', '));
+      if (!Object.keys(safeUpdate).length) return { success: true };
+      saved = await save({ version: current.updated_at, patch: safeUpdate });
     }
-    const { data: saved, error } = await supabase.from('work_orders').update(patch)
-      .eq('id', workOrderId).eq('organization_id', organizationId)
-      .eq('updated_at', revision).select('id, updated_at').maybeSingle();
-    if (error) throw error;
-    if (saved) {
-      // A field merge can preserve an intervening dispatch change. A later
-      // status must still check the original revision in that case.
-      if (revision !== serverUpdatedAt) return { success: true };
-      return { success: true, revision: saved.updated_at };
-    }
-    if (!changedFields?.length || !serverSnapshot) break;
   }
-  return conflict('Work order changed during sync. Review this edit.');
+  if (!saved) return conflict('Work order changed during sync. Review this edit.');
+  // A disjoint merge must not advance Start past an unrelated dispatcher edit.
+  return saved.advance ? { success: true, revision: saved.updated_at } : { success: true };
 }

@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Work order sync** — When the connection drops after saving an edit, retrying confirms the original save and lets the next status change sync.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

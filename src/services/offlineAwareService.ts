@@ -1,6 +1,6 @@
 import { beginSubmission } from '@/utils/replayKey';
 import type { InspectionChange } from './offlineQueueService';
-import { editOrderInspection } from './offlineQueueWorkOrderUpdate';
+import { editOrderInspection, writeWorkOrderDetails } from './offlineQueueWorkOrderUpdate';
 /**
  * Offline-Aware Service
  *
@@ -223,21 +223,25 @@ export class OfflineAwareWorkOrderService {
     serverSnapshot?: WorkOrderServerSnapshot,
     inspection?: InspectionChange,
   ): Promise<OfflineAwareResult<Record<string, unknown>>> {
-    const submission = inspection && beginSubmission([
-      'inspection', this.orgId, this.userId, workOrderId, serverUpdatedAt, data, inspection,
+    const submission = beginSubmission([
+      inspection ? 'inspection' : 'order-details', this.orgId, this.userId, workOrderId, serverUpdatedAt, data, inspection,
     ]);
     const result = await this.runOrQueue<Record<string, unknown>>(async () => {
-      if (inspection && submission) {
+      if (inspection) {
         return editOrderInspection(this.orgId, workOrderId, data, serverUpdatedAt, inspection, submission.requestId);
+      }
+      if (serverUpdatedAt) {
+        const saved = await writeWorkOrderDetails(this.orgId, workOrderId, data, serverUpdatedAt, submission.requestId);
+        if (!saved) throw new Error('Work order changed. Review the latest details.');
+        return saved;
       }
       const write = supabase.from('work_orders').update(buildWorkOrderUpdatePayload(data))
         .eq('id', workOrderId).eq('organization_id', this.orgId);
-      if (serverUpdatedAt) write.eq('updated_at', serverUpdatedAt);
       const { data: saved, error } = await write.select().single();
       if (error) throw error;
       return saved;
-    }, () => this.queueUpdate(workOrderId, data, serverUpdatedAt, serverSnapshot, inspection, submission?.requestId));
-    submission?.acknowledge();
+    }, () => this.queueUpdate(workOrderId, data, serverUpdatedAt, serverSnapshot, inspection, submission.requestId));
+    submission.acknowledge();
     return result;
   }
 
@@ -348,7 +352,8 @@ export class OfflineAwareWorkOrderService {
           changedFields: definedFieldNames(data),
           serverUpdatedAt,
           serverSnapshot,
-          ...(inspection ? { inspection, requestId } : {}),
+          requestId,
+          ...(inspection ? { inspection } : {}),
         },
       },
       {
