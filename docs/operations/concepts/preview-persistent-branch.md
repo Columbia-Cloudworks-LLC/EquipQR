@@ -1,14 +1,18 @@
 # Persistent Supabase branch for `preview.equipqr.app`
 
-> Decision record for reversing the shared-production preview backend after
-> #1033. This document records the approved target only. The document does **not** create
-> the branch, change Vercel env, seed Auth, or enable Quick Login on the
-> current live preview.
+Stable preview uses a persistent Supabase branch with its own Auth and test data.
+The production application uses a separate backend. Each PR that changes
+`supabase/**` also gets a temporary branch for validation.
 
-**Status:** Approved target; implementation remains queued.  
-**Current live state:** `preview.equipqr.app` still points at production
-Supabase (`ymxkzronkhwxzcdcbnwq` / `https://supabase.equipqr.app`) until the
-cutover checklist below is executed.  
+## Verify the deployed client
+
+Before using seeded accounts, open `https://preview.equipqr.app/auth`. Follow
+the app entry script to the public `assets/client-*.js` bundle and compare
+its Supabase URL with the approved preview project in **Sign in to seeded
+preview accounts** in the repository's `AGENTS.md`. Stop on a mismatch and
+report only whether the project matches. Use the sign-in and session cleanup
+steps in that section. A successful build alone cannot confirm the backend.
+
 **Related docs:** [preview-architecture-migration](../../archive/preview-architecture-migration.md),
 [supabase-branching](./supabase-branching.md),
 [cloud-agent-ephemeral-stack](../../engineering/how-to/run-cloud-agent-ephemeral-stack.md),
@@ -18,10 +22,9 @@ cutover checklist below is executed.
 
 ## Context
 
-`preview.equipqr.app` currently shares production Supabase Auth and data with
-`equipqr.app`. That kept the #1033 rollback simple, but it makes preview QA
-more expensive in operator time and risk than the fixed cost of restoring an
-isolated backend.
+After #1033, preview shared production Auth and data. Moving preview to its own
+persistent branch isolated test accounts and removed the need for production
+sign-ins during preview checks.
 
 The review compared the following options:
 
@@ -73,13 +76,12 @@ where it already matches. Extend the preview seed contract as follows:
 | Technician scope | The Technician can open the seeded work order with technician permissions, but still **does not** see Delete. |
 | Plain org member | A plain org member with no team is **not** a QA persona for this branch. |
 | Second org isolation | Seed a second fictional org with its own work order so Org B users cannot see Org A work orders. |
-| Quick Login | Quick Login is **preview-only test chrome** on this branch. Never enable Quick Login against production Auth or the current live preview before cutover. |
-| QA identities | Nicholas Google accounts are **not** preview QA logins. Use preview-only email/password personas instead. |
+| Quick Login | Limit this test feature to an isolated test backend. Never enable it against production Auth. |
+| QA identities | Use only the approved fictional accounts for stable preview. Follow the one-time sign-in process in `AGENTS.md`. |
 
-Implementation should keep the existing fictional persona set where practical
-(`owner@apex.test`, `admin@apex.test`, `tech@apex.test`, `owner@metro.test`,
-`tech@metro.test`) and add the missing preview Viewer coverage on the shared
-test org rather than introducing production-linked accounts.
+The repository's `AGENTS.md` lists the approved accounts and the access
+checks for seeded preview sessions. Match each account to an active preview identity
+before requesting a sign-in link. Keep personal accounts out of preview QA.
 
 ---
 
@@ -110,47 +112,46 @@ The decision carries the following tradeoffs:
 
 ## Cutover checklist
 
-Implementation waits on the Product Owner queue. When the cutover starts, use
-this checklist:
+Routine releases reuse the existing preview branch. Use the original setup
+requirements below only when replacing that branch.
 
-1. Create a **new persistent Supabase Database Branch** from
-   `ymxkzronkhwxzcdcbnwq` with **`with_data: false`**.
-2. Verify the new branch ref is **not** `ymxkzronkhwxzcdcbnwq` and **not**
-   `olsdirkvvfegvclbpgrg`.
-3. Set the `preview` variables `SUPABASE_PROJECT_REF` (new branch ref) and
-   `SYNC_PREVIEW_EDGE=true`, confirm `PUBLIC_SITE_URL=https://preview.equipqr.app`,
-   then run *Sync deployment configuration* with `environment=preview`,
-   `mode=check`, then `mode=apply`.
-4. Point the Vercel **Preview** env for git `preview` at the branch
-   `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-5. Configure branch Auth so `site_url=https://preview.equipqr.app` and the
-   required redirect URLs stay aligned with that preview hostname.
-6. Seed preview-only Quick Login and email/password personas through the Auth
-   Admin API using the branch `service_role` only. Never seed production.
-7. Confirm the primary test org has Owner/Admin, Technician, and Viewer
-   personas that can each open a seeded work order, with the expected RBAC
-   limits still enforced.
-8. Confirm a second seeded org exists and cannot read the first org's work
-   orders.
-9. Reconfirm that the Google Maps browser-key HTTP referrer allowlist already
-   includes `https://preview.equipqr.app/*`; no new preview hostname means no
-   Maps referrer change is expected for this cutover.
-10. Verify the active preview backend ref is no longer
-    `ymxkzronkhwxzcdcbnwq` anywhere the ops runbook checks it.
+### Branch and environment
+
+Create the persistent branch with `with_data: false`. Confirm that the new
+project reference differs from both the production project and the retired
+preview branch. Never copy production rows.
+
+In the GitHub `preview` environment, set `SUPABASE_PROJECT_REF` to the new
+reference and `SYNC_PREVIEW_EDGE=true`. Confirm that `PUBLIC_SITE_URL`
+points to `https://preview.equipqr.app`. Set the matching `SUPABASE_URL`
+and `SUPABASE_ANON_KEY` for the Vercel build. Run **Sync deployment configuration**
+for preview in `check` mode, review the result, then use `apply`.
+
+### Authentication and data
+
+Set the branch Auth site URL to `https://preview.equipqr.app` and align the
+allowed redirects with that host. Provision only fictional test accounts on
+the isolated branch through the Auth Admin API. Never seed production.
+
+[Verify the deployed client](#verify-the-deployed-client) before testing
+sign-in. Confirm that an owner or admin, a technician and a viewer can each
+open a seeded work order with the expected permissions. Confirm that a
+second test organization cannot read the first organization's orders.
+Check that the Maps browser key allows `https://preview.equipqr.app/*`.
 
 ---
 
 ## Rollback
 
-If the preview cutover fails, rollback is intentionally small:
+Pause sign-in testing if the client points to an unexpected project.
+Restore the last working preview configuration in the GitHub `preview`
+environment. Keep the URL and browser key together for the same preview
+branch. Keep production credentials and data out of preview.
 
-1. Point the Vercel **Preview** env for git `preview` back to production
-   `VITE_SUPABASE_URL=https://supabase.equipqr.app` and the production anon
-   key.
-2. Redeploy `preview.equipqr.app` and confirm preview traffic is back on
-   production Supabase.
-3. Leave the persistent preview branch detached for later cleanup rather than
-   improvising writes against production.
+Run **Sync deployment configuration** for `preview` in `check` mode. Review
+the changes before applying them. Redeploy the preview app if its build
+variables changed. [Verify the deployed client](#verify-the-deployed-client)
+before resuming tests. If the isolated branch is unavailable, leave testing paused.
 
 ---
 
@@ -161,13 +162,12 @@ The decision excludes the following work:
 - Copying production data into preview
 - Changing production Auth behavior
 - Enabling Quick Login on production
-- Enabling Quick Login on the current live preview before cutover
+- Enabling Quick Login on a deployment with an unverified backend
 - Merging the two revert writes
 - Reopening #1485
 - Google Workspace / QuickBooks OAuth parity on the preview branch
 - Replacing ephemeral PR branches for `supabase/**`
 - Replacing `agent-*` Cursor Cloud Agent branches
-- Creating the branch or changing secrets/env in this documentation-only PR
 
 ---
 

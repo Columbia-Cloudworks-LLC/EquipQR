@@ -8,16 +8,13 @@ Each surface uses the following database:
 
 | Surface | Database |
 |---------|----------|
-| **`preview.equipqr.app`** / **`equipqr.app`** | **Current live:** production Supabase (`https://supabase.equipqr.app`). **Approved target:** move `preview.equipqr.app` to a new persistent dataless branch per [preview-persistent-branch.md](./preview-persistent-branch.md). |
+| **`preview.equipqr.app`** | [Persistent preview branch](./preview-persistent-branch.md) with seeded test data and separate Auth. |
+| **`equipqr.app`** | Production project at `https://supabase.equipqr.app`. |
 | **PR touching `supabase/**`** | **Ephemeral** Supabase branch for schema/RLS validation only; deleted when the PR closes. |
 | **Cursor Cloud Agent sessions** | **Per-session** ephemeral branch + cloud-safe Quick Login seed (not Docker-local Supabase). See [cloud-agent-ephemeral-stack.md](../../engineering/how-to/run-cloud-agent-ephemeral-stack.md). |
 
-Do not assume the persistent preview branch cutover has already happened. Today,
-ordinary (non-schema) QA on `preview.equipqr.app` still hits production data
-APIs. The approved replacement is a new long-lived dataless branch documented in
-[preview-persistent-branch.md](./preview-persistent-branch.md). Exercise risky
-OAuth/integration paths on the **local stack** before merge until that cutover
-lands.
+[Verify the deployed client](./preview-persistent-branch.md#verify-the-deployed-client)
+before signing in to stable preview. Use the local stack for external integration tests.
 
 ## What it is
 
@@ -33,9 +30,8 @@ not just locally — before they land on git **`preview`** (and later promote to
 `main`). This catches Postgres-version drift, RLS-policy interaction bugs, and
 migration ordering issues that local `supabase db reset` cannot reproduce.
 
-This doc covers **ephemeral PR branches only**. The separate decision to give
-`preview.equipqr.app` its own persistent dataless backend is tracked in
-[preview-persistent-branch.md](./preview-persistent-branch.md).
+This guide covers ephemeral PR branches. The [persistent preview branch](./preview-persistent-branch.md)
+serves the shared test site across merges.
 
 ## Trigger policy
 
@@ -105,14 +101,10 @@ While a PR is open, the Branches page shows each active branch with:
 
 To exercise the branch from a Vite preview:
 - Vercel automatically generates a preview URL per PR (via the existing GitHub integration).
-- Today, the Vercel preview for git `preview` points at the production Supabase
-  project by default (via build-time `VITE_SUPABASE_URL`). The approved target
-  is to move that stable hostname to a persistent dataless branch per
-  [preview-persistent-branch.md](./preview-persistent-branch.md).
-- For ephemeral PR-branch validation, point a Vercel Preview deployment at the
-  branch URL + anon key only when you need that specific schema/RLS check, or
-  use the branch's anon key inline in browser DevTools for a one-off check.
-- For most validation (does the migration apply? does RLS still pass?), the branch's Studio + the branch's SQL Editor are sufficient — no Vite preview needed.
+- The stable `preview.equipqr.app` deployment uses the persistent preview branch.
+  Check the build's `VITE_SUPABASE_URL` before assuming any PR deployment uses a temporary database.
+- Check migrations and policies in the temporary branch's Studio and SQL Editor.
+  If you need a browser test, use a dedicated test build with that branch's URL and browser key.
 
 ## What branching does NOT do
 
@@ -121,10 +113,8 @@ Branching has the following limits:
 - **Branches are dataless.** They have the production schema but no production rows. If your migration depends on existing data shapes (for example, backfills based on row content), test that locally with seeded data before relying on the branch.
 - **Branches do not test Edge Function CORS / auth / cron behavior automatically.** Edge Functions deploy to the branch but only run when invoked. Supabase schedules the cron jobs in `supabase/migrations` on the branch, and the jobs start firing — this is mostly fine but worth knowing if a cron job has external side effects.
 - **Branches do not clone Vault secrets.** If your migration depends on a Vault entry (for example, the Stripe FDW pilot's `stripe_fdw_api_key`), the branch's Vault is empty unless you add the secret manually via the branch's Studio.
-- **Branches don't catch post-deploy / production data issues.** They catch migration syntax, RLS interactions, and Postgres version compatibility. Production-data-shape bugs surface only after merge to `preview`.
-- **Branches are not the same thing as the planned persistent preview backend.**
-  Keep ephemeral PR validation and the future `preview.equipqr.app` branch as
-  separate operational paths.
+- **Production data can differ.** Exercise backfills against representative test fixtures. Passing on an empty branch cannot prove how a change handles existing rows.
+- **PR branches are temporary.** Stable preview uses a separate branch that persists across merges.
 
 ## Cleanup if a branch is stuck
 

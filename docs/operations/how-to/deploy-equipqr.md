@@ -155,6 +155,11 @@ export const config = {
 
 ### Cloud agent preview access verification
 
+Use this registration check only on a disposable Cloud Agent backend.
+On stable preview, [verify the client](../concepts/preview-persistent-branch.md#verify-the-deployed-client)
+and follow the seeded account instructions in `AGENTS.md`. Do not create a
+new test account on the shared site.
+
 Cloud Agents can verify browser access without relying on local Supabase or
 Docker. The check starts local Vite, maps the Cloud Agent `SUPABASE_URL` and
 `SUPABASE_ANON_KEY` secrets into the client-visible `VITE_*` variables in the
@@ -166,8 +171,8 @@ Required Cloud Agent environment secrets:
 
 | Variable | Purpose |
 |---|---|
-| `SUPABASE_URL` | Preview Supabase project URL. Host-only values are normalized to HTTPS by the script. |
-| `SUPABASE_ANON_KEY` | Preview Supabase anonymous/public key. |
+| `SUPABASE_URL` | Disposable Cloud Agent Supabase project URL. The script adds HTTPS to hostnames. |
+| `SUPABASE_ANON_KEY` | Public browser key for that same disposable branch. |
 
 The script also reports whether `PREVIEW_LOGIN_EMAIL` and
 `PREVIEW_LOGIN_PASSWORD` are present, but the verification uses a generated test
@@ -452,33 +457,28 @@ Ensure all deployments use HTTPS:
 ### Supabase integration (recommended)
 EquipQR is designed to work with Supabase for backend functionality:
 
-1. **Connect Supabase**: Configure project credentials via Vercel environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`)
+1. **Connect Supabase**: Configure project credentials via Vercel environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
 2. **Database Setup**: Create tables for equipment, work orders, teams
 3. **Authentication**: Configure Supabase Auth for user management
 4. **Real-time Updates**: Enable real-time subscriptions for live data
 
 ### Supabase branch configuration
 
-EquipQR uses Supabase branching for **ephemeral PR validation** and, today, a
-single production project for cloud runtime:
+The application at `equipqr.app` uses the production project at
+`https://supabase.equipqr.app`. Stable preview at `preview.equipqr.app`
+uses a persistent branch with separate Auth and seeded test data.
+When a PR changes `supabase/**`, Supabase creates a temporary branch for
+schema and policy checks.
 
-- **Production:** `ymxkzronkhwxzcdcbnwq` — API `https://supabase.equipqr.app`
-- **Current live preview app:** still uses the production project above
-- **Approved target preview backend:** a new persistent dataless branch for
-  `preview.equipqr.app` (not yet cut over; see
-  `docs/operations/concepts/preview-persistent-branch.md`)
-- **Ephemeral PR branches:** Auto-created when `supabase/**` changes on a PR
-- **Retired persistent preview branch:** `olsdirkvvfegvclbpgrg` — decommission after #1033 cutover
+The GitHub `preview` environment supplies the preview URL and browser key.
+**Sync deployment configuration** maps them to `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY`. Rebuild the app after changing these values.
+[Verify the deployed client](../concepts/preview-persistent-branch.md#verify-the-deployed-client)
+before using a seeded account. If the check fails, pause testing and restore
+the last working preview configuration.
 
-`preview.equipqr.app` (Vercel Preview) currently uses
-**`VITE_SUPABASE_URL=https://supabase.equipqr.app`** from
-the GitHub `preview` environment variable `SUPABASE_URL`, not the retired `olsdirk` project URL. The approved
-replacement is the persistent preview branch above, once its cutover checklist
-is implemented.
-
-See `docs/operations/concepts/preview-persistent-branch.md`,
-`docs/archive/preview-architecture-migration.md`, and
-`docs/operations/how-to/configure-supabase-branch-secrets.md`.
+See [Supabase branching](../concepts/supabase-branching.md) for PR validation
+and [branch secrets](./configure-supabase-branch-secrets.md) for Edge Functions.
 
 ### Supabase configuration
 EquipQR uses Supabase for all backend functionality. Ensure proper configuration:
