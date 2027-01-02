@@ -480,7 +480,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     };
     if (!serverUpdatedAt || serverUpdatedAt === 'unknown') return conflict;
     const update = supabase.from('work_orders')
-      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, item.timestamp))
+      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
+        queuedAt: item.timestamp, acceptingRequest: !!acceptance,
+      }))
       .eq('id', id).eq('organization_id', item.organizationId).eq('updated_at', serverUpdatedAt);
     if (acceptance) {
       update.eq('status', 'submitted');

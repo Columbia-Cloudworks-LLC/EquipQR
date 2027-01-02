@@ -45,11 +45,13 @@ export function applyQueuedWorkOrderChanges<T extends WorkOrder>(
     }
 
     if (item.type === 'work_order_status' && item.payload.workOrderId === workOrder.id) {
-      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId, item.timestamp);
+      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId, {
+        queuedAt: item.timestamp, acceptingRequest: !!item.payload.acceptance,
+      });
       delete fields.updated_at;
       next = { ...next, ...fields };
-      if (item.payload.assigneeId !== undefined) {
-        const name = item.payload.assigneeId ? assigneeNameFor?.(item.payload.assigneeId) : undefined;
+      if (fields.assignee_id !== undefined) {
+        const name = fields.assignee_id ? assigneeNameFor?.(fields.assignee_id) : undefined;
         next = { ...next, assignee_name: name ?? null, assigneeName: name };
       }
     }

@@ -261,7 +261,7 @@ export class OfflineAwareWorkOrderService {
     // ── TIER 2: Attempt real call ──
     try {
       const write = supabase.from('work_orders')
-        .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId))
+        .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, { acceptingRequest: !!acceptance }))
         .eq('id', workOrderId).eq('organization_id', this.orgId);
       if (serverUpdatedAt) write.eq('updated_at', serverUpdatedAt);
       if (acceptance) {

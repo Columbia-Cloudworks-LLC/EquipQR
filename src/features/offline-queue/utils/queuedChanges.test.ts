@@ -97,6 +97,19 @@ describe('work order changes waiting in the offline queue', () => {
     expect(unassigned.assigneeName).toBeUndefined();
   });
 
+  it('shows Leave Unassigned on acceptance without losing the acceptance date', () => {
+    const accepted = queued('work_order_status', {
+      workOrderId: workOrder.id, newStatus: 'accepted', acceptance: { expectedAssigneeId: 'tech-1' },
+    });
+    const submitted: WorkOrder = { ...workOrder, status: 'submitted' };
+    const result = applyQueuedWorkOrderChanges(submitted, [accepted]);
+    expect(result.assignee_id).toBeNull();
+    expect(result.assigneeName).toBeUndefined();
+    expect(result.assignee_name).toBeNull();
+    expect(result.acceptance_date).toBe(new Date(accepted.timestamp).toISOString());
+    expect(result.updated_at).toBe(workOrder.updated_at);
+  });
+
   it('ignores other work orders and changes that failed to sync', () => {
     const untouched = applyQueuedWorkOrderChanges(workOrder, [
       queued('work_order_status', { workOrderId: 'wo-2', newStatus: 'completed' }),

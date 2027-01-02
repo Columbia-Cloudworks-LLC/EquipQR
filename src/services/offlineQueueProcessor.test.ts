@@ -546,6 +546,25 @@ describe('OfflineQueueProcessor', () => {
       return { writes, query, dispatchEdit: () => { revision = 'dispatcher'; } };
     }
 
+    it('honors Leave Unassigned while checking the previous assignee and revision', async () => {
+      queueService.enqueue({
+        type: 'work_order_status', organizationId: ORG_ID, userId: USER_ID,
+        payload: {
+          workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'accepted',
+          acceptance: { expectedAssigneeId: USER_ID },
+        },
+      });
+      const [item] = queueService.getAll();
+      const db = server();
+      const guard = vi.spyOn(db.query, 'eq');
+      expect(await processor.processAll()).toMatchObject({ succeeded: 1, failed: 0 });
+      expect(guard).toHaveBeenCalledWith('assignee_id', USER_ID);
+      expect(guard).toHaveBeenCalledWith('updated_at', 'v1');
+      expect(db.query.update).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'accepted', assignee_id: null, acceptance_date: new Date(item.timestamp).toISOString(),
+      }));
+    });
+
     it('uses the revision returned by Accept for Start in the same sync', async () => {
       queueBoth();
       const db = server();
