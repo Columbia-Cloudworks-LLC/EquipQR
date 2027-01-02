@@ -13,12 +13,20 @@ export async function editOrderInspection(org: string, job: string, data: Update
   if (!version) throw new SyncConflictError('Review the latest work order before editing its inspection.');
   const patch = buildWorkOrderUpdatePayload(data);
   delete patch.updated_at;
-  const { error } = await supabase.rpc('edit_order_pm', {
+  const { data: receipt, error } = await supabase.rpc('edit_order_inspection', {
     p_org: org, p_key: key, p_body: JSON.parse(JSON.stringify({ job, version, pm, patch })),
   });
   if (error?.code === 'P0001') throw new SyncConflictError(error.message);
   if (error) throw error;
-  return { id: job };
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || receipt.id !== job) {
+    throw new Error('Missing inspection receipt');
+  }
+  return {
+    id: job,
+    updated_at: typeof receipt.updated_at === 'string' ? receipt.updated_at : undefined,
+    pmId: typeof receipt.pmId === 'string' ? receipt.pmId : undefined,
+    pmRevision: typeof receipt.pmRevision === 'string' ? receipt.pmRevision : undefined,
+  };
 }
 
 export const WORK_ORDER_UPDATE_FIELD_MAP: Record<string, keyof WorkOrderServerSnapshot> = {

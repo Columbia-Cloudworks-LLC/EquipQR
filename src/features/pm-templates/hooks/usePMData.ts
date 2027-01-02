@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,7 +27,6 @@ function fieldReadPersister() {
 // Legacy hook - returns first PM found
 export const usePMByWorkOrderId = (workOrderId: string) => {
   const { currentOrganization } = useOrganization();
-  const withQueuedUpdates = useQueuedPmUpdates();
 
   // A work order created offline has no PM on the server yet; its checklist
   // lives in the offline queue. Completing the work order checks this hook.
@@ -48,32 +47,28 @@ export const usePMByWorkOrderId = (workOrderId: string) => {
     enabled: !!workOrderId && !!currentOrganization?.id && !queuedWorkOrderId,
     staleTime: 5 * 60 * 1000,  // 5 min — active work data
     gcTime: 30 * 60 * 1000,    // 30 min — survive offline
-    select: withQueuedUpdates,
   });
-
-  if (!queuedPm || query.data) return query;
-  return { ...query, data: queuedPm, isPending: false, isLoading: false, isError: false, error: null };
+  const projected = useQueuedPmUpdates(query.data ?? queuedPm, workOrderId);
+  if (projected === query.data || (!projected && query.data === undefined)) return query;
+  return { ...query, data: projected, isPending: false, isLoading: false, isError: false, error: null };
 };
 
 /**
  * Applies PM edits still waiting in the offline queue to what a PM query
  * returns, so a checklist finished with no connection reads as finished.
  */
-function useQueuedPmUpdates() {
+function useQueuedPmUpdates(pm: PreventativeMaintenance | null | undefined, workOrderId: string, equipmentId?: string) {
   const queuedItems = useQueuedItems();
-  return useCallback(
-    <T extends PreventativeMaintenance | null | undefined>(pm: T): T | PreventativeMaintenance =>
-      pm ? applyQueuedPmUpdates(pm, queuedItems) : pm,
-    [queuedItems],
-  );
+  // A query without cached data never calls select. A queued creation still
+  // has a complete template and must prevent a second checklist initialization.
+  return useMemo(() => applyQueuedPmUpdates(pm ?? null, queuedItems, workOrderId, equipmentId),
+    [pm, queuedItems, workOrderId, equipmentId]);
 }
 
 // Multi-equipment support - get PM by work order AND equipment
 export const usePMByWorkOrderAndEquipment = (workOrderId: string, equipmentId: string) => {
   const { currentOrganization } = useOrganization();
-  const withQueuedUpdates = useQueuedPmUpdates();
-
-  return useQuery({
+  const query = useQuery({
     queryKey: ['preventativeMaintenance', workOrderId, equipmentId, currentOrganization?.id],
     queryFn: () => getPMByWorkOrderAndEquipment(workOrderId, equipmentId, currentOrganization!.id),
     enabled: !!workOrderId && !!equipmentId && !!currentOrganization?.id,
@@ -85,8 +80,10 @@ export const usePMByWorkOrderAndEquipment = (workOrderId: string, equipmentId: s
     // Prevent clearing data on refetch failure
     refetchOnWindowFocus: false,
     persister: fieldReadPersister(),
-    select: withQueuedUpdates,
   });
+  const projected = useQueuedPmUpdates(query.data, workOrderId, equipmentId);
+  if (projected === query.data || (!projected && query.data === undefined)) return query;
+  return { ...query, data: projected, isPending: false, isLoading: false, isError: false, error: null };
 };
 
 /** For contexts without OrganizationProvider (e.g. `/qr/equipment/*` landing). */

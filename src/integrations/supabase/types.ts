@@ -6651,6 +6651,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      edit_order_inspection: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
       edit_order_pm: {
         Args: { p_body: Json; p_key: string; p_org: string }
         Returns: string
