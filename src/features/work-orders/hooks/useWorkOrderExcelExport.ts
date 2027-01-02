@@ -139,8 +139,10 @@ async function getWorkOrderCount(
     dateRange: filters.dateRange,
   });
 
-  const { count } = await query;
-  return count ?? 0;
+  const { count, error } = await query;
+  if (error) throw error;
+  if (count == null) throw new Error('Work order count unavailable.');
+  return count;
 }
 
 /**

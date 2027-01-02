@@ -1,84 +1,22 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 
-import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
-import {
-  amountToCents,
-  deriveQuickBooksInvoiceStatus,
-  type QuickBooksInvoice,
-} from "./qbo-invoice-payload.ts";
-import { createRedactedLogStep } from "../_shared/redacted-logger.ts";
-import { deriveInvoiceMirrorTimestamps } from "../_shared/quickbooks-invoice-mirror-flags.ts";
+export async function finishInvoice(client: SupabaseClient, org: string, job: string, key: string) {
+  const { error } = await client.rpc("finish_invoice_mirror", { p_org: org, p_job: job, p_key: key });
+  if (error) throw error;
+}
 
-const logStep = createRedactedLogStep("QUICKBOOKS-EXPORT-INVOICE");
-
-export async function updateWorkOrderInvoiceMirror(
-  supabaseClient: SupabaseClient,
-  params: {
-    workOrderId: string;
-    organizationId: string;
-    realmId: string;
-    invoice: QuickBooksInvoice;
-    operation?: string;
-  },
-): Promise<void> {
-  if (!params.invoice.Id) return;
-  const now = new Date();
-  const invoiceStatus = deriveQuickBooksInvoiceStatus(params.invoice, params.operation, now);
-  const updatePayload: Record<string, unknown> = {
-    quickbooks_invoice_id: params.invoice.Id,
-    quickbooks_invoice_number: params.invoice.DocNumber ?? null,
-    quickbooks_invoice_environment: QBO_ENVIRONMENT,
-    quickbooks_realm_id: params.realmId,
-    invoice_status: invoiceStatus,
-    invoice_balance_cents: amountToCents(params.invoice.Balance),
-    invoice_due_date: params.invoice.DueDate ?? null,
-    invoice_last_synced_at: now.toISOString(),
-    invoice_sync_error: null,
-  };
-
-  const { error } = await supabaseClient
-    .from("work_orders")
-    .update(updatePayload)
-    .eq("id", params.workOrderId)
-    .eq("organization_id", params.organizationId);
-
-  if (error) {
-    logStep("Warning: Work Order invoice mirror update failed — export already succeeded", {
-      workOrderId: params.workOrderId,
-      organizationId: params.organizationId,
-      quickbooks_invoice_id: params.invoice.Id,
-      error: error.message,
-    });
-    return;
-  }
-
-  const { shouldSetSent, shouldSetPaid, timestamp } = deriveInvoiceMirrorTimestamps(
-    params.invoice,
-    invoiceStatus,
-    now,
-  );
-
-  if (shouldSetSent) {
-    const { error: sentError } = await supabaseClient
-      .from("work_orders")
-      .update({ invoice_sent_at: timestamp })
-      .eq("id", params.workOrderId)
-      .eq("organization_id", params.organizationId)
-      .is("invoice_sent_at", null);
-    if (sentError) {
-      logStep("Warning: invoice_sent_at first-write update failed", { error: sentError.message });
+export async function repairConfirmedInvoices(client: SupabaseClient) {
+  const { data, error } = await client.from("mutation_receipts")
+    .select("scope_id,actor_id,request_key").eq("kind", "qbo").eq("result->>state", "confirmed")
+    .order("created_at").limit(50);
+  if (error) throw error;
+  let failed = 0;
+  for (const row of data ?? []) {
+    try {
+      await finishInvoice(client, row.scope_id, row.actor_id, row.request_key);
+    } catch {
+      failed++;
     }
   }
-
-  if (shouldSetPaid) {
-    const { error: paidError } = await supabaseClient
-      .from("work_orders")
-      .update({ invoice_paid_at: timestamp })
-      .eq("id", params.workOrderId)
-      .eq("organization_id", params.organizationId)
-      .is("invoice_paid_at", null);
-    if (paidError) {
-      logStep("Warning: invoice_paid_at first-write update failed", { error: paidError.message });
-    }
-  }
+  return failed;
 }

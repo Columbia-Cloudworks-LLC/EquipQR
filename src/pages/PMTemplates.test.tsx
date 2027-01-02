@@ -274,7 +274,7 @@ describe('PMTemplates Page', () => {
       );
 
       expect(screen.getByText('PM Templates')).toBeInTheDocument();
-      expect(screen.getByText(/Manage PM checklist templates and assign them as the default on equipment in bulk/)).toBeInTheDocument();
+      expect(screen.getByText(/Choose a preventive maintenance checklist and assign it to one or more machines/)).toBeInTheDocument();
     });
   });
 
@@ -449,6 +449,15 @@ describe('PMTemplates Page', () => {
       expect(screen.getByText(pmFixtures.customOrgTemplate.name)).toBeInTheDocument();
     });
 
+    it('offers to clear a search with no results', () => {
+      render(<TestProviders><PMTemplates /></TestProviders>);
+      const field = screen.getByPlaceholderText('Search templates...');
+      fireEvent.change(field, { target: { value: 'nonexistent-tool' } });
+      expect(screen.getByText(/no templates match/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /clear search/i }));
+      expect(field).toHaveValue('');
+    });
+
     it('reveals matching EquipQR templates when searching a collapsed section', () => {
       render(
         <TestProviders>
@@ -490,7 +499,7 @@ describe('PMTemplates Page', () => {
         </TestProviders>
       );
 
-      expect(screen.getByText(/Custom PM templates require user licenses/)).toBeInTheDocument();
+      expect(screen.getByText(/Custom PM templates are unavailable for this account/)).toBeInTheDocument();
     });
 
     it('displays template card with correct data', () => {

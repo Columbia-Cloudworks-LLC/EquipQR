@@ -7,6 +7,7 @@ type BulkLinkMutation = {
     organizationId: string;
     itemId: string;
     equipmentIds: string[];
+    originalIds: string[];
   }) => Promise<unknown>;
   isPending: boolean;
 };
@@ -31,8 +32,11 @@ export function useInventoryItemEquipmentDialog({
   const [equipmentSearch, setEquipmentSearch] = useState('');
   const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<string[]>([]);
 
+  const [originalIds, setOriginalIds] = useState<string[]>([]);
+
   const handleOpenAddEquipmentDialog = () => {
     const currentEquipmentIds = compatibleEquipment.map((eq) => eq.id);
+    setOriginalIds(currentEquipmentIds);
     setSelectedEquipmentIds(currentEquipmentIds);
     setEquipmentSearch('');
     setShowAddEquipmentDialog(true);
@@ -46,6 +50,7 @@ export function useInventoryItemEquipmentDialog({
         organizationId,
         itemId,
         equipmentIds: selectedEquipmentIds,
+        originalIds,
       });
       setShowAddEquipmentDialog(false);
     } catch {

@@ -43,6 +43,15 @@ describe('WorkOrderToolbar', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Calendar range' })).not.toBeInTheDocument();
   });
 
+  it('keeps a list search visible and editable on the calendar', () => {
+    render(
+      <WorkOrderToolbar {...toolbarProps} showSearchAndSort={false}
+        filters={{ ...toolbarProps.filters, searchQuery: 'forklift' }} />
+    );
+    expect(screen.getByRole('textbox', { name: 'Search work orders' })).toHaveValue('forklift');
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeEnabled();
+  });
+
   it('hides search and sort on the calendar and shows the range control', () => {
     render(
       <WorkOrderToolbar

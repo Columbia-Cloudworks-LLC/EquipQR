@@ -70,7 +70,7 @@ test.describe('real-auth integrations @real-auth', () => {
     await assertGoogleWorkspaceHealthy(page);
   });
 
-  test('exports a completed work order to QuickBooks and opens the draft invoice', async ({
+  test('exports a completed work order to QuickBooks and opens the unsent invoice', async ({
     page,
     assertHealthyShell,
   }) => {
@@ -93,21 +93,60 @@ test.describe('real-auth integrations @real-auth', () => {
 
     const exportItem = page.getByRole('menuitem', {
       name: /Create New Invoice|Update Invoice/i,
+      disabled: false,
     });
     await expect(exportItem).toBeVisible({ timeout: 30_000 });
 
     const expectedEnvironment = resolveExpectedQboEnvironment();
 
-    const exportResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes('/functions/v1/quickbooks-export-invoice') &&
-        response.request().method() === 'POST',
+    const waitForAction = (action: 'review' | 'export') => page.waitForResponse(
+      (response) => {
+        const request = response.request();
+        if (request.method() !== 'POST' ||
+            !response.url().includes('/functions/v1/quickbooks-export-invoice')) return false;
+        const data = request.postDataJSON();
+        return data?.action === action &&
+          (data.review_work_order_id ?? data.work_order_id) === workOrderId;
+      },
       { timeout: 120_000 },
     );
 
+    const reviewResponsePromise = waitForAction('review');
     await exportItem.click();
+    const reviewResponse = await reviewResponsePromise;
+    expect(reviewResponse.ok()).toBeTruthy();
+    const review = await reviewResponse.json();
+    expect(review.success).toBe(true);
+    // Verify the actual target before the first request that can create a draft.
+    expect(review.environment).toBe(expectedEnvironment);
+    expect(review.blocking_reason).toBeFalsy();
+    expect(review.services.length).toBeGreaterThan(0);
+    expect(review.services.some((line: { amount: number }) => line.amount > 0)).toBe(true);
 
+    const dialog = page.getByRole('dialog', { name: 'Review invoice details' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[id^="service-date-"]')).toHaveCount(review.services.length);
+    // Preserve saved dates. New billing choices must come from the test fixture.
+    for (const [selector, key] of [
+      ['#invoice-date', 'E2E_QBO_INVOICE_DATE'],
+      ['#invoice-due-date', 'E2E_QBO_DUE_DATE'],
+      ['[id^="service-date-"]', 'E2E_QBO_SERVICE_DATE'],
+    ]) {
+      for (const field of await dialog.locator(selector).all()) {
+        if (await field.inputValue()) continue;
+        const date = process.env[key]?.trim() ?? '';
+        expect(date, `Provide ${key} for missing dates on this fixture`).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        await field.fill(date);
+      }
+    }
+
+    const confirm = dialog.getByRole('button', { name: /Confirm and (create|update) invoice/i });
+    await expect(confirm).toBeEnabled();
+    const exportResponsePromise = waitForAction('export');
+    await confirm.click();
     const exportResponse = await exportResponsePromise;
+    expect(exportResponse.request().postDataJSON().confirmation.source_fingerprint)
+      .toBe(review.source_fingerprint);
     expect(exportResponse.ok()).toBeTruthy();
 
     const exportBody = (await exportResponse.json()) as {

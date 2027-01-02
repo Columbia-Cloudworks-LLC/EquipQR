@@ -4,7 +4,8 @@ import { WorkOrderService } from './workOrderService';
 // Mock the supabase client
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    from: vi.fn()
+    from: vi.fn(),
+    rpc: vi.fn()
   }
 }));
 
@@ -201,7 +202,7 @@ describe('WorkOrderService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -217,7 +218,7 @@ describe('WorkOrderService', () => {
       const mockQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: 'Not found' } })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -252,7 +253,7 @@ describe('WorkOrderService', () => {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockWorkOrder, error: null }),
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -287,16 +288,12 @@ describe('WorkOrderService', () => {
         organization_id: 'test-org' 
       };
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCreatedWorkOrder, error: null })
-      };
+      (supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: mockCreatedWorkOrder.id, error: null });
 
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ 
+        maybeSingle: vi.fn().mockResolvedValue({
           data: { 
             ...mockCreatedWorkOrder, 
             equipment: null, 
@@ -307,9 +304,7 @@ describe('WorkOrderService', () => {
         })
       };
 
-      // First call is for insert, second is for getById
       (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockInsertQuery)
         .mockReturnValueOnce(mockSelectQuery);
 
       const result = await service.create(workOrderData);
@@ -336,16 +331,12 @@ describe('WorkOrderService', () => {
         organization_id: 'test-org',
       };
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCreatedWorkOrder, error: null }),
-      };
+      (supabase.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: mockCreatedWorkOrder.id, error: null });
 
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({
+        maybeSingle: vi.fn().mockResolvedValue({
           data: {
             ...mockCreatedWorkOrder,
             equipment: null,
@@ -357,15 +348,14 @@ describe('WorkOrderService', () => {
       };
 
       (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockInsertQuery)
         .mockReturnValueOnce(mockSelectQuery);
 
       const result = await service.create(workOrderData);
 
       expect(result.success).toBe(true);
-      expect(mockInsertQuery.insert).toHaveBeenCalledWith(
-        expect.objectContaining({ description: '' }),
-      );
+      expect(supabase.rpc).toHaveBeenCalledWith('create_work_order_once', {
+        p_order: expect.objectContaining({ description: '', id: expect.any(String) }),
+      });
       expect(result.data?.description).toBe('');
     });
 
@@ -415,7 +405,7 @@ describe('WorkOrderService', () => {
       const mockSelectQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockUpdatedWorkOrder, error: null })
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockUpdatedWorkOrder, error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>)

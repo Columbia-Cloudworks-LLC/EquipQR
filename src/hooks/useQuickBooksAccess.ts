@@ -1,7 +1,7 @@
 /**
  * Hook for checking QuickBooks access permissions
  * 
- * Uses the can_user_manage_quickbooks RPC to determine if the current user
+ * Uses the get_user_quickbooks_permission RPC to determine if the current user
  * can manage QuickBooks for the specified organization.
  */
 
@@ -20,7 +20,7 @@ export function useQuickBooksAccess(organizationId?: string) {
   const { currentOrganization } = useOrganization();
   const orgId = organizationId || currentOrganization?.id;
 
-  return useQuery({
+  const permission = useQuery({
     queryKey: ['quickbooks', 'access', orgId],
     queryFn: async () => {
       if (!orgId) {
@@ -32,10 +32,7 @@ export function useQuickBooksAccess(organizationId?: string) {
           p_organization_id: orgId,
         });
 
-      if (error) {
-        console.error('Error checking QuickBooks permission:', error);
-        return false;
-      }
+      if (error) throw error;
 
       return !!data;
     },
@@ -43,6 +40,9 @@ export function useQuickBooksAccess(organizationId?: string) {
     staleTime: 60 * 1000, // 1 minute
     gcTime: 5 * 60 * 1000, // 5 minutes
   });
+  // A failed refresh may retain an old grant. Keep the error and retry action,
+  // but require a confirmed permission before showing management controls.
+  return permission.isError ? { ...permission, data: false } : permission;
 }
 
 /**

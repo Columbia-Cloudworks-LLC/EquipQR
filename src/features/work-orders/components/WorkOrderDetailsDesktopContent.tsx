@@ -108,16 +108,16 @@ export function WorkOrderDetailsDesktopContent({
         />
       </div>
 
-      {canViewWorkOrderCosts && (
         <div {...stagger(1)} ref={costsSectionRef} className="scroll-mt-4">
           <WorkOrderCostsSection
+            hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
             primaryEquipmentId={workOrder.equipment_id}
           />
         </div>
-      )}
 
       <WorkOrderPMManagementActions
         canManage={canManagePM}
@@ -134,7 +134,7 @@ export function WorkOrderDetailsDesktopContent({
                 key={selectedEquipmentId}
                 pm={pmData}
                 onUpdate={onPMUpdate}
-                readOnly={isWorkOrderLocked || (!permissionLevels.isManager && !permissionLevels.isTechnician)}
+                readOnly={isWorkOrderLocked || !canManagePM}
                 isAdmin={permissionLevels.isManager}
                 workOrder={workOrder}
                 equipment={equipment}
@@ -178,11 +178,13 @@ export function WorkOrderDetailsDesktopContent({
         >
           <WorkOrderNotesSection
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
             canAddNotes={canAddNotes}
+            readOnly={isWorkOrderLocked}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
-            showLaborHours={canViewWorkOrderCosts}
+            showLaborHours
             isHistorical={Boolean(workOrder.is_historical)}
             canEditNoteTimestamps={permissionLevels.isManager}
             hideInlineAddButton={hideInlineNoteAddButton}

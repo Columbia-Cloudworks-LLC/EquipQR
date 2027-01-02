@@ -40,7 +40,7 @@ const LG_COL_SPAN: Record<number, string> = {
 
 /**
  * Static CSS-grid dashboard. Widgets are rendered in `activeWidgets` order,
- * each spanning their `defaultSize.w` columns (out of 12) on large screens
+ * each spanning their `columnSpan` columns (out of 12) on large screens
  * and collapsing to full-width on smaller breakpoints.
  *
  * Customization (reorder, add, remove) is done exclusively via the
@@ -52,7 +52,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ activeWidgets }) =
       <div className="flex items-center justify-center py-20 text-muted-foreground">
         <div className="text-center space-y-2">
           <p className="text-lg font-medium">No widgets on your dashboard</p>
-          <p className="text-sm">Click &quot;Customize&quot; to add widgets</p>
+          <p className="text-sm">Open Dashboard settings and choose Customize widgets to add one.</p>
         </div>
       </div>
     );
@@ -68,8 +68,8 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ activeWidgets }) =
         if (!widget) return null;
 
         const WidgetComponent = widget.component;
-        // defaultSize.w is in 12-col terms; clamp to [1, 12]
-        const colSpan = Math.min(Math.max(widget.defaultSize.w, 1), 12);
+        // columnSpan is in 12-col terms; clamp to [1, 12]
+        const colSpan = Math.min(Math.max(widget.columnSpan, 1), 12);
         const lgClass = LG_COL_SPAN[colSpan] ?? 'lg:col-span-12';
 
         return (

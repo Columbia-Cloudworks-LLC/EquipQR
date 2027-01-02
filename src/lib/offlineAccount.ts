@@ -6,6 +6,7 @@ import { forgetOfflineKey, lockOfflineStorage, unlockOfflineStorage } from './of
 
 const queuePrefix = (userId: string) => `equipqr_offline_queue_${userId}_`;
 const teamPrefix = (userId: string) => `equipqr_offline_team_scope_${userId}_`;
+const manualPrefix = (userId: string) => 'equipqr:manuals:' + userId + ':';
 const readPrefix = (userId: string) => `equipqr:tq:${userId}:`;
 const addresses = async () => (await keys()).filter((key): key is string => typeof key === 'string');
 
@@ -22,13 +23,13 @@ async function prepare(userId: string) {
     }
   }
   const saved = await addresses();
-  const legacyReads = saved.filter(key => key.startsWith(readPrefix(userId)) && !/-v1-[0-9a-f]{64}$/.test(key));
+  const legacyReads = saved.filter(key => key.startsWith(readPrefix(userId)) && !key.includes('-v1-receiving-') && !/-v1-[0-9a-f]{64}$/.test(key));
   if (legacyReads.length) await delMany(legacyReads);
   await protectLegacyPhotos(userId, saved);
 }
 
 async function signOut(userId: string) {
-  const reads = (await addresses()).filter(key => key.startsWith(readPrefix(userId)));
+  const reads = (await addresses()).filter(key => key.startsWith(readPrefix(userId)) || key.startsWith(manualPrefix(userId)));
   if (reads.length) await delMany(reads);
   for (const address of Object.keys(localStorage)) {
     if (address.startsWith(teamPrefix(userId)) ||
@@ -39,6 +40,7 @@ async function signOut(userId: string) {
   // Losing an unsent attachment or its only key is irreversible. Treat
   // damaged queues and interrupted syncs as pending, including in other orgs.
   if (Object.keys(localStorage).some(key => key.startsWith(queuePrefix(userId)))) return;
+  if ((await addresses()).some(key => key.startsWith(`equipqr:receiving:${userId}:`))) return;
   await Promise.all([clearOfflineBlobsForUser(userId), forgetOfflineKey(userId)]);
 }
 
@@ -68,4 +70,22 @@ export function activateOfflineAccount(userId: string | null): Promise<void> {
   });
   transition = next;
   return next;
+}
+
+/** Only a fresh membership response can retire read caches. Pending writes and photos remain recoverable. */
+export async function purgeRemovedOrganizationReads(userId: string, organizations: string[]) {
+  const allowed = new Set(organizations);
+  const prefix = readPrefix(userId);
+  const removed = (await addresses()).filter(key => {
+    if (key.startsWith(manualPrefix(userId))) return !allowed.has(key.slice(manualPrefix(userId).length).split(':')[0]);
+    if (!key.startsWith(prefix)) return false;
+    const org = key.slice(prefix.length).split('-v1-')[0];
+    return org !== 'user' && !allowed.has(org);
+  });
+  if (removed.length) await delMany(removed);
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(teamPrefix(userId)) && !allowed.has(key.slice(teamPrefix(userId).length))) {
+      localStorage.removeItem(key);
+    }
+  }
 }

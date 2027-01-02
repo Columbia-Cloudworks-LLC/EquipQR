@@ -15,7 +15,8 @@ const sections = [
   'operator_checkin_submissions', 'quick_forms', 'quick_form_submissions',
 ];
 
-const page = z.array(z.record(z.string(), z.unknown()));
+// The owner-only export_shop_page RPC projects the fields for each section.
+const page = z.array(z.record(z.string(), z.json()));
 type Row = z.infer<typeof page>[number];
 type Cursor = Record<string, string>;
 
@@ -82,7 +83,7 @@ export async function exportShop(
   await Promise.all(Array.from({ length: 4 }, worker));
   signal.throwIfAborted();
   const manifest = {
-    version: 1, organizationId: org, exportedAt: new Date().toISOString(), counts,
+    version: 1 as const, organizationId: org, exportedAt: new Date().toISOString(), counts,
     excludes: ['media files', 'private notes', 'scan logs', 'account and integration credentials'],
   };
   if (zip) {

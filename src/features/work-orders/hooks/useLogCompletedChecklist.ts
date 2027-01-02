@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePMTemplate } from '@/features/pm-templates/hooks/usePMTemplates';
 import {
-  defaultForkliftChecklist,
   type PMChecklistCondition,
   type PMChecklistItem,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import { isNegativePMCondition } from '@/utils/pmChecklistHelpers';
 
-/** Every item rated OK, with any prior notes cleared: a clean historical PM. */
-export function buildAllOkChecklist(items: ReadonlyArray<PMChecklistItem>): PMChecklistItem[] {
+/** Each result must come from the sheet, including when filing another job. */
+export function buildUnratedChecklist(items: ReadonlyArray<PMChecklistItem>): PMChecklistItem[] {
   return items.map((item) => ({
     id: item.id,
     title: item.title,
     description: item.description,
     section: item.section,
     required: item.required,
-    condition: 1 as const,
+    condition: null,
   }));
 }
 
@@ -25,11 +24,7 @@ interface UseLogCompletedChecklistArgs {
   templateId: string | null | undefined;
 }
 
-/**
- * Checklist state for a PM logged from a paper sheet. Starts with every item
- * rated OK so a clean PM can be saved immediately; the desk user only taps the
- * one or two items that needed attention.
- */
+/** Checklist state for a completed inspection transcribed from paper. */
 export function useLogCompletedChecklist({ enabled, templateId }: UseLogCompletedChecklistArgs) {
   const templateQuery = usePMTemplate(enabled && templateId ? templateId : '');
   const isLoading = enabled && Boolean(templateId) && templateQuery.isLoading;
@@ -37,7 +32,7 @@ export function useLogCompletedChecklist({ enabled, templateId }: UseLogComplete
 
   const sourceItems = useMemo<ReadonlyArray<PMChecklistItem> | null>(() => {
     if (!enabled) return null;
-    if (!templateId) return defaultForkliftChecklist;
+    if (!templateId) return null;
     const templateData = templateQuery.data?.template_data;
     return Array.isArray(templateData) && templateData.length > 0 ? templateData : null;
   }, [enabled, templateId, templateQuery.data]);
@@ -50,7 +45,7 @@ export function useLogCompletedChecklist({ enabled, templateId }: UseLogComplete
 
   // Rebuild from the source whenever the template (or the toggle) changes.
   useEffect(() => {
-    setItems(sourceItems ? buildAllOkChecklist(sourceItems) : []);
+    setItems(sourceItems ? buildUnratedChecklist(sourceItems) : []);
     setBuiltFrom(sourceItems);
   }, [sourceItems]);
 
@@ -62,9 +57,9 @@ export function useLogCompletedChecklist({ enabled, templateId }: UseLogComplete
     setItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, notes } : item)));
   }, []);
 
-  /** Back to all OK (rapid entry clears exceptions between records). */
+  /** Do not carry results between records. */
   const reset = useCallback(() => {
-    setItems(sourceItems ? buildAllOkChecklist(sourceItems) : []);
+    setItems(sourceItems ? buildUnratedChecklist(sourceItems) : []);
   }, [sourceItems]);
 
   const exceptionCount = useMemo(
@@ -84,7 +79,8 @@ export function useLogCompletedChecklist({ enabled, templateId }: UseLogComplete
    * loading, or after its fetch failed, saving would store a completed PM with
    * the wrong inspection data, so the form must hold the save.
    */
-  const isReady = !enabled || (sourceItems !== null && builtFrom === sourceItems && items.length > 0);
+  const isReady = !enabled || (sourceItems !== null && builtFrom === sourceItems && items.length > 0 &&
+    items.every(item => item.condition != null));
 
   return { items, isLoading, isError, isReady, exceptionCount, setCondition, setNotes, reset, getItems };
 }

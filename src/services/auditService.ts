@@ -1,3 +1,6 @@
+import type { Tables } from '@/integrations/supabase/types';
+import { auditActionLabel, auditInvitation, auditNoteIds, auditValueText, normalizeAuditChanges } from '@/services/auditChanges';
+import { arrayToCsv } from '@/utils/exportUtils';
 /**
  * Audit Service
  * 
@@ -8,7 +11,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { formatIsoZulu } from '@/utils/dateFormatter';
 import { buildAuditLogQueryResult, resolveAuditPagination } from '@/services/auditPagination';
-import { normalizeAuditDateTo } from '@/services/auditFilters';
+import { applyAuditFilters, auditSearchPattern } from '@/services/auditFilters';
 import type { ApiResponse } from '@/services/base/BaseService';
 import {
   fetchAuditLogExportEntries,
@@ -20,16 +23,15 @@ import {
 } from '@/services/serviceResponseHelpers';
 import {
   AuditLogEntry,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITY_TYPES,
   AuditLogFilters,
   AuditLogPagination,
   AuditLogQueryResult,
-  AuditEntityType,
-  AuditAction,
   AuditLogCsvRow,
   AuditLogTimelineBucket,
   AuditLogTimelineRow,
   ENTITY_TYPE_LABELS,
-  ACTION_LABELS,
   FIELD_LABELS,
   AuditChanges,
 } from '@/types/audit';
@@ -39,6 +41,33 @@ import {
 // ============================================
 
 type ServiceResponse<T> = ApiResponse<T>;
+type DownloadRow = Omit<Tables<'audit_log'>, 'metadata' | 'changes'> & { changes: unknown; metadata?: unknown };
+
+function readAction(value: string) {
+  const action = Object.values(AUDIT_ACTIONS).find(item => item === value);
+  if (!action) throw new Error('Unrecognized audit action.');
+  return action;
+}
+
+function readEntityType(value: string) {
+  const entityType = Object.values(AUDIT_ENTITY_TYPES).find(item => item === value);
+  if (!entityType) throw new Error('Unrecognized audit entity type.');
+  return entityType;
+}
+
+function readEntry(row: Tables<'audit_log'>): AuditLogEntry {
+  const action = readAction(row.action);
+  const metadata = row.metadata;
+  if (!row.organization_id) throw new Error('Missing audit organization.');
+  return {
+    ...row,
+    organization_id: row.organization_id,
+    action,
+    entity_type: readEntityType(row.entity_type),
+    changes: normalizeAuditChanges(row.changes, action),
+    metadata: metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {},
+  };
+}
 
 /**
  * Format changes object into a human-readable description
@@ -49,12 +78,14 @@ function formatChangesDescription(changes: AuditChanges): string {
   for (const [field, change] of Object.entries(changes)) {
     const fieldLabel = FIELD_LABELS[field] || field;
     
-    if (change.old === null && change.new !== null) {
-      descriptions.push(`${fieldLabel}: set to "${change.new}"`);
+    if (change.old === null && change.new === null) {
+      descriptions.push(fieldLabel + ' (empty)');
+    } else if (change.old === null && change.new !== null) {
+      descriptions.push(`${fieldLabel}: set to "${auditValueText(change.new)}"`);
     } else if (change.old !== null && change.new === null) {
-      descriptions.push(`${fieldLabel}: removed (was "${change.old}")`);
+      descriptions.push(`${fieldLabel}: removed (was "${auditValueText(change.old)}")`);
     } else if (change.old !== change.new) {
-      descriptions.push(`${fieldLabel}: "${change.old}" → "${change.new}"`);
+      descriptions.push(`${fieldLabel}: "${auditValueText(change.old)}" → "${auditValueText(change.new)}"`);
     }
   }
   
@@ -66,18 +97,25 @@ function formatChangesDescription(changes: AuditChanges): string {
  * Timestamps are emitted as ISO-8601 Zulu (UTC) for compliance exports — not
  * browser-local `toLocale*` rendering.
  */
-function convertToCsvRows(entries: AuditLogEntry[]): AuditLogCsvRow[] {
+function convertToCsvRows(entries: DownloadRow[]): AuditLogCsvRow[] {
   return entries.map(entry => {
+    const action = readAction(entry.action);
+    const changes = normalizeAuditChanges(entry.changes, action);
+    const noteIds = auditNoteIds(entry);
     const timestampUtc = formatIsoZulu(entry.created_at);
     return {
       date: timestampUtc,
       time: '',
-      entityType: ENTITY_TYPE_LABELS[entry.entity_type] || entry.entity_type,
+      entityType: ENTITY_TYPE_LABELS[readEntityType(entry.entity_type)],
       entityName: entry.entity_name || 'Unknown',
-      action: ACTION_LABELS[entry.action] || entry.action,
+      action: auditActionLabel(action, changes, noteIds.note_id),
       changedBy: entry.actor_name,
       changedByEmail: entry.actor_email || '',
-      changesDescription: formatChangesDescription(entry.changes),
+      changesDescription: formatChangesDescription(changes),
+      entryId: entry.id,
+      entityId: entry.entity_id,
+      invitation: auditInvitation(entry),
+      ...noteIds,
     };
   });
 }
@@ -93,20 +131,27 @@ function generateCsvString(rows: AuditLogCsvRow[]): string {
     'Action',
     'Changed By',
     'Email',
-    'Changes',
+    'Changes', 'Entry ID', 'Entity ID', 'Invitation ID', 'Invitation Role', 'Invitation Status', 'Note ID', 'Image ID',
   ];
   
-  const csvRows = rows.map(row => [
-    row.date,
-    row.entityType,
-    `"${row.entityName.replace(/"/g, '""')}"`,
-    row.action,
-    `"${row.changedBy.replace(/"/g, '""')}"`,
-    row.changedByEmail,
-    `"${row.changesDescription.replace(/"/g, '""')}"`,
-  ].join(','));
-  
-  return [headers.join(','), ...csvRows].join('\n');
+  return arrayToCsv(headers, rows.map(row => [
+    row.date, row.entityType, row.entityName, row.action,
+    row.changedBy, row.changedByEmail, row.changesDescription, row.entryId, row.entityId,
+    row.invitation?.id ?? '', row.invitation?.role ?? '', row.invitation?.status ?? '', row.note_id ?? '', row.image_id ?? '',
+  ]));
+}
+
+const auditExportFields = [
+  'id', 'organization_id', 'created_at', 'entity_type', 'entity_id', 'entity_name',
+  'action', 'actor_id', 'actor_name', 'actor_email', 'changes',
+] as const satisfies readonly (keyof AuditLogEntry)[];
+
+export function auditJson(entries: DownloadRow[]): string {
+  return JSON.stringify(entries.map(entry => ({
+    ...Object.fromEntries(auditExportFields.map(field => [field, entry[field]])),
+    invitation: auditInvitation(entry),
+    ...auditNoteIds(entry),
+  })), null, 2);
 }
 
 // ============================================
@@ -120,7 +165,8 @@ export const auditService = {
   async getOrganizationAuditLog(
     organizationId: string,
     filters?: AuditLogFilters,
-    pagination?: AuditLogPagination
+    pagination?: AuditLogPagination,
+    signal?: AbortSignal,
   ): Promise<ServiceResponse<AuditLogQueryResult>> {
     try {
       const { pageSize, offset } = resolveAuditPagination(pagination, 50);
@@ -131,49 +177,25 @@ export const auditService = {
         .select('*', { count: 'exact' })
         .eq('organization_id', organizationId);
       
-      // Apply filters
-      if (filters?.entityType && filters.entityType !== 'all') {
-        query = query.eq('entity_type', filters.entityType);
-      }
-      
-      if (filters?.action && filters.action !== 'all') {
-        query = query.eq('action', filters.action);
-      }
-      
-      if (filters?.actorId) {
-        query = query.eq('actor_id', filters.actorId);
-      }
-      
-      if (filters?.entityId) {
-        query = query.eq('entity_id', filters.entityId);
-      }
-      
-      if (filters?.dateFrom) {
-        query = query.gte('created_at', filters.dateFrom);
-      }
-      
-      if (filters?.dateTo) {
-        query = query.lt('created_at', normalizeAuditDateTo(filters.dateTo));
-      }
-      
-      if (filters?.search) {
-        const searchTerm = `%${filters.search}%`;
-        query = query.or(`entity_name.ilike.${searchTerm},actor_name.ilike.${searchTerm}`);
-      }
-      
+      query = applyAuditFilters(query, filters);
+
       // Apply pagination and ordering
       query = query
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(offset, offset + pageSize - 1);
       
+      if (signal) query = query.abortSignal(signal);
       const { data, error, count } = await query;
       
       if (error) throw error;
-      
+      if (count == null) throw new Error('Missing audit event count. Refresh and try again.');
+
       return createServiceSuccessResponse(
-        buildAuditLogQueryResult((data ?? []) as unknown as AuditLogEntry[], count ?? 0, offset, pageSize),
+        buildAuditLogQueryResult((data ?? []).map(readEntry), count, offset, pageSize),
       );
     } catch (error) {
+      signal?.throwIfAborted();
       return createServiceErrorResponse(error, 'AuditService error');
     }
   },
@@ -190,16 +212,13 @@ export const auditService = {
       const allEntries = await fetchAuditLogExportEntries({
         organizationId,
         filters,
-        select:
-          'id, created_at, entity_type, entity_name, action, actor_name, actor_email, changes',
+        createdAtLte: new Date().toISOString(),
         onProgress,
       });
 
-      await logAuditExportNotification(organizationId, allEntries.length);
-
       const csvRows = convertToCsvRows(allEntries);
       const csvString = generateCsvString(csvRows);
-      
+      await logAuditExportNotification(organizationId, allEntries.length);
       return createServiceSuccessResponse(csvString);
     } catch (error) {
       return createServiceErrorResponse(error, 'AuditService error');
@@ -220,14 +239,12 @@ export const auditService = {
       const allEntries = await fetchAuditLogExportEntries({
         organizationId,
         filters,
-        select: '*',
         createdAtLte: cutoff,
         onProgress,
       });
 
+      const jsonString = auditJson(allEntries);
       await logAuditExportNotification(organizationId, allEntries.length);
-
-      const jsonString = JSON.stringify(allEntries, null, 2);
       return createServiceSuccessResponse(jsonString);
     } catch (error) {
       return createServiceErrorResponse(error, 'AuditService error');
@@ -248,12 +265,44 @@ export const auditService = {
       dateFrom: string;
       dateTo: string;
       filters?: AuditLogFilters;
-    }
+    },
+    signal?: AbortSignal,
   ): Promise<ServiceResponse<AuditLogTimelineRow[]>> {
     try {
       const { bucket, dateFrom, dateTo, filters } = params;
 
-      const { data, error } = await supabase.rpc('get_audit_log_timeline', {
+      // The timeline RPC has no entity ID parameter. For a record-specific
+      // link, read only timestamps and actions with the same filters as Events.
+      if (filters?.entityId) {
+        const grouped = new Map<string, AuditLogTimelineRow>();
+        const interval = { minute: 60_000, hour: 3_600_000, day: 86_400_000 }[bucket];
+        // Aggregate as each page arrives. The download size limit does not apply to the chart.
+        let offset = 0;
+        for (;;) {
+          const query = supabase.from('audit_log').select('id, created_at, action', { count: 'exact' })
+            .eq('organization_id', organizationId)
+            .order('created_at', { ascending: false }).order('id', { ascending: false })
+            .range(offset, offset + 999);
+          signal?.throwIfAborted();
+          if (signal) query.abortSignal(signal);
+          const { data, error, count } = await applyAuditFilters(query, { ...filters, dateFrom, dateTo });
+          if (error) throw error;
+          if (count == null) throw new Error('Missing audit timeline count.');
+          for (const entry of data ?? []) {
+            const start = new Date(Math.floor(Date.parse(entry.created_at) / interval) * interval).toISOString();
+            const key = start + entry.action;
+            const row = grouped.get(key) ?? { bucket: start, action: readAction(entry.action), count: 0 };
+            row.count++;
+            grouped.set(key, row);
+          }
+          offset += data?.length ?? 0;
+          if (offset >= count) break;
+          if (!data?.length) throw new Error('The audit log changed. Refresh the timeline.');
+        }
+        return createServiceSuccessResponse([...grouped.values()].reverse());
+      }
+
+      const paramsForRpc = {
         p_organization_id: organizationId,
         p_bucket: bucket,
         p_date_from: dateFrom,
@@ -265,79 +314,30 @@ export const auditService = {
         p_action:
           filters?.action && filters.action !== 'all' ? filters.action : undefined,
         p_actor_id: filters?.actorId ?? undefined,
-        p_search: filters?.search ?? undefined,
-      });
+        p_search: filters?.search ? auditSearchPattern(filters.search) : undefined,
+      };
 
-      if (error) throw error;
-
-      const rows = (data ?? []) as AuditLogTimelineRow[];
+      // Each bucket can return three rows. Order both keys before paginating
+      // so an action split across an API page boundary isn't dropped.
+      const rows: AuditLogTimelineRow[] = [];
+      const pageSize = 1000;
+      for (;;) {
+        signal?.throwIfAborted();
+        const query = supabase.rpc('get_audit_log_timeline', paramsForRpc)
+          .order('bucket').order('action').range(rows.length, rows.length + pageSize - 1);
+        if (signal) query.abortSignal(signal);
+        const { data, error } = await query;
+        if (error) throw error;
+        for (const row of data ?? []) rows.push({ ...row, action: readAction(row.action) });
+        if (!data || data.length < pageSize) break;
+      }
       return createServiceSuccessResponse(rows);
     } catch (error) {
+      signal?.throwIfAborted();
       return createServiceErrorResponse(error, 'AuditService error');
     }
   },
 
-  /**
-   * Get summary statistics for audit log
-   */
-  async getAuditStats(
-    organizationId: string,
-    dateFrom?: string,
-    dateTo?: string
-  ): Promise<ServiceResponse<{
-    totalEntries: number;
-    byEntityType: Record<AuditEntityType, number>;
-    byAction: Record<AuditAction, number>;
-    topActors: Array<{ name: string; count: number }>;
-  }>> {
-    try {
-      // Build base query
-      let query = supabase
-        .from('audit_log')
-        .select('entity_type, action, actor_name')
-        .eq('organization_id', organizationId);
-      
-      if (dateFrom) {
-        query = query.gte('created_at', dateFrom);
-      }
-      
-      if (dateTo) {
-        query = query.lt('created_at', normalizeAuditDateTo(dateTo));
-      }
-      
-      const { data, error } = await query;
-      
-      if (error) throw error;
-      
-      // Calculate statistics
-      const entries = data as Array<{ entity_type: AuditEntityType; action: AuditAction; actor_name: string }>;
-      
-      const byEntityType: Record<string, number> = {};
-      const byAction: Record<string, number> = {};
-      const actorCounts: Record<string, number> = {};
-      
-      for (const entry of entries) {
-        byEntityType[entry.entity_type] = (byEntityType[entry.entity_type] || 0) + 1;
-        byAction[entry.action] = (byAction[entry.action] || 0) + 1;
-        actorCounts[entry.actor_name] = (actorCounts[entry.actor_name] || 0) + 1;
-      }
-      
-      // Get top 5 actors
-      const topActors = Object.entries(actorCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([name, count]) => ({ name, count }));
-      
-      return createServiceSuccessResponse({
-        totalEntries: entries.length,
-        byEntityType: byEntityType as Record<AuditEntityType, number>,
-        byAction: byAction as Record<AuditAction, number>,
-        topActors,
-      });
-    } catch (error) {
-      return createServiceErrorResponse(error, 'AuditService error');
-    }
-  },
 };
 
 // Export helper functions for use in components

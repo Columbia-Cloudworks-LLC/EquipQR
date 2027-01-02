@@ -9,6 +9,7 @@ import {
   createJsonResponse,
   createErrorResponse,
 } from '../_shared/supabase-clients.ts';
+import { saveAcceptance } from './acceptance.ts';
 import { authenticateUser } from '../_shared/user-request.ts';
 import { MissingSecretError } from '../_shared/require-secret.ts';
 import {
@@ -67,17 +68,7 @@ Deno.serve(
       const ip = rawIp.length > 128 ? rawIp.slice(0, 128) : rawIp;
       const userAgent = req.headers.get('user-agent')?.slice(0, 2000) || 'unknown';
 
-      const acceptedAt = new Date().toISOString();
-
-      const admin = createAdminSupabaseClient();
-      const { error } = await admin.from('terms_acceptances').insert({
-        user_id: auth.user.id,
-        accepted_at: acceptedAt,
-        ip_address: ip,
-        user_agent: userAgent,
-        terms_version_hash: TERMS_VERSION_HASH,
-        privacy_version_hash: PRIVACY_VERSION_HASH,
-      });
+      const { error } = await saveAcceptance(createAdminSupabaseClient(), auth.user.id, ip, userAgent);
 
       if (error) {
         console.error(`[${FUNCTION_NAME}] insert error`, error);

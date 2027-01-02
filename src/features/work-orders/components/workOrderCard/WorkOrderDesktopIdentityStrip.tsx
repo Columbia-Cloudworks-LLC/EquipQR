@@ -1,7 +1,9 @@
+import { useCanViewWorkOrderCostsForWorkOrder } from '../../hooks/useCanViewWorkOrderCosts';
+import { serviceText } from '../../utils/fieldService';
 import React from 'react';
 import { CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { formatWorkOrderMachineHours, formatWorkOrderPriorityLabel } from '@/features/work-orders/utils/workOrderEquipmentVisuals';
+import { additionalEquipmentModel, formatWorkOrderMachineHours, formatWorkOrderPriorityLabel } from '@/features/work-orders/utils/workOrderEquipmentVisuals';
 import { cn } from '@/lib/utils';
 import { getWorkOrderStatusColor, formatStatus } from '@/features/work-orders/utils/workOrderHelpers';
 import { getPriorityBadgeClass } from '@/lib/status-colors';
@@ -22,8 +24,9 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
   isAboveTheFold,
 }) => {
   const machineHours = formatWorkOrderMachineHours(workOrder.equipmentWorkingHours);
+  const canViewCosts = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const showDescription = workOrder.description && workOrder.description !== workOrder.title;
-  const equipmentLine = [workOrder.equipmentModel, machineHours].filter(Boolean).join(' \u2022 ');
+  const model = additionalEquipmentModel(workOrder.equipmentName, workOrder.equipmentModel);
 
   return (
     <div className="flex flex-wrap items-start gap-3">
@@ -41,19 +44,26 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         </CardTitle>
         {showDescription && (
           <p className="text-sm text-muted-foreground mt-0.5 truncate">
-            {workOrder.description}
+            {canViewCosts ? workOrder.description : serviceText(workOrder.description ?? '')}
           </p>
         )}
         {workOrder.equipmentName && (
           <p className="text-sm text-muted-foreground mt-1">
             {workOrder.equipmentName}
-            {equipmentLine && <span className="ml-1.5 text-xs">{equipmentLine}</span>}
+            {model && <span className="ml-1.5 text-xs">{model}</span>}
+            {machineHours && (
+              <span className="ml-1.5 inline-block whitespace-nowrap text-xs">
+                <span aria-hidden="true">• </span>{machineHours}
+              </span>
+            )}
           </p>
         )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <WorkOrderQuickActions
           workOrderId={workOrder.id}
+          identity={workOrder}
+          createdBy={workOrder.created_by}
           workOrderStatus={workOrder.status}
           equipmentTeamId={workOrder.equipmentTeamId}
         />
@@ -66,12 +76,12 @@ export const WorkOrderDesktopIdentityStrip: React.FC<WorkOrderDesktopIdentityStr
         >
           {formatWorkOrderPriorityLabel(workOrder.priority)}
         </Badge>
-        <QuickBooksInvoiceStatusBadge
+        {canViewCosts && (<QuickBooksInvoiceStatusBadge
           status={workOrder.invoiceStatus ?? workOrder.invoice_status}
           invoiceNumber={workOrder.quickbooksInvoiceNumber ?? workOrder.quickbooks_invoice_number}
           balanceCents={workOrder.invoiceBalanceCents ?? workOrder.invoice_balance_cents}
           paidAt={workOrder.invoicePaidAt ?? workOrder.invoice_paid_at}
-        />
+        />)}
         {(workOrder as MergedWorkOrder)._isPendingSync && <PendingSyncBadge />}
       </div>
     </div>

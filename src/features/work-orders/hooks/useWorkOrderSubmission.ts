@@ -6,7 +6,6 @@ import { useUpdateWorkOrder, UpdateWorkOrderData } from '@/features/work-orders/
 import { useCreateHistoricalWorkOrder, HistoricalWorkOrderData } from '@/features/work-orders/hooks/useHistoricalWorkOrders';
 import type { WorkOrder as EnhancedWorkOrder } from '@/features/work-orders/types/workOrder';
 import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import { useAuth } from '@/hooks/useAuth';
 import { WorkOrderFormData } from './useWorkOrderForm';
 import { parseDue, persistDue } from '@/features/work-orders/calendar';
 import { buildCreateWorkOrderData } from '@/features/work-orders/utils/buildCreateWorkOrderData';
@@ -47,7 +46,6 @@ export const useWorkOrderSubmission = ({
   onCreated,
   getHistoricalChecklist,
 }: UseWorkOrderSubmissionProps) => {
-  const { user } = useAuth();
 
   const navigate = useNavigate();
   const isEditMode = !!workOrder;
@@ -95,7 +93,7 @@ export const useWorkOrderSubmission = ({
           priority: data.priority,
           dueDate: persistedDue.dueDate ?? undefined,
           dueDateHasTime: persistedDue.dueDateHasTime,
-          estimatedHours: data.estimatedHours || undefined,
+          estimatedHours: data.estimatedHours ?? undefined,
           hasPM: data.hasPM,
         };
         
@@ -107,9 +105,14 @@ export const useWorkOrderSubmission = ({
       } else if (data.isHistorical) {
         // Create historical work order - handle UUID fields properly
         const isLoggedCompleted = data.status === 'completed';
-        const historicalAssigneeId =
-          data.assigneeId || (isLoggedCompleted ? user?.id : undefined) || undefined;
-        const timelineEvents = data.historicalTimelineEvents && data.historicalTimelineEvents.length > 0
+        const reportedPerformer = isLoggedCompleted && data.performerMode
+          ? data.performerMode === 'unknown' ? 'Unknown' : data.performerName?.trim()
+          : undefined;
+        const historicalAssigneeId = data.performerMode ? undefined : data.assigneeId || undefined;
+        if (isLoggedCompleted && !historicalAssigneeId && !reportedPerformer) {
+          throw new Error('Choose the person who performed the work.');
+        }
+        const timelineEvents = reportedPerformer ? undefined : data.historicalTimelineEvents && data.historicalTimelineEvents.length > 0
           ? data.historicalTimelineEvents
           : (data.historicalStartDate && data.status
             ? synthesizeDefaultTimeline({
@@ -131,8 +134,8 @@ export const useWorkOrderSubmission = ({
           status: timelineEvents?.[timelineEvents.length - 1]?.newStatus ?? data.status ?? 'accepted',
           historicalStartDate: dateToISOString(data.historicalStartDate) || '',
           historicalNotes: data.historicalNotes || '',
-          // A completed timeline passes through "assigned", which needs a person.
-          // Paper sheets logged without one are recorded under whoever entered them.
+          // A reported name is evidence on the service event, never an assignment.
+          reportedPerformer,
           assigneeId: historicalAssigneeId,
           dueDate: persistedDue.dueDate ?? undefined,
           dueDateHasTime: persistedDue.dueDateHasTime,

@@ -1,3 +1,5 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
+import { RentalLink } from '@/features/rentals/RentalLink';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -7,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import EquipQRIcon from '@/components/ui/EquipQRIcon';
+import { savePendingRedirect } from '@/utils/redirectValidation';
 import { useAuth } from '@/hooks/useAuth';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
 import { useSession } from '@/hooks/useSession';
@@ -129,11 +132,22 @@ function QrPendingSyncNotice(): React.JSX.Element | null {
   );
 }
 
-const EquipmentQRScan = ({ resolved }: {
+type EquipmentQRScanProps = {
   resolved?: { equipmentId: string; organizationId: string };
-}): React.JSX.Element => {
+};
+
+const EquipmentQRScan = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
+  const { user } = useAuth();
+  const { equipmentId } = useParams();
+  const [params] = useSearchParams();
+  const identity = [user?.id, resolved?.equipmentId ?? equipmentId, resolved?.organizationId ?? params.get('org'), params.get('source')];
+  return <EquipmentQRRecord key={JSON.stringify(identity)} resolved={resolved} />;
+};
+
+const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Element => {
   const { equipmentId: stickerId } = useParams<{ equipmentId: string }>();
   const [searchParams] = useSearchParams();
+  const photoLookup = searchParams.get('source') === 'upload';
   const equipmentId = resolved?.equipmentId ?? stickerId;
   const orgIdFromUrl = resolved?.organizationId ?? searchParams.get('org') ?? undefined;
   const { user, isLoading: authLoading } = useAuth();
@@ -212,6 +226,7 @@ const EquipmentQRScan = ({ resolved }: {
     // Downloading needs the right team ids, which only the open organization has.
     enabled: teamsReady && (isOrgAdmin || sessionCoversCacheOrg),
   });
+  const [accessDenied, setAccessDenied] = useState(false);
   const [payload, setPayload] = useState<EquipmentQRPayload | null>(null);
   const latestPmQuery = useLatestCompletedPMDetails(
     payload?.equipment.id,
@@ -252,10 +267,11 @@ const EquipmentQRScan = ({ resolved }: {
     if (authLoading) return;
     if (user || !equipmentId) return;
 
-    const orgParam = orgIdFromUrl ? `&org=${orgIdFromUrl}` : '';
-    sessionStorage.setItem('pendingRedirect', `/qr/equipment/${equipmentId}?qr=true${orgParam}`);
-    window.location.replace('/auth?tab=signin');
-  }, [authLoading, equipmentId, user, orgIdFromUrl]);
+    const orgParam = orgIdFromUrl ? `&org=${encodeURIComponent(orgIdFromUrl)}` : '';
+    const destination = `/qr/equipment/${equipmentId}?qr=true${orgParam}${photoLookup ? '&source=upload' : ''}`;
+    const saved = savePendingRedirect(destination);
+    window.location.replace(saved ? '/auth?tab=signin' : '/auth?tab=signin&next=' + encodeURIComponent(destination));
+  }, [authLoading, equipmentId, user, orgIdFromUrl, photoLookup]);
 
   useEffect(() => {
     if (authLoading || !user || !equipmentId) return;
@@ -276,6 +292,7 @@ const EquipmentQRScan = ({ resolved }: {
     fetchEquipmentQRPayload(equipmentId, orgIdFromUrl)
       .then(result => {
         if (!cancelled) {
+          setAccessDenied(false);
           setPayload(result);
           setPayloadLoadGeneration(g => g + 1);
           // With nothing waiting to sync the server's reading is the latest.
@@ -292,7 +309,10 @@ const EquipmentQRScan = ({ resolved }: {
           // Only a lost connection may keep showing what was loaded before. If
           // the server answered and said no (access removed, equipment gone),
           // the earlier details and their actions must go.
-          if (!isConnectivityError(message, navigator.onLine)) setPayload(null);
+          if (!isConnectivityError(message, true)) {
+            setAccessDenied(true);
+            setPayload(null);
+          }
         }
       })
       .finally(() => {
@@ -345,12 +365,13 @@ const EquipmentQRScan = ({ resolved }: {
   // With no connection the live lookup cannot succeed. Show what this device
   // saved the last time it was online instead of an error.
   const offlinePayload = useMemo((): EquipmentQRPayload | null => {
+    if (accessDenied || (orgIdFromUrl && orgIdFromUrl !== cacheOrgId)) return null;
     if (payload || !equipmentId || !cacheOrgId || !cacheOrganization || !cacheUserRole) return null;
     if (!isConnectivityError(error, isOnline)) return null;
 
     const saved =
       cachedEquipment ?? cachedSummaries?.find((summary) => summary.id === equipmentId) ?? null;
-    if (!saved || saved.organization_id !== cacheOrgId) return null;
+    if (!saved || saved.id !== equipmentId || saved.organization_id !== cacheOrgId) return null;
 
     return {
       equipment: {
@@ -375,6 +396,8 @@ const EquipmentQRScan = ({ resolved }: {
     };
   }, [
     payload,
+    accessDenied,
+    orgIdFromUrl,
     equipmentId,
     cacheOrgId,
     cacheOrganization,
@@ -404,7 +427,7 @@ const EquipmentQRScan = ({ resolved }: {
   // once per page load; with no connection it is kept on the device with the
   // time it happened and recorded when the connection returns.
   useEffect(() => {
-    if (!scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
+    if (photoLookup || !scanEquipmentId || !scanOrganizationId || !user || scanStartedRef.current) return;
 
     scanStartedRef.current = true;
     setScanStatus('logging');
@@ -474,7 +497,7 @@ const EquipmentQRScan = ({ resolved }: {
         }
         saveForLater().catch(() => setScanStatus('failed'));
       });
-  }, [scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
+  }, [photoLookup, scanEquipmentId, scanOrganizationId, scanCollectsLocation, scanningOffline, user]);
 
   const hasEquipmentToShow = !!activePayload;
   useEffect(() => {
@@ -651,6 +674,7 @@ const EquipmentQRScan = ({ resolved }: {
               </Alert>
             ) : null}
             <QrPendingSyncNotice />
+            {!isOfflineView && user && <RentalLink org={organization.id} equipment={equipment.id} />}
             <dl className="flex flex-wrap gap-x-5 gap-y-2 border-y py-3 text-sm">
               <div>
                 <dt className="flex items-center gap-2 text-muted-foreground">
@@ -683,11 +707,18 @@ const EquipmentQRScan = ({ resolved }: {
 
             {quickActions}
 
-            {!isOfflineView && <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />}
+            {!isOfflineView && (
+              <div className="flex flex-wrap gap-x-4">
+                <VideoGuideLink article="field-work/scan-equipment-qr">Watch how to use a QR label</VideoGuideLink>
+                <VideoGuideLink article="work-orders/submit-request-as-requestor">Watch how to request service</VideoGuideLink>
+              </div>
+            )}
+
+            <EquipmentManuals key={equipment.id} org={organization.id} equipment={equipment.id} />
 
             <div className="text-sm" role="status">
               <p className="font-medium">
-                {scanStatus === 'logged'
+                {photoLookup ? 'Opened from a photo. No scan or location recorded.' : scanStatus === 'logged'
                   ? 'Scan recorded'
                   : scanStatus === 'saved-offline'
                     ? 'Scan saved on this device'

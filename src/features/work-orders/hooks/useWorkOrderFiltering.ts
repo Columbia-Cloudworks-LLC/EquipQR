@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hashKey, useQuery } from '@tanstack/react-query'
 import { useOrganization } from '@/contexts/OrganizationContext'
@@ -21,8 +22,10 @@ import {
 } from '@/features/work-orders/hooks/workOrderFilterUtils'
 import {
   getAccessibleWorkOrderCount,
-  getUnassignedSubmittedCount,
+  getUnassignedSubmittedBatch,
 } from '@/features/work-orders/services/workOrderListService'
+import type { UserContext } from '@/types/permissions'
+import { useSubmittedReviewQueues } from './useSubmittedRequests'
 import { useWorkOrderList } from '@/features/work-orders/hooks/useWorkOrderList'
 import { useApplyQueuedWorkOrderChanges } from '@/features/offline-queue/hooks/useQueuedWorkOrderChanges'
 import {
@@ -164,7 +167,7 @@ function usePartialWorkOrderRows(
   }, [keepLocal, original, query.isPlaceholderData, rows])
 }
 
-export function useWorkOrderFiltering() {
+export function useWorkOrderFiltering(dispatcher: UserContext | null = null, reviewRequested = false) {
   const { currentOrganization } = useOrganization()
   const { currentUser } = useUser()
   const { user } = useAuth()
@@ -217,11 +220,19 @@ export function useWorkOrderFiltering() {
   const currentPage = list.page
   const rbacReady = !teamAccessLoading && Boolean(organizationId)
 
+  const submitted = useSubmittedReviewQueues({
+    organization: currentOrganization,
+    user: rbacReady && dispatcher?.userId === user?.id ? dispatcher : null,
+    userTeamIds,
+    selectedTeamId,
+  }, isOnline)
+  const review = reviewRequested && filters.statusFilter === 'submitted' ? submitted.contract : undefined
+
   const contract = useMemo(() => {
     if (!organizationId) {
       return undefined
     }
-    return parseWorkOrderListContract({
+    const parsed = parseWorkOrderListContract({
       organizationId,
       filters: { ...filters, searchQuery: list.search },
       selectedTeamId,
@@ -229,7 +240,8 @@ export function useWorkOrderFiltering() {
       isOrgAdmin: isManager,
       userTeamIds,
     })
-  }, [currentUser?.id, filters, isManager, list.search, organizationId, selectedTeamId, userTeamIds])
+    return review ? { ...parsed, access: review.access, submittedReview: true as const } : parsed
+  }, [currentUser?.id, filters, isManager, list.search, organizationId, review, selectedTeamId, userTeamIds])
 
   const pagination = useMemo(
     () => ({
@@ -258,17 +270,17 @@ export function useWorkOrderFiltering() {
     refetchOnWindowFocus: false,
   })
 
+  const canBatchAssign = isOnline && rbacReady && contract?.access.kind === 'org_admin' &&
+    isSingleUserShop(currentOrganization)
   const unassignedQuery = useQuery({
     queryKey: contract
-      ? [...workOrders.pagedList(contract.organizationId), 'unassigned-submitted', contract.access]
+      ? [...workOrders.pagedList(contract.organizationId), 'unassigned-batch', contract.access]
       : workOrders.pagedList('unknown'),
     queryFn: () => {
-      if (!contract) {
-        return 0
-      }
-      return getUnassignedSubmittedCount(contract)
+      if (!contract) return { orders: [], total: 0 }
+      return getUnassignedSubmittedBatch(contract)
     },
-    enabled: isOnline && rbacReady && Boolean(contract),
+    enabled: canBatchAssign,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
   })
@@ -309,9 +321,15 @@ export function useWorkOrderFiltering() {
     () => ({ ...filters, teamFilter: selectedTeamFilterValue(selectedTeamId) }),
     [filters, selectedTeamId],
   )
+  const reviewRows = useCallback((rows: TeamBasedWorkOrder[]) => {
+    if (!review) return rows
+    const { access } = review
+    return rows.filter(row => !row.is_historical && (access.kind === 'org_admin' ||
+      (access.kind === 'teams' && access.teamIds.includes(row.equipmentTeamId ?? row.teamId ?? ''))))
+  }, [review])
   const offlineRows = useMemo(
-    () => filterWorkOrders(pendingRows, localFilters, currentUser?.id),
-    [currentUser?.id, localFilters, pendingRows],
+    () => filterWorkOrders(reviewRows(pendingRows), localFilters, currentUser?.id),
+    [currentUser?.id, localFilters, pendingRows, reviewRows],
   )
 
   // With no connection the server cannot filter or page the list. Use the
@@ -330,19 +348,19 @@ export function useWorkOrderFiltering() {
     if (!rows) return null
     // Apply queued edits before matching, including changes of status or assignee.
     const matching = filterWorkOrders(
-      rows.map(row => withQueuedChanges(row, applyQueuedChanges)),
+      reviewRows(rows).map(row => withQueuedChanges(row, applyQueuedChanges)),
       localFilters,
       currentUser?.id,
     )
-    return sortWorkOrdersOffline(partial ? [...offlineRows, ...matching] : matching, sortField, sortDirection)
-  }, [applyQueuedChanges, availableRows, currentUser?.id, localFilters, offlineRows, partial, savedList, sortDirection, sortField, useSaved])
+    return sortWorkOrdersOffline([...offlineRows, ...matching], sortField, sortDirection)
+  }, [applyQueuedChanges, availableRows, currentUser?.id, localFilters, offlineRows, reviewRows, savedList, sortDirection, sortField, useSaved])
 
   const availableCount = (availableRows?.length ?? 0) + pendingRows.length
   const offlineCoverage: 'partial' | 'unavailable' | undefined = partial
     ? (availableCount ? 'partial' : 'unavailable')
     : undefined
   const placeholderPage = isOnline ? listQuery.data?.previousSearchPage : undefined
-  const displayedPage = partial && offlineList
+  const displayedPage = offlineList
     ? clampListPage(currentPage, offlineList.length, pageSize)
     : placeholderPage ?? currentPage
   const loadingSearch = listQuery.isLoading && Boolean(contract?.search)
@@ -354,11 +372,11 @@ export function useWorkOrderFiltering() {
     const serverRows = offlineList
       ? pageOf(offlineList, displayedPage, pageSize)
       : (listQuery.data?.data ?? []).map((row) => withQueuedChanges(row, applyQueuedChanges))
-    if (partial || displayedPage !== 1 || offlineRows.length === 0) {
+    if (offlineList || displayedPage !== 1 || offlineRows.length === 0) {
       return serverRows
     }
     return [...offlineRows, ...serverRows]
-  }, [applyQueuedChanges, displayedPage, listQuery.data?.data, offlineList, offlineRows, pageSize, partial])
+  }, [applyQueuedChanges, displayedPage, listQuery.data?.data, offlineList, offlineRows, pageSize])
 
   const updateFilter = useCallback(
     (key: keyof WorkOrderFilters, value: string) => {
@@ -420,6 +438,14 @@ export function useWorkOrderFiltering() {
     [resetPagination],
   )
 
+  const reviewSubmitted = useCallback(() => {
+    setFilters({ ...DEFAULT_WORK_ORDER_FILTERS, statusFilter: 'submitted' })
+    setActivePresets(new Set())
+    setSortField('created')
+    setSortDirection('asc')
+    resetPagination('')
+  }, [resetPagination])
+
   const clearAllFilters = useCallback(() => {
     setFilters(DEFAULT_WORK_ORDER_FILTERS)
     setActivePresets(new Set())
@@ -445,7 +471,7 @@ export function useWorkOrderFiltering() {
   return {
     workOrders: workOrdersPage,
     totalFilteredCount: offlineList ? offlineList.length : listQuery.data?.count ?? 0,
-    totalAccessibleCount: partial ? availableCount : accessibleQuery.data ?? savedList?.rows.length ?? 0,
+    totalAccessibleCount: partial ? availableCount : useSaved ? (savedList?.rows.length ?? 0) + pendingRows.length : accessibleQuery.data ?? 0,
     offlineCoverage,
     currentPage: displayedPage,
     isSearchUpdating,
@@ -460,7 +486,12 @@ export function useWorkOrderFiltering() {
     activePresets,
     isLoading: offlineList ? false : !rbacReady || (listQuery.isLoading && !loadingSearch),
     hasActiveFilters,
-    unassignedSubmittedCount: unassignedQuery.data ?? 0,
+    submittedSummary: submitted.summary,
+    submittedAcrossTeams: submitted.acrossTeams,
+    reviewSubmitted,
+    assignmentBatch: canBatchAssign && !unassignedQuery.isError ? unassignedQuery.data : undefined,
+    assignmentFailed: canBatchAssign && unassignedQuery.isError,
+    retryAssignmentBatch: unassignedQuery.refetch,
     updateFilter,
     updateSort,
     toggleQuickFilter,

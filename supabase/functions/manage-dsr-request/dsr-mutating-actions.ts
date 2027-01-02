@@ -19,7 +19,7 @@ import {
   sendLifecycleNotice,
   updateWithConcurrency,
 } from "./dsr-db-helpers.ts";
-import { handleRequestExport, handleRetryExport } from "./dsr-export-artifacts.ts";
+import { handleEvidenceExport } from "./dsr-export-artifacts.ts";
 
 export interface MutatingActionContext {
   admin: AdminClient;
@@ -33,7 +33,6 @@ export interface MutatingActionContext {
   verificationMethod?: string;
   summary?: string;
   details?: Record<string, unknown>;
-  noticeShouldFail?: boolean;
 }
 
 export async function handleMutatingAction(
@@ -52,7 +51,6 @@ export async function handleMutatingAction(
     verificationMethod,
     summary,
     details,
-    noticeShouldFail,
   } = ctx;
 
   switch (action) {
@@ -113,7 +111,7 @@ export async function handleMutatingAction(
       if (result.conflict) return createErrorResponse("Conflict", 409);
       if (!result.ok) return createErrorResponse("Failed to deny request", 500);
 
-      await sendLifecycleNotice(admin, dsr, userId, userEmail, "deny", Boolean(noticeShouldFail));
+      await sendLifecycleNotice(admin, dsr, userId, userEmail, "deny");
       break;
     }
 
@@ -125,6 +123,7 @@ export async function handleMutatingAction(
         return createErrorResponse("Extension reason is required", 400);
       }
 
+      if (dsr.extended_due_at) return createErrorResponse("Deadline already extended", 400);
       const receivedAt = new Date(dsr.received_at);
       const maxExtension = new Date(receivedAt.getTime() + 90 * 24 * 60 * 60 * 1000);
       const result = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {
@@ -143,7 +142,7 @@ export async function handleMutatingAction(
         `Deadline extended to ${maxExtension.toISOString().split("T")[0]}`,
         { reason: reason.trim(), extended_due_at: maxExtension.toISOString() },
       );
-      await sendLifecycleNotice(admin, dsr, userId, userEmail, "extend", Boolean(noticeShouldFail));
+      await sendLifecycleNotice(admin, { ...dsr, extended_due_at: maxExtension.toISOString() }, userId, userEmail, "extend");
       break;
     }
 
@@ -155,7 +154,10 @@ export async function handleMutatingAction(
         return createErrorResponse("Fulfillment step summary is required", 400);
       }
 
-      const step = typeof details?.step === "string" ? details.step : "fulfill_request";
+      const step = typeof details?.step === "string" ? details.step : "";
+      if (step === "verify_identity" || !dsr.required_checklist_steps?.includes(step)) {
+        return createErrorResponse("Select a required fulfillment step", 400);
+      }
       const progress = getChecklistProgress(dsr);
       progress[step] = {
         completed_at: new Date().toISOString(),
@@ -204,27 +206,11 @@ export async function handleMutatingAction(
         { p_dsr_request_id: dsrRequestId, p_admin_user_id: userId },
       );
 
+      if (fulfillErr?.code === "PT409") return createErrorResponse("Conflict", 409);
       if (fulfillErr) {
         console.error("[MANAGE-DSR] Fulfillment failed:", fulfillErr.message);
         return createErrorResponse("Failed to execute deletion fulfillment", 500);
       }
-
-      const progress = getChecklistProgress(dsr);
-      progress.fulfill_request = {
-        completed_at: new Date().toISOString(),
-        actor_id: userId,
-        actor_email: userEmail,
-        summary: "Deletion fulfillment executed",
-      };
-
-      const complete = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {
-        status: "completed",
-        completed_at: new Date().toISOString(),
-        completed_by: userId,
-        checklist_progress: progress,
-      });
-      if (complete.conflict) return createErrorResponse("Conflict", 409);
-      if (!complete.ok) return createErrorResponse("Fulfillment succeeded but completion update failed", 500);
 
       const finalState = await fetchRequest(admin, dsrRequestId, organizationId);
       return createJsonResponse({
@@ -251,7 +237,7 @@ export async function handleMutatingAction(
       if (result.conflict) return createErrorResponse("Conflict", 409);
       if (!result.ok) return createErrorResponse("Failed to complete request", 500);
 
-      await sendLifecycleNotice(admin, dsr, userId, userEmail, "complete", Boolean(noticeShouldFail));
+      await sendLifecycleNotice(admin, dsr, userId, userEmail, "complete");
       break;
     }
 
@@ -277,38 +263,23 @@ export async function handleMutatingAction(
     }
 
     case "request_export":
-      return handleRequestExport(
-        admin,
-        dsr,
-        dsrRequestId,
-        organizationId,
-        expectedUpdatedAt,
-        userId,
-        userEmail,
-        details,
-      );
-
     case "retry_export":
-      return handleRetryExport(
-        admin,
-        dsr,
-        dsrRequestId,
-        organizationId,
-        expectedUpdatedAt,
-        userId,
-        userEmail,
-      );
+      return handleEvidenceExport(admin, dsr, dsrRequestId, organizationId, expectedUpdatedAt,
+        userId, userEmail, action === "retry_export");
 
     case "resend_notice": {
       const noticeAction = ((details?.action as string) ?? "complete") as "deny" | "extend" | "complete";
       if (!NOTICE_ACTIONS.includes(noticeAction)) {
         return createErrorResponse("Invalid notice action", 400);
       }
+      const requiredAction = dsr.status === "completed" ? "complete" : dsr.status === "denied"
+        ? "deny" : dsr.extended_due_at ? "extend" : null;
+      if (noticeAction !== requiredAction) return createErrorResponse("Notice does not match case status", 400);
       const result = await updateWithConcurrency(admin, dsrRequestId, organizationId, expectedUpdatedAt, {});
       if (result.conflict) return createErrorResponse("Conflict", 409);
       if (!result.ok) return createErrorResponse("Failed to resend notice", 500);
 
-      await sendLifecycleNotice(admin, dsr, userId, userEmail, noticeAction, Boolean(noticeShouldFail));
+      await sendLifecycleNotice(admin, dsr, userId, userEmail, noticeAction);
       break;
     }
   }

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { inspectWorkbook } from '@vitest-harness/utils/workbook';
+import { describe, expect, it, vi } from 'vitest';
 import type { OperatorCheckinSubmission } from '@/features/operator-check-ins/services/operatorCheckinSubmissionsService';
-import { DEFAULT_COMPACT_EXPORT_OPTIONS } from '@/features/operator-check-ins/services/operatorCheckinReportExportOptions';
+import { DEFAULT_COMPACT_EXPORT_OPTIONS, FULL_AUDIT_EXPORT_OPTIONS } from '@/features/operator-check-ins/services/operatorCheckinReportExportOptions';
 import {
   buildCapturedFieldExportRows,
   buildChecklistExportRows,
@@ -8,6 +10,10 @@ import {
   buildSummarySheetRows,
   generateReportFilename,
 } from '@/features/operator-check-ins/services/operatorCheckinReportExportHelpers';
+import { downloadOperatorCheckinDailyExcel } from './operatorCheckinReportExcelService';
+import { downloadBlob } from '@/utils/exportUtils';
+
+vi.mock('@/utils/exportUtils', () => ({ downloadBlob: vi.fn() }));
 
 function makeSubmission(): OperatorCheckinSubmission {
   return {
@@ -86,4 +92,19 @@ describe('operatorCheckinReportExcelService helpers', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].value).toBe('1000');
   });
+});
+
+it('exports the selected check-in details and optional checklist to Excel', async () => {
+  const date = { startDate: '2026-07-04', endDate: '2026-07-04' };
+  for (const options of [DEFAULT_COMPACT_EXPORT_OPTIONS, FULL_AUDIT_EXPORT_OPTIONS]) {
+    await downloadOperatorCheckinDailyExcel([makeSubmission()], date, 'Odometer Log', 'Truck 101', options);
+    const [blob, filename] = vi.mocked(downloadBlob).mock.lastCall!;
+    expect(filename).toBe('Truck-101_2026-07-04_operator-checkins.xlsx');
+    const { sheetNames, rows } = await inspectWorkbook(blob);
+    const expected = ['Summary', 'Submissions', 'Captured Fields'];
+    if (options.checklistMode === 'all') expected.push('Checklist');
+    expect(sheetNames).toEqual(expected);
+    expect(rows('Captured Fields')[1].at(-1)).toBe('1000');
+    if (options.checklistMode === 'all') expect(rows('Checklist')[1]).toContain('Tires OK');
+  }
 });

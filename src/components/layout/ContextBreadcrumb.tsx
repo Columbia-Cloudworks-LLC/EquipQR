@@ -1,3 +1,5 @@
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
+import { confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React, { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Check, ChevronsUpDown, Plus } from 'lucide-react';
@@ -27,56 +29,50 @@ import { useSelectedTeamImageUrl } from '@/hooks/useSelectedTeamImageUrl';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
-import { getPageLabel, shouldSuppressLabelOnMobile } from './topBarRouteLabels';
+import { UNASSIGNED_TEAM_ID, type SelectedTeamId } from '@/contexts/selected-team-context';
+import { getPageLabel } from './topBarRouteLabels';
 
 /**
  * Persistent global context breadcrumb rendered in the TopBar left slot.
  *
- * - **Desktop (≥sm)**: items render inline as `Org > Team > Section` with
- *   chevron separators between them.
- * - **Mobile (<sm)**: A single workspace control shows the full org name
- *   (up to two lines) plus the team filter; a bottom sheet holds pickers.
- *   Section label is omitted on routes that already show a page H1.
- * - **Team**: renders when the user belongs to ≥1 team, or when the user can
- *   create teams (so admins/owners with zero memberships can still reach
- *   quick-create). Selecting a team updates `useSelectedTeam` (persisted
- *   per-org in localStorage).
- * - **Section**: derived from the current route via `getPageLabel`. On
- *   mobile, pages that already render a prominent H1 omit this row
- *   entirely (the EquipQR brand mark lives in the TopBar's sidebar-trigger
- *   slot on mobile, so we don't need to duplicate the title or repeat the
- *   logo here).
+ * Desktop users see the workspace, team filter and section. Mobile users
+ * switch organizations and teams from a single button in the top bar.
  */
-const ContextBreadcrumb: React.FC = () => {
+const ContextBreadcrumb = ({ compact = false }: { compact?: boolean }) => {
   const location = useLocation();
   const isMobile = useIsMobile();
-  const { teamMemberships } = useTeam();
-  const { selectedTeamId, selectedTeam, setSelectedTeamId } = useSelectedTeam();
+  const { teamMemberships: memberships } = useTeam();
+  const { filterTeams: teamMemberships = memberships, selectedTeamId, selectedTeam, setSelectedTeamId } = useSelectedTeam();
   const { data: selectedTeamImageUrl } = useSelectedTeamImageUrl(selectedTeamId);
   const { currentOrganization } = useOrganization();
   const { canCreateTeam } = usePermissions();
   const [showCreateTeamDialog, setShowCreateTeamDialog] = useState(false);
 
   const sectionLabel = getPageLabel(location.pathname);
-  const suppressSectionOnMobile =
-    isMobile && shouldSuppressLabelOnMobile(location.pathname);
-
+  const isAdmin = isOrgAdminRole(currentOrganization?.userRole);
   const canCreateTeams = canCreateTeam();
   // Render the team switcher whenever the user has team memberships OR has
   // permission to create teams. This lets org admins/owners with zero teams
   // still reach the topbar quick-create flow (the green + button below).
-  const showTeamSegment = teamMemberships.length > 0 || canCreateTeams;
+  const showTeamSegment = teamMemberships.length > 0 || canCreateTeams || isAdmin;
   const teamLabel =
     selectedTeam?.team_name ??
     (selectedTeamId === UNASSIGNED_TEAM_ID ? 'Unassigned' : 'All teams');
 
-  if (isMobile) {
+  function selectTeam(team: SelectedTeamId) {
+    if (location.pathname.replace(/\/$/, '') === '/dashboard/equipment/bulk' &&
+        team !== selectedTeamId && !confirmSettingsNavigation()) return;
+    setSelectedTeamId(team);
+  }
+
+  if (isMobile || compact) {
     return (
       <>
         <MobileWorkspaceSwitcher
+          compact={compact}
           showTeamSegment={showTeamSegment}
           teamLabel={teamLabel}
+          onSelectTeam={selectTeam}
           onRequestCreateTeam={() => setShowCreateTeamDialog(true)}
         />
         {showCreateTeamDialog && currentOrganization?.id && (
@@ -95,7 +91,7 @@ const ContextBreadcrumb: React.FC = () => {
       <Breadcrumb className="w-full min-w-0 sm:w-auto">
         <BreadcrumbList className="w-full flex-nowrap items-center justify-center gap-1 sm:w-auto sm:justify-start sm:gap-1.5">
           <BreadcrumbItem className="min-w-0 flex-1 sm:flex-initial flex justify-end sm:justify-start text-foreground">
-            <OrganizationSwitcher variant="topbar" />
+            <OrganizationSwitcher variant="topbar" beforeSwitch={confirmSettingsNavigation} />
           </BreadcrumbItem>
 
           {showTeamSegment && (
@@ -120,7 +116,7 @@ const ContextBreadcrumb: React.FC = () => {
                       <ChevronsUpDown className="h-3.5 w-3.5 opacity-50 shrink-0" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" side="bottom" className="w-56">
+                  <DropdownMenuContent align="start" side="bottom" className="w-56 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain">
                     <DropdownMenuLabel className="text-xs flex items-center justify-between gap-2 pr-1">
                       <span>Switch team</span>
                       {canCreateTeams && (
@@ -142,7 +138,7 @@ const ContextBreadcrumb: React.FC = () => {
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onClick={() => setSelectedTeamId(null)}
+                      onClick={() => selectTeam(null)}
                       className="text-sm cursor-pointer flex items-center justify-between"
                     >
                       <span>All teams</span>
@@ -150,20 +146,20 @@ const ContextBreadcrumb: React.FC = () => {
                         <Check className="h-4 w-4 text-primary" />
                       )}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setSelectedTeamId(UNASSIGNED_TEAM_ID)}
+                    {isAdmin && <DropdownMenuItem
+                      onClick={() => selectTeam(UNASSIGNED_TEAM_ID)}
                       className="text-sm cursor-pointer flex items-center justify-between"
                     >
                       <span>Unassigned</span>
                       {selectedTeamId === UNASSIGNED_TEAM_ID && (
                         <Check className="h-4 w-4 text-primary" />
                       )}
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     {teamMemberships.length > 0 && <DropdownMenuSeparator />}
                     {teamMemberships.map((m) => (
                       <DropdownMenuItem
                         key={m.team_id}
-                        onClick={() => setSelectedTeamId(m.team_id)}
+                        onClick={() => selectTeam(m.team_id)}
                         className="text-sm cursor-pointer flex items-center justify-between"
                       >
                         <span className="truncate">{m.team_name}</span>
@@ -178,7 +174,7 @@ const ContextBreadcrumb: React.FC = () => {
             </>
           )}
 
-          {!suppressSectionOnMobile && sectionLabel && (
+          {sectionLabel && (
             <>
               <BreadcrumbSeparator className="shrink-0" />
               <BreadcrumbItem className="min-w-0">

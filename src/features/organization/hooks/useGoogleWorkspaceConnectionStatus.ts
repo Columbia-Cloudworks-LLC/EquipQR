@@ -2,7 +2,7 @@
  * Hook to check Google Workspace connection status for an organization
  */
 
-import { useQuery, type QueryObserverResult, type RefetchOptions } from '@tanstack/react-query';
+import { skipToken, useQuery, type QueryObserverResult, type RefetchOptions } from '@tanstack/react-query';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { getGoogleWorkspaceConnectionStatus, type WorkspaceConnectionStatus } from '@/services/google-workspace';
 import { googleWorkspace } from '@/lib/queryKeys';
@@ -10,7 +10,7 @@ import { googleWorkspace } from '@/lib/queryKeys';
 interface UseGoogleWorkspaceConnectionStatusOptions {
   /** Organization ID to check. Falls back to current organization from context if not provided. */
   organizationId?: string;
-  /** Whether to enable the query. Defaults to true when organizationId is available. */
+  /** Whether to enable the query. Defaults to true for active owners and administrators. */
   enabled?: boolean;
 }
 
@@ -34,19 +34,24 @@ interface UseGoogleWorkspaceConnectionStatusResult {
 export const useGoogleWorkspaceConnectionStatus = (
   options?: UseGoogleWorkspaceConnectionStatusOptions
 ): UseGoogleWorkspaceConnectionStatusResult => {
-  const { currentOrganization } = useOrganization();
-  const organizationId = options?.organizationId ?? currentOrganization?.id;
-  const enabledOption = options?.enabled ?? true;
+  const { currentOrganization, organizations } = useOrganization();
+  const targetId = options?.organizationId ?? currentOrganization?.id;
+  const organization = currentOrganization?.id === targetId
+    ? currentOrganization
+    : organizations.find(org => org.id === targetId);
+
+  // The RPC returns admin-only metadata. Keep other roles off the cached
+  // connection query too, including after an organization or role change.
+  const canViewStatus =
+    organization?.userStatus === 'active' &&
+    !organization.isSupportAccess &&
+    (organization.userRole === 'owner' || organization.userRole === 'admin');
+  const organizationId = canViewStatus ? organization.id : undefined;
 
   const { data, isLoading, error, refetch } = useQuery<WorkspaceConnectionStatus, Error>({
     queryKey: googleWorkspace.connection(organizationId ?? ''),
-    queryFn: () => {
-      if (!organizationId) {
-        throw new Error('Organization ID is required to check Google Workspace connection status');
-      }
-      return getGoogleWorkspaceConnectionStatus(organizationId);
-    },
-    enabled: !!organizationId && enabledOption,
+    queryFn: organizationId ? () => getGoogleWorkspaceConnectionStatus(organizationId) : skipToken,
+    enabled: Boolean(organizationId) && (options?.enabled ?? true),
     staleTime: 60 * 1000, // 1 minute
   });
 

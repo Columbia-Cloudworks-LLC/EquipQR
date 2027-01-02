@@ -6,6 +6,8 @@ import {
   createAdminSupabaseClient,
   verifyOrgMembership,
 } from "../_shared/supabase-clients.ts";
+import { optionalSecret } from "../_shared/require-secret.ts";
+import { sendResendEmail } from "../_shared/resend-send-email.ts";
 import type { DsrRequestRow } from "./dsr-action-types.ts";
 
 export type AdminClient = ReturnType<typeof createAdminSupabaseClient>;
@@ -95,35 +97,45 @@ export async function fetchRequest(
   return data as DsrRequestRow;
 }
 
+type NoticeAction = "deny" | "extend" | "complete";
+
+export async function dispatchNotice(
+  request: DsrRequestRow,
+  action: NoticeAction,
+  site: string | null,
+  apiKey: string | null,
+  send = sendResendEmail,
+) {
+  // Follow the privacy intake mail policy. Never contact requesters from a preview.
+  if (site?.replace(/\/+$/, "") !== "https://equipqr.app") return "disabled";
+  if (!apiKey || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(request.requester_email)) return "failed";
+  const message = {
+    deny: "Your privacy request has been denied.",
+    extend: `The deadline for your privacy request has been extended to ${new Date(request.extended_due_at ?? request.due_at).toISOString().slice(0, 10)}.`,
+    complete: "Your privacy request has been completed.",
+  }[action];
+  const result = await send({
+    apiKey,
+    idempotencyKey: `dsr-${request.id}-${action}-${request.updated_at}`,
+    from: "EquipQR <notifications@equipqr.app>",
+    to: [request.requester_email],
+    subject: "EquipQR privacy request update",
+    html: `<p>${message}</p><p>For details, contact privacy@equipqr.app.</p>`,
+  });
+  return result.data?.id ? "accepted" : "failed";
+}
+
 export async function sendLifecycleNotice(
   admin: AdminClient,
   request: DsrRequestRow,
   userId: string,
   userEmail: string | null | undefined,
-  action: "deny" | "extend" | "complete",
-  shouldFail: boolean,
+  action: NoticeAction,
 ) {
-  if (shouldFail) {
-    await logEvent(
-      admin,
-      request.id,
-      "notice_failed",
-      userId,
-      userEmail,
-      `Notice failed for ${action}`,
-      { action, reason: "simulated_provider_failure" },
-    );
-    return { sent: false };
-  }
-
-  await logEvent(
-    admin,
-    request.id,
-    "notice_sent",
-    userId,
-    userEmail,
-    `Notice sent for ${action}`,
-    { action },
-  );
-  return { sent: true };
+  const outcome = await dispatchNotice(request, action, optionalSecret("PUBLIC_SITE_URL"), optionalSecret("RESEND_API_KEY"));
+  const accepted = outcome === "accepted";
+  const summary = accepted ? "Email provider accepted the notice"
+    : outcome === "disabled" ? "Notice not sent. Email is disabled in this environment." : "Notice failed. Retry from this case.";
+  await logEvent(admin, request.id, accepted ? "notice_sent" : "notice_failed",
+    userId, userEmail, summary, { action, outcome });
 }

@@ -11,9 +11,9 @@ To connect QuickBooks Online and Google Workspace to your organization, follow t
 
 This category contains the following guides:
 
-- [Connect QuickBooks](./connect-quickbooks): authorize EquipQR to create draft invoices in your QuickBooks Online company.
+- [Connect QuickBooks](./connect-quickbooks): authorize EquipQR to create unsent invoices in your QuickBooks Online company.
 - [Map teams to QuickBooks customers](./map-teams-to-quickbooks-customers): choose the QuickBooks customer that each team bills to.
-- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): send a completed work order to QuickBooks Online as a draft invoice.
+- [Export a work order to QuickBooks](./export-work-order-to-quickbooks): create an open, unsent QuickBooks invoice from a completed work order.
 - [Connect Google Workspace](./connect-google-workspace): bring your Google Workspace directory into EquipQR.
 
 ## Related pages

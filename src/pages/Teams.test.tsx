@@ -238,6 +238,14 @@ describe('Teams Page', () => {
       expect(screen.getByRole('combobox', { name: /sort teams/i })).toHaveFocus();
     });
 
+    it('finds teams by their displayed customer', () => {
+      setupAsPersona(personas.owner, { teams: [{ ...maintenanceTeam, customer_name: 'Granite Ltd' }, fieldTeam] });
+      render(<Teams />);
+      fireEvent.change(screen.getByRole('textbox', { name: /search teams/i }), { target: { value: 'granite' } });
+      expect(screen.getByText(maintenanceTeam.name)).toBeInTheDocument();
+      expect(screen.queryByText(fieldTeam.name)).toBeNull();
+    });
+
     it('filters the visible teams from the search field', () => {
       setupAsPersona(personas.owner, { teams: [maintenanceTeam, fieldTeam] });
       render(<Teams />);
@@ -261,7 +269,7 @@ describe('Teams Page', () => {
 
     it('shows the empty state', () => {
       render(<Teams />);
-      expect(screen.getByText('No teams yet')).toBeInTheDocument();
+      expect(screen.getByText('No teams assigned')).toBeInTheDocument();
     });
 
     it('does NOT show the create team button', () => {

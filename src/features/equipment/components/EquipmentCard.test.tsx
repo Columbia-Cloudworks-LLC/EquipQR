@@ -68,6 +68,19 @@ describe('EquipmentCard', () => {
       expect(screen.getAllByText('Forklift A1')[0]).toBeInTheDocument();
     });
 
+    it('announces pending sync on the equipment button until the record syncs', () => {
+      const { rerender } = render(
+        <EquipmentCard equipment={{ ...mockEquipment, _isPendingSync: true }} onShowQRCode={mockOnShowQRCode} />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Open equipment Forklift A1, Pending sync' })).toBeVisible();
+      expect(screen.getAllByText('Pending sync')).toHaveLength(2);
+
+      rerender(<EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} />);
+      expect(screen.getByRole('button', { name: 'Open equipment Forklift A1' })).toBeVisible();
+      expect(screen.queryByText('Pending sync')).not.toBeInTheDocument();
+    });
+
     it('renders the unit number in both the mobile row and the desktop card', () => {
       render(
         <EquipmentCard
@@ -119,16 +132,16 @@ describe('EquipmentCard', () => {
     });
   });
 
-  describe('Status rail (no badge)', () => {
-    it('does not render status badge text on grid cards', () => {
+  describe('Status text and rail', () => {
+    it('names the status on both phone and desktop cards', () => {
       render(
         <EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} viewMode="grid" />,
       );
 
-      expect(screen.queryByText('Active')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Active')).toHaveLength(2);
     });
 
-    it('does not render status badge text for maintenance status on grid cards', () => {
+    it('names maintenance on both phone and desktop cards', () => {
       const maintenanceEquipment = { ...mockEquipment, status: 'maintenance' };
       render(
         <EquipmentCard
@@ -138,7 +151,7 @@ describe('EquipmentCard', () => {
         />,
       );
 
-      expect(screen.queryByText('Under Maintenance')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Under Maintenance')).toHaveLength(2);
     });
   });
 
@@ -249,21 +262,13 @@ describe('EquipmentCard', () => {
       expect(equipmentImage).toBeUndefined();
     });
 
-    it('handles image load error by setting fallback image', () => {
+    it('uses the no-photo state on both card layouts if the image fails', () => {
       render(<EquipmentCard equipment={mockEquipment} onShowQRCode={mockOnShowQRCode} />);
-
-      const images = screen.getAllByRole('img');
-      const equipmentImage = images.find(img => img.getAttribute('src') === 'https://example.com/forklift.jpg');
-      
-      expect(equipmentImage).toBeInTheDocument();
-      
-      // Simulate image error
-      if (equipmentImage) {
-        fireEvent.error(equipmentImage);
-        
-        // After error, src should be updated to fallback
-        expect(equipmentImage.getAttribute('src')).toContain('placeholder.svg');
-      }
+      const images = screen.getAllByRole('img', { name: /Forklift A1/ });
+      expect(images).toHaveLength(2);
+      images.forEach(image => fireEvent.error(image));
+      expect(screen.queryByRole('img', { name: /Forklift A1/ })).toBeNull();
+      expect(screen.getByText('S/N SN12345')).toBeInTheDocument();
     });
 
     it('renders alt text with equipment name', () => {

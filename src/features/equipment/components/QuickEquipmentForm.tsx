@@ -92,6 +92,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
   const name = watch('name');
 
   // Track if name has been manually edited
+  const [creatingTeam, setCreatingTeam] = useState(false);
   const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
 
   // Auto-generate name when manufacturer/model changes (if not manually edited)
@@ -118,6 +119,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
 
   // Handle form submission
   const handleSubmit = form.handleSubmit(async (data) => {
+    if (creatingTeam || createMutation.isPending) return;
     try {
       const result = await createMutation.mutateAsync(data);
       onEquipmentCreated(result.id);
@@ -277,6 +279,8 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Alert>
           ) : (
             <TeamPickerWithCreate
+              onCreateModeChange={setCreatingTeam}
+              disabled={isSubmitting}
               value={form.watch('team_id')}
               onChange={(value) => setValue('team_id', value, { shouldValidate: true })}
               requireTeam
@@ -299,7 +303,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Label>
             <Input
               id="name"
-              placeholder="Auto-generated from manufacturer + model"
+              placeholder="Uses make and model"
               value={name}
               onChange={handleNameChange}
               disabled={isSubmitting}
@@ -330,7 +334,7 @@ export const QuickEquipmentForm: React.FC<QuickEquipmentFormProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || availableTeams.length === 0}
+              disabled={isSubmitting || creatingTeam || availableTeams.length === 0}
             >
               {isSubmitting ? (
                 <>

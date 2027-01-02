@@ -61,8 +61,8 @@ describe('EquipmentPMInfo', () => {
       render(<EquipmentPMInfo {...defaultProps} />);
 
       await waitFor(() => {
-        expect(screen.getByText(/No PM records found\./)).toBeInTheDocument();
-        expect(screen.getByText(/Create a work order/)).toBeInTheDocument();
+        expect(screen.getByText(/No completed maintenance checklists yet/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Create a work order' })).not.toBeInTheDocument();
       });
     });
 

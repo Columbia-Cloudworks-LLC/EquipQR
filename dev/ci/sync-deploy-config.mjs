@@ -8,7 +8,8 @@
  *
  * - Vercel: `VITE_<NAME>` for every NAME in VERCEL_PUBLIC_KEYS that GitHub defines
  *   as an environment **variable**. Secrets are never read for Vercel, because
- *   VITE_ values ship in the browser bundle. Keys missing in GitHub are skipped,
+ *   VITE_ values ship in the browser bundle. Both targets require a live Turnstile
+ *   site key. Other keys missing in GitHub are skipped,
  *   never deleted. For preview, an existing override scoped to the `preview` git
  *   branch is kept equal to the same GitHub value.
  * - Supabase: every NAME in EDGE_REQUIRED_KEYS / EDGE_OPTIONAL_KEYS. Production
@@ -35,9 +36,12 @@
  *   SUPABASE_PROJECT_REF   default from SYNC_VARS_JSON.SUPABASE_PROJECT_REF
  *   SYNC_REDEPLOY_BRANCH   preview: git branch whose Vercel overrides are managed and
  *                          whose newest deployment is redeployed after changes
+ *                          production: main, with GITHUB_SHA for the source build
  */
 
 import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
+import { waitForReadyDeployment } from '../release/wait-for-vercel-deployment.mjs';
 import { runAsCliEntry } from '../lib/scriptRuntime.mjs';
 
 const DEFAULT_TEAM = 'team_78VeGDURoofThjZNJOKEBpP5';
@@ -50,9 +54,11 @@ const PRODUCTION_PROJECT_REF = 'ymxkzronkhwxzcdcbnwq';
 export const VERCEL_PUBLIC_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
-  'HCAPTCHA_SITEKEY',
+  'TURNSTILE_SITEKEY',
   'INTUIT_CLIENT_ID',
   'GOOGLE_WORKSPACE_CLIENT_ID',
+  'GOOGLE_PICKER_API_KEY',
+  'GOOGLE_PICKER_APP_ID',
   'GW_OAUTH_REDIRECT_BASE_URL',
   'QB_OAUTH_REDIRECT_BASE_URL',
   'CLARITY_PROJECT_ID',
@@ -66,7 +72,7 @@ export const VERCEL_PUBLIC_KEYS = [
 
 export const EDGE_REQUIRED_KEYS = [
   'RESEND_API_KEY',
-  'HCAPTCHA_SECRET_KEY',
+  'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
   'KDF_SALT',
   'INTUIT_CLIENT_ID',
@@ -82,7 +88,14 @@ export const EDGE_REQUIRED_KEYS = [
   'PUBLIC_SITE_URL',
 ];
 
+// A preview job must never keep a production heartbeat alive.
+const PRODUCTION_HEARTBEATS = [
+  'BETTER_STACK_QUEUE_HEARTBEAT_URL',
+  'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
+];
+
 export const EDGE_OPTIONAL_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'GITHUB_PAT',
   'GITHUB_WEBHOOK_SECRET',
   'DFY_OPERATOR_USER_IDS',
@@ -152,8 +165,9 @@ export const SECRET_ENV_PREFIX = 'SYNC_SECRET_';
  * sync-deploy-config.test.ts enforces that.
  */
 export const GITHUB_SECRET_EDGE_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'RESEND_API_KEY',
-  'HCAPTCHA_SECRET_KEY',
+  'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
   'KDF_SALT',
   'INTUIT_CLIENT_SECRET',
@@ -193,7 +207,7 @@ function normalizeDigest(remote) {
  * Decide Vercel changes for one target.
  * @param {object} p
  * @param {Record<string,string>} p.desired  VITE_ key -> value
- * @param {Array<{id:string,key:string,target:string[],gitBranch?:string|null,value?:string|null}>} p.remote
+ * @param {Array<{id:string,key:string,type?:string,target:string[],gitBranch?:string|null,value?:string|null}>} p.remote
  *   Remote env records (value present when readable).
  * @param {string} p.target  preview | production
  * @param {string} [p.branch]  preview: git branch whose scoped overrides are managed too
@@ -208,6 +222,13 @@ export function planVercel({ desired, remote, target, branch = '' }) {
     if (!current) {
       actions.push({ type: 'create', key, value, target });
       report.push({ key, status: 'MISSING' });
+      continue;
+    }
+    // Vercel masks write-only values. A placeholder cannot establish drift or a match.
+    // Reapply these from GitHub on production releases without changing their visibility.
+    if (target === 'production' && current.type === 'sensitive' && current.target.length === 1) {
+      actions.push({ type: 'update', key, id: current.id, value });
+      report.push({ key, status: 'WRITE_ONLY' });
       continue;
     }
     if (typeof current.value === 'string' && current.value === value) {
@@ -332,7 +353,9 @@ export function collectDesired({ vars, secrets, target }) {
   const missingEdge = [];
   if (shouldSyncEdge(target, vars)) {
     for (const name of [...EDGE_REQUIRED_KEYS, ...EDGE_OPTIONAL_KEYS]) {
-      const value = resolveGithubValue(name, vars, secrets);
+      const heartbeat = PRODUCTION_HEARTBEATS.includes(name);
+      if (heartbeat && target !== 'production') continue;
+      const value = resolveGithubValue(name, heartbeat ? {} : vars, secrets);
       if (value !== undefined) edge[name] = value;
       else if (EDGE_REQUIRED_KEYS.includes(name)) missingEdge.push(name);
     }
@@ -405,13 +428,35 @@ async function applyVercel({ fetchImpl, token, teamId, projectId, actions }) {
   }
 }
 
-async function redeployBranch({ fetchImpl, token, teamId, projectId, branch, target = 'preview', sha = '' }) {
+async function stageProduction({ fetchImpl, token, teamId, projectId, source, output }) {
+  // The source may be a Git build with target=null. Stage with production settings,
+  // keeping the live domains on the current release until the explicit promote step.
+  const created = await http(fetchImpl, vercelUrl('/v13/deployments', teamId), {
+    method: 'POST',
+    token,
+    body: {
+      name: source.name,
+      project: projectId,
+      deploymentId: source.uid || source.id,
+      target: 'production',
+      autoAssignCustomDomains: false,
+    },
+  });
+  const id = created?.id || created?.uid;
+  if (typeof id !== 'string' || !/^dpl_[A-Za-z0-9_-]+$/.test(id) || id === (source.uid || source.id)) {
+    throw new Error('Vercel did not return a valid new production deployment ID.');
+  }
+  if (output) appendFileSync(output, `deployment_id=${id}\n`);
+  process.stdout.write(`Staged production build ${id}. Promotion requires this build to be READY.\n`);
+}
+
+async function redeployPreview({ fetchImpl, token, teamId, projectId, branch, sha = '' }) {
   const list = await http(
     fetchImpl,
     vercelUrl('/v6/deployments', teamId, {
       projectId,
       limit: '20',
-      target,
+      target: 'preview',
       ...(sha ? { sha } : {}),
     }),
     { token },
@@ -428,12 +473,7 @@ async function redeployBranch({ fetchImpl, token, teamId, projectId, branch, tar
   const created = await http(fetchImpl, vercelUrl('/v13/deployments', teamId), {
     method: 'POST',
     token,
-    // Preview keeps the original (preview) target; production explicitly targets production.
-    body: {
-      name: latest.name,
-      deploymentId: latest.uid,
-      ...(target === 'production' ? { target: 'production' } : {}),
-    },
+    body: { name: latest.name, deploymentId: latest.uid },
   });
   return created?.url || created?.id || created?.uid || 'requested';
 }
@@ -463,6 +503,19 @@ function printReport(title, rows) {
   for (const { key, status } of rows) process.stdout.write(`  ${key}: ${status}\n`);
 }
 
+export function validateTurnstileConfig(target, sitekey, edge, vars) {
+  if (typeof sitekey !== 'string' || !/^0x[\w-]{22}$/.test(sitekey)) {
+    throw new Error(`Set TURNSTILE_SITEKEY to the live public site key in the ${target} environment.`);
+  }
+  if (!edge) return;
+  const secret = edge.TURNSTILE_SECRET_KEY;
+  if (typeof secret !== 'string' || secret === vars.TURNSTILE_SECRET_KEY || !/^0x[\w-]{33}$/.test(secret)) {
+    throw new Error(`Set TURNSTILE_SECRET_KEY to the private Turnstile secret in ${target} environment secrets.`);
+  }
+  const expected = target === 'production' ? 'https://equipqr.app' : 'https://preview.equipqr.app';
+  if (edge.PUBLIC_SITE_URL !== expected) throw new Error(`Verify PUBLIC_SITE_URL for ${target}.`);
+}
+
 export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   const target = env.SYNC_TARGET;
   const mode = env.SYNC_MODE || 'check';
@@ -479,6 +532,9 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
   const projectId = env.VERCEL_PROJECT_ID || DEFAULT_PROJECT;
 
   const { vercel, skippedVercel, edge, missingEdge } = collectDesired({ vars, secrets, target });
+  // Hosted widgets use live keys. Reject the test credentials and the common
+  // public/private mix-up before reading or changing any deployment settings.
+  validateTurnstileConfig(target, vercel.VITE_TURNSTILE_SITEKEY, shouldSyncEdge(target, vars) ? edge : null, vars);
   const errors = missingEdge.map((name) => `Required ${target} secret ${name} is not set in GitHub.`);
 
   // Plan everything before writing anything.
@@ -527,13 +583,28 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
     return 1;
   }
 
-  const drift = vercelPlan.actions.length > 0 || edgePlan.writes.length > 0 || edgePlan.deletes.length > 0;
   if (mode === 'check') {
+    const writeOnly = vercelPlan.report.some((r) => r.status === 'WRITE_ONLY');
+    const drift = vercelPlan.report.some((r) => !['MATCH', 'WRITE_ONLY'].includes(r.status))
+      || edgePlan.writes.length > 0 || edgePlan.deletes.length > 0;
+    if (writeOnly) process.stdout.write('Write-only settings cannot be compared and will be refreshed on apply.\n');
     process.stdout.write(drift ? 'Drift detected. Run with SYNC_MODE=apply to fix.\n' : 'No drift.\n');
     return drift ? 1 : 0;
   }
 
-  await applyVercel({ fetchImpl, token: vercelToken, teamId, projectId, actions: vercelPlan.actions });
+  const vercelApi = { fetchImpl, token: vercelToken, teamId, projectId };
+  let source;
+  if (target === 'production' && branch && vercelPlan.actions.length > 0) {
+    if (branch !== 'main' || !sha || (env.GITHUB_REF && env.GITHUB_REF !== 'refs/heads/main')) {
+      throw new Error('Production staging requires main and its commit SHA.');
+    }
+    // Check the source before making any writes. A new main build often appears
+    // a few seconds after sync starts and does not yet have a production target.
+    source = await waitForReadyDeployment({ ...vercelApi, sha, branch });
+    if (!source.name || !(source.uid || source.id)) throw new Error('Incomplete main deployment metadata.');
+  }
+
+  await applyVercel({ ...vercelApi, actions: vercelPlan.actions });
   if (edgePlan.writes.length > 0) {
     await http(fetchImpl, `${SUPABASE_API}/v1/projects/${projectRef}/secrets`, {
       method: 'POST',
@@ -559,22 +630,10 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
     `Applied ${vercelPlan.report.filter((r) => r.status !== 'MATCH').length} Vercel and ${edgePlan.writes.length + edgePlan.deletes.length} Supabase change(s).\n`,
   );
 
-  if (branch && vercelPlan.actions.length > 0) {
-    const redeployed = await redeployBranch({
-      fetchImpl,
-      token: vercelToken,
-      teamId,
-      projectId,
-      branch,
-      target,
-      sha,
-    });
-    if (!redeployed && target === 'production') {
-      process.stderr.write(
-        `::error title=sync-deploy-config::No ${branch} deployment found to redeploy after updating production Vercel configuration.\n`,
-      );
-      return 1;
-    }
+  if (source) {
+    await stageProduction({ ...vercelApi, source, output: env.GITHUB_OUTPUT });
+  } else if (target === 'preview' && branch && vercelPlan.actions.length > 0) {
+    const redeployed = await redeployPreview({ ...vercelApi, branch, sha });
     process.stdout.write(
       redeployed
         ? `Redeploy of ${branch} requested so the build picks up the new values.\n`

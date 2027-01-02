@@ -24,7 +24,7 @@ Follow these steps:
 3. To see items with no units available, select **Out of stock**.
 4. Check the SKU and shelf location before ordering.
 
-The filtered list identifies the parts to review. Filtering leaves stock quantities unchanged.
+The filtered list identifies the parts to review. Filtering leaves stock quantities unchanged. A threshold of zero excludes a one-time part from reorder suggestions.
 
 ## Related pages
 

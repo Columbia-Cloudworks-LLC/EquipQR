@@ -19,7 +19,7 @@ test.describe('Google Workspace disconnect UX @pr-evidence @real-auth', () => {
     testInfo.setTimeout(180_000);
   });
 
-  test('captures connected, disconnect dialog, and onboarding reset states', async ({
+  test('captures connected, disconnect dialog, and reconnect states', async ({
     page,
     assertHealthyShell,
   }) => {
@@ -42,11 +42,11 @@ test.describe('Google Workspace disconnect UX @pr-evidence @real-auth', () => {
     await evidenceScreenshot(page, '02-disconnect-confirmation-dialog');
 
     await page.getByRole('button', { name: /^Disconnect Google Workspace$/ }).click();
-    await expect(page).toHaveURL(/\/dashboard\/onboarding\/workspace/i, { timeout: 60_000 });
+    await expect(page).toHaveURL(/\/dashboard\/organization\/integrations/i, { timeout: 60_000 });
     await assertHealthyShell();
     await evidencePause(page, 800);
-    await evidenceScreenshot(page, '03-post-disconnect-onboarding');
-    await expect(page.getByText(/connect google workspace/i).first()).toBeVisible({
+    await evidenceScreenshot(page, '03-post-disconnect-integrations');
+    await expect(page.getByRole('button', { name: /Reconnect to /i })).toBeVisible({
       timeout: 60_000,
     });
 

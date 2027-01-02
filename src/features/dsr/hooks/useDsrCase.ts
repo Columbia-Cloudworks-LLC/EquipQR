@@ -32,7 +32,7 @@ export function useDsrMutation(organizationId: string | null, dsrRequestId: stri
       expectedUpdatedAt: string;
       payload?: Record<string, unknown>;
     }) => mutateDsrRequest(organizationId as string, dsrRequestId as string, action, expectedUpdatedAt, payload),
-    onSuccess: async () => {
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['dsr', 'queue', organizationId] });
       await queryClient.invalidateQueries({ queryKey: ['dsr', 'case', organizationId, dsrRequestId] });
     },

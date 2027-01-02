@@ -291,7 +291,7 @@ export async function userLimitsSensitivePi(userId: string): Promise<boolean> {
   // user as limiting sensitive PI so the QR scan flow does not attempt
   // geolocation logging when the privacy preference is unknown.
   if (error || data === null || data === undefined) return true;
-  return data.limit_sensitive_pi === true;
+  return data.limit_sensitive_pi !== false;
 }
 
 export async function insertScan(

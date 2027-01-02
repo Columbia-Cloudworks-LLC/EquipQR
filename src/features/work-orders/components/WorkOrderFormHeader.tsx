@@ -37,7 +37,7 @@ export const WorkOrderFormHeader: React.FC<WorkOrderFormHeaderProps> = ({
           )
         }
       </DialogDescription>
-      <OfflineFormBanner />
+      <OfflineFormBanner requiresConnection={isLogMode} />
     </DialogHeader>
   );
 };

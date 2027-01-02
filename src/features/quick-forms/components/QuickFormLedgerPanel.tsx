@@ -75,6 +75,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
     [formFilter, range],
   );
 
+  const filtered = formFilter !== 'all' || range !== 'all';
   const submissionsQuery = useQuickFormSubmissions(organizationId, filters);
   const submissions = submissionsQuery.data?.pages.flatMap((page) => page.submissions) ?? [];
   const totalCount = submissionsQuery.data?.pages[0]?.totalCount ?? 0;
@@ -110,7 +111,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
           <CardTitle className="text-base">Submission ledger</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Select value={formFilter} onValueChange={setFormFilter}>
-              <SelectTrigger className="w-52" aria-label="Filter by form">
+              <SelectTrigger className="w-52 max-w-full truncate" aria-label="Filter by form">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -183,15 +184,21 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
                     ? "Couldn't load another page. Submissions already on screen are unchanged."
                     : 'The latest refresh failed. These are the last loaded submissions.'
                 }
-                onRetry={() => void submissionsQuery.refetch()}
-                isRetrying={submissionsQuery.isRefetching}
+                onRetry={() => void (submissionsQuery.isFetchNextPageError
+                  ? submissionsQuery.fetchNextPage()
+                  : submissionsQuery.refetch())}
+                isRetrying={submissionsQuery.isFetchingNextPage || submissionsQuery.isRefetching}
               />
             )}
             {submissions.length === 0 ? (
               <EmptyState
                 icon={Inbox}
-                title="No submissions yet"
-                description="Share a quick form QR link to start collecting responses."
+                title={!forms.length ? 'No forms yet' : filtered ? 'No matching submissions' : 'No submissions yet'}
+                description={!forms.length
+                  ? 'Select New Quick Form, then share its QR code to start collecting responses.'
+                  : filtered
+                    ? 'Choose another form or expand the date range to see more responses.'
+                    : 'Share a quick form QR link to start collecting responses.'}
                 className="border-0 bg-transparent"
               />
             ) : (
@@ -203,16 +210,16 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
             {submissions.map((submission) => (
               <div
                 key={submission.id}
-                className="flex items-center gap-3 px-3 py-2 text-sm"
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 text-sm md:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_auto] md:px-3"
                 data-testid="quick-form-submission-row"
               >
-                <span className="font-mono tabular-nums text-xs text-muted-foreground min-w-35">
+                <span className="min-w-0 font-mono tabular-nums text-xs text-muted-foreground">
                   {formatDateTime(submission.submitted_at)}
                 </span>
-                <Badge variant="outline" className="shrink-0">
+                <Badge variant="outline" className="col-start-1 min-w-0 max-w-full whitespace-normal wrap-anywhere md:col-start-auto">
                   {submission.form_snapshot?.name ?? 'Quick form'}
                 </Badge>
-                <span className="truncate flex-1 text-muted-foreground">
+                <span className="col-start-1 min-w-0 truncate text-muted-foreground md:col-start-auto">
                   {(submission.field_values ?? [])
                     .slice(0, 3)
                     .map((field) => `${field.label}: ${formatQuickFormValue(field.value)}`)
@@ -221,7 +228,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 shrink-0"
+                  className="col-start-2 row-span-3 row-start-1 size-10 md:col-start-4 md:row-span-1 md:row-start-1"
                   onClick={() => setViewing(submission)}
                   aria-label="View submission details"
                 >
@@ -247,24 +254,24 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
       </CardContent>
 
       <Dialog open={viewing !== null} onOpenChange={(open) => !open && setViewing(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[90dvh] min-w-0 max-w-lg grid-cols-1 overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{viewing?.form_snapshot?.name ?? 'Submission'}</DialogTitle>
+            <DialogTitle className="pr-6 wrap-anywhere">{viewing?.form_snapshot?.name ?? 'Submission'}</DialogTitle>
             <DialogDescription>
               Submitted {viewing ? formatDateTime(viewing.submitted_at) : ''}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 text-sm">
             {(viewing?.field_values ?? []).map((field) => (
-              <div key={field.field_id} className="grid grid-cols-[1fr_1fr] gap-2 border-b py-1.5 last:border-b-0">
+              <div key={field.field_id} className="grid min-w-0 grid-cols-2 gap-2 wrap-anywhere border-b py-1.5 last:border-b-0">
                 <span className="font-medium">{field.label}</span>
-                <span className="text-muted-foreground wrap-break-word">
+                <span className="min-w-0 text-muted-foreground wrap-anywhere">
                   {formatQuickFormValue(field.value)}
                 </span>
               </div>
             ))}
             {viewing?.client_context?.browser_timezone && (
-              <div className="grid grid-cols-[1fr_1fr] gap-2 border-b py-1.5">
+              <div className="grid min-w-0 grid-cols-2 gap-2 wrap-anywhere border-b py-1.5">
                 <span className="font-medium">Timezone</span>
                 <span className="text-muted-foreground">
                   {viewing.client_context.browser_timezone}
@@ -272,7 +279,7 @@ export function QuickFormLedgerPanel({ organizationId, forms }: QuickFormLedgerP
               </div>
             )}
             {viewing?.client_context?.gps && (
-              <div className="grid grid-cols-[1fr_1fr] gap-2 py-1.5">
+              <div className="grid min-w-0 grid-cols-2 gap-2 wrap-anywhere py-1.5">
                 <span className="font-medium">GPS</span>
                 <span className="text-muted-foreground">
                   {viewing.client_context.gps.latitude}, {viewing.client_context.gps.longitude}

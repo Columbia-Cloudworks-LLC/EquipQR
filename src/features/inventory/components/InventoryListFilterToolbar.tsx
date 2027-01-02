@@ -6,10 +6,10 @@ type InventoryListFilterToolbarProps = {
   isMobile: boolean;
   filters: InventoryFilters;
   uniqueLocations: string[];
-  lowStockOrgWide: number;
   activeFilterCount: number;
   canExport: boolean;
   items: InventoryItem[];
+  scope?: import('../utils/inventoryScope').DownloadScope;
   selectedItems?: InventoryItem[];
   toolbarControls?: React.ReactNode;
   density?: InventoryTableDensity;
@@ -24,8 +24,8 @@ export function InventoryListFilterToolbar({
   isMobile,
   filters,
   uniqueLocations,
-  lowStockOrgWide,
   activeFilterCount,
+  scope,
   canExport,
   items,
   selectedItems,
@@ -40,10 +40,12 @@ export function InventoryListFilterToolbar({
   if (isMobile) {
     return (
       <MobileInventoryToolbar
+        activeFilterCount={activeFilterCount}
         filters={filters}
         onFilterChange={onFilterChange}
         onClearFilters={onClearFilters}
         uniqueLocations={uniqueLocations}
+        quickFilterChips={quickFilterChips}
       />
     );
   }
@@ -56,7 +58,7 @@ export function InventoryListFilterToolbar({
       onClearFilters={onClearFilters}
       canExport={canExport}
       items={items}
-      selectedItems={selectedItems}
+      scope={scope} selectedItems={selectedItems}
       toolbarControls={toolbarControls}
       density={density}
       onDensityChange={onDensityChange}

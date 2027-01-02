@@ -1,7 +1,7 @@
 ---
 title: "Add a piece of equipment"
 description: "Create an equipment record, assign the record to a team, and set the initial status and location."
-lastReviewed: 2026-12-16
+lastReviewed: 2026-12-28
 personas: ["admin","owner","manager","technician"]
 requirement: "Owners and Admins can add any equipment. Managers and Technicians can add equipment to teams they belong to."
 ---
@@ -9,13 +9,15 @@ requirement: "Owners and Admins can add any equipment. Managers and Technicians 
 # Add a piece of equipment
 
 **For:** Admin, Owner, Manager, Technician  
-**Last reviewed:** 2026-12-16
+**Last reviewed:** 2026-12-28
 
 ::: info Requires
 Owners and Admins can add any equipment. Managers and Technicians can add equipment to the teams that they belong to.
 :::
 
 An equipment record holds a machine's identity, team, status, and location. The team assignment decides who can see the machine, edit the record, and run work orders against the machine.
+
+<GuidePlayer guide="how-add-equipment" />
 
 ## Create the record
 
@@ -37,13 +39,21 @@ To add one piece of equipment, complete the following steps:
 
 EquipQR opens the detail page for the new equipment.
 
+## Record ownership and use
+
+In **Ownership and classification**, choose **Customer-owned** or the shop's intended use. If ownership is unclear, choose **Unconfirmed**. Select the equipment class separately. Ownership leaves the assigned team, billing customer, and service status unchanged.
+
+To change these details later, open the machine and choose **Edit classification**. Select **Save classification**. To check the dated history, choose **View changes**. When you copy a machine, check ownership for the new unit. Only its equipment class carries over from this section.
+
+To [record a purchase or sale](./acquire-and-sell-equipment), open **Acquisition & resale** on a shop machine. Receipt locks the machine’s identity and equipment class. You can still change its intended use while you own the machine. Complete the sale to transfer ownership.
+
 ## Set the location
 
 To set where the equipment appears on the map, use the location card on the equipment detail page. The card lets you set an assigned address, capture live GPS coordinates, or preview the team and scan location sources.
 
 On a phone, expand **Location & map** first. If the map shows **Map unavailable**, check the address below it and choose **Retry** when you have a connection. The walkthrough shows the source controls with the map offline.
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
 ## Start a new shop
 
@@ -58,6 +68,8 @@ Select **Search shop** in the top bar or press **Ctrl+K** on Windows or **Comman
 Search includes all teams you can access in this organization. Inventory results require parts access. Owners and admins can also look up customers by name and open linked teams and machines.
 
 ## Attach or read a PDF
+
+For a title, bill of sale, insurance certificate, or payoff letter, use [Private documents](../administration/track-private-documents). A shop Owner or Admin can request a missing file and set a due date.
 
 On the equipment details page, open **Manuals and documents**. Owners and admins can choose a document type, select a PDF up to 25 MB and choose **Attach PDF**. To remove a file, select the trash icon and confirm **Remove PDF**.
 

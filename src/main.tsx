@@ -1,3 +1,4 @@
+import './lib/configureZod';
 import './features/work-orders/commercial/estimateToken';
 import { createRoot } from 'react-dom/client'
 import '@fontsource/jetbrains-mono/400.css';

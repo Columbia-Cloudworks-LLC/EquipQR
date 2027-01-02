@@ -6,8 +6,9 @@ import { persistEquipmentAssignedLocation } from '@/features/equipment/hooks/per
 export function useSaveEquipmentAssignedLocation(
   organizationId: string | undefined,
   equipmentId: string | undefined,
+  version?: string,
 ) {
-  const updateEquipmentMutation = useUpdateEquipment(organizationId || '');
+  const updateEquipmentMutation = useUpdateEquipment(organizationId || '', version);
 
   const saveAssignedLocation = useCallback(
     async (data: PlaceLocationData) => {

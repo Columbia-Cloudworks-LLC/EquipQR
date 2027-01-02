@@ -63,7 +63,7 @@ const TeamMetadataEditor: React.FC<TeamMetadataEditorProps> = ({
     (team as { image_url?: string | null }).image_url ?? null
   );
   const queryClient = useQueryClient();
-  const { isLoaded } = useGoogleMapsLoader();
+  const { isLoaded } = useGoogleMapsLoader({ enabled: open });
   const { currentOrganization } = useOrganization();
   const { canManageTeam, isOrganizationAdmin } = usePermissions();
   const canEditTeam = canManageTeam(team.id);

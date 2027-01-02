@@ -65,7 +65,13 @@ describe('inventoryQuickFilters', () => {
     ).toBe(true);
   });
 
-  it('applyQuickFilters ANDs active filters', () => {
+  it('includes any selected stock tier while requiring other conditions', () => {
+    const tiers = ['low-stock', 'out-of-stock'] as const;
+    expect(applyQuickFilters([healthy, low, out], [...tiers], new Set())).toEqual([low, out]);
+    expect(applyQuickFilters([low, out], [...tiers, 'recently-adjusted'], new Set(['out']))).toEqual([out]);
+  });
+
+  it('applies a stock filter', () => {
     const rows = [healthy, low, out, withAlts, missingLoc];
     const filtered = applyQuickFilters(rows, ['low-stock'], new Set());
     expect(filtered.map((r) => r.item.id)).toEqual(['low']);

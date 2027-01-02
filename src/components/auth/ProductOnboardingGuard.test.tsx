@@ -39,7 +39,7 @@ vi.mock('@/features/onboarding/hooks/useProductOnboarding', () => ({
 
 function LocationProbe() {
   const location = useLocation();
-  return <div data-testid="location-probe">{location.pathname}</div>;
+  return <div data-from={location.state?.from} data-testid="location-probe">{location.pathname}</div>;
 }
 
 function renderGuard(initialPath: string) {
@@ -83,6 +83,23 @@ describe('ProductOnboardingGuard', () => {
     mockQueryState.isPending = false;
     mockQueryState.isFetched = true;
     mockQueryState.fetchStatus = 'idle';
+  });
+
+  it.each(['/dashboard/support', '/dashboard/settings#security', '/dashboard/organization/settings'])(
+    'keeps %s reachable before the first machine is created',
+    path => {
+      mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true });
+      renderGuard(path);
+      expect(screen.getByText('Dashboard content')).toBeInTheDocument();
+    },
+  );
+
+  it('keeps the intended dashboard view when setup is required', async () => {
+    mockStatus.mockReturnValue({ needs_onboarding: true, is_org_admin: true });
+    const address = '/dashboard/equipment?status=maintenance#filters';
+    renderGuard(address);
+    expect(await screen.findByText('Getting started wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('location-probe')).toHaveAttribute('data-from', address);
   });
 
   it('lets the user in when the check cannot run because there is no connection', () => {

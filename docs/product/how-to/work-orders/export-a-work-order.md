@@ -52,6 +52,6 @@ When the Google Drive options do not appear, ask an admin to finish the Google W
 
 The following pages cover the other export paths:
 
-- [Export a work order to QuickBooks](../integrations/export-work-order-to-quickbooks.md): create a draft invoice.
+- [Export a work order to QuickBooks](../integrations/export-work-order-to-quickbooks.md): create an unsent invoice.
 - [Review work order reports](./read-reports.md): select worksheets for the work order packet.
 - [Use mobile quick actions](../field-work/use-mobile-quick-actions.md): reach exports on a phone.

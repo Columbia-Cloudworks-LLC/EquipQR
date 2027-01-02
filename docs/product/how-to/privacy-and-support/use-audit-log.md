@@ -1,7 +1,7 @@
 ---
 title: "Use the audit log"
 description: "See who changed what and when, filter the record, and export audit evidence."
-lastReviewed: 2026-12-16
+lastReviewed: 2026-12-30
 personas: ["admin","owner"]
 requirement: "Must be Organization Owner or Admin."
 ---
@@ -9,35 +9,37 @@ requirement: "Must be Organization Owner or Admin."
 # Use the audit log
 
 **For:** Admin, Owner  
-**Last reviewed:** 2026-12-16
+**Last reviewed:** 2026-12-30
 
 ::: info Requires
 Must be Organization Owner or Admin. The audit log holds sensitive information. No other role can read the log, in the app or in the database.
 :::
 
-The audit log records every change in one organization: who made the change, what changed, and when. EquipQR never edits or deletes an audit event, so the log serves as evidence for investigations and compliance.
+The audit log shows tracked events for one organization. Each event includes the time, the affected record, and the person who made the change when that information is available.
+
+<GuidePlayer guide="how-use-audit-log" />
 
 ## Find an event
 
-To find and inspect an event, complete the following steps:
+From the sidebar or the mobile **Menu**, select **Organization**, then the **Audit Log** tab.
 
-1. From the sidebar or the mobile **Menu**, select **Organization**, then the **Audit Log** tab. An old bookmark to the earlier sidebar location redirects here.
-2. Filter the list by entity type, action, actor, or date range.
-3. To zoom in on a window of activity, use the timeline histogram.
-4. Select a row. The event shows the person, the change, and the related record.
+Search by record or person name. You can also filter by record type, action, or date range. The default range covers the last 30 days.
+
+To narrow the interval, select a timeline bar. The timeline groups events in UTC. The date picker uses your time zone.
+
+To inspect an event, select a row. To see other events by the same person, select **Filter by this person** in the overview.
 
 ::: tip Start from a record
-The detail page for a work order or an inventory item links to the audit log with a filter for that record already applied.
+The detail page for a work order or an inventory item links to the full audit history for that record.
 :::
 
 ## Export audit evidence
 
-To export the filtered view, open the download menu, and select **CSV** or **JSON**.
+To export the filtered view, open the download menu and select **CSV** or **JSON**. Narrow the filters if more than 10,000 events match.
 
-EquipQR treats audit exports as a separate path:
+To export a selection, check two or more rows on the same page and choose Markdown, Excel, or PDF.
 
-- Work order exports, report exports, and other data exports never include audit entries.
-- Every audit export notifies the organization's admins.
+EquipQR notifies organization admins for each export that contains events. Work order and report exports do not include audit events.
 
 ## Related pages
 

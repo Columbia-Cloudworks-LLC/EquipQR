@@ -56,9 +56,11 @@ export type WorkOrderListInvoice =
   | { kind: 'unpaid' }
 
 export type WorkOrderListContract = {
+  /** A dispatch review excludes imported history, even when a row has an old Submitted status. */
+  submittedReview?: true
   organizationId: string
   search: string | undefined
-  status: WorkOrderStatus | undefined
+  status: WorkOrderStatus | 'active' | undefined
   priority: WorkOrderPriority | undefined
   assignee: WorkOrderListAssignee
   team: WorkOrderListTeam
@@ -130,7 +132,8 @@ export const COLLECTIBLE_UNPAID_INVOICE_STATUSES: ReadonlySet<QuickBooksInvoiceS
   'overdue',
 ])
 
-function parseStatus(value: string): WorkOrderStatus | undefined {
+function parseStatus(value: string): WorkOrderStatus | 'active' | undefined {
+  if (value === 'active') return value;
   return WORK_ORDER_STATUSES.has(value as WorkOrderStatus)
     ? (value as WorkOrderStatus)
     : undefined

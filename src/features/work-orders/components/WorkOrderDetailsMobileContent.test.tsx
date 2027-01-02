@@ -31,7 +31,7 @@ vi.mock('@/features/work-orders/components/WorkOrderDetailsMobile', () => ({
 }));
 
 vi.mock('@/features/work-orders/components/PMChecklistComponent', () => ({
-  default: () => null,
+  default: ({ readOnly }: { readOnly: boolean }) => <button disabled={readOnly}>Edit checklist</button>,
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderImagesSection', () => ({
@@ -43,7 +43,7 @@ vi.mock('@/features/work-orders/components/WorkOrderNotesSection', () => ({
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderCostsSection', () => ({
-  default: () => <div>Work order costs</div>,
+  default: ({hidePrices}: {hidePrices:boolean}) => <div>{hidePrices ? 'Service parts and labor' : 'Work order costs'}</div>,
 }));
 
 vi.mock('@/features/work-orders/components/WorkOrderDetailsPMInfo', () => ({
@@ -144,6 +144,15 @@ function renderMobileContent(
 }
 
 describe('WorkOrderDetailsMobileContent', () => {
+  it('keeps a technician on another team read-only for this checklist', () => {
+    renderMobileContent({
+      permissionLevels: { isManager: false, isTechnician: true },
+      canManagePM: false,
+    });
+
+    expect(screen.getByRole('button', { name: 'Edit checklist' })).toBeDisabled();
+  });
+
   it('enables mobile Start work when the accepted work order has an assignee', () => {
     renderMobileContent({
       workOrder: { ...workOrder, status: 'accepted', assignee_id: 'user-1' },
@@ -223,5 +232,6 @@ describe('WorkOrderDetailsMobileContent', () => {
     }, { canViewWorkOrderCosts: false });
 
     expect(screen.queryByText('Work order costs')).not.toBeInTheDocument();
+    expect(screen.getByText('Service parts and labor')).toBeInTheDocument();
   });
 });

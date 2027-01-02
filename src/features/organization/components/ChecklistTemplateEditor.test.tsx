@@ -1,5 +1,7 @@
+import { pmIntervalPolicyService } from '@/features/pm-templates/services/pmIntervalPolicyService';
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { useChecklistTemplateEditorState } from '../hooks/useChecklistTemplateEditorState';
+import { act, renderHook, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { ChecklistTemplateEditor } from './ChecklistTemplateEditor';
 import { TestProviders } from '@vitest-harness/utils/TestProviders';
@@ -7,6 +9,7 @@ import { TestProviders } from '@vitest-harness/utils/TestProviders';
 // Mock the PM Templates hooks
 const mockCreatePMTemplate = vi.fn();
 const mockUpdatePMTemplate = vi.fn();
+const saveRules = vi.fn();
 
 vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
   useCreatePMTemplate: () => mockCreatePMTemplate(),
@@ -19,7 +22,7 @@ vi.mock('@/features/pm-templates/components/PMTemplateSectionToc', () => ({
 
 vi.mock('@/features/pm-templates/hooks/usePMTemplateCompatibility', () => ({
   usePMTemplateCompatibilityRules: () => ({ data: [], isLoading: false }),
-  useBulkSetPMTemplateRules: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useBulkSetPMTemplateRules: () => ({ mutateAsync: saveRules, isPending: false }),
 }));
 
 vi.mock('@/features/pm-templates/services/pmIntervalPolicyService', () => ({
@@ -91,6 +94,73 @@ describe('ChecklistTemplateEditor', () => {
     vi.clearAllMocks();
     mockCreatePMTemplate.mockReturnValue(createMockCreateHook());
     mockUpdatePMTemplate.mockReturnValue(createMockUpdateHook());
+  });
+
+  it.each([false, true])('resumes a failed policy write on the created template (edit before retry %s)', async edit => {
+    const create = createMockCreateHook();
+    const update = createMockUpdateHook();
+    create.mutateAsync.mockResolvedValueOnce({ id: 'saved' }).mockRejectedValue(new Error('Duplicate name'));
+    mockCreatePMTemplate.mockReturnValue(create);
+    mockUpdatePMTemplate.mockReturnValue(update);
+    const upsert = vi.mocked(pmIntervalPolicyService.upsertPolicy);
+    upsert.mockRejectedValueOnce(new Error('Timeout'));
+    const { result } = renderHook(() => useChecklistTemplateEditorState(defaultProps), { wrapper: TestProviders });
+    act(() => {
+      result.current.onNameChange('Service');
+      result.current.itemMutations.addItem('Engine');
+      result.current.onIntervalEnabledChange(true);
+      result.current.onIntervalValueChange(30);
+    });
+    await act(async () => { await result.current.handleSave(); });
+    expect(defaultProps.onSave).not.toHaveBeenCalled();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    if (edit) act(() => result.current.onIntervalValueChange(60));
+    await act(async () => { await result.current.handleSave(); });
+    expect(create.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(update.mutateAsync).toHaveBeenCalledTimes(edit ? 1 : 0);
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert).toHaveBeenLastCalledWith(expect.any(String), { scopeType: 'template', templateId: 'saved' },
+      expect.objectContaining({ intervalValue: edit ? 60 : 30 }));
+    expect(defaultProps.onSave).toHaveBeenCalledWith('saved');
+  });
+
+  it('keeps failed compatibility edits dirty until the main Save succeeds', async () => {
+    mockUpdatePMTemplate.mockReturnValue(createMockUpdateHook());
+    const { result } = renderHook(() => useChecklistTemplateEditorState({
+      ...defaultProps, template: mockTemplate,
+    }), { wrapper: TestProviders });
+    const rules = [{ manufacturer: 'Acme', model: 'TL1' }];
+    act(() => result.current.handleRulesChange(rules));
+    expect(result.current.hasUnsavedChanges).toBe(true);
+    saveRules.mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => { await result.current.handleSave(); });
+    expect(defaultProps.onSave).not.toHaveBeenCalled();
+    expect(result.current.hasRulesChanges).toBe(true);
+    await act(async () => { await result.current.handleSave(); });
+    expect(saveRules).toHaveBeenCalledWith({ templateId: 'template-1', rules });
+    expect(defaultProps.onSave).toHaveBeenCalledWith('template-1');
+  });
+
+  it('autosaves the committed interval instead of the previous render', async () => {
+    vi.useFakeTimers();
+    try {
+      const update = createMockUpdateHook();
+      mockUpdatePMTemplate.mockReturnValue(update);
+      const { result } = renderHook(() => useChecklistTemplateEditorState({
+        ...defaultProps,
+        template: { ...mockTemplate, interval_type: 'days', interval_value: 30 },
+      }), { wrapper: TestProviders });
+      act(() => result.current.onIntervalValueChange(90));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(update.mutateAsync).toHaveBeenCalledTimes(1);
+      expect(update.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+        templateId: mockTemplate.id,
+        updates: expect.objectContaining({ interval_type: 'days', interval_value: 90 }),
+      }));
+      expect(result.current.hasUnsavedChanges).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('Component Rendering', () => {

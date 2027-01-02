@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@vitest-harness/utils/test-utils';
+import { fireEvent, render, screen } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 import { ACTION_SEVERITY_COLOR, AuditLogTimelineRow } from '@/types/audit';
 import { AuditTimelineHistogram } from './AuditTimelineHistogram';
@@ -56,6 +56,15 @@ const sampleRows: AuditLogTimelineRow[] = [
 ];
 
 describe('AuditTimelineHistogram', () => {
+  it('allows a keyboard user to drill into the same UTC hour as a bar click', () => {
+    const click = vi.fn();
+    render(<AuditTimelineHistogram data={sampleRows} bucket="hour" onBucketClick={click} />);
+    const input = screen.getByRole('combobox', { name: 'Timeline interval (UTC)' });
+    fireEvent.change(input, { target: { value: sampleRows[2].bucket } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(click).toHaveBeenCalledWith(sampleRows[2].bucket);
+  });
+
   beforeEach(() => {
     capturedBars.length = 0;
     capturedChartData.length = 0;
@@ -168,6 +177,12 @@ describe('AuditTimelineHistogram', () => {
     expect(apr14).toBeDefined();
     expect(apr14?.INSERT).toBe(0);
     expect(apr14?.total).toBe(0);
+  });
+
+  it('explains gaps when 366 local days touch 367 UTC buckets', () => {
+    render(<AuditTimelineHistogram data={sampleRows} bucket="day" height={150}
+      dateFrom="2025-04-20T05:00:00Z" dateTo="2026-04-21T05:00:00Z" />);
+    expect(screen.getByText(/Only periods with activity/)).toBeInTheDocument();
   });
 
   it('falls back to sparse aggregation for very wide ranges (e.g. all-time)', () => {

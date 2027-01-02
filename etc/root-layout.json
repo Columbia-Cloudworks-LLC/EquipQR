@@ -50,6 +50,7 @@
     ".github",
     ".qodo",
     ".vscode",
+    "api",
     "artifacts",
     "coverage",
     "data",

@@ -4,7 +4,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { APIProvider, AdvancedMarker, Map } from '@vis.gl/react-google-maps';
+import { LocationMiniMap } from '@/components/location/LocationMiniMap';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { MapPin, Edit, Navigation } from 'lucide-react';
@@ -22,14 +22,6 @@ interface TeamLocationCardProps {
 }
 
 const MAP_HEIGHT = '180px';
-
-function TeamMapMarker({ position }: { position: { lat: number; lng: number } }) {
-  return (
-    <AdvancedMarker position={position}>
-      <div className="flex h-3 w-3 items-center justify-center rounded-full border-2 border-white bg-primary shadow-md" />
-    </AdvancedMarker>
-  );
-}
 
 const TeamLocationCard: React.FC<TeamLocationCardProps> = ({ team, canEdit }) => {
   const [editorOpen, setEditorOpen] = useState(false);
@@ -104,29 +96,15 @@ const TeamLocationCard: React.FC<TeamLocationCardProps> = ({ team, canEdit }) =>
     }
 
     return (
-      <div className="rounded-lg overflow-hidden border" style={{ height: MAP_HEIGHT }}>
-        <APIProvider
-          apiKey={googleMapsKey}
-          libraries={['places', 'marker']}
-          solutionChannel="GMP_visgl_rgmlibrary_v1_default"
-        >
-          <Map
-            mapId={mapId}
-            defaultCenter={center}
-            defaultZoom={15}
-            gestureHandling="cooperative"
-            disableDefaultUI
-            zoomControl
-            streetViewControl={false}
-            mapTypeControl={false}
-            fullscreenControl={false}
-            colorScheme={isDark ? 'DARK' : 'LIGHT'}
-            style={{ width: '100%', height: '100%' }}
-          >
-            <TeamMapMarker position={center} />
-          </Map>
-        </APIProvider>
-      </div>
+      <LocationMiniMap
+        apiKey={googleMapsKey}
+        mapHeight={MAP_HEIGHT}
+        center={center}
+        mapId={mapId}
+        isDark={isDark}
+        defaultZoom={15}
+        zoomControl
+      />
     );
   };
 

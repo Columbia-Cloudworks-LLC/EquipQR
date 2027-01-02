@@ -61,8 +61,8 @@ export function QuickFormDialog({
     }
   }, [open, editingForm]);
 
-  const validFields = fields.filter((field) => field.label.trim().length > 0);
-  const canSave = name.trim().length > 0 && validFields.length > 0 && !isSaving;
+  const firstBlank = fields.findIndex(field => !field.label.trim());
+  const canSave = name.trim().length > 0 && fields.length > 0 && firstBlank === -1 && !isSaving;
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -70,30 +70,30 @@ export function QuickFormDialog({
       name: name.trim(),
       description: description.trim() || null,
       formData: {
-        fields: validFields.map((field) => ({ ...field, label: field.label.trim() })),
+        fields: fields.map((field) => ({ ...field, label: field.label.trim() })),
         collectLocation,
       },
     });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!isSaving) onOpenChange(next); }}>
       <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{editingForm ? 'Edit Quick Form' : 'New Quick Form'}</DialogTitle>
           <DialogDescription>
-            Quick forms collect data from anyone with the QR link — no sign-in
-            required. Only organization owners and admins can see submissions.
+            Anyone with the QR link can respond without signing in. All users share
+            one limit per form of five submissions per hour, at least 10 minutes apart.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={isSaving} inert={isSaving} className="min-w-0 space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="quick-form-name">Form name</Label>
             <Input
               id="quick-form-name"
               value={name}
-              placeholder="e.g. Job Site Time Sheet"
+              placeholder="e.g. Opening inspection"
               onChange={(e) => setName(e.target.value)}
             />
           </div>
@@ -120,11 +120,18 @@ export function QuickFormDialog({
             </Label>
           </div>
 
+          {collectLocation && (
+            <p className="text-sm text-muted-foreground">The GPS prompt appears only when your organization allows location collection.</p>
+          )}
+
           <div className="space-y-1.5">
             <Label>Fields</Label>
             <QuickFormFieldsEditor fields={fields} onChange={setFields} />
+            {firstBlank !== -1 && (
+              <p role="status" className="text-sm text-destructive">Enter a label for question {firstBlank + 1} or remove it before saving.</p>
+            )}
           </div>
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>

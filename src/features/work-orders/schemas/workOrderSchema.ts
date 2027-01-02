@@ -41,6 +41,8 @@ export const workOrderPrioritySchema = z.enum(['low', 'medium', 'high']);
 // Form Schemas
 // ============================================
 
+export const WORK_ORDER_TITLE_LIMIT = 100;
+
 /**
  * Main work order form schema
  * Used for creating and editing work orders
@@ -48,7 +50,8 @@ export const workOrderPrioritySchema = z.enum(['low', 'medium', 'high']);
 export const workOrderFormSchema = z.object({
   title: z.string()
     .min(1, "Title is required")
-    .max(100, "Title must be less than 100 characters"),
+    .refine(value => Array.from(value).length <= WORK_ORDER_TITLE_LIMIT,
+      `Use at most ${WORK_ORDER_TITLE_LIMIT} characters for the title.`),
   description: z.string()
     .max(1000, "Description must be less than 1000 characters")
     .optional()
@@ -66,6 +69,8 @@ export const workOrderFormSchema = z.object({
   equipmentWorkingHours: z.number().min(0, "Hours cannot be negative").optional().nullable(),
   hasPM: z.boolean().default(false),
   pmTemplateId: z.string().optional().nullable(),
+  performerMode: z.enum(['named', 'unknown']).optional(),
+  performerName: z.string().trim().max(100).optional(),
   // Simplified assignment: just an assignee ID (null = unassigned)
   assigneeId: z.string().optional().nullable().transform(val => val === '' ? null : val),
   isHistorical: z.boolean().default(false),

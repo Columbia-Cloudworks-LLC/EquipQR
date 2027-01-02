@@ -49,3 +49,7 @@ Deno.test("formatReconcileErrorForLog extracts message from non-Error RPC object
     },
   );
 });
+
+Deno.test("missing atomic publish RPC is recognized without skipping the sync error", () => {
+  assertEquals(isReconcileRpcSchemaDriftError("function public.finish_directory_run does not exist"), true);
+});

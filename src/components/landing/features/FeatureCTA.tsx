@@ -25,7 +25,10 @@ export const FeatureCTA = ({
         <div>
           <h2>{title}</h2>
           <p>{description}</p>
-          <Link className="shop-link" to={secondaryCtaLink}>{secondaryCtaText}</Link>
+          <div className="shop-actions">
+            <Link className="shop-link" to={secondaryCtaLink}>{secondaryCtaText}</Link>
+            <Link className="shop-link" to="/pricing">See pricing</Link>
+          </div>
         </div>
         <Link className="shop-button" to={primaryCtaLink}>{primaryCtaText}</Link>
       </div>

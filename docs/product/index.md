@@ -19,7 +19,7 @@ Tutorials teach you EquipQR through a guided exercise:
 
 - [Take the navigation tour](./tutorials/navigation-tour): find each area of the app on desktop and mobile.
 - [Upload images as a technician](./tutorials/upload-images-as-a-technician): create a work order and attach photos from start to finish.
-- [Complete a PM job and invoice the job in QuickBooks](./tutorials/invoice-pm-job-in-quickbooks): follow one job from a new work order to a draft invoice.
+- [Complete a PM job and invoice the job in QuickBooks](./tutorials/invoice-pm-job-in-quickbooks): follow one job from a new work order to an unsent invoice.
 
 ## How-to guides
 
@@ -58,6 +58,6 @@ Reference pages state facts for quick lookup:
 - [Organization roles](./reference/organization-roles): what each organization role can do.
 - [Team role matrix](./reference/team-role-matrix): what each team role can do.
 - [Workflows](./reference/workflows): work order statuses and transition rules.
-- [QuickBooks invoice mapping](./reference/quickbooks-invoice-mapping): where each work order field appears on a draft invoice.
+- [QuickBooks invoice mapping](./reference/quickbooks-invoice-mapping): where each work order field appears on an unsent invoice.
 - [Image upload quick reference](./reference/image-upload-quick-reference): a printable card for technicians.
 - [PM checklist templates](./reference/pm-templates/): preventative maintenance (PM) checklists by equipment type.

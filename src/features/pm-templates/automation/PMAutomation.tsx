@@ -7,7 +7,7 @@ import { DraftDialog, type Mode } from './DraftDialog';
 import { draftKey, manageDrafts, schedule, type Schedule } from './pmDrafts';
 
 const holds: Record<string, string> = {
-  template: 'Assign a PM checklist with at least one item in the equipment details first.',
+  template: 'Automatic drafts require a PM template with at least one item.',
   interval: 'Set an interval in the PM schedule to enable drafts.',
   changed: 'The assigned checklist changed. Confirm the new schedule to continue.',
   paused: 'Paused. Existing work orders stay open.',
@@ -49,6 +49,11 @@ export function EquipmentAutomation({ org, id }: { org: string; id: string }) {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          {rule.hold === 'template' && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to={'/dashboard/equipment/' + id + '?tab=work-orders'}>PM Template in Work Orders</Link>
+            </Button>
+          )}
           {rule.draftId && <Button size="sm" onClick={() => setMode('submit')}>Review PM draft</Button>}
           {canSave && <Button variant="outline" size="sm" onClick={() => setMode('save')}>
             {rule.configured ? 'Edit automation' : 'Set up drafts'}

@@ -63,6 +63,7 @@ vi.mock('@/hooks/useQuickBooksAccess', () => ({
 }));
 
 vi.mock('@/lib/flags', () => ({
+  DEVICE_NAVIGATION_ENABLED: false,
   isQuickBooksEnabled: (...args: unknown[]) => mockIsQuickBooksEnabled(...args),
 }));
 
@@ -173,14 +174,14 @@ describe('WorkOrderDetailsDesktopHeader', () => {
     expect(screen.getByText('WO-WO-1')).toBeInTheDocument();
   });
 
-  it('keeps Export as the header button and moves delete to the end of the dropdown for owners/admins', async () => {
+  it('labels the mixed menu Actions and keeps delete last for owners and admins', async () => {
     const user = userEvent.setup({ delay: null });
     render(<WorkOrderDetailsDesktopHeader {...baseProps} />);
 
-    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete work order/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
 
     const menu = screen.getByRole('menu');
     const deleteItem = screen.getByRole('menuitem', { name: /delete work order/i });
@@ -230,7 +231,7 @@ describe('WorkOrderDetailsDesktopHeader', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
 
     expect(screen.getByText('Service Report PDF')).toBeInTheDocument();
     expect(screen.queryByText('Download')).not.toBeInTheDocument();
@@ -246,7 +247,7 @@ describe('WorkOrderDetailsDesktopHeader', () => {
 
     render(<WorkOrderDetailsDesktopHeader {...baseProps} />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
 
     expect(screen.getByText('Download')).toBeInTheDocument();
     expect(screen.queryByText('Google Drive')).not.toBeInTheDocument();
@@ -259,7 +260,7 @@ describe('WorkOrderDetailsDesktopHeader', () => {
 
     render(<WorkOrderDetailsDesktopHeader {...baseProps} />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
 
     expect(screen.getByText('QuickBooks')).toBeInTheDocument();
   });
@@ -271,7 +272,7 @@ describe('WorkOrderDetailsDesktopHeader', () => {
 
     render(<WorkOrderDetailsDesktopHeader {...baseProps} />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
 
     expect(screen.queryByText('QuickBooks')).not.toBeInTheDocument();
   });

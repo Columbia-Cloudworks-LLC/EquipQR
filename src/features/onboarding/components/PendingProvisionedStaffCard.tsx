@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { UserX } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,9 +20,11 @@ interface PendingProvisionedStaffCardProps {
  * who should no longer join automatically.
  */
 export function PendingProvisionedStaffCard({ organizationId, canRevoke = true }: PendingProvisionedStaffCardProps) {
-  const { data: pending = [] } = usePendingProvisionedStaff(organizationId);
+  const { data: pending = [], isError, isLoading, refetch } = usePendingProvisionedStaff(organizationId);
   const revoke = useRevokePendingProvisionedStaff(organizationId);
 
+  if (isError) return <LoadError label="people waiting for automatic access" retry={refetch} />;
+  if (isLoading) return <p role="status">Checking automatic access…</p>;
   if (pending.length === 0) {
     return null;
   }

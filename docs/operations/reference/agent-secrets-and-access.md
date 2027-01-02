@@ -32,6 +32,8 @@ The managed key lists live at the top of `dev/ci/sync-deploy-config.mjs`:
 
 Output lists key names and `MATCH` / `DRIFT` / `MISSING` only, never values.
 
+See the [Supabase key inventory](./supabase-key-inventory.md) for callers, receiver checks and rollback paths.
+
 ## Adding or changing a value
 
 To add or change a value, complete the following steps:

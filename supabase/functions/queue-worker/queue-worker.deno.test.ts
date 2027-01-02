@@ -2,6 +2,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import {
   type DrainClient,
   type DrainResult,
+  drainSucceeded,
   type QueueMessage,
   runDrainLoop,
   runDrainLoopForQueue,
@@ -17,8 +18,8 @@ const SAMPLE_MESSAGE = (
 ): QueueMessage => ({
   msg_id: msgId,
   read_ct: 1,
-  enqueued_at: "2026-05-03T18:00:00Z",
-  vt: "2026-05-03T18:01:00Z",
+  enqueued_at: new Date().toISOString(),
+  vt: new Date(Date.now() + 60_000).toISOString(),
   message: body,
   headers: null,
 });
@@ -27,6 +28,7 @@ interface CallLog {
   reads: { queueName: string; qty: number; vt: number }[];
   invokes: { queueName: string; payload: Record<string, unknown> }[];
   deletes: { queueName: string; msgId: number }[];
+  expiries: { queueName: string; msgId: number; attempt: number }[];
   archives: { queueName: string; msgId: number }[];
 }
 
@@ -40,7 +42,7 @@ function buildStubClient(
     archiveError?: { message: string };
   } = {},
 ): { client: DrainClient; calls: CallLog } {
-  const calls: CallLog = { reads: [], invokes: [], deletes: [], archives: [] };
+  const calls: CallLog = { reads: [], invokes: [], deletes: [], expiries: [], archives: [] };
   const batchIdx: Record<string, number> = {};
 
   const client: DrainClient = {
@@ -68,6 +70,10 @@ function buildStubClient(
     deleteMessage: (queueName, msgId) => {
       calls.deletes.push({ queueName, msgId });
       return Promise.resolve({ error: options.deleteError ?? null });
+    },
+    expireMessage: (queueName, msgId, attempt) => {
+      calls.expiries.push({ queueName, msgId, attempt });
+      return Promise.resolve(options.archiveError ? "failed" : "archived");
     },
     archiveMessage: (queueName, msgId) => {
       calls.archives.push({ queueName, msgId });
@@ -100,6 +106,13 @@ Deno.test("fifth notification attempt can still deliver and acknowledge", async 
   assertEquals(result.processed, 1);
   assertEquals(calls.deletes, [{ queueName: "notifications", msgId: 56 }]);
   assertEquals(calls.archives, []);
+});
+
+Deno.test("export attempts come from queue reads, overriding message data", async () => {
+  const msg = { ...SAMPLE_MESSAGE(11, { delivery_attempt: 1 }), read_ct: 3 };
+  const { client, calls } = buildStubClient({ exports: [[msg]] });
+  await runDrainLoopForQueue(client, "exports", { log: silentLog });
+  assertEquals(calls.invokes[0].payload.delivery_attempt, 3);
 });
 
 Deno.test("notification retry limit does not change export retries", async () => {
@@ -187,6 +200,7 @@ Deno.test(
       queues: ["exports", "notifications"],
     });
 
+    assertEquals(drainSucceeded(result), true);
     assertEquals(result.processed, 2);
     assertEquals(result.queues.exports?.processed, 1);
     assertEquals(result.queues.notifications?.processed, 1);
@@ -197,6 +211,32 @@ Deno.test(
     );
   },
 );
+
+Deno.test("only healthy scans of both queues qualify for a heartbeat", async () => {
+  const idle = buildStubClient({});
+  assertEquals(drainSucceeded(await runDrainLoop(idle.client, { log: silentLog })), true);
+  const partial = await runDrainLoop(idle.client, { queues: ["exports"], log: silentLog });
+  assertEquals(drainSucceeded(partial), false);
+
+  const broken = buildStubClient({}, { readError: { message: "cannot read" } });
+  const read = idle.client.read;
+  idle.client.read = (queue, qty, vt) =>
+    (queue === "exports" ? broken.client.read : read)(queue, qty, vt);
+  const result = await runDrainLoop(idle.client, { log: silentLog });
+  assertEquals(result.failed, 0);
+  assertEquals(result.queues.exports.readFailed, true);
+  assertEquals(result.queues.notifications.batches, 1);
+  assertEquals(drainSucceeded(result), false);
+
+  const missing = buildStubClient({});
+  missing.client.read = () => Promise.resolve({ data: null, error: null });
+  assertEquals(drainSucceeded(await runDrainLoop(missing.client, { log: silentLog })), false);
+
+  const failed = buildStubClient({ notifications: [[SAMPLE_MESSAGE(9)]] }, {
+    invokeError: { message: "temporary failure" },
+  });
+  assertEquals(drainSucceeded(await runDrainLoop(failed.client, { log: silentLog })), false);
+});
 
 Deno.test("read error stops draining that queue", async () => {
   const { client, calls } = buildStubClient(
@@ -226,4 +266,52 @@ Deno.test("delete failure counts as failed after successful invoke", async () =>
 
   assertEquals(result.processed, 0);
   assertEquals(result.failed, 1);
+});
+
+const epoch = Date.parse("2026-12-01T12:00:00Z");
+for (const [queue, hours] of [["notifications", 1], ["exports", 24]] as const) {
+  Deno.test(`${queue} expires only beyond ${hours}h, including never-attempted work`, async () => {
+    const atLimit = epoch - hours * 3_600_000;
+    const messages = [1, 0, -1].map((delta, index) => ({
+      ...SAMPLE_MESSAGE(index + 1, { privateData: "never log this" }),
+      enqueued_at: new Date(atLimit + delta).toISOString(),
+    }));
+    const { client, calls } = buildStubClient({ [queue]: [messages] });
+    const events: unknown[] = [];
+    const result = await runDrainLoop(client, {
+      now: () => epoch,
+      log: (event, fields) => events.push({ event, ...fields }),
+    });
+    assertEquals(calls.invokes.length, 2);
+    assertEquals(calls.deletes.map(({ msgId }) => msgId), [1, 2]);
+    assertEquals(calls.expiries, [{ queueName: queue, msgId: 3, attempt: 1 }]);
+    assertEquals(calls.archives, []);
+    assertEquals(result.failed, 1);
+    assertEquals(drainSucceeded(result), false);
+    assertEquals(events.at(-1), {
+      event: "message-expired", queue, msg_id: 3, age_seconds: hours * 3600, outcome: "archived",
+    });
+  });
+}
+
+Deno.test("expiry retries an archive failure without sending or acknowledging the job", async () => {
+  const expired = { ...SAMPLE_MESSAGE(1), enqueued_at: new Date(0).toISOString(), read_ct: 6 };
+  const { client, calls } = buildStubClient({ notifications: [[expired], [{ ...expired, read_ct: 7 }]] });
+  const expire = client.expireMessage;
+  client.expireMessage = () => Promise.resolve("failed");
+  assertEquals((await runDrainLoop(client, { log: silentLog })).failed, 1);
+  client.expireMessage = expire;
+  await runDrainLoop(client, { log: silentLog });
+  assertEquals(calls.expiries, [{ queueName: "notifications", msgId: 1, attempt: 7 }]);
+  assertEquals(calls.invokes, []);
+  assertEquals(calls.deletes, []);
+  assertEquals(calls.archives, []);
+});
+
+Deno.test("an unreadable timestamp never dispatches a message or earns a heartbeat", async () => {
+  const { client, calls } = buildStubClient({ exports: [[{ ...SAMPLE_MESSAGE(1), enqueued_at: "bad" }]] });
+  assertEquals(drainSucceeded(await runDrainLoop(client, { log: silentLog })), false);
+  assertEquals(calls.invokes, []);
+  assertEquals(calls.expiries, []);
+  assertEquals(calls.deletes, []);
 });

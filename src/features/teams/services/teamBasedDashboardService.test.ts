@@ -8,21 +8,22 @@ type DashboardQueryChain = {
   eq: ReturnType<typeof vi.fn>;
   in: ReturnType<typeof vi.fn>;
   is: ReturnType<typeof vi.fn>;
-  lt: ReturnType<typeof vi.fn>;
+  or: ReturnType<typeof vi.fn>;
   not: ReturnType<typeof vi.fn>;
   then: Promise<{ data: unknown; error: null }>['then'];
 };
 
-function createQueryChain(resolved: { data: unknown; error: null; count?: number }): DashboardQueryChain {
+function createQueryChain(resolved: { data: unknown; error: null; count?: number | null }): DashboardQueryChain {
   const chain: DashboardQueryChain = {
     select: vi.fn(),
     eq: vi.fn(),
     in: vi.fn(),
     is: vi.fn(),
-    lt: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
     not: vi.fn(),
     then(onFulfilled, onRejected) {
-      return Promise.resolve(resolved).then(onFulfilled, onRejected);
+      const count = Array.isArray(resolved.data) ? resolved.data.length : null;
+      return Promise.resolve({ count, ...resolved }).then(onFulfilled, onRejected);
     },
   };
   chain.select.mockReturnValue(chain);
@@ -36,23 +37,14 @@ function createQueryChain(resolved: { data: unknown; error: null; count?: number
 let responses: DashboardQueryChain[] = [];
 let equipmentChain = createQueryChain({ data: [{ id: 'eq-1' }], error: null });
 let workOrderChain = createQueryChain({ data: [{ status: 'submitted', due_date: null }], error: null });
-let teamChain = createQueryChain({ data: [{ id: 'team-a' }], error: null });
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: vi.fn((table: string) => {
       if (table === 'equipment') return equipmentChain;
       if (table === 'work_orders') return responses.shift() ?? workOrderChain;
-      if (table === 'teams') return teamChain;
       throw new Error(`Unexpected table ${table}`);
     }),
-  },
-}));
-
-vi.mock('@/features/equipment/services/EquipmentService', () => ({
-  EquipmentService: {
-    getAccessibleEquipmentIds: vi.fn(),
-    getTeamAccessibleEquipment: vi.fn(),
   },
 }));
 
@@ -62,7 +54,35 @@ describe('dashboard team scope (#1075)', () => {
     responses = [];
     equipmentChain = createQueryChain({ data: [{ id: 'eq-1' }], error: null });
     workOrderChain = createQueryChain({ data: [{ status: 'submitted', due_date: null }], error: null });
-    teamChain = createQueryChain({ data: [{ id: 'team-a' }], error: null });
+  });
+
+  it.each(['equipment', 'work orders'])('rejects a missing %s count instead of trusting the first page', async kind => {
+    const incomplete = createQueryChain({ data: [{ status: 'active' }], count: null, error: null });
+    if (kind === 'equipment') equipmentChain = incomplete;
+    else workOrderChain = incomplete;
+    await expect(getTeamBasedDashboardStats('org-1', [], true)).rejects.toThrow('Missing dashboard count');
+  });
+
+  it('rejects a missing equipment status count after a capped first page', async () => {
+    equipmentChain = createQueryChain({ data: [{ status: 'active' }], count: 1234, error: null });
+    equipmentChain.eq.mockImplementation((field: string) => field === 'status'
+      ? createQueryChain({ data: null, count: null, error: null }) : equipmentChain);
+    await expect(getTeamBasedDashboardStats('org-1', [], true)).rejects.toThrow('Missing dashboard count');
+  });
+
+  it('counts a past time today but gives all-day work through tonight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 3, 5, 12));
+      const morning = new Date(2026, 3, 5, 8).toISOString();
+      workOrderChain = createQueryChain({ data: [
+        { status: 'submitted', due_date: morning, due_date_has_time: true },
+        { status: 'submitted', due_date: morning, due_date_has_time: false },
+      ], count: 2, error: null });
+      expect((await getTeamBasedDashboardStats('org-1', [], true)).overdueWorkOrders).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts a complete response locally without additional requests', async () => {
@@ -74,7 +94,15 @@ describe('dashboard team scope (#1075)', () => {
       totalWorkOrders: 7, openWorkOrders: 5, overdueWorkOrders: 5, completedWorkOrders: 1,
     });
     expect(workOrderChain.select).toHaveBeenCalledTimes(1);
-    expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: false });
+    expect(workOrderChain.select).toHaveBeenCalledWith('status, due_date, due_date_has_time', { count: 'exact', head: false });
+  });
+
+  it('keeps archived machines out of exact counts when the equipment response is capped', async () => {
+    equipmentChain = createQueryChain({ data: [{ status: 'active' }], count: 1234, error: null });
+    const stats = await getTeamBasedDashboardStats('org-1', [], true);
+    expect(stats.totalEquipment).toBe(1234);
+    expect(equipmentChain.select).toHaveBeenCalledWith('status', { count: 'exact', head: true });
+    expect(equipmentChain.is).toHaveBeenCalledWith('service_released_at', null);
   });
 
   it('counts work orders beyond a capped API response in the selected team', async () => {
@@ -91,15 +119,15 @@ describe('dashboard team scope (#1075)', () => {
     });
     for (const query of calls) {
       expect(query.eq).toHaveBeenCalledWith('organization_id', 'org-1');
-      expect(query.in).toHaveBeenCalledWith('equipment_id', ['eq-1']);
+      expect(query.eq).toHaveBeenCalledWith('equipment.team_id', 'team-a');
     }
     for (const query of [open, overdue, completed]) {
-      expect(query.select).toHaveBeenCalledWith('status, due_date', { count: 'exact', head: true });
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining('!inner(team_id)'), { count: 'exact', head: true });
     }
     for (const query of [open, overdue]) {
       expect(query.in).toHaveBeenCalledWith('status', ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold']);
     }
-    expect(overdue.lt).toHaveBeenCalledWith('due_date', expect.any(String));
+    expect(overdue.or).toHaveBeenCalledWith(expect.stringContaining('due_date_has_time.eq.true'));
     expect(completed.eq).toHaveBeenCalledWith('status', 'completed');
   });
 
@@ -121,17 +149,15 @@ describe('dashboard team scope (#1075)', () => {
     await getTeamBasedDashboardStats('org-1', [], true, 'team-a');
 
     expect(equipmentChain.eq).toHaveBeenCalledWith('team_id', 'team-a');
-    expect(teamChain.eq).toHaveBeenCalledWith('id', 'team-a');
   });
 
   it('getTeamBasedDashboardStats scopes All teams to memberships for non-admins (RT-19)', async () => {
     equipmentChain = createQueryChain({ data: [{ id: 'eq-cs', status: 'active' }], error: null });
     workOrderChain = createQueryChain({ data: [{ status: 'submitted', due_date: null }], error: null });
-    teamChain = createQueryChain({ data: [{ id: 'team-cs' }], error: null });
 
     await getTeamBasedDashboardStats('org-1', ['team-cs'], false, null);
 
+    expect(workOrderChain.in).toHaveBeenCalledWith('equipment.team_id', ['team-cs']);
     expect(equipmentChain.in).toHaveBeenCalledWith('team_id', ['team-cs']);
-    expect(teamChain.in).toHaveBeenCalledWith('id', ['team-cs']);
   });
 });

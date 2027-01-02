@@ -22,14 +22,13 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   onQuickFilter,
   onSortChange,
   filterOptions,
-  hasActiveFilters,
   activeQuickFilter,
   viewMode,
   onViewModeChange,
   canImport = false,
   canExport = false,
   onImportCsv,
-  equipment = [],
+  exportFilters,
   columnPicker,
 }) => {
   // `filters.team` is driven by the global TopBar selection and is intentionally
@@ -89,7 +88,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
               {canImport && (
                 <EquipmentImportMenu onImportCsv={onImportCsv ?? (() => {})} />
               )}
-              {canExport && <EquipmentDownloadMenu equipment={equipment} />}
+              {canExport && <EquipmentDownloadMenu filters={exportFilters} />}
             </>
           )}
 
@@ -108,7 +107,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
       </div>
 
       {/* Active filter badges row -- only when filters are active */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

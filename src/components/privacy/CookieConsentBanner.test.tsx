@@ -86,16 +86,18 @@ describe('CookieConsentBanner', () => {
     expect(screen.queryByRole('region', { name: /cookie consent/i })).not.toBeInTheDocument();
   });
 
-  it('keeps the banner and toasts when persistence fails', async () => {
+  it.each(['Accept', 'Reject'])('dismisses on %s without granting consent when storage fails', async (choice) => {
     const user = userEvent.setup();
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('quota');
     });
     renderBanner();
 
-    await user.click(screen.getByRole('button', { name: /^accept$/i }));
+    await user.click(screen.getByRole('button', { name: choice }));
 
-    expect(screen.getByRole('region', { name: /cookie consent/i })).toBeInTheDocument();
+    window.dispatchEvent(new Event('focus'));
+    expect(screen.queryByRole('region', { name: /cookie consent/i })).not.toBeInTheDocument();
+    expect(localStorage.getItem(COOKIE_CONSENT_STORAGE_KEY)).toBeNull();
     expect(toastError).toHaveBeenCalled();
     vi.restoreAllMocks();
   });

@@ -22,7 +22,7 @@ describe('LandingHeader', () => {
 
     expect(within(header).getAllByRole('navigation')).toHaveLength(1);
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map(link => link.getAttribute('href')))
-      .toEqual(['/how-it-works', '/pricing', '/security-and-data', '/field-proof', '/faq']);
+      .toEqual(['/#features', '/how-it-works', '/pricing', '/security-and-data', '/field-proof', '/faq']);
 
     expect(within(header).queryByRole('link', { name: /^Get Started$/i })).not.toBeInTheDocument();
   });

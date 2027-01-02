@@ -184,6 +184,25 @@ export function evaluateProductionDeployment({ deployment, sha }) {
   return { ok: true, detail: '' };
 }
 
+// Staged production builds are also READY. Only the domain tells us which
+// deployment actually receives traffic after promotion.
+async function verifyLiveAlias({ token, teamId, projectId, id, timeoutMs }) {
+  const url = new URL('https://api.vercel.com/v4/aliases/equipqr.app');
+  url.searchParams.set('teamId', teamId);
+  return fetchVercelWithTimeout(url, {
+    token,
+    timeoutMs,
+    handleResponse: (res, text) => {
+      if (!res.ok) return { ok: false, detail: `Vercel alias lookup returned HTTP ${res.status}.` };
+      const alias = JSON.parse(text);
+      if (!id || alias.projectId !== projectId || alias.deploymentId !== id) {
+        return { ok: false, detail: 'equipqr.app is not serving the verified production deployment.' };
+      }
+      return { ok: true, detail: '' };
+    },
+  });
+}
+
 export async function verifyProductionDeployment({
   token,
   teamId,
@@ -218,9 +237,12 @@ export async function verifyProductionDeployment({
     } else {
       const deployment = pickProductionDeployment(listed.deployments, branch);
       const evaluation = evaluateProductionDeployment({ deployment, sha });
+      const verifiedId = deploymentId(deployment);
+      const live = evaluation.ok
+        ? await verifyLiveAlias({ token, teamId, projectId, id: verifiedId, timeoutMs: fetchTimeoutMs })
+        : evaluation;
 
-      if (evaluation.ok) {
-        const verifiedId = deploymentId(deployment);
+      if (live.ok) {
         const verifiedUrl = deploymentPublicUrl(deployment);
         process.stdout.write(
           `::notice::Verified production deployment ${verifiedId || '(no id)'} ${verifiedUrl || ''}`.trim() + '\n',
@@ -228,7 +250,7 @@ export async function verifyProductionDeployment({
         return true;
       }
 
-      lastFailure = evaluation.detail;
+      lastFailure = live.detail;
     }
 
     if (Date.now() + pollIntervalMs >= deadline) {
@@ -345,7 +367,7 @@ async function main() {
   }
 
   process.stdout.write(
-    '::notice::Vercel production promotion complete — equipqr.app should now serve this build.\n',
+    '::notice::Vercel production promotion complete — equipqr.app is serving this build.\n',
   );
   process.exit(0);
 }

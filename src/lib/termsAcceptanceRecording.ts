@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import {
+  ACCEPTANCE_VERSION,
   PRIVACY_VERSION_HASH,
   TERMS_VERSION_HASH,
 } from '@/lib/legalPolicyVersions';
@@ -10,7 +11,7 @@ const storageKey = (userId: string) => `equipqr_pending_terms_acceptance:${userI
 
 export function markPendingTermsAcceptanceForUser(userId: string): void {
   try {
-    localStorage.setItem(storageKey(userId), '1');
+    localStorage.setItem(storageKey(userId), ACCEPTANCE_VERSION);
   } catch {
     // ignore quota / private mode
   }
@@ -26,7 +27,7 @@ export function clearPendingTermsAcceptanceForUser(userId: string): void {
 
 function hasPendingTermsAcceptanceForUser(userId: string): boolean {
   try {
-    return localStorage.getItem(storageKey(userId)) === '1';
+    return localStorage.getItem(storageKey(userId)) === ACCEPTANCE_VERSION;
   } catch {
     return false;
   }
@@ -59,7 +60,7 @@ function shouldAttemptTermsAcceptanceFlush(user: User): boolean {
   return userMetadataIndicatesSignupTermsAccepted(user);
 }
 
-async function userHasCurrentTermsAcceptanceRow(userId: string): Promise<boolean> {
+export async function userHasCurrentTermsAcceptanceRow(userId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from('terms_acceptances')
     .select('id')
@@ -102,8 +103,9 @@ export async function recordTermsAcceptance(accessToken: string): Promise<boolea
  * Email-confirmation signups have no session at submit time; persist intent (localStorage +
  * user_metadata on sign-up) and record evidence on the first session (see AuthProvider auth listener).
  */
-export function schedulePendingTermsAcceptanceFlush(user: User): void {
-  if (!shouldAttemptTermsAcceptanceFlush(user)) return;
+export function schedulePendingTermsAcceptanceFlush(user: User, googleSignupAccepted = false): void {
+  if (googleSignupAccepted) markPendingTermsAcceptanceForUser(user.id);
+  if (!googleSignupAccepted && !shouldAttemptTermsAcceptanceFlush(user)) return;
 
   const userIdAtEvent = user.id;
 
@@ -115,7 +117,7 @@ export function schedulePendingTermsAcceptanceFlush(user: User): void {
         if (!liveSession?.access_token || uid !== userIdAtEvent) return;
 
         const sessionUser = liveSession.user;
-        if (!shouldAttemptTermsAcceptanceFlush(sessionUser)) return;
+        if (!googleSignupAccepted && !shouldAttemptTermsAcceptanceFlush(sessionUser)) return;
 
         const already = await userHasCurrentTermsAcceptanceRow(uid);
         if (already) {

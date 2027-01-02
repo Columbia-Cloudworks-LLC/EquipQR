@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" style="color-scheme: dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,16 +14,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/images/brand/icons/EquipQR-Icon-Purple-Small.png" />
     <link rel="icon" href="/favicon.ico" />
 
-    <!--
-      Preconnect / DNS-prefetch for Supabase. On a 300 ms+ cellular link
-      the TLS handshake to *.supabase.co is the single biggest blocker
-      before the dashboard can fetch any data; preconnect shaves an entire
-      round trip. The HTML constant is replaced at build time by Vite from
-      `import.meta.env.VITE_SUPABASE_URL`. If the env var is missing in a
-      build (preview or production), Vite leaves the literal `%VITE_SUPABASE_URL%`
-      in place — the browser silently ignores invalid `href` values, so
-      this is safe to ship even when the env var isn't set.
-    -->
+    <!-- Preconnect saves a round trip on mobile. Vite supplies the Supabase URL at build time. -->
     <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
     <link rel="dns-prefetch" href="%VITE_SUPABASE_URL%" />
 
@@ -31,13 +22,7 @@
     <meta property="og:description" content="Stop losing money to lost work orders. EquipQR gives heavy equipment repair shops secure QR code equipment tracking, team-based access, and one-click QuickBooks work order invoicing." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://equipqr.app" />
-    <!--
-      NOTE: The Open Graph and Twitter social preview images intentionally use the
-      canonical production domain (https://equipqr.app) even for preview deployments
-      or custom domains. This ensures a single, stable social image URL for all
-      environments and avoids broken previews on platforms that cache image URLs.
-      Do not change these to be environment-dependent without updating this rationale.
-    -->
+    <!-- Use the production image URL on every domain so social previews keep a stable cache key. -->
     <meta property="og:image" content="https://equipqr.app/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />

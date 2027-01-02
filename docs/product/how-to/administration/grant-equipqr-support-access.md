@@ -15,6 +15,8 @@ Organization Owner. No other role can grant, extend, or revoke support access.
 
 EquipQR Support cannot see your organization's data by default. To let Support investigate a problem, you grant access for a limited time. The access ends without any action from you.
 
+<GuidePlayer guide="how-grant-equipqr-support-access" />
+
 ## Before you begin
 
 During the access, EquipQR Support can see and edit your operational data, such as equipment, work orders, and inventory. Support cannot perform the following actions:

@@ -24,6 +24,6 @@ export const repairShopWorkflows: Benefit[] = [
     icon: Receipt,
     title: 'QuickBooks invoicing',
     description:
-      'Export the completed job to QuickBooks Online as a draft invoice for the linked customer. The draft includes labor and parts.',
+      'Export the completed job to QuickBooks Online as an unsent invoice for the linked customer. The invoice includes labor and parts.',
   },
 ];

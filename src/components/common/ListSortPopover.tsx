@@ -55,7 +55,7 @@ export const ListSortPopover: React.FC<ListSortPopoverProps> = ({
       </PopoverTrigger>
       <PopoverContent className="w-52 p-0" align="start">
         <Command>
-          <CommandList>
+          <CommandList className="max-h-[min(24rem,var(--radix-popover-content-available-height))]">
             <CommandGroup>
               {sortOptions.map((option) => (
                 <CommandItem

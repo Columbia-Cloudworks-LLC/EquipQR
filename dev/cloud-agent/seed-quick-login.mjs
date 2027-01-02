@@ -397,23 +397,26 @@ async function ensureAuthUser(admin, persona) {
   return data.user.id;
 }
 
-async function getOwnerOrgId(admin, userId) {
+export async function getOwnerOrgId(admin, userId) {
+  // Looking up just one row can silently rebrand and populate the wrong workspace.
   const { data, error } = await admin
     .from('organization_members')
-    .select('organization_id, role, status')
+    .select('organization_id')
     .eq('user_id', userId)
     .eq('role', 'owner')
     .eq('status', 'active')
-    .limit(1)
-    .maybeSingle();
+    .limit(2);
 
   if (error) {
     throw new Error(`organization_members lookup failed: ${error.message}`);
   }
-  if (!data?.organization_id) {
+  if (data?.length > 1) {
+    throw new Error('Multiple active owner memberships. Resolve the fixture ownership before seeding.');
+  }
+  if (!data?.[0]?.organization_id) {
     throw new Error(`No owner membership found for user ${userId}`);
   }
-  return data.organization_id;
+  return data[0].organization_id;
 }
 
 async function upgradeOrg(admin, orgId, persona, userId) {
@@ -841,6 +844,14 @@ async function ensureSharedOrgFixture(admin, fixture, orgIdsByEmail, userIdsByEm
     await ensureOrganizationMembership(admin, orgId, userId, membership);
   }
 
+  if (fixture.key === 'metro') {
+    const { error } = await admin.from('parts_managers').upsert({
+      organization_id: orgId,
+      user_id: getRequiredMapValue(userIdsByEmail, 'tech@metro.test', 'user id'),
+      assigned_by: getRequiredMapValue(userIdsByEmail, fixture.ownerEmail, 'owner id'),
+    }, { onConflict: 'organization_id,user_id', ignoreDuplicates: true });
+    if (error) throw new Error(`Unable to assign the seeded Metro parts manager: ${error.message}`);
+  }
   for (const membership of fixture.teamMemberships) {
     const userId = getRequiredMapValue(userIdsByEmail, membership.email, 'user id');
     await ensureTeamMembership(admin, teamId, userId, membership);

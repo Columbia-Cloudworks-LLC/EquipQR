@@ -246,7 +246,9 @@ function mockCreatedWorkOrder(id: string) {
 }
 
 describe('EquipmentQRQuickActions', () => {
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Load the real lazy dialog outside the first permission assertion's wait window.
+    await import('@/features/equipment/components/qr/QRWorkOrderDialog');
     for (const key of POINTER_CAPTURE_KEYS) {
       originalPointerCaptureDescriptors[key] = Object.getOwnPropertyDescriptor(Element.prototype, key);
     }

@@ -1,4 +1,6 @@
 import { defineConfig } from 'vitest/config';
+import { BaseSequencer, type TestSpecification } from 'vitest/node';
+import { balanceShards } from './dev/vitest-perf/weighted-shards';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'path';
@@ -7,6 +9,16 @@ import { platform } from 'node:os';
 const isCI = process.env.CI === 'true';
 const isWindows = platform() === 'win32';
 const isShardRun = process.argv.some((a) => a.startsWith('--shard='));
+
+const parallelShard = isCI && isShardRun && !isWindows;
+
+class WeightedSequencer extends BaseSequencer {
+  override async shard(files: TestSpecification[]) {
+    const { root, shard } = this.ctx.config;
+    if (!shard) return files;
+    return balanceShards(files, root, shard.count)[shard.index - 1];
+  }
+}
 
 /** Shard-safe JSON results path so parallel CI jobs do not overwrite one file. */
 function resolveVitestResultsJsonPath(): string {
@@ -117,8 +129,9 @@ export default defineConfig({
     exclude: ['**/*.deno.test.ts', 'node_modules/**'],
     pool: 'forks',
     isolate: true,
-    fileParallelism: isWindows ? false : isCI ? false : true,
-    maxWorkers: isWindows ? 1 : isCI ? 1 : undefined,
+    sequence: parallelShard ? { sequencer: WeightedSequencer } : undefined,
+    fileParallelism: parallelShard || (!isWindows && !isCI),
+    maxWorkers: parallelShard ? 2 : isWindows || isCI ? 1 : undefined,
     hookTimeout: 30000,
     teardownTimeout: 10000,
     coverage: {

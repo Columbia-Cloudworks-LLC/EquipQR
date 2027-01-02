@@ -36,13 +36,10 @@ describe('NotFound Page', () => {
     expect(releasesLink).toHaveAttribute('href', '/releases');
   });
 
-  it('logs 404 error to console', () => {
+  it('does not log arbitrary paths to the console', () => {
     render(<NotFound />);
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      '404 Error: User attempted to access non-existent route:',
-      '/'
-    );
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });
 

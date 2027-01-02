@@ -9,6 +9,7 @@ import {
   getPartsConsumerPermissionDisplay,
   getPartsManagerPermissionDisplay,
   getQuickBooksPermissionDisplay,
+  inheritsPartsAccess,
   shouldShowMobilePermissionSection,
   type UnifiedMemberPermissionContext,
 } from '@/features/organization/utils/unifiedMemberPermissionRules';
@@ -211,6 +212,10 @@ export function UnifiedMemberQuickBooksControl({
   );
 }
 
+function inheritedPartsAccess(member: UnifiedMember) {
+  return inheritsPartsAccess(member) ? 'Via ' + member.organizationRole + ' role' : '—';
+}
+
 export function UnifiedMemberPartsManagerControl({
   member,
   context,
@@ -232,7 +237,7 @@ export function UnifiedMemberPartsManagerControl({
   if (display === 'not-applicable') {
     return layout === 'desktop' ? (
       <DesktopPermissionControl icon={icon} label="Parts manager">
-        <span className="text-xs text-muted-foreground">—</span>
+        <span className="text-xs text-muted-foreground">{inheritedPartsAccess(member)}</span>
       </DesktopPermissionControl>
     ) : null;
   }
@@ -295,7 +300,7 @@ export function UnifiedMemberPartsConsumerControl({
   if (display === 'not-applicable') {
     return layout === 'desktop' ? (
       <DesktopPermissionControl icon={icon} label="Parts consumer">
-        <span className="text-xs text-muted-foreground">—</span>
+        <span className="text-xs text-muted-foreground">{inheritedPartsAccess(member)}</span>
       </DesktopPermissionControl>
     ) : null;
   }
@@ -366,6 +371,11 @@ export function UnifiedMemberPermissionRows({
           onQuickBooksToggle={onQuickBooksToggle}
           layout="mobile"
         />
+        {inheritsPartsAccess(member) && (context.canManagePartsManagers || context.canManagePartsConsumers) && (
+          <p className="text-sm text-muted-foreground">
+            Parts manager and consumer access included with the {member.organizationRole} role.
+          </p>
+        )}
         <UnifiedMemberPartsManagerControl
           member={member}
           context={context}

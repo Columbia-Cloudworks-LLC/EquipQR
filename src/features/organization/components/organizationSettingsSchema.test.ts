@@ -19,6 +19,16 @@ describe('organizationFormSchema', () => {
     expect(messages({ name: 'x'.repeat(100) })).toEqual([]);
   });
 
+  it('allows valid hex and default but blocks invalid colors and the legacy white sentinel', () => {
+    for (const backgroundColor of ['', '#036', '#fFbf19']) {
+      expect(messages({ name: 'Shop', backgroundColor })).toEqual([]);
+    }
+    for (const backgroundColor of ['bad', '#12345', '#fff', '#FFFFFF']) {
+      expect(messages({ name: 'Shop', backgroundColor })).toHaveLength(1);
+    }
+    expect(messages({ name: '   ' })).toHaveLength(1);
+  });
+
   it('rejects a non-boolean scan-location setting', () => {
     expect(messages({ name: 'Acme', scan_location_collection_enabled: 'yes' })).toHaveLength(1);
   });

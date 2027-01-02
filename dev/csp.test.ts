@@ -1,9 +1,35 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { buildCsp, extractCspFromVercelConfig } from './csp';
+import { buildCsp, buildCandidateCsp, buildReportOnlyCsp, extractCspFromVercelConfig } from './csp';
 
 describe('csp', () => {
+  it('tests external scripts without sending invitation or QR URLs to a collector', () => {
+    const config = JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8'));
+    const headers = config.headers.find((h: { source: string }) => h.source === '/(.*)').headers;
+    const trial = headers.find((h: { key: string }) => h.key === 'Content-Security-Policy-Report-Only').value;
+    expect(trial).toBe(buildReportOnlyCsp());
+    expect(trial.split('; ')).toEqual([
+      "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://maps.googleapis.com https://apis.google.com https://accounts.google.com https://*.gstatic.com https://*.clarity.ms https://www.googletagmanager.com",
+      "worker-src 'self' blob:",
+      'report-to csp-local',
+    ]);
+    const [scripts, workers] = trial.split('; ');
+    const candidate = buildCandidateCsp().split('; ');
+    expect(candidate).toContain(workers);
+    expect(candidate).toEqual(buildCsp().split('; ').map((rule) =>
+      rule.startsWith('script-src ') ? scripts : rule
+    ));
+    expect(trial).not.toContain("'unsafe-inline'");
+    expect(trial).not.toContain('report-uri');
+    expect(trial).not.toContain('https://*.googleapis.com');
+    for (const origin of ['https://maps.googleapis.com', 'https://accounts.google.com', 'https://challenges.cloudflare.com']) {
+      expect(trial).toContain(origin);
+    }
+    expect(buildCsp()).toContain("object-src 'none'");
+    expect(buildCsp()).toContain("script-src-attr 'none'");
+  });
+
   it('vercel.json Content-Security-Policy matches buildCsp() production output', () => {
     const vercelPath = join(process.cwd(), 'vercel.json');
     const config = JSON.parse(readFileSync(vercelPath, 'utf-8')) as {

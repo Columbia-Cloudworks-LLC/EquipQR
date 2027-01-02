@@ -15,6 +15,8 @@ Organization Owner or Admin.
 
 A default preventative maintenance (PM) template tells EquipQR which checklist to offer when someone creates a work order for a machine. You set the default for many machines in one action.
 
+<GuidePlayer guide="how-apply-pm-template-to-equipment" />
+
 ## Apply the template
 
 To apply a template to several machines, complete the following steps:

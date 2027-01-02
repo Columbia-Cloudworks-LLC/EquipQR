@@ -82,7 +82,8 @@ export function areRequiredChecklistStepsComplete(request: DsrRequestRow): boole
   });
 }
 
-export function buildSlaBucket(request: DsrRequestRow): "overdue" | "due_soon" | "on_track" {
+export function buildSlaBucket(request: DsrRequestRow): "overdue" | "due_soon" | "on_track" | "closed" {
+  if (request.status === "completed" || request.status === "denied") return "closed";
   const dueDate = new Date(request.extended_due_at ?? request.due_at);
   const now = new Date();
   if (dueDate.getTime() < now.getTime()) return "overdue";

@@ -27,15 +27,15 @@ export function envIntAtLeast(name, fallback, min) {
  *
  * @template T
  * @param {URL} url
- * @param {{ token: string, timeoutMs: number, handleResponse: (res: Response, text: string) => T }} options
+ * @param {{ token: string, timeoutMs: number, fetchImpl?: typeof fetch, handleResponse: (res: Response, text: string) => T }} options
  * @returns {Promise<T | { ok: false, transient: true, detail: string }>}
  */
-export async function fetchVercelWithTimeout(url, { token, timeoutMs, handleResponse }) {
+export async function fetchVercelWithTimeout(url, { token, timeoutMs, handleResponse, fetchImpl = fetch }) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetch(url, {
+    const res = await fetchImpl(url, {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     });

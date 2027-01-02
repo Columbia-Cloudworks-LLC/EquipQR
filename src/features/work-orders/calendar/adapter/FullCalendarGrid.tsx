@@ -1,3 +1,4 @@
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useEffect, useRef, useState } from 'react';
 import FullCalendar, { type CalendarRef } from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/react/daygrid';
@@ -24,6 +25,7 @@ import {
 } from '@/features/work-orders/calendar/adapter/toFullCalendar';
 
 export type FullCalendarGridProps = {
+  canCreate: boolean;
   items: readonly CalendarItem[];
   range: CalendarRange;
   anchor: CalendarDay;
@@ -57,6 +59,7 @@ function jumpLabel(range: CalendarRange, direction: 'previous' | 'next'): string
 }
 
 export function FullCalendarGrid({
+  canCreate,
   items,
   range,
   anchor,
@@ -65,6 +68,7 @@ export function FullCalendarGrid({
   onVisibleAnchorChange,
   onMoreLinkDay,
 }: FullCalendarGridProps) {
+  const { formatTime } = useFormatTimestamp(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const calendarRef = useRef<CalendarRef>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
@@ -78,16 +82,19 @@ export function FullCalendarGrid({
         ...classNames,
         item.workOrderId === selectedWorkOrderId ? 'eq-cal-selected ring-2 ring-primary' : '',
       ].filter(Boolean).join(' '),
-      extendedProps: { placementKind },
+      extendedProps: {
+        placementKind,
+        workOrderId: item.workOrderId,
+        dueAt: item.placement.kind === 'timed' ? item.placement.dueAt.epochMs : undefined,
+      },
     };
   });
 
   useEffect(() => {
     const root = rootRef.current;
-    const cue = cueRef.current;
-    if (!root || !cue) return;
-    return bindCalendarHover(root, cue);
-  }, []);
+    if (!root) return;
+    return bindCalendarHover(root, cueRef.current);
+  }, [canCreate, items, range, anchor]);
 
   useEffect(() => {
     const api = calendarRef.current?.getApi();
@@ -176,6 +183,22 @@ export function FullCalendarGrid({
         slotLaneClass="fc-timegrid-slot-lane"
         moreLinkClass="fc-more-link"
         eventTitleClass="eq-cal-event-title"
+        eventMinHeight={22}
+        slotEventOverlap={false}
+        columnEventClass="me-1"
+        eventContent={({ event, isMirror }) => {
+          // The one-minute hit area isn't an appointment duration. For a
+          // deadline show the due instant, not the estimated work start.
+          if (isMirror || event.allDay || !event.start) return true;
+          const { dueAt } = event.extendedProps;
+          const at = typeof dueAt === 'number' ? new Date(dueAt) : event.start;
+          return (
+            <span className="eq-cal-event-body text-xs leading-5">
+              <span className="eq-cal-event-title">{formatTime(at)} {event.title}</span>
+            </span>
+          );
+        }}
+        eventInteractive
         initialView={rangeToFullCalendarView(range)}
         initialDate={calendarDayToIso(anchor)}
         timeZone="local"
@@ -183,7 +206,7 @@ export function FullCalendarGrid({
         eventDurationEditable={false}
         eventDragMinDistance={1}
         editable
-        selectable
+        selectable={canCreate}
         selectMinDistance={4}
         selectMirror
         dayMaxEvents
@@ -203,9 +226,11 @@ export function FullCalendarGrid({
           return 'timeGridDay';
         }}
         dateClick={(info) => {
+          if (!canCreate) return;
           applyCalendarPointerIntent(info.view.calendar, info, onIntent);
         }}
         select={(info) => {
+          if (!canCreate) return;
           applyCalendarPointerIntent(info.view.calendar, info, onIntent);
         }}
         eventClick={(info) => {
@@ -231,7 +256,7 @@ export function FullCalendarGrid({
           }
         }}
       />
-      <div
+      {canCreate && <div
         ref={cueRef}
         className="eq-cal-create-cue"
         data-testid="calendar-create-cue"
@@ -239,7 +264,7 @@ export function FullCalendarGrid({
         aria-hidden
       >
         <Plus className="h-4 w-4 text-muted-foreground" />
-      </div>
+      </div>}
     </div>
   );
 }

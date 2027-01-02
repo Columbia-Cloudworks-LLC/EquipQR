@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/equipqr-test';
-import { solveHcaptchaIfPresent } from '../shared/hcaptcha-helpers';
+import { waitForTurnstileTestToken } from '../shared/turnstile-helpers';
 
 test.describe('privacy request intake @full', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -23,13 +23,16 @@ test.describe('privacy request intake @full', () => {
     await page.getByRole('option', { name: /access my data/i }).click();
     await page.getByLabel(/additional details/i).fill('Playwright automated privacy request');
 
-    const captchaState = await solveHcaptchaIfPresent(page);
-    test.skip(captchaState === 'manual', 'Real hCaptcha sitekey configured; submit requires manual captcha.');
+    const captchaState = await waitForTurnstileTestToken(page);
+    test.skip(captchaState === 'manual', 'Real Turnstile sitekey configured; submit requires manual captcha.');
 
     await page.getByRole('button', { name: /submit request/i }).click();
 
-    await expect(
-      page.getByText(/privacy request has been submitted|thank you|we will respond/i).first(),
-    ).toBeVisible({ timeout: 60_000 });
+    const confirmation = page.getByRole('status').filter({ hasText: /we received your request/i });
+    await expect(confirmation).toBeFocused({ timeout: 60_000 });
+    await expect(confirmation).toBeInViewport();
+    await expect(confirmation).toContainText('reviews requests manually');
+    await page.getByRole('button', { name: /submit another request/i }).click();
+    await expect(page.getByLabel(/full name/i)).toBeFocused();
   });
 });

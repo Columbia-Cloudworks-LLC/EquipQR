@@ -40,6 +40,7 @@ const resolution = z.discriminatedUnion('state', [
 const status = z.object({
   state: z.enum(['active', 'scheduled', 'archived']),
   since: z.string().optional(),
+  trade: z.enum(['inventory', 'draft', 'stock', 'selling', 'sold', 'released']).nullish(),
   due: z.string().nullable().optional(),
   claimed: z.boolean().optional(),
   badge: z.boolean().optional(),

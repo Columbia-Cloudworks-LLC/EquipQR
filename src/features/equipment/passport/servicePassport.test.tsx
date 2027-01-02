@@ -36,10 +36,10 @@ function scan() {
     <Routes><Route path="/qr/equipment/:equipmentId" element={<EquipmentTagPage />} /></Routes>
   </MemoryRouter>);
 }
-function controls(customer = false, due?: string) {
+function controls(customer = false, due?: string, trade?: 'sold' | 'stock') {
   render(<QueryClientProvider client={new QueryClient()}>
     <ReleasePanel machine={machine} shop="Original shop" admin status={{
-      state: due ? 'scheduled' : 'active', chapters: [], since: '2020-05-18T09:00:00Z', customer, due,
+      state: due ? 'scheduled' : 'active', chapters: [], since: '2020-05-18T09:00:00Z', customer, due, trade,
     }} />
   </QueryClientProvider>);
 }
@@ -160,6 +160,34 @@ describe('Servicing organization handoff', () => {
     expect(mocks.rpc).toHaveBeenLastCalledWith('claim_service_tag', {
       p_tag: 'sticker', p_org: 'other', p_proof: 'one-use', p_accepted: true,
     });
+  });
+
+  it('keeps inventory private and allows cancellation of an older schedule', () => {
+    controls(false, '2099-05-01T12:00:00Z', 'stock');
+    expect(screen.getByText(/Keep tracking the machine during rentals/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    expect(button('Cancel release')).toBeEnabled();
+  });
+
+  it('requires a fresh buyer preview for a sold unit when disclosure changes', async () => {
+    controls(false, undefined, 'sold');
+    fireEvent.click(button('Release tag'));
+    fireEvent.click(screen.getByLabelText('Release now'));
+    fireEvent.click(screen.getByLabelText(/I have permission/));
+    expect(button('Stop tracking and release now')).toBeDisabled();
+    reply({ state: 'active', chapters: [chapter] });
+    fireEvent.click(button('Preview buyer history'));
+    const preview = await screen.findByRole('region', { name: 'Buyer preview' });
+    expect(within(preview).getByText(/OIL-251/)).toBeInTheDocument();
+    expect(within(preview).queryByText('Download PDF')).toBeNull();
+    expect(mocks.rpc).toHaveBeenCalledWith('manage_service_tag', expect.objectContaining({
+      p_action: 'preview', p_badge: false, p_inspection: false,
+    }));
+    fireEvent.click(screen.getByLabelText(/I have permission/));
+    expect(button('Stop tracking and release now')).toBeEnabled();
+    fireEvent.click(screen.getByLabelText(/Show “Serviced by/));
+    expect(button('Stop tracking and release now')).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'Buyer preview' })).toBeNull();
   });
 
   it('requires an additional authorization for customer equipment', async () => {

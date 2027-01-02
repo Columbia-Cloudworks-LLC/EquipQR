@@ -57,7 +57,7 @@ export function buildWorkOrderUpdatePayload(data: UpdateWorkOrderData): WorkOrde
   } else if (data.dueDateHasTime !== undefined) {
     updateData.due_date_has_time = data.dueDateHasTime;
   }
-  if (data.estimatedHours !== undefined) updateData.estimated_hours = data.estimatedHours || null;
+  if (data.estimatedHours !== undefined) updateData.estimated_hours = data.estimatedHours ?? null;
   if (data.hasPM !== undefined) updateData.has_pm = data.hasPM;
   updateData.updated_at = new Date().toISOString();
   return updateData;

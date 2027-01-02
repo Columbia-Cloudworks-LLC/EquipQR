@@ -273,6 +273,7 @@ export function mapEmbeddedEquipment(
 
   return {
     id: equipment.id,
+    updated_at: equipment.updated_at ?? undefined,
     organization_id: equipment.organization_id ?? organizationId,
     name: equipment.name ?? '',
     manufacturer: equipment.manufacturer ?? null,

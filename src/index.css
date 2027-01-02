@@ -126,8 +126,8 @@
     --mobile-bottom-nav-height: calc(4.875rem + env(safe-area-inset-bottom, 0px));
     --z-popover: 1060;
     --z-tooltip: 1070;
-    /* Cookie banner below toasts so Sonner feedback stays visible while consent is pending. */
-    --z-cookie-banner: 1075;
+    /* Keep the consent notice above navigation and below modal backdrops. */
+    --z-cookie-banner: 1035;
     --z-toast: 1080;
 
     /* Focus outline tokens */
@@ -667,8 +667,9 @@
 
 /* Override design tokens inside the scrollable content div */
 .gm-style .gm-style-iw-d {
-  overflow: hidden !important;
-  max-height: none !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overflow-wrap: anywhere;
   --background: 0 0% 7%;
   --foreground: 60 15.38% 94.9%;
   --muted: 240 5% 13%;
@@ -693,14 +694,30 @@
   border-color: hsl(var(--border));
 }
 
-/* Close button — invert to stay visible against dark bubble */
-.gm-style .gm-ui-hover-effect {
-  filter: invert(1) brightness(0.9) !important;
-  opacity: 0.75 !important;
-}
-.gm-style .gm-ui-hover-effect:hover {
+/* Maps uses a masked span for its close icon. Tint the mask directly so
+   the result is independent of the provider's light or dark icon choice. */
+.gm-style .gm-style-iw-c .gm-ui-hover-effect {
+  background-color: hsl(var(--muted)) !important;
+  border-radius: 50% !important;
   opacity: 1 !important;
 }
+.gm-style .gm-style-iw-c .gm-ui-hover-effect > span {
+  background-color: hsl(var(--foreground)) !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+.gm-style .gm-style-iw-c .gm-ui-hover-effect:is(:hover, :focus-visible) {
+  outline: 2px solid hsl(var(--ring)) !important;
+  outline-offset: -3px;
+}
+/* Small display headings need more separation than the font's narrow spaces. */
+#main-content :is(h1, h2, h3, h4, h5, h6):is(.text-xs, .text-sm) {
+  word-spacing: 0.14em;
+}
+#main-content :is(h1, h2, h3, h4, h5, h6):is(.text-xs, .text-sm).tracking-tight {
+  letter-spacing: normal;
+}
+
 /* Keep compact editors readable and avoid focus zoom on touch devices. */
 @media (pointer: coarse), (max-width: 767px) {
   input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [data-input-otp]),
@@ -722,8 +739,37 @@
   .list-toolbar { --toolbar-target: 2.75rem; }
 }
 
-/* The document scrolls on these screens. An overflow:auto ancestor makes
-   sticky controls follow the full height of main instead of the viewport. */
-#main-content:has([data-sticky-workspace]) {
+/* The original layout scrolls the document. The device layout instead
+   scrolls main between its persistent header and footer. */
+#main-content:not(.device-content):has([data-sticky-workspace]) {
   overflow: clip visible;
+}
+
+/* Preserve an unobscured scroll target, including on stand-alone QR forms. */
+html:has([data-public-notice]) {
+  scroll-padding-bottom: calc(var(--public-notice-height, 0px) + 12px);
+}
+[data-public-notice] {
+  --primary: 43 100% 55%;
+  --primary-foreground: 210 11% 7%;
+  --muted-foreground: 210 9% 84%;
+  --background: 210 10% 9%;
+  --border: 215 6% 37%;
+  background: #171a1dfc;
+  color: white;
+  padding: 12px max(5vw, 16px) max(12px, env(safe-area-inset-bottom));
+}
+[data-public-notice] > div {
+  max-width: 1140px;
+  align-items: center;
+}
+[data-public-notice] > div > div:first-child {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+[data-public-notice] button { border-radius: 5px; }
+@media (max-width: 639px) {
+  [data-public-notice] > div > div:first-child { max-height: 21dvh; }
+  [data-public-notice] > div > div:last-child { width: 100%; }
+  [data-public-notice] button { padding-inline: 8px; }
 }

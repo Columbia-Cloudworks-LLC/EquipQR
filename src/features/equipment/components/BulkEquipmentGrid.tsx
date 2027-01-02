@@ -1,11 +1,9 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getCoreRowModel,
-  getSortedRowModel,
   useReactTable,
   type ColumnDef,
-  type SortingState,
 } from '@tanstack/react-table';
 import { BulkTanstackTableShell } from '@/components/bulk-edit/BulkTanstackTableShell';
 import { BulkGridSortableHeader } from '@/components/bulk-edit/BulkGridSortableHeader';
@@ -49,6 +47,8 @@ const FIELD_LABELS: Partial<Record<keyof EquipmentListRow, string>> = {
 
 export interface BulkEquipmentGridProps {
   rows: EquipmentListRow[];
+  sort: { field: string; direction: 'asc' | 'desc' };
+  onSort: (field: string, direction: 'asc' | 'desc') => void;
   dirtyRows: Map<string, Partial<EquipmentListRow>>;
   selectedRowIds: Set<string>;
   onSetCellValue: <K extends keyof EquipmentListRow>(
@@ -81,6 +81,8 @@ export interface BulkEquipmentGridProps {
  */
 export const BulkEquipmentGrid: React.FC<BulkEquipmentGridProps> = ({
   rows,
+  sort,
+  onSort,
   dirtyRows,
   selectedRowIds,
   onSetCellValue,
@@ -89,7 +91,7 @@ export const BulkEquipmentGrid: React.FC<BulkEquipmentGridProps> = ({
   onSelectAll,
   onClearSelection,
 }) => {
-  const [sorting, setSorting] = useState<SortingState>([{ id: 'name', desc: false }]);
+  const sorting = [{ id: sort.field, desc: sort.direction === 'desc' }];
 
   const { cancelPendingSelection, handleRowClick } = useBulkGridClickToSelect(onToggleSelected);
 
@@ -274,9 +276,12 @@ export const BulkEquipmentGrid: React.FC<BulkEquipmentGridProps> = ({
     data: rows,
     columns,
     state: { sorting },
-    onSortingChange: setSorting,
+    manualSorting: true,
+    onSortingChange: change => {
+      const [next] = typeof change === 'function' ? change(sorting) : change;
+      if (next) onSort(next.id, next.desc ? 'desc' : 'asc');
+    },
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
     getRowId: (row) => row.id,
   });
 

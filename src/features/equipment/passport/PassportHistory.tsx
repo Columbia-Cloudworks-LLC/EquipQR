@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { type Chapter, displayTime, hourLabel } from './servicePassport';
 
-export function PassportHistory({ chapters }: { chapters: Chapter[] }) {
+export function PassportHistory({ chapters, preview = false }: { chapters: Chapter[]; preview?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const latest = chapters.at(-1);
@@ -24,15 +24,15 @@ export function PassportHistory({ chapters }: { chapters: Chapter[] }) {
   }
 
   return (
-    <section aria-label="Released service history" className="space-y-4 break-words">
+    <section aria-label={preview ? 'Buyer preview' : 'Released service history'} className="space-y-4 break-words">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">{latest.make} {latest.model}</h2>
           <p className="text-sm text-muted-foreground">Serial ending in {latest.serialEnding}</p>
         </div>
-        <Button variant="outline" disabled={loading} onClick={download}>
+        {!preview && <Button variant="outline" disabled={loading} onClick={download}>
           <Download className="mr-2 h-4 w-4" />{loading ? 'Preparing PDF…' : 'Download PDF'}
-        </Button>
+        </Button>}
       </div>
       {failed && <p role="alert">Could not create the PDF. Please try again.</p>}
       <p className="text-sm text-muted-foreground">
@@ -46,7 +46,7 @@ export function PassportHistory({ chapters }: { chapters: Chapter[] }) {
               <div><p className="text-muted-foreground">Tracked since</p>
                 <time dateTime={item.since}>{displayTime(item.since)}</time>
                 <p className="font-medium">{hourLabel(item.startHours)}</p></div>
-              <div><p className="text-muted-foreground">Released</p>
+              <div><p className="text-muted-foreground">{preview && item === latest ? 'As of now' : 'Released'}</p>
                 <time dateTime={item.until}>{displayTime(item.until)}</time>
                 <p className="font-medium">{hourLabel(item.endHours)}</p></div>
             </div>

@@ -92,7 +92,7 @@ describe('EquipmentGrid', () => {
       expect(grid).toHaveClass('w-full');
       expect(grid).toHaveClass('md:grid');
       expect(grid).toHaveClass('md:gap-4');
-      expect(grid).toHaveClass('md:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]');
+      expect(grid).toHaveClass('md:grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]');
     });
   });
 
@@ -126,7 +126,7 @@ describe('EquipmentGrid', () => {
         />
       );
       
-      expect(screen.getByText('No equipment matches your filters')).toBeInTheDocument();
+      expect(screen.getByText('No equipment matches your search')).toBeInTheDocument();
     });
 
     it('shows different message when status filter is active', () => {

@@ -1,3 +1,5 @@
+import { fieldWorkOrder } from '@/features/work-orders/utils/fieldService';
+import { PM_REQUEST_PREFIX } from '@/features/work-orders/utils/pmRequest'
 import { supabase } from '@/integrations/supabase/client'
 import { logger } from '@/utils/logger'
 import { batchResolveEquipmentDisplayImageUrls } from '@/services/imageUploadService'
@@ -42,6 +44,7 @@ function getListRange(page: number, pageSize: number): { from: number; to: numbe
 
 type ListContractQuery<T> = {
   eq: (column: string, value: string) => T
+  is: (column: string, value: boolean) => T
   not: (column: string, operator: string, value: null) => T
   or: (filters: string) => T
 }
@@ -54,6 +57,9 @@ function applyListContractToQuery<T>(
   let next = query as T & ListContractQuery<T>
   next = next.eq('organization_id', contract.organizationId) as T & ListContractQuery<T>
   next = next.not('equipment_id', 'is', null) as T & ListContractQuery<T>
+  if (contract.submittedReview) {
+    next = next.is('is_historical', false) as T & ListContractQuery<T>
+  }
   next = applyWorkOrderListContract(next, contract) as T & ListContractQuery<T>
   if (searchOr) {
     next = next.or(searchOr) as T & ListContractQuery<T>
@@ -80,6 +86,7 @@ async function mapListRows(
 export async function getFilteredList(
   contract: WorkOrderListContract,
   pagination: Partial<WorkOrderListPagination> = {},
+  cursor?: { date: string; id: string; total: number },
 ): Promise<WorkOrderListResult> {
   if (contract.access.kind === 'none') {
     return { data: [], count: 0 }
@@ -92,7 +99,7 @@ export async function getFilteredList(
   let query = applyListContractToQuery(
     supabase
       .from('work_orders')
-      .select(buildWorkOrderListSelect(needsInnerJoin), { count: 'exact' }),
+      .select(buildWorkOrderListSelect(needsInnerJoin), cursor ? {} : { count: 'exact' }),
     contract,
     searchOr,
   )
@@ -105,8 +112,18 @@ export async function getFilteredList(
     })
     .order('id', { ascending: true })
 
-  const { from, to } = getListRange(normalized.page, normalized.pageSize)
-  query = query.range(from, to)
+  if (cursor) {
+    // The download always uses created_date DESC, id ASC. Keep the first page's total.
+    const date = new Date(cursor.date);
+    if (!Number.isFinite(date.valueOf()) || !/^[0-9T: .+Z-]+$/.test(cursor.date) || !/^[\w-]+$/.test(cursor.id)) {
+      throw new Error('Invalid download cursor');
+    }
+    query = query.or(`created_date.lt.${cursor.date},and(created_date.eq.${cursor.date},id.gt.${cursor.id})`)
+      .limit(normalized.pageSize)
+  } else {
+    const { from, to } = getListRange(normalized.page, normalized.pageSize)
+    query = query.range(from, to)
+  }
 
   const { data, error, count } = await query
 
@@ -116,7 +133,7 @@ export async function getFilteredList(
   }
 
   const mapped = await mapListRows(data)
-  return { data: mapped, count: count ?? mapped.length }
+  return { data: contract.access.kind === 'org_admin' ? mapped : mapped.map(fieldWorkOrder), count: cursor?.total ?? count ?? mapped.length }
 }
 
 async function countMatchingContract(
@@ -165,21 +182,51 @@ export async function getAccessibleWorkOrderCount(
   )
 }
 
-export async function getUnassignedSubmittedCount(
-  contract: Pick<WorkOrderListContract, 'organizationId' | 'access'>,
-): Promise<number> {
-  return countMatchingContract(
-    {
-      organizationId: contract.organizationId,
-      search: undefined,
-      status: 'submitted',
-      priority: undefined,
-      assignee: { kind: 'unassigned' },
-      team: { kind: 'all' },
-      dueDate: { kind: 'all' },
-      invoice: { kind: 'all' },
-      access: contract.access,
-    },
-    'Error counting unassigned submitted work orders:',
+// Two small HEAD queries keep the count exact beyond the first results page.
+// The PM query runs only when there is work to review. Never read titles here.
+export async function getSubmittedRequestCounts(contract: WorkOrderListContract) {
+  if (!contract.submittedReview || contract.status !== 'submitted' || contract.access.kind === 'none') {
+    throw new Error('Missing submitted request scope')
+  }
+  const select = requiresContractEquipmentInnerJoin(contract)
+    ? 'id,equipment:equipment!work_orders_equipment_id_fkey!inner(team_id)'
+    : 'id'
+  const count = () => applyListContractToQuery(
+    supabase.from('work_orders').select(select, { count: 'exact', head: true }),
+    contract,
+    null,
   )
+  const { count: total, error } = await count()
+  if (error) throw error
+  if (total == null) throw new Error('Unable to count submitted requests')
+  if (total === 0) return { total, pm: 0 }
+
+  const { count: pm, error: pmError } = await count()
+    .or('has_pm.eq.true,title.like."' + PM_REQUEST_PREFIX + '*"')
+  // An order can change between counts. Keep the review link available.
+  return { total, pm: !pmError && pm != null && pm <= total ? pm : undefined }
+}
+
+// Bound the ID list in the conditional write and give the user an exact snapshot.
+const ASSIGNMENT_BATCH_SIZE = 100
+
+export async function getUnassignedSubmittedBatch(
+  contract: Pick<WorkOrderListContract, 'organizationId' | 'access'>,
+) {
+  if (contract.access.kind !== 'org_admin') return { orders: [], total: 0 }
+
+  const { data, count, error } = await supabase
+    .from('work_orders')
+    .select('id, title', { count: 'exact' })
+    .eq('organization_id', contract.organizationId)
+    .eq('status', 'submitted')
+    .is('assignee_id', null)
+    .not('equipment_id', 'is', null)
+    .order('created_date')
+    .order('id')
+    .range(0, ASSIGNMENT_BATCH_SIZE - 1)
+
+  if (error) throw error
+  if (count == null) throw new Error("Unable to verify the assignment count")
+  return { orders: data ?? [], total: count }
 }

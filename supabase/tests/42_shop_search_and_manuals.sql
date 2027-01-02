@@ -19,6 +19,10 @@ insert into public.teams(id,organization_id,name) values (:'team',:'org','Team A
 insert into public.team_members(team_id,user_id,role) values (:'team',:'viewer','viewer');
 insert into public.equipment(id,organization_id,team_id,name,manufacturer,model,serial_number,location,installation_date,working_hours)
 values (:'machine',:'org',:'team','Loader','Test','ZX','TEST4001','Yard',current_date-500,249);
+-- A prefix and a word match must both survive the per-category limit.
+insert into public.equipment(organization_id,team_id,name,manufacturer,model,serial_number,location,installation_date)
+select :'org', :'team', case when n = 7 then 'CAT 320' when n = 8 then 'Yard CAT' else 'Bobcat '||n end,
+  'Test','ZX','RANK-'||n,'Yard',current_date from generate_series(1,8) n;
 insert into public.work_orders(id,organization_id,equipment_id,title,description,created_by,priority)
 values(:'ticket',:'org',:'machine','INTERNAL ONLY','Private shop notes',:'owner','medium');
 
@@ -51,6 +55,9 @@ select :'org'||'/'||:'other_machine'||'/'||gen_random_uuid()||'--manual--Secret.
 
 set local role authenticated;
 set local request.jwt.claim.sub = :'owner';
+select is(public.search_shop(:'org','cAt')#>>'{0,label}', 'CAT 320', 'prefix before six alphabetically earlier substrings');
+select is(public.search_shop(:'org','cat')#>>'{1,label}', 'Yard CAT', 'word before incidental match');
+select is(jsonb_array_length(public.search_shop(:'org','cat')), 6, 'equipment remains bounded');
 select is(public.search_shop(:'org','est40')#>>'{0,id}',:'machine','partial serial');
 select is(public.search_shop(:'org','Unit 42')#>>'{0,id}',:'machine','unit label');
 select is(public.search_shop(:'org','inTer*only')#>>'{0,id}',:'ticket','wildcard work order title');

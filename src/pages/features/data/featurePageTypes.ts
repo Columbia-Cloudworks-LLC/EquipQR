@@ -56,6 +56,5 @@ export interface FeaturePageContent {
   showcaseClassName?: string;
   ctaTitle: string;
   ctaDescription: string;
-  ctaPrimaryText?: string;
   ctaClassName?: string;
 }

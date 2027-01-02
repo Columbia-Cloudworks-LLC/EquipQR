@@ -1,19 +1,25 @@
+import { deferred } from '@vitest-harness/utils/deferred';
+import { QueryClient } from '@tanstack/react-query';
+import { act } from '@testing-library/react';
 import { screen, fireEvent, waitFor, within } from '@vitest-harness/utils/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PreventativeMaintenance } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { WorkOrderDetailsData } from '@/features/work-orders/types/workOrderDetails';
 import { workOrderRevertService } from '@/features/work-orders/services/workOrderRevertService';
 import { toast } from 'sonner';
+import PMChecklistComponent from './PMChecklistComponent';
 import {
   openPmSection,
   openPmSectionAndWaitForItem,
   renderPMChecklist,
 } from './pm-checklist-test-helpers';
 
+const mutate = vi.hoisted(() => vi.fn().mockResolvedValue({ id: 'pm-1' }));
+
 // Mock hooks
 vi.mock('@/features/pm-templates/hooks/usePMData', () => ({
   useUpdatePM: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'pm-1' }),
+    mutateAsync: mutate,
     isPending: false
   }))
 }));
@@ -27,13 +33,6 @@ vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: vi.fn(() => false)
-}));
-
-vi.mock('@/hooks/useAutoSave', () => ({
-  useAutoSave: vi.fn(() => ({
-    triggerAutoSave: vi.fn(),
-    cancelAutoSave: vi.fn()
-  }))
 }));
 
 vi.mock('@/hooks/useBrowserStorage', () => ({
@@ -87,6 +86,145 @@ const mockOnUpdate = vi.fn();
 describe('PMChecklistComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('Set All to OK', () => {
+    const key = ['preventativeMaintenance', 'wo-1', 'eq-1', 'org-1'];
+    function saveAll() {
+      renderPMChecklist(createMockPM());
+      fireEvent.click(screen.getByRole('button', { name: 'Set All to OK' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Set All to OK & Save' }));
+    }
+
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('keeps rejected ratings out of the shared checklist cache', async () => {
+      const publish = vi.spyOn(QueryClient.prototype, 'setQueryData');
+      mutate.mockRejectedValueOnce(new Error('Not saved'));
+      saveAll();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to set all items to OK and save PM'));
+      expect(screen.getByText(/required item.*need to be rated/i)).toBeInTheDocument();
+      expect(publish).not.toHaveBeenCalledWith(key, expect.anything());
+    });
+
+    it('publishes the ratings once the offline queue accepts them', async () => {
+      const publish = vi.spyOn(QueryClient.prototype, 'setQueryData');
+      mutate.mockResolvedValueOnce(null);
+      saveAll();
+      await waitFor(() => expect(publish).toHaveBeenCalledWith(key, expect.objectContaining({
+        checklist_data: [expect.objectContaining({ condition: 1 })],
+      })));
+    });
+  });
+
+  describe('autosave ordering', () => {
+    const rated = () => createMockPM({
+      checklist_data: [{ id: 'oil', title: 'Oil', section: 'Engine', required: true, condition: 1 }],
+    });
+    const edit = (value: string) => fireEvent.change(screen.getByLabelText('General Notes'), { target: { value } });
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mutate.mockReset().mockResolvedValue(rated());
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('does not rebase a dirty draft onto a different server edit during a refetch', async () => {
+      const original = rated();
+      const view = renderPMChecklist(original);
+      edit('Local draft');
+      view.rerender(<PMChecklistComponent
+        pm={{ ...original, updated_at: 'other-edit', notes: 'Other technician' }}
+        onUpdate={mockOnUpdate}
+      />);
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+        serverUpdatedAt: original.updated_at, data: expect.objectContaining({ notes: 'Local draft' }),
+      }));
+    });
+
+    it('cancels a pending draft when the same PM is replaced and saves the new checklist against its own revision', async () => {
+      const original = rated();
+      const view = renderPMChecklist(original);
+      edit('Old draft');
+      view.rerender(<PMChecklistComponent
+        pm={{ ...original, template_id: 'new', updated_at: 'new-revision', notes: '',
+          checklist_data: [{ id: 'belt', title: 'Belt', section: 'Engine', required: true, condition: null }] }}
+        onUpdate={mockOnUpdate}
+      />);
+      await advance(8000);
+      expect(mutate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('General Notes')).toHaveValue('');
+      edit('New draft');
+      await advance(8000);
+      expect(mutate.mock.calls[0][0]).toMatchObject({
+        serverUpdatedAt: 'new-revision', data: { notes: 'New draft', checklistData: [{ id: 'belt' }] },
+      });
+    });
+
+    it('does not reopen a completed checklist when an earlier debounce expires', async () => {
+      renderPMChecklist(rated());
+      edit('Ready');
+      fireEvent.click(screen.getByRole('button', { name: 'Complete PM' }));
+      await advance(8000);
+      expect(mutate.mock.calls.map(([request]) => request.data.status)).toEqual(['completed']);
+      expect(mutate.mock.calls[0][0].data.notes).toBe('Ready');
+    });
+
+    it('waits for the active write before completing the latest draft', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      fireEvent.click(screen.getByRole('button', { name: 'Complete PM' }));
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledTimes(1);
+      first.resolve({ ...rated(), updated_at: 'acknowledged' });
+      await advance(8000);
+      expect(mutate.mock.calls.map(([request]) => [request.data.status, request.data.notes]))
+        .toEqual([['in_progress', 'A'], ['completed', 'B']]);
+      expect(mutate.mock.calls[1][0].serverUpdatedAt).toBe('acknowledged');
+    });
+
+    it('still saves a newer edit when the older write rejects', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      await advance(8000);
+      first.reject(new Error('rejected'));
+      await advance(0);
+      expect(mutate.mock.calls.map(([request]) => request.data.notes)).toEqual(['A', 'B']);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+    });
+
+    it('saves the last edit made during a slow save and keeps it dirty until acknowledged', async () => {
+      const first = deferred<PreventativeMaintenance>();
+      const last = deferred<PreventativeMaintenance>();
+      mutate.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+      renderPMChecklist(rated());
+      edit('A');
+      await advance(8000);
+      edit('B');
+      await advance(8000);
+      edit('C');
+      await advance(8000);
+      expect(mutate).toHaveBeenCalledTimes(1);
+      first.resolve({ ...rated(), updated_at: 'acknowledged' });
+      await advance(0);
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+      expect(mutate.mock.calls.map(([request]) => request.data.notes)).toEqual(['A', 'C']);
+      expect(mutate.mock.calls[1][0].serverUpdatedAt).toBe('acknowledged');
+      last.resolve(rated());
+      await advance(16000);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+      expect(mutate).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('section headers', () => {

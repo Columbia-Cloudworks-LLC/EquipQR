@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from 'react';
+import { type JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import LandingHeader from '@/components/landing/LandingHeader';
 import { PageBackButton } from '@/components/layout/PageBackButton';
@@ -9,10 +9,6 @@ import { Button } from '@/components/ui/button';
 function NotFound(): JSX.Element {
   const location = useLocation();
 
-  useEffect(() => {
-    console.error('404 Error: User attempted to access non-existent route:', location.pathname);
-  }, [location.pathname]);
-
   return (
     <>
       <PageSEO
@@ -20,7 +16,7 @@ function NotFound(): JSX.Element {
         description="The requested EquipQR page could not be found."
         noindex
       />
-      <div className="flex min-h-screen flex-col bg-background">
+      <div className="shop-info flex min-h-screen flex-col bg-background">
         <LandingHeader />
         <main
           id="main-content"
@@ -42,7 +38,7 @@ function NotFound(): JSX.Element {
                   </h1>
                   <p className="mt-4 text-base text-muted-foreground sm:text-lg">
                     We couldn&apos;t find the public EquipQR page at{' '}
-                    <span className="font-mono text-sm text-foreground">{location.pathname}</span>.
+                    <span className="font-mono text-sm text-foreground [overflow-wrap:anywhere]">{location.pathname}</span>.
                     Check the address or jump back to a known page.
                   </p>
                   <div className="mt-8 flex flex-wrap gap-3">

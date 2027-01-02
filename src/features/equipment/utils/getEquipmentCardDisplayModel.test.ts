@@ -20,20 +20,6 @@ describe('getEquipmentCardDisplayModel', () => {
     });
   });
 
-  describe('imageFallbackSrc', () => {
-    it('returns placeholder.svg path', () => {
-      const result = getEquipmentCardDisplayModel(
-        {
-          name: 'Test Equipment',
-          status: 'active',
-        },
-        settings
-      );
-
-      expect(result.imageFallbackSrc).toBe('/images/ui/placeholder.svg');
-    });
-  });
-
   describe('statusLabel', () => {
     it('returns human-readable label for active status', () => {
       const result = getEquipmentCardDisplayModel(

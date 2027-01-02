@@ -148,12 +148,13 @@ export function InventoryItemFormBasicFields({
           name="quantity_on_hand"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Quantity on Hand *</FormLabel>
+              <FormLabel>Quantity on Hand{!editingItem && ' *'}</FormLabel>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
                   value={field.value ?? ''}
+                  readOnly={!!editingItem}
                   min={-10000}
                   required
                   onChange={(e) => field.onChange(e.target.value === '' ? null : e.target.valueAsNumber)}
@@ -170,11 +171,12 @@ export function InventoryItemFormBasicFields({
           render={({ field }) => (
             <FormItem>
               <FormLabel>Low Stock Threshold</FormLabel>
+              <FormDescription>Use 0 for one-time stock. It will not appear on reorder lists.</FormDescription>
               <FormControl>
                 <Input
                   type="number"
                   {...field}
-                  min={1}
+                  min={0}
                   required
                   inputMode="numeric"
                   value={field.value ?? ''}

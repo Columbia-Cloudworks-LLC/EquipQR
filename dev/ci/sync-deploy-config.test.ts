@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +27,11 @@ function secretEnv(secrets: Record<string, string>): Record<string, string> {
 }
 
 function edgeSecrets(): Record<string, string> {
-  return Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`]));
+  return {
+    ...Object.fromEntries(EDGE_REQUIRED_KEYS.map((name) => [name, `${name}-${STRONG}`])),
+    TURNSTILE_SECRET_KEY: '0x' + 'B'.repeat(33),
+    PUBLIC_SITE_URL: 'https://equipqr.app',
+  };
 }
 
 describe('resolveGithubValue', () => {
@@ -38,6 +43,31 @@ describe('resolveGithubValue', () => {
 });
 
 describe('collectDesired', () => {
+  it('keeps the browser credential separate from the service credential on both deploy targets', () => {
+    const vars = { SUPABASE_ANON_KEY: 'public-fixture' };
+    const secrets = { SUPABASE_ANON_KEY: 'secret-fixture', SUPABASE_SERVICE_ROLE_KEY: 'private-fixture' };
+    for (const target of ['preview', 'production']) {
+      expect(collectDesired({ vars, secrets, target }).vercel).toEqual({
+        VITE_SUPABASE_ANON_KEY: 'public-fixture',
+      });
+      expect(collectDesired({ vars: {}, secrets, target }).vercel).toEqual({});
+    }
+  });
+
+  it('syncs heartbeat URLs from production secrets only, never into the browser or preview', () => {
+    const secrets = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'queue-test-only',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'refresh-test-only',
+    };
+    const vars = { SYNC_PREVIEW_EDGE: 'true', BETTER_STACK_QUEUE_HEARTBEAT_URL: 'public' };
+    const managed = readSecretEnv(secretEnv(secrets));
+    const prod = collectDesired({ vars, secrets: managed, target: 'production' });
+    expect(prod.edge).toEqual(secrets);
+    expect(prod.vercel).toEqual({});
+    expect(collectDesired({ vars, secrets: {}, target: 'production' }).edge).toEqual({});
+    expect(collectDesired({ vars, secrets: managed, target: 'preview' }).edge).toEqual({});
+  });
+
   it('maps public names to VITE_ keys and reports names GitHub does not define', () => {
     const { vercel, skippedVercel, edge } = collectDesired({
       vars: { CLARITY_PROJECT_ID: 'abc', SUPABASE_URL: 'https://x.supabase.co' },
@@ -48,7 +78,7 @@ describe('collectDesired', () => {
       VITE_SUPABASE_URL: 'https://x.supabase.co',
       VITE_CLARITY_PROJECT_ID: 'abc',
     });
-    expect(skippedVercel).toContain('HCAPTCHA_SITEKEY');
+    expect(skippedVercel).toContain('GA_MEASUREMENT_ID');
     // Preview does not touch Supabase Edge secrets unless opted in.
     expect(edge).toEqual({});
   });
@@ -154,14 +184,14 @@ describe('planVercel', () => {
 describe('planEdge', () => {
   it('writes only missing or drifted secrets, compared by digest', () => {
     const plan = planEdge({
-      desired: { RESEND_API_KEY: 'same', HCAPTCHA_SECRET_KEY: 'new' },
+      desired: { RESEND_API_KEY: 'same', TURNSTILE_SECRET_KEY: 'new' },
       remote: [
         { name: 'RESEND_API_KEY', value: sha256Hex('same') },
-        { name: 'HCAPTCHA_SECRET_KEY', value: sha256Hex('old') },
+        { name: 'TURNSTILE_SECRET_KEY', value: sha256Hex('old') },
       ],
     });
     expect(plan.errors).toEqual([]);
-    expect(plan.writes).toEqual([{ name: 'HCAPTCHA_SECRET_KEY', value: 'new' }]);
+    expect(plan.writes).toEqual([{ name: 'TURNSTILE_SECRET_KEY', value: 'new' }]);
   });
 
   it('deletes the operator allowlist from Supabase when GitHub no longer defines it', () => {
@@ -252,17 +282,71 @@ describe('run', () => {
   });
 
   const project = 'prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA';
+  const sitekey = '0x' + 'A'.repeat(22);
+  const configuredCaptcha = {
+    id: 'captcha', key: 'VITE_TURNSTILE_SITEKEY', target: ['preview', 'production'],
+  };
+  const existingCaptcha = {
+    [`GET /v10/projects/${project}/env`]: () => ({ envs: [configuredCaptcha] }),
+    [`GET /v1/projects/${project}/env/captcha`]: () => ({ value: sitekey }),
+  };
+  const syncVars = (vars: Record<string, string>) => JSON.stringify({ TURNSTILE_SITEKEY: sitekey, ...vars });
+
+  it.each(['production', 'preview'])('rejects missing or test %s site keys before any API call', async target => {
+    for (const key of [
+      undefined, ' ', 'invalid', '00000000-0000-0000-0000-000000000000',
+      '1x00000000000000000000AA', '2x00000000000000000000AB', '3x00000000000000000000FF',
+      '0x' + 'B'.repeat(33),
+    ]) {
+      const { calls, fetchImpl } = fakeApi(existingCaptcha);
+      await expect(run({
+        env: {
+          SYNC_TARGET: target,
+          SYNC_MODE: 'apply',
+          VERCEL_TOKEN: 't',
+          SYNC_VARS_JSON: JSON.stringify({ TURNSTILE_SITEKEY: key }),
+          SYNC_SECRET_TURNSTILE_SECRET_KEY: 'server-only',
+        },
+        fetchImpl,
+      })).rejects.toThrow('TURNSTILE_SITEKEY');
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it.each(['production', 'preview'])('rejects wrong %s server settings before any API call', async target => {
+    const origin = target === 'preview' ? 'https://preview.equipqr.app' : 'https://equipqr.app';
+    const secret = edgeSecrets().TURNSTILE_SECRET_KEY;
+    for (const mode of ['check', 'apply']) {
+      for (const [value, override] of [
+        [sitekey, {}], ['', {}], ['1x0000000000000000000000000000000AA', {}],
+        [secret, { TURNSTILE_SECRET_KEY: secret }], [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
+      ] as const) {
+        const { calls, fetchImpl } = fakeApi(existingCaptcha);
+        await expect(run({
+          env: {
+            SYNC_TARGET: target, SYNC_MODE: mode, VERCEL_TOKEN: 't',
+            SYNC_VARS_JSON: syncVars({ SYNC_PREVIEW_EDGE: 'true', PUBLIC_SITE_URL: origin, ...override }),
+            ...secretEnv({ ...edgeSecrets(), TURNSTILE_SECRET_KEY: value }),
+          },
+          fetchImpl,
+        })).rejects.toThrow(/TURNSTILE_SECRET_KEY|PUBLIC_SITE_URL/);
+        expect(calls).toHaveLength(0);
+        expect(stdout).not.toHaveBeenCalled();
+        expect(stderr).not.toHaveBeenCalled();
+      }
+    }
+  });
 
   it('check mode reports drift without writing', async () => {
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
     });
     const code = await run({
       env: {
         SYNC_TARGET: 'preview',
         SYNC_MODE: 'check',
         VERCEL_TOKEN: 't',
-        SYNC_VARS_JSON: JSON.stringify({ CLARITY_PROJECT_ID: 'abc' }),
+        SYNC_VARS_JSON: syncVars({ CLARITY_PROJECT_ID: 'abc' }),
       },
       fetchImpl,
     });
@@ -272,7 +356,7 @@ describe('run', () => {
 
   it('apply mode writes Vercel values and redeploys the branch', async () => {
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       [`POST /v10/projects/${project}/env`]: () => ({}),
       'GET /v6/deployments': () => ({
         deployments: [
@@ -289,7 +373,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SYNC_REDEPLOY_BRANCH: 'preview',
-        SYNC_VARS_JSON: JSON.stringify({ CLARITY_PROJECT_ID: 'abc' }),
+        SYNC_VARS_JSON: syncVars({ CLARITY_PROJECT_ID: 'abc' }),
       },
       fetchImpl,
     });
@@ -310,7 +394,7 @@ describe('run', () => {
     const secrets = edgeSecrets();
     delete secrets.RESEND_API_KEY;
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       'GET /v1/projects/ref123/secrets': () => [],
     });
     const code = await run({
@@ -319,7 +403,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({ SUPABASE_PROJECT_REF: 'ref123', CLARITY_PROJECT_ID: 'abc' }),
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123', CLARITY_PROJECT_ID: 'abc' }),
         ...secretEnv(secrets),
       },
       fetchImpl,
@@ -335,7 +419,7 @@ describe('run', () => {
       { name: 'DFY_OPERATOR_USER_IDS', value: sha256Hex('old-operator') },
     ];
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       [`POST /v10/projects/${project}/env`]: () => ({}),
       'GET /v1/projects/ref123/secrets': () => remote,
       'DELETE /v1/projects/ref123/secrets': () => ({}),
@@ -347,7 +431,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({ SUPABASE_PROJECT_REF: 'ref123' }),
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
         ...secretEnv({ ...secrets, DFY_OPERATOR_USER_IDS: '' }),
       },
       fetchImpl,
@@ -374,7 +458,7 @@ describe('run', () => {
       { name: 'DFY_OPERATOR_USER_IDS', value: sha256Hex(`${opKeep},${opRemove}`) },
     ];
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       'GET /v1/projects/ref123/secrets': () => remote,
       'POST /v1/projects/ref123/secrets': () => ({}),
       'POST /v1/projects/ref123/database/query': () => [],
@@ -385,7 +469,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({ SUPABASE_PROJECT_REF: 'ref123' }),
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
         ...secretEnv({ ...secrets, DFY_OPERATOR_USER_IDS: opKeep }),
       },
       fetchImpl,
@@ -413,7 +497,7 @@ describe('run', () => {
       { name: 'DFY_OPERATOR_USER_IDS', value: sha256Hex(opKeep) },
     ];
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       'GET /v1/projects/ref123/secrets': () => remote,
       'POST /v1/projects/ref123/database/query': () => [],
     });
@@ -423,7 +507,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({ SUPABASE_PROJECT_REF: 'ref123' }),
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
         ...secretEnv({ ...secrets, DFY_OPERATOR_USER_IDS: opKeep }),
       },
       fetchImpl,
@@ -452,7 +536,7 @@ describe('run', () => {
     };
     delete secrets.INTUIT_CLIENT_ID;
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       [`POST /v10/projects/${project}/env`]: () => ({}),
       'GET /v1/projects/ref123/secrets': () => remote,
       'POST /v1/projects/ref123/secrets': () => ({}),
@@ -464,7 +548,7 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify(vars),
+        SYNC_VARS_JSON: syncVars(vars),
         ...secretEnv(secrets),
       },
       fetchImpl,
@@ -491,84 +575,165 @@ describe('run', () => {
     });
   });
 
-  it('production apply redeploys main with target=production when a VITE_ variable drifts', async () => {
+  // Reproduce the main push where GitHub starts sync before Vercel lists the
+  // build, and Vercel only exposes a masked value for the production client ID.
+  const source = {
+    uid: 'dpl_source', name: 'equipqr', target: null, state: 'READY', createdAt: 1,
+    meta: { githubCommitRef: 'refs/heads/main', githubCommitSha: 'sha123' },
+  };
+
+  function productionSync(opts: {
+    builds?: () => unknown[];
+    createdId?: string;
+    includeMissing?: boolean;
+  } = {}) {
     const secrets = edgeSecrets();
     const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
     const vars = {
       SUPABASE_PROJECT_REF: 'ref123',
-      CLARITY_PROJECT_ID: 'prod-clarity-id',
+      INTUIT_CLIENT_ID: secrets.INTUIT_CLIENT_ID,
+      ...(opts.includeMissing ? { CLARITY_PROJECT_ID: 'prod-id' } : {}),
     };
-    const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+    const api = fakeApi({
+      ...existingCaptcha,
+      [`GET /v10/projects/${project}/env`]: () => ({
+        envs: [...(opts.includeMissing ? [] : [configuredCaptcha]), {
+          id: 'client', key: 'VITE_INTUIT_CLIENT_ID', type: 'sensitive',
+          target: ['production'], value: '',
+        }],
+      }),
+      [`PATCH /v9/projects/${project}/env/client`]: () => ({}),
       [`POST /v10/projects/${project}/env`]: () => ({}),
       'GET /v1/projects/ref123/secrets': () => remote,
       'POST /v1/projects/ref123/database/query': () => [],
-      'GET /v6/deployments': () => ({
-        deployments: [
-          {
-            uid: 'dpl_main_sha',
-            name: 'equipqr',
-            createdAt: 10,
-            meta: { githubCommitRef: 'main', githubCommitSha: 'sha123' },
-          },
-        ],
-      }),
-      'POST /v13/deployments': () => ({ id: 'dpl_redeploy_prod' }),
+      'GET /v6/deployments': () => ({ deployments: opts.builds ? opts.builds() : [source] }),
+      'POST /v13/deployments': () => ({ id: opts.createdId ?? 'dpl_staged' }),
     });
-    const code = await run({
-      env: {
-        SYNC_TARGET: 'production',
-        SYNC_MODE: 'apply',
-        SYNC_REDEPLOY_BRANCH: 'main',
-        GITHUB_SHA: 'sha123',
-        VERCEL_TOKEN: 't',
-        SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify(vars),
-        ...secretEnv(secrets),
-      },
-      fetchImpl,
-    });
-    expect(code).toBe(0);
-    expect(calls).toContainEqual({
-      method: 'POST',
-      path: '/v13/deployments',
-      body: { name: 'equipqr', deploymentId: 'dpl_main_sha', target: 'production' },
-    });
+    const env = {
+      SYNC_TARGET: 'production',
+      SYNC_MODE: 'apply',
+      SYNC_REDEPLOY_BRANCH: 'main',
+      GITHUB_REF: 'refs/heads/main',
+      GITHUB_SHA: 'sha123',
+      VERCEL_TOKEN: 't',
+      SUPABASE_ACCESS_TOKEN: 's',
+      SYNC_VARS_JSON: syncVars(vars),
+      ...secretEnv(secrets),
+    };
+    return { ...api, env, vars };
+  }
+
+  it.each([false, true])('distinguishes a write-only setting from real drift (missing key: %s)', async (includeMissing) => {
+    const { calls, fetchImpl, env, vars } = productionSync({ includeMissing });
+    const result = await run({ env: { ...env, SYNC_MODE: 'check' }, fetchImpl });
+    expect(result).toBe(includeMissing ? 1 : 0);
+    expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    const log = stdout.mock.calls.flat().join('');
+    expect(log).toContain('VITE_INTUIT_CLIENT_ID: WRITE_ONLY');
+    expect(log).not.toContain(vars.INTUIT_CLIENT_ID);
   });
 
-  it('production apply fails if VITE_ drifted but no main deployment exists to redeploy', async () => {
-    const secrets = edgeSecrets();
-    const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
-    const vars = {
-      SUPABASE_PROJECT_REF: 'ref123',
-      CLARITY_PROJECT_ID: 'prod-clarity-id',
-    };
-    const { fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
-      [`POST /v10/projects/${project}/env`]: () => ({}),
-      'GET /v1/projects/ref123/secrets': () => remote,
-      'POST /v1/projects/ref123/database/query': () => [],
-      'GET /v6/deployments': () => ({ deployments: [] }),
+  it('waits for the exact main Git build, refreshes production and stages without changing domains', async () => {
+    const other = { ...source, createdAt: 3, meta: { ...source.meta, githubCommitRef: 'preview' } };
+    const builds = vi.fn()
+      .mockReturnValueOnce([other])
+      .mockReturnValueOnce([{ ...source, state: 'BUILDING' }])
+      .mockReturnValue([source, other]);
+    const { calls, fetchImpl, env, vars } = productionSync({ builds, includeMissing: true });
+    const dir = mkdtempSync(join(tmpdir(), 'sync-vercel-'));
+    const output = join(dir, 'output');
+    vi.useFakeTimers();
+    try {
+      const result = run({ env: { ...env, GITHUB_OUTPUT: output }, fetchImpl });
+      await vi.runAllTimersAsync();
+      expect(await result).toBe(0);
+      expect(builds).toHaveBeenCalledTimes(3);
+      const lists = fetchImpl.mock.calls.map(([url]) => new URL(String(url))).filter((u) => u.pathname === '/v6/deployments');
+      expect(lists[0].searchParams.has('target')).toBe(false);
+      expect(lists[0].searchParams.get('sha')).toBe(env.GITHUB_SHA);
+      expect(lists[0].searchParams.get('projectId')).toBe(project);
+      expect(calls).toContainEqual({
+        method: 'PATCH', path: `/v9/projects/${project}/env/client`, body: { value: vars.INTUIT_CLIENT_ID },
+      });
+      expect(calls).toContainEqual({
+        method: 'POST', path: `/v10/projects/${project}/env`,
+        body: { key: 'VITE_CLARITY_PROJECT_ID', value: 'prod-id', type: 'encrypted', target: ['production'] },
+      });
+      expect(calls).toContainEqual({
+        method: 'POST', path: `/v10/projects/${project}/env`,
+        body: { key: 'VITE_TURNSTILE_SITEKEY', value: sitekey, type: 'encrypted', target: ['production'] },
+      });
+      expect(calls.at(-1)).toEqual({
+        method: 'POST', path: '/v13/deployments',
+        body: {
+          name: 'equipqr', project, deploymentId: 'dpl_source',
+          target: 'production', autoAssignCustomDomains: false,
+        },
+      });
+      expect(readFileSync(output, 'utf8')).toBe('deployment_id=dpl_staged\n');
+    } finally {
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('honors the configured wait for a slow initial build beyond five minutes', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('VERCEL_POLL_INTERVAL_SEC', '60');
+    vi.stubEnv('VERCEL_WAIT_TIMEOUT_MINUTES', '10');
+    try {
+      const started = Date.now();
+      const { env, fetchImpl, calls } = productionSync({
+        builds: () => Date.now() - started < 360_000 ? [{ ...source, state: 'BUILDING' }] : [source],
+      });
+      const result = run({ env, fetchImpl });
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(calls.every((call) => call.method === 'GET')).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await result).toBe(0);
+      expect(calls.at(-1)?.path).toBe('/v13/deployments');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out without writing if only wrong or unverifiable sources appear', async () => {
+    const { calls, fetchImpl, env } = productionSync({
+      builds: () => [
+        { ...source, meta: { githubCommitRef: 'main' } },
+        { ...source, meta: { ...source.meta, githubCommitSha: 'old' } },
+        { ...source, meta: { ...source.meta, githubCommitRef: 'preview' } },
+      ],
     });
-    const code = await run({
-      env: {
-        SYNC_TARGET: 'production',
-        SYNC_MODE: 'apply',
-        SYNC_REDEPLOY_BRANCH: 'main',
-        GITHUB_SHA: 'sha123',
-        VERCEL_TOKEN: 't',
-        SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify(vars),
-        ...secretEnv(secrets),
-      },
-      fetchImpl,
-    });
-    expect(code).toBe(1);
+    vi.useFakeTimers();
+    try {
+      const result = expect(run({ env, fetchImpl })).rejects.toThrow('Timed out');
+      await vi.runAllTimersAsync();
+      await result;
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{ GITHUB_SHA: '' }, { GITHUB_REF: 'refs/heads/preview' }, { SYNC_REDEPLOY_BRANCH: 'preview' }])(
+    'refuses unsafe production source metadata %o before writing',
+    async (overrides) => {
+      const { calls, fetchImpl, env } = productionSync();
+      await expect(run({ env: { ...env, ...overrides }, fetchImpl })).rejects.toThrow('requires main');
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    },
+  );
+
+  it.each(['', 'dpl_source', 'dpl_fake\nother=value'])('rejects invalid or stale stage ID %s', async (createdId) => {
+    const { env, fetchImpl } = productionSync({ createdId });
+    await expect(run({ env, fetchImpl })).rejects.toThrow('new production deployment ID');
   });
 
   it('preview Edge sync refuses the production Supabase project', async () => {
     const { calls, fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
     });
     const code = await run({
       env: {
@@ -576,8 +741,9 @@ describe('run', () => {
         SYNC_MODE: 'apply',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({
+        SYNC_VARS_JSON: syncVars({
           SYNC_PREVIEW_EDGE: 'true',
+          PUBLIC_SITE_URL: 'https://preview.equipqr.app',
           SUPABASE_PROJECT_REF: 'ymxkzronkhwxzcdcbnwq',
         }),
         ...secretEnv(edgeSecrets()),
@@ -591,7 +757,7 @@ describe('run', () => {
   it('never prints secret values', async () => {
     const secrets = edgeSecrets();
     const { fetchImpl } = fakeApi({
-      [`GET /v10/projects/${project}/env`]: () => ({ envs: [] }),
+      ...existingCaptcha,
       'GET /v1/projects/ref123/secrets': () => [],
     });
     await run({
@@ -600,7 +766,7 @@ describe('run', () => {
         SYNC_MODE: 'check',
         VERCEL_TOKEN: 't',
         SUPABASE_ACCESS_TOKEN: 's',
-        SYNC_VARS_JSON: JSON.stringify({ SUPABASE_PROJECT_REF: 'ref123' }),
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
         ...secretEnv(secrets),
       },
       fetchImpl,

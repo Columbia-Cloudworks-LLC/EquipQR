@@ -10,6 +10,7 @@ import {
   getWorkOrderStatusColor,
   formatStatus,
   isOverdue,
+  workOrderRecordDateLabel,
   isTerminalStatus,
 } from '@/features/work-orders/utils/workOrderHelpers';
 import { formatDueDisplay, parseDue } from '@/features/work-orders/calendar';
@@ -31,7 +32,7 @@ export const WorkOrderCompactCard: React.FC<WorkOrderCardProps> = memo(({
   const computedData = useMemo(() => {
     const fmtDate = (v?: string | null) => (v ? formatDate(v) : '—');
     const due = parseDue(workOrder);
-    const overdueStatus = isOverdue(workOrder.due_date, workOrder.status);
+    const overdueStatus = isOverdue(workOrder.due_date, workOrder.status, workOrder.due_date_has_time);
     return {
       isOverdue: overdueStatus,
       formattedDueDate: formatDueDisplay(due, {
@@ -131,7 +132,7 @@ export const WorkOrderCompactCard: React.FC<WorkOrderCardProps> = memo(({
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <div className="flex items-center gap-1">
             <Calendar className="h-3 w-3" />
-            Created: {computedData.formattedCreatedDate}
+            {workOrderRecordDateLabel(workOrder)}: {computedData.formattedCreatedDate}
           </div>
 
           {computedData.formattedDueDate !== '—' && (

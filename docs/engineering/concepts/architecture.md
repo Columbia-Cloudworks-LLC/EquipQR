@@ -36,7 +36,7 @@ EquipQR is a modern, cloud-native fleet equipment management platform built with
 ┌─────────────────────────────────────────────────────────────────┐
 │                  External Services                              │
 ├─────────────────────────────────────────────────────────────────┤
-│  Google Maps │ Google Workspace │ Email (Resend) │ hCaptcha    │
+│  Google Maps │ Google Workspace │ Email (Resend) │ Turnstile   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -60,6 +60,33 @@ EquipQR is a modern, cloud-native fleet equipment management platform built with
 - **React Router v6**: Client-side routing with nested routes
 - **Lazy Loading**: Code splitting for optimal performance
 - **Protected Routes**: Authentication-based route guards
+
+#### Signed-in navigation
+
+The device navigation layout runs in local development and Vercel preview builds.
+Set `VITE_ENABLE_DEVICE_NAVIGATION=true` to enable it in another build.
+Set it to `false` and rebuild to return to the previous layout. This switch
+does not change routes, database records, or access rules.
+
+`DashboardRouteLayout` mounts `NavigationShell` across dashboard and settings
+pages. Define destinations, parent sections and default orders in
+`src/components/navigation/navigation.ts`. Apply permissions before restoring
+an order. The editor only moves links within their existing sections.
+Keep route guards in place when adding a destination.
+
+On phones the middle button always opens Scan. The default last button opens
+Parts when the user has access and Teams otherwise. The menu lists only the
+remaining destinations. Desktop and mobile have independent orders.
+
+After the user saves, the browser stores the order under
+`equipqr:navigation:v1:<user>:<organization>:<layout>` when optional storage
+is allowed. Rejecting storage clears saved orders. If storage is unavailable,
+the app keeps the order in memory for the current visit. Restoring defaults
+takes effect only after the user saves.
+
+Run the critical browser suite on both screen sizes. Check the owner and
+technician in the same organization, including organization settings,
+privacy requests, and the fifth mobile shortcut.
 
 #### Backend architecture
 

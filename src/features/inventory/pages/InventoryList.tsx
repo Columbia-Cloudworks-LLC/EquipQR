@@ -1,3 +1,8 @@
+import { loadPickSources } from '../receiving/SourcePicker';
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
+import { loadInventoryScope } from '../utils/inventoryScope';
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Layers, Package, Plus, Search } from 'lucide-react';
@@ -37,6 +42,7 @@ import { InventoryHealthSummary } from '@/features/inventory/components/Inventor
 import { InventoryQuickFilterChips } from '@/features/inventory/components/InventoryQuickFilterChips';
 import type { InventoryTableColumnKey } from '@/features/inventory/components/inventoryTableColumns';
 import {
+  QUICK_FILTER_LABELS,
   applyQuickFilters,
   countQuickFilterMatches,
 } from '@/features/inventory/utils/inventoryQuickFilters';
@@ -71,57 +77,78 @@ const EMPTY_METADATA: InventoryListMetadata = {
   estimatedInventoryValue: 0,
 };
 
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Inventory';
+
 const InventoryList = () => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentOrganization } = useOrganization();
   const { data: isPartsManager = false } = useIsPartsManager(currentOrganization?.id);
   const { canManageInventory, canManagePartsManagers } = usePermissions();
   const isMobile = useIsMobile();
   const { toast } = useAppToast();
 
+  const [loadingScope, setLoadingScope] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showManagersSheet, setShowManagersSheet] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
   const [selectedQRCodeItem, setSelectedQRCodeItem] = useState<InventoryItem | null>(null);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [filters, setFilters] = useState<InventoryFilters>({
-    search: '',
-    lowStockOnly: false,
+    search: searchParams.get('q') || '',
+    ...(searchParams.get('bin') ? { location: searchParams.get('bin') ?? undefined } : {}),
+    lowStockOnly: searchParams.get('low') === '1',
     sortBy: 'name',
     sortOrder: 'asc',
   });
-  const [quickFilters, setQuickFilters] = useState<InventoryQuickFilterKey[]>([]);
-  const [desktopPage, setDesktopPage] = useState(1);
-  const [mobilePage, setMobilePage] = useState(1);
+  const [quickFilters, setQuickFilters] = useState<InventoryQuickFilterKey[]>(() =>
+    searchParams.getAll('filter').filter((key): key is InventoryQuickFilterKey => Object.hasOwn(QUICK_FILTER_LABELS, key)));
+  const initialPage = Math.max(1, Math.min(100000, Number.parseInt(searchParams.get('page') || '1', 10) || 1));
+  const [desktopPage, setDesktopPage] = useState(initialPage);
+  const [mobilePage, setMobilePage] = useState(initialPage);
   const [desktopPageSize, setDesktopPageSize] = useState(DEFAULT_INVENTORY_DESKTOP_PAGE_SIZE);
   const [mobilePageSize, setMobilePageSize] = useState(DEFAULT_INVENTORY_MOBILE_PAGE_SIZE);
 
   const tablePrefs = useInventoryTablePreferences(currentOrganization?.id);
   const adjustMutation = useAdjustInventoryQuantity();
-  const { data: groupMembershipCounts = {} } = useInventoryGroupMembershipCounts(currentOrganization?.id);
-  const { data: recentAdjustments = {} } = useRecentlyAdjustedInventoryItemIds(currentOrganization?.id);
+
+  const canCreate = canManageInventory(isPartsManager);
+  const receiptHits = useReceiptMatches(canCreate ? currentOrganization?.id : undefined, filters.search ?? '', undefined, true);
+  const hasReceiptMatches = canCreate && !!receiptHits.data?.length;
   const initializedFromUrl = useRef(false);
 
   useEffect(() => {
     if (initializedFromUrl.current) return;
-    if (searchParams.get('create') === 'true') {
+    if (canCreate && searchParams.get('create') === 'true') {
       setShowForm(true);
       initializedFromUrl.current = true;
     }
-  }, [searchParams]);
+  }, [searchParams, canCreate]);
 
+  const lastFilters = useRef({ filters, quickFilters });
   useEffect(() => {
+    if (filters === lastFilters.current.filters && quickFilters === lastFilters.current.quickFilters) return;
+    lastFilters.current = { filters, quickFilters };
     setDesktopPage(1);
     setMobilePage(1);
   }, [filters, quickFilters]);
 
-  const { data: items = [], isPending: isInventoryPending } = useInventoryItems(
-    currentOrganization?.id,
-    filters,
+  const { data: items = [], window: resultPage, isPlaceholderData, isPending: isInventoryPending, isError, refetch } = useInventoryItems(
+    currentOrganization?.id, filters, { page: {
+      index: isMobile ? mobilePage : desktopPage, size: isMobile ? mobilePageSize : desktopPageSize, quick: quickFilters,
+    } },
   );
+  const localOrg = !resultPage && !isInventoryPending ? currentOrganization?.id : undefined;
+  const { data: localGroups } = useInventoryGroupMembershipCounts(localOrg);
+  const { data: localDates } = useRecentlyAdjustedInventoryItemIds(localOrg);
+  const groupMembershipCounts = useMemo(() => resultPage
+    ? Object.fromEntries(resultPage.rows.map(item => [item.id, item.groups]))
+    : localGroups ?? {}, [resultPage, localGroups]);
+  const recentAdjustments = useMemo(() => resultPage
+    ? Object.fromEntries(resultPage.rows.flatMap(item => item.adjusted ? [[item.id, item.adjusted]] : []))
+    : localDates ?? {}, [resultPage, localDates]);
 
-  const { data: inventoryListMetadata } = useInventoryListMetadata(
+  const { data: inventoryListMetadata, isError: metadataFailed, refetch: retryMetadata } = useInventoryListMetadata(
     currentOrganization?.id,
   );
 
@@ -136,6 +163,7 @@ const InventoryList = () => {
     const rows = items.map((item) =>
       buildInventoryTableRowViewModel(item, groupMembershipCounts, recentAdjustments),
     );
+    if (resultPage) return rows;
     const filtered = applyQuickFilters(rows, quickFilters, recentlyAdjustedIds);
     const sortBy = filters.sortBy ?? 'name';
     const sortOrder = filters.sortOrder ?? 'asc';
@@ -144,7 +172,7 @@ const InventoryList = () => {
     }
     return filtered;
   }, [
-    items,
+    items, resultPage,
     groupMembershipCounts,
     recentAdjustments,
     quickFilters,
@@ -153,20 +181,20 @@ const InventoryList = () => {
     filters.sortOrder,
   ]);
 
-  const safeDesktopPage = clampListPage(desktopPage, viewModels.length, desktopPageSize);
-  const safeMobilePage = clampListPage(mobilePage, viewModels.length, mobilePageSize);
-
-  const paginatedDesktopRows = useMemo(
-    () => paginateListItems(viewModels, safeDesktopPage, desktopPageSize),
-    [viewModels, safeDesktopPage, desktopPageSize],
-  );
-
-  const paginatedMobileItems = useMemo(
-    () => paginateListItems(viewModels, safeMobilePage, mobilePageSize).map((row) => row.item),
-    [viewModels, safeMobilePage, mobilePageSize],
-  );
+  const total = resultPage?.total ?? viewModels.length;
+  const safeDesktopPage = clampListPage(desktopPage, total, desktopPageSize);
+  const safeMobilePage = clampListPage(mobilePage, total, mobilePageSize);
+  useEffect(() => {
+    if (!resultPage) return;
+    if (isMobile) setMobilePage(safeMobilePage);
+    else setDesktopPage(safeDesktopPage);
+  }, [resultPage, safeDesktopPage, safeMobilePage, isMobile]);
+  const paginatedDesktopRows = resultPage ? viewModels : paginateListItems(viewModels, safeDesktopPage, desktopPageSize);
+  const paginatedMobileItems = (resultPage ? viewModels : paginateListItems(viewModels, safeMobilePage, mobilePageSize))
+    .map(row => row.item);
 
   const quickFilterCounts = useMemo(() => {
+    if (resultPage) return resultPage.counts;
     const counts: Partial<Record<InventoryQuickFilterKey, number>> = {};
     const keys: InventoryQuickFilterKey[] = [
       'low-stock',
@@ -186,25 +214,30 @@ const InventoryList = () => {
       );
     }
     return counts;
-  }, [items, groupMembershipCounts, recentlyAdjustedIds]);
+  }, [items, resultPage, groupMembershipCounts, recentlyAdjustedIds]);
 
-  const activeFilterCount = useMemo(() => {
-    let n = 0;
-    if (filters.search?.trim()) n += 1;
-    if (filters.lowStockOnly) n += 1;
-    if (filters.location) n += 1;
-    return n;
-  }, [filters.search, filters.lowStockOnly, filters.location]);
-
-  const lowStockOrgWide = metadata.lowStockCount;
+  const activeFilterCount = quickFilters.length + Number(!!filters.lowStockOnly) + Number(!!filters.location);
 
   const handleAddItem = () => {
     setEditingItem(null);
     setShowForm(true);
   };
 
-  const handleViewItem = (itemId: string) => {
-    navigate(`/dashboard/inventory/${itemId}`);
+  const handleViewItem = (itemId: string, adjust?: 'found' | 'pick') => {
+    const query = new URLSearchParams();
+    if (filters.search?.trim()) query.set('q', filters.search);
+    if (filters.location) query.set('bin', filters.location);
+    if (filters.lowStockOnly) query.set('low', '1');
+    quickFilters.forEach(key => query.append('filter', key));
+    const page = isMobile ? mobilePage : desktopPage;
+    if (page > 1) query.set('page', String(page));
+    const detail = new URLSearchParams();
+    if (query.size) {
+      setSearchParams(query, { replace: true });
+      detail.set('results', query.toString());
+    }
+    if (adjust) detail.set('adjust', adjust);
+    navigate('/dashboard/inventory/' + itemId + (detail.size ? '?' + detail.toString() : ''));
   };
 
   const handleCloseForm = () => {
@@ -232,7 +265,20 @@ const InventoryList = () => {
 
   const handleQuickAdjust = async (itemId: string, delta: 1 | -1) => {
     if (!currentOrganization) return;
-    await adjustMutation.mutateAsync({
+    // An empty shelf may still be receipt-tracked. Check the unit even
+    // when the last lot has been exhausted.
+    try {
+      const item = items.find(i => i.id === itemId);
+      const hasBins = Object.keys(item?.shopBins ?? {}).length > 0;
+      if (hasBins || (navigator.onLine && (await loadPickSources(currentOrganization.id, itemId)).unit)) {
+        handleViewItem(itemId, delta > 0 ? 'found' : 'pick');
+        return;
+      }
+    } catch {
+      toast({ title: 'Could not check stock sources', description: 'Refresh the part and try again.', variant: 'error' });
+      return;
+    }
+    adjustMutation.mutate({
       organizationId: currentOrganization.id,
       adjustment: {
         itemId,
@@ -296,19 +342,40 @@ const InventoryList = () => {
     });
   };
 
-  const canCreate = canManageInventory(isPartsManager);
   const canManage = canManagePartsManagers();
+  const chipProps = {
+    activeQuickFilters: quickFilters,
+    counts: quickFilterCounts,
+    onToggle: handleToggleQuickFilter,
+    onClear: () => setQuickFilters([]),
+  };
 
-  const hasActiveFilters =
-    !!filters.search?.trim() || filters.lowStockOnly || !!filters.location || quickFilters.length > 0;
+  const clearFilters = (keepSearch = false) => {
+    setFilters(prev => ({ ...prev, search: keepSearch ? prev.search : '', lowStockOnly: false, location: undefined }));
+    setQuickFilters([]);
+  };
+  const hasFilters = activeFilterCount > 0;
+  const hasSearch = !!filters.search?.trim();
+  const hasActiveFilters = hasSearch || hasFilters;
+
+  const emptyCatalog = total === 0 && !hasActiveFilters && !hasReceiptMatches && !isPlaceholderData && !metadataFailed && !metadata.totalCount;
 
   if (!currentOrganization) {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Inventory"
+          title={pageTitle}
           description="Please select an organization to view inventory."
         />
+      </Page>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title={pageTitle} className="mb-4" />
+        <LoadError label="inventory" retry={refetch} />
       </Page>
     );
   }
@@ -316,7 +383,7 @@ const InventoryList = () => {
   if (isInventoryPending && items.length === 0) {
     return (
       <Page maxWidth="7xl" padding="responsive">
-        <PageHeader title="Inventory" />
+        <PageHeader title={pageTitle} />
         <div className="space-y-4">
           {[...Array(5)].map((_, i) => (
             <Card key={i} className="animate-pulse">
@@ -332,6 +399,29 @@ const InventoryList = () => {
         </div>
       </Page>
     );
+  }
+
+  const loadMatches = async () => {
+    if (isPlaceholderData) throw new Error('Waiting for filters');
+    if (!resultPage) return viewModels.map(row => row.item);
+    return loadInventoryScope(currentOrganization.id, filters, quickFilters, total);
+  };
+
+  async function openBulk() {
+    if (loadingScope || isPlaceholderData || !currentOrganization) return;
+    if (!hasActiveFilters) {
+      navigate('/dashboard/inventory/bulk');
+      return;
+    }
+    setLoadingScope(true);
+    try {
+      const matches = await loadMatches();
+      navigate('/dashboard/inventory/bulk?matched=1', {
+        state: { org: currentOrganization.id, ids: matches.map(item => item.id) },
+      });
+    } catch {
+      toast({ title: 'Could not verify the selection. Refresh and retry.' });
+    } finally { setLoadingScope(false); }
   }
 
   const desktopToolbarControls = (
@@ -361,79 +451,93 @@ const InventoryList = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-4">
         <PageHeader
-          title="Inventory"
+          title={pageTitle}
           inlineActions
           hideDescriptionOnMobile
           description={`Manage inventory items for ${currentOrganization.name}`}
-          actions={
+          actions={!emptyCatalog && (
             <InventoryListPageActions
-              canCreate={canCreate}
+              canCreate={canCreate && (hasActiveFilters || viewModels.length > 0 || hasReceiptMatches)}
               canManage={canManage}
               onOpenManagersSheet={() => setShowManagersSheet(true)}
               onAddItem={handleAddItem}
-              onNavigateBulk={() => navigate('/dashboard/inventory/bulk')}
+              onNavigateBulk={() => void openBulk()}
             />
-          }
+          )}
         />
 
-        <nav className="flex flex-wrap items-center gap-2" aria-label="Parts tools">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dashboard/part-lookup"><Search aria-hidden />Part Lookup</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dashboard/alternate-groups"><Layers aria-hidden />Part Alternates</Link>
-          </Button>
-        </nav>
+        {!DEVICE_NAVIGATION_ENABLED && (
+          <nav className="flex flex-wrap items-center gap-2" aria-label="Parts tools">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/dashboard/part-lookup"><Search aria-hidden />Part Lookup</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/dashboard/alternate-groups"><Layers aria-hidden />Part Alternates</Link>
+            </Button>
+          </nav>
+        )}
 
-        <InventoryListFilterToolbar
-          isMobile={isMobile}
-          filters={filters}
-          uniqueLocations={uniqueLocations}
-          lowStockOrgWide={lowStockOrgWide}
-          activeFilterCount={activeFilterCount}
-          canExport={canCreate}
-          items={items}
-          toolbarControls={!isMobile ? desktopToolbarControls : undefined}
-          density={!isMobile ? tablePrefs.density : undefined}
-          onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
-          healthSummary={!isMobile ? <InventoryHealthSummary metadata={metadata} /> : undefined}
-          quickFilterChips={
-            !isMobile ? (
-              <InventoryQuickFilterChips
-                activeQuickFilters={quickFilters}
-                counts={quickFilterCounts}
-                onToggle={handleToggleQuickFilter}
-                onClear={() => setQuickFilters([])}
-              />
-            ) : undefined
-          }
-          onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-          onClearFilters={() => {
-            setFilters((prev) => ({
-              ...prev,
-              search: '',
-              lowStockOnly: false,
-              location: undefined,
-            }));
-            setQuickFilters([]);
-          }}
-        />
+        {canCreate && <ReceiptMatches result={receiptHits} />}
+        {metadataFailed && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            Inventory totals and locations could not be loaded.
+            <Button variant="outline" size="sm" onClick={() => void retryMetadata()}>Retry</Button>
+          </div>
+        )}
+        {!emptyCatalog && (
+          <InventoryListFilterToolbar
+            isMobile={isMobile}
+            filters={filters}
+            uniqueLocations={uniqueLocations}
+            activeFilterCount={activeFilterCount}
+            canExport={canCreate}
+            items={paginatedDesktopRows.map(row => row.item)}
+            scope={{ load: loadMatches, total, busy: Boolean(isPlaceholderData || loadingScope) }}
+            toolbarControls={!isMobile ? desktopToolbarControls : undefined}
+            density={!isMobile ? tablePrefs.density : undefined}
+            onDensityChange={!isMobile ? tablePrefs.setDensity : undefined}
+            healthSummary={!isMobile && inventoryListMetadata && !metadataFailed ? <InventoryHealthSummary metadata={metadata} matched={total}
+              priced={resultPage ? resultPage.priced : viewModels.filter(row => !row.missingUnitCost).length}
+              knownCost={resultPage ? resultPage.knownCost : viewModels.reduce((sum, row) => sum + row.inventoryValue, 0)}
+            /> : undefined}
+            quickFilterChips={<InventoryQuickFilterChips {...chipProps} />}
+            onFilterChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+            onClearFilters={() => clearFilters(isMobile)}
+          />
+        )}
+
+        {isMobile && quickFilters.length > 0 && (
+          <InventoryQuickFilterChips {...chipProps} activeOnly />
+        )}
 
         {viewModels.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center">
               <Package className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
-              <h3 className="mb-2 text-lg font-semibold">No inventory items</h3>
+              <h3 className="mb-2 text-lg font-semibold">
+                {hasReceiptMatches ? 'Matching lots in Receiving' : hasActiveFilters ? 'No matching parts' : 'No inventory items'}
+              </h3>
               <p className="mb-4 text-muted-foreground">
-                {hasActiveFilters
-                  ? 'No items match your filters.'
-                  : 'Get started by adding your first inventory item.'}
+                {hasReceiptMatches
+                  ? 'No catalog item matches. Open the receipt above before entering any stock.'
+                  : hasActiveFilters
+                    ? hasFilters ? 'No items match your filters.' : 'Try another part name or SKU.'
+                    : canCreate
+                      ? 'Get started by adding your first inventory item.'
+                      : 'A parts manager or administrator can add items to this inventory.'}
               </p>
-              {canCreate && (
-                <Button onClick={handleAddItem}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Item
+              {hasActiveFilters && (
+                <Button variant="outline" onClick={() => clearFilters()}>
+                  {hasFilters && hasSearch ? 'Clear search and filters' : hasFilters ? 'Clear filters' : 'Clear search'}
                 </Button>
+              )}
+              {canCreate && !hasReceiptMatches && !hasActiveFilters && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={handleAddItem}><Plus aria-hidden />Add Item</Button>
+                  {emptyCatalog && <Button asChild variant="outline">
+                    <Link to="/dashboard/inventory/receiving">Receive parts</Link>
+                  </Button>}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -441,6 +545,7 @@ const InventoryList = () => {
           <div className="space-y-4">
             <InventoryListMobileList
               items={paginatedMobileItems}
+              search={filters.search}
               groupMembershipCounts={groupMembershipCounts}
               canCreate={canCreate}
               adjustPending={adjustMutation.isPending}
@@ -452,7 +557,7 @@ const InventoryList = () => {
             />
             <ListPaginationFooter
               testId="inventory-list-pagination-footer"
-              totalItems={viewModels.length}
+              totalItems={total}
               page={safeMobilePage}
               pageSize={mobilePageSize}
               pageSizeOptions={INVENTORY_MOBILE_PAGE_SIZE_OPTIONS}
@@ -486,7 +591,7 @@ const InventoryList = () => {
           />
             <ListPaginationFooter
               testId="inventory-list-pagination-footer"
-              totalItems={viewModels.length}
+              totalItems={total}
               page={safeDesktopPage}
               pageSize={desktopPageSize}
               pageSizeOptions={INVENTORY_DESKTOP_PAGE_SIZE_OPTIONS}
@@ -505,7 +610,7 @@ const InventoryList = () => {
         )}
 
         <InventoryListDialogs
-          showForm={showForm}
+          showForm={showForm && canCreate}
           showManagersSheet={showManagersSheet}
           showQRCode={showQRCode}
           selectedQRCodeItem={selectedQRCodeItem}

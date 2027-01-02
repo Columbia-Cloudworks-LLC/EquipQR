@@ -1,3 +1,5 @@
+import { z } from "https://esm.sh/zod@4.4.3";
+import { readBoundedBody } from "../_shared/bounded-body.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.0";
 import { requireSecret } from "../_shared/require-secret.ts";
 import {
@@ -15,23 +17,19 @@ const logStep = (step: string, details?: Record<string, unknown>) => {
   console.log(`[QUICKBOOKS-WEBHOOK] ${step}${details ? ` - ${JSON.stringify(details)}` : ""}`);
 };
 
-type IntuitWebhookEntity = {
-  name?: string;
-  id?: string;
-  operation?: string;
-  lastUpdated?: string;
-};
-
-type IntuitWebhookNotification = {
-  realmId?: string;
-  dataChangeEvent?: {
-    entities?: IntuitWebhookEntity[];
-  };
-};
-
-type IntuitWebhookPayload = {
-  eventNotifications?: IntuitWebhookNotification[];
-};
+const field = z.string().min(1).max(128);
+export const webhookSchema = z.object({
+  eventNotifications: z.array(z.object({
+    realmId: field,
+    dataChangeEvent: z.object({
+      entities: z.array(z.object({
+        name: field, id: field, operation: field.optional(),
+        lastUpdated: z.string().max(64).refine(v => Number.isFinite(Date.parse(v))).optional(),
+      })).max(1000),
+    }),
+  })).max(100),
+}).refine(v => v.eventNotifications.reduce((n, e) => n + e.dataChangeEvent.entities.length, 0) <= 2000);
+type IntuitWebhookPayload = z.infer<typeof webhookSchema>;
 
 function parseEventTime(value: string | undefined): string {
   const parsed = value ? new Date(value) : new Date();
@@ -49,6 +47,7 @@ function parseEventTime(value: string | undefined): string {
 export function buildInvoiceStatusEventRows(
   payload: IntuitWebhookPayload,
   credentials: Array<{ organization_id: string; realm_id: string }>,
+  delivery = "",
 ): Array<Record<string, unknown>> {
   const orgsByRealm = new Map<string, string[]>();
   for (const credential of credentials) {
@@ -75,6 +74,8 @@ export function buildInvoiceStatusEventRows(
           entity_id: entity.id,
           operation: entity.operation ?? "Update",
           event_time: parseEventTime(entity.lastUpdated),
+          delivery_key: JSON.stringify([entity.name, entity.id, entity.operation ?? "Update",
+            entity.lastUpdated ? parseEventTime(entity.lastUpdated) : delivery]),
           raw_event: { realmId, entity },
         });
       }
@@ -92,7 +93,12 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     const supabaseUrl = requireSecret("SUPABASE_URL", { functionName: FUNCTION_NAME });
     const serviceRoleKey = requireSecret("SUPABASE_SERVICE_ROLE_KEY", { functionName: FUNCTION_NAME });
 
-    const rawBody = await req.text();
+    let rawBody: string;
+    try {
+      rawBody = await readBoundedBody(req, 1024 * 1024);
+    } catch (error) {
+      return createErrorResponse("Invalid request body", error instanceof RangeError ? 413 : 400, { req });
+    }
     const isValid = await verifyIntuitSignature(
       rawBody,
       req.headers.get("intuit-signature"),
@@ -106,7 +112,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
 
     let payload: IntuitWebhookPayload;
     try {
-      payload = JSON.parse(rawBody) as IntuitWebhookPayload;
+      payload = webhookSchema.parse(JSON.parse(rawBody));
     } catch {
       return createErrorResponse("Invalid JSON body", 400, { req });
     }
@@ -130,15 +136,22 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
 
     if (credentialError) throw credentialError;
 
-    const rows = buildInvoiceStatusEventRows(payload, credentials ?? []);
+    // Use a digest of the verified delivery only when no provider timestamp exists.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody));
+    const delivery = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    const rows = buildInvoiceStatusEventRows(payload, credentials ?? [], delivery);
+    let inserted = 0;
 
     if (rows.length > 0) {
-      const { error } = await adminClient.from("quickbooks_invoice_status_events").insert(rows);
+      const { error, count } = await adminClient.from("quickbooks_invoice_status_events").upsert(rows, {
+        onConflict: "organization_id,realm_id,delivery_key", ignoreDuplicates: true, count: "exact",
+      });
+      inserted = count ?? 0;
       if (error) throw error;
     }
 
-    logStep("Webhook accepted", { inserted: rows.length, correlation_id: ctx.correlationId });
-    return createJsonResponse({ success: true, inserted: rows.length }, 200, { req });
+    logStep("Webhook accepted", { inserted, correlation_id: ctx.correlationId });
+    return createJsonResponse({ success: true, inserted }, 200, { req });
   } catch (error) {
     return createInternalErrorResponse(error, req, logStep, ctx.correlationId);
   }

@@ -23,15 +23,15 @@ function SearchButton({ org, name }: { org: string; name: string }) {
 
   return (
     <>
-      <Button type="button" aria-label="Search shop" aria-keyshortcuts="Control+k Meta+k"
+      <Button type="button" aria-label="Search shop, Ctrl / ⌘ K" aria-keyshortcuts="Control+k Meta+k"
         variant="outline" size="sm" className="shrink-0 border-transparent px-2 lg:border-input lg:px-3"
         onClick={() => setOpen(true)}>
         <Search aria-hidden />
-        <span className="hidden lg:inline">Search shop</span>
+        <span className="hidden lg:inline">Search shop</span>{' '}
         <kbd aria-hidden className="ml-3 hidden text-xs text-muted-foreground xl:inline">Ctrl / ⌘ K</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="lg" className="w-[calc(100%-1.5rem)] min-w-0 gap-0 overflow-hidden p-0">
+        <DialogContent size="lg" className="w-[calc(100%-1.5rem)] min-w-0 gap-0 overflow-x-hidden overflow-y-auto p-0">
           <div className="min-w-0 space-y-1 px-4 pt-4 pr-12 pb-3">
             <DialogTitle className="break-words">Search {name}</DialogTitle>
             <DialogDescription>Search all teams you can access. Use * between fragments, like 1R*750.</DialogDescription>

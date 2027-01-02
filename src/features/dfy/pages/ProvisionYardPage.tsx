@@ -1,8 +1,9 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import Page from '@/components/layout/Page';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NewYardForm } from '@/features/dfy/components/NewYardForm';
@@ -15,6 +16,7 @@ import { dfyProvisioning } from '@/features/dfy/services/dfyProvisioningService'
  * everyone else; the dfy-provisioning Edge Function enforces access.
  */
 const ProvisionYardPage = () => {
+  useDocumentTitle('Provision a yard');
   const { data: isOperator, isLoading } = useIsDfyOperator();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -37,7 +39,7 @@ const ProvisionYardPage = () => {
       <Page maxWidth="7xl" padding="responsive">
         <Alert>
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>Page not available</AlertTitle>
+          <h1 className="font-semibold">Page not available</h1>
           <AlertDescription>This page is only for EquipQR staff.</AlertDescription>
         </Alert>
       </Page>

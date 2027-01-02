@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { screen, fireEvent, within } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -54,6 +55,10 @@ vi.mock('@/integrations/supabase/client', () => {
   };
 });
 
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'u-1' } }),
+}));
+
 // Hoisted mocks so they are available inside factory at mock time
 const { mockResend, mockCancel, mockUpdateRole, mockRemoveMember } = vi.hoisted(() => ({
   mockResend: vi.fn().mockResolvedValue({}),
@@ -68,8 +73,8 @@ vi.mock('@/features/organization/hooks/useOrganizationInvitations', () => ({
     ],
     isLoading: false,
   }),
-  useResendInvitation: vi.fn().mockReturnValue({ mutateAsync: mockResend }),
-  useCancelInvitation: vi.fn().mockReturnValue({ mutateAsync: mockCancel }),
+  useResendInvitation: vi.fn().mockReturnValue({ mutate: mockResend }),
+  useCancelInvitation: vi.fn().mockReturnValue({ mutate: mockCancel }),
 }));
 
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
@@ -207,6 +212,58 @@ describe('UnifiedMembersList', () => {
       avatar: undefined,
     },
   ];
+
+  it('explains the optional email invitation and the first team assignment', () => {
+    const owner: RealOrganizationMember = { ...baseMembers[0], role: 'owner' };
+    const roster = (members: RealOrganizationMember[]) => (
+      <UnifiedMembersList members={members} organizationId="org-1" currentUserRole="owner"
+        isLoading={false} canInviteMembers={true} />
+    );
+    const { rerender } = customRender(roster([owner]));
+    expect(screen.getByText(/run the shop yourself/)).toBeVisible();
+    rerender(roster([owner, baseMembers[1]]));
+    expect(screen.queryByText(/run the shop yourself/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/dashboard/teams');
+  });
+
+  it.each(['Alice Admin', 'Bob Member'])('prevents accidental removal of %s', async name => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      customRender(
+        <UnifiedMembersList members={baseMembers} organizationId="org-1" currentUserRole="admin"
+          isLoading={false} canInviteMembers={true} />
+      );
+      const row = screen.getByRole('row', { name: new RegExp(name) });
+      await user.click(within(row).getByRole('button', { name: /^Member options for / }));
+      const remove = screen.getByRole('menuitem', { name: 'Remove Member' });
+      if (name === 'Alice Admin') {
+        expect(remove).toHaveAttribute('aria-disabled', 'true');
+      } else {
+        await user.click(remove);
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Bob Member'));
+      }
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each([
+    ['Resend Invitation', mockResend],
+    ['Cancel Invitation', mockCancel],
+  ] as const)('delegates %s to the mutation that reports the outcome', async (name, mutate) => {
+    const user = userEvent.setup();
+    customRender(
+      <UnifiedMembersList members={baseMembers} organizationId="org-1" currentUserRole="admin"
+        isLoading={false} canInviteMembers={true} />
+    );
+    const row = screen.getByRole('row', { name: /invitee@example.com/ });
+    await user.click(within(row).getByRole('button', { name: /^Member options for / }));
+    await user.click(screen.getByRole('menuitem', { name }));
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate).toHaveBeenCalledWith('inv-1');
+  });
 
   it('renders active members and pending invitations in a unified list', () => {
     customRender(

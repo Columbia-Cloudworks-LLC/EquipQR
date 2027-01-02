@@ -15,8 +15,11 @@ const scope = vi.hoisted(() => ({
   queuedItems: [] as OfflineQueueItem[],
 }))
 
+vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
+  useTeamMembership: () => ({ getUserTeamIds: () => [], isLoading: false }),
+}))
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: scope.organization } }),
+  useOrganization: () => ({ currentOrganization: { id: scope.organization, userRole: scope.isManager ? 'admin' : 'member' } }),
 }))
 vi.mock('@/contexts/useUser', () => ({ useUser: () => ({ currentUser: { id: 'user-1' } }) }))
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))

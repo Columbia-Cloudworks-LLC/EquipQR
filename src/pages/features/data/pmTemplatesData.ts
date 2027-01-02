@@ -21,7 +21,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Attach a PM template',
   ctaDescription:
     'Create a free account and attach a built-in checklist to the next work order.',
-  ctaPrimaryText: 'Attach a PM template',
   ctaClassName: 'bg-muted/30',
 };
 
@@ -58,7 +57,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Excavator PM',
     items: 84,
-    sections: 10,
+    sections: 11,
     description:
       'Checklist for track-type excavators including undercarriage, boom, and bucket inspection.',
     icon: Wrench,
@@ -66,7 +65,7 @@ export const builtInTemplates: BuiltInTemplate[] = [
   {
     name: 'Scissor Lift PM',
     items: 74,
-    sections: 9,
+    sections: 10,
     description: 'Safety-focused checklist covering platform, hydraulics, electrical, and emergency systems.',
     icon: ClipboardCheck,
   },
@@ -80,15 +79,15 @@ export const builtInTemplates: BuiltInTemplate[] = [
   },
   {
     name: 'Pull Trailer PM',
-    items: 65,
-    sections: 8,
-    description: 'DOT-compliant trailer inspection covering lights, brakes, tires, and coupling systems.',
+    items: 51,
+    sections: 9,
+    description: 'Trailer inspection covering lights, brakes, tires, and coupling systems.',
     icon: Truck,
   },
   {
     name: 'Compressor PM',
-    items: 58,
-    sections: 7,
+    items: 53,
+    sections: 8,
     description: 'Industrial compressor maintenance checklist for air systems, filters, and safety valves.',
     icon: Settings2,
   },
@@ -105,7 +104,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Complete Checklist',
     description:
-      'Work through the checklist items organized by section. Mark items as OK, flag issues that need attention, or add notes for specific items. Use "Set All OK" to quickly mark completed sections.',
+      'Check each item and flag any issues. After inspecting a section, choose "Mark Section OK" ("All OK" on a phone) next to its heading to mark the remaining unrated items. Flagged items keep their findings.',
   },
   {
     number: 3,
@@ -115,9 +114,9 @@ export const steps: Step[] = [
   },
   {
     number: 4,
-    title: 'Permanent Record',
+    title: 'Review completed checks',
     description:
-      'When the work order is completed, the PM checklist becomes a permanent record. Access the full inspection details anytime from the work order history or equipment service records.',
+      'Open the completed work order from the machine’s service history to review the inspection results.',
   },
 ];
 

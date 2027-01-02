@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { shopPages } from '@/lib/shopPages';
 import { MARKETING_ROUTES } from '@/lib/marketingRoutes';
@@ -12,6 +12,9 @@ describe('Shop guides', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(page.heading);
     expect(document.querySelector('link[rel=canonical]')).toHaveAttribute('href', 'https://equipqr.app' + page.path);
     expect(document.querySelector('header [aria-current=page]')).toHaveTextContent(page.navLabel);
+    for (const shortcut of document.querySelectorAll<HTMLAnchorElement>('.guide-links a')) {
+      if (shortcut.hash) expect(document.getElementById(shortcut.hash.slice(1))).toBeInTheDocument();
+    }
     for (const link of screen.getAllByRole('link', { name: 'Start Free' })) {
       expect(link).toHaveAttribute('href', '/auth?tab=signup');
     }
@@ -20,10 +23,11 @@ describe('Shop guides', () => {
 
   it('links the paperwork guide to offline and record export instructions', () => {
     const page = shopPages.find(item => item.path === '/how-it-works')!;
-    render(<MemoryRouter><ShopGuide page={page} /></MemoryRouter>);
-    expect(screen.getByRole('heading', { name: 'What paperwork can EquipQR replace?' }).closest('section')).toHaveAttribute('id', 'paperwork');
-    expect(screen.getByRole('link', { name: 'Working offline' })).toHaveAttribute('href', '/#offline');
-    expect(screen.getByRole('link', { name: 'How to keep your records' })).toHaveAttribute('href', '/security-and-data#export');
+    render(<MemoryRouter initialEntries={[page.path]}><ShopGuide page={page} /></MemoryRouter>);
+    const guide = screen.getByRole('region', { name: 'What paperwork can EquipQR replace?' });
+    expect(guide).toHaveAttribute('id', 'paperwork');
+    expect(within(guide).getByRole('link', { name: 'Working offline' })).toHaveAttribute('href', '/how-it-works#offline');
+    expect(within(guide).getByRole('link', { name: 'How to keep your records' })).toHaveAttribute('href', '/security-and-data#export');
   });
 
   it('publishes the same seven questions to search engines and visitors', () => {

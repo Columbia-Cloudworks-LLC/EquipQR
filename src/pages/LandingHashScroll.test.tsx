@@ -50,6 +50,7 @@ describe('Landing hash scroll', () => {
     await waitFor(() => {
       expect(scrollIntoViewMock).toHaveBeenCalled();
     });
+    expect(document.getElementById('features')).toHaveFocus();
     expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth' });
   });
 

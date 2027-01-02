@@ -25,6 +25,8 @@ function stubImageLoadSuccess() {
     configurable: true,
     set(this: HTMLImageElement, value: string) {
       this.setAttribute('src', value);
+      Object.defineProperty(this, 'complete', { configurable: true, value: true });
+      Object.defineProperty(this, 'naturalWidth', { configurable: true, value: 1 });
       queueMicrotask(() => {
         this.dispatchEvent(new Event('load'));
       });
@@ -89,6 +91,7 @@ vi.mock('@/services/imageUploadService', async () => {
   };
 });
 
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import UserProfileMenu from './UserProfileMenu';
 
 describe('UserProfileMenu', () => {
@@ -198,6 +201,7 @@ describe('UserProfileMenu', () => {
     expect(
       screen.getByRole('menuitem', { name: /report an issue/i }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /view all notifications/i })).toHaveAttribute('href', '/dashboard/notifications');
     expect(screen.getByRole('menuitem', { name: /sign out/i })).toBeInTheDocument();
   });
 
@@ -213,6 +217,21 @@ describe('UserProfileMenu', () => {
     );
 
     expect(openBugReportMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session when the user cancels discarding a draft', async () => {
+    function Draft() {
+      useUnsavedChanges(true);
+      return <UserProfileMenu />;
+    }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<Draft />);
+    await user.click(screen.getByRole('button', { name: /user menu/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /sign out/i }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(signOutMock).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it('invokes signOut when "Sign out" is selected', async () => {

@@ -39,6 +39,7 @@ export interface WorkOrderCost {
 // ============================================
 
 export interface CreateWorkOrderCostData {
+  id?: string;
   work_order_id: string;
   description: string;
   quantity: number;
@@ -54,5 +55,3 @@ export interface UpdateWorkOrderCostData {
   quantity?: number;
   unit_price_cents?: number;
 }
-
-

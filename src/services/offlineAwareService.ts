@@ -1,3 +1,6 @@
+import { beginSubmission } from '@/utils/replayKey';
+import type { InspectionChange } from './offlineQueueService';
+import { editOrderInspection } from './offlineQueueWorkOrderUpdate';
 /**
  * Offline-Aware Service
  *
@@ -53,6 +56,7 @@ import {
   createPM,
   updatePM,
   deletePM,
+  type ReviewedInspection,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
 
 import TeamRepository from '@/features/teams/services/repositories/TeamRepository';
@@ -162,9 +166,16 @@ export class OfflineAwareWorkOrderService {
     data: CreateWorkOrderData,
     resolvedAssigneeId?: string,
   ): Promise<OfflineAwareResult<WorkOrder>> {
+    const submission = beginSubmission(['offline-work-order', this.orgId, this.userId, data, resolvedAssigneeId]);
+    data = { ...data, requestId: data.requestId ?? submission.requestId };
+    const enqueue = async () => {
+      const queued = await this.queueCreate(data, resolvedAssigneeId);
+      submission.acknowledge();
+      return queued;
+    };
     // ── TIER 1: Fast pre-check — skip network entirely when offline ──
     if (this.shouldQueue(data.equipmentId)) {
-      return this.queueCreate(data, resolvedAssigneeId);
+      return enqueue();
     }
 
     // ── TIER 2: Attempt real call, catch network errors as fallback ──
@@ -174,6 +185,7 @@ export class OfflineAwareWorkOrderService {
       if (assigneeId) status = 'assigned';
 
       const response = await this.service.create({
+        id: data.requestId,
         title: data.title,
         description: data.description,
         equipment_id: data.equipmentId,
@@ -191,11 +203,12 @@ export class OfflineAwareWorkOrderService {
         throw new Error(response.error || 'Failed to create work order');
       }
 
+      submission.acknowledge();
       return { data: response.data, queuedOffline: false };
     } catch (error) {
       // Fallback: if it's a network error, queue locally
       if (isNetworkError(error)) {
-        return this.queueCreate(data, resolvedAssigneeId);
+        return enqueue();
       }
       throw error;
     }
@@ -208,31 +221,24 @@ export class OfflineAwareWorkOrderService {
     data: UpdateWorkOrderData,
     serverUpdatedAt?: string,
     serverSnapshot?: WorkOrderServerSnapshot,
+    inspection?: InspectionChange,
   ): Promise<OfflineAwareResult<Record<string, unknown>>> {
-    // ── TIER 1: Fast pre-check ──
-    if (this.shouldQueue(workOrderId)) {
-      return this.queueUpdate(workOrderId, data, serverUpdatedAt, serverSnapshot);
-    }
-
-    // ── TIER 2: Attempt real call ──
-    try {
-      const updateData = buildWorkOrderUpdatePayload(data);
-
-      const { data: result, error } = await supabase
-        .from('work_orders')
-        .update(updateData)
-        .eq('id', workOrderId)
-        .select()
-        .single();
-
-      if (error) throw error;
-      return { data: result, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) {
-        return this.queueUpdate(workOrderId, data, serverUpdatedAt, serverSnapshot);
+    const submission = inspection && beginSubmission([
+      'inspection', this.orgId, this.userId, workOrderId, serverUpdatedAt, data, inspection,
+    ]);
+    const result = await this.runOrQueue<Record<string, unknown>>(async () => {
+      if (inspection && submission) {
+        return editOrderInspection(this.orgId, workOrderId, data, serverUpdatedAt, inspection, submission.requestId);
       }
-      throw error;
-    }
+      const write = supabase.from('work_orders').update(buildWorkOrderUpdatePayload(data))
+        .eq('id', workOrderId).eq('organization_id', this.orgId);
+      if (serverUpdatedAt) write.eq('updated_at', serverUpdatedAt);
+      const { data: saved, error } = await write.select().single();
+      if (error) throw error;
+      return saved;
+    }, () => this.queueUpdate(workOrderId, data, serverUpdatedAt, serverSnapshot, inspection, submission?.requestId));
+    submission?.acknowledge();
+    return result;
   }
 
   // ── Status Change ──────────────────────────────────────────────────────
@@ -246,27 +252,30 @@ export class OfflineAwareWorkOrderService {
     newStatus: WorkOrderStatus,
     serverUpdatedAt?: string,
     assigneeId?: string | null,
+    acceptance?: { expectedAssigneeId: string | null },
   ): Promise<OfflineAwareResult<Record<string, unknown>>> {
-    // ── TIER 1: Fast pre-check ──
     if (this.shouldQueue(workOrderId)) {
-      return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId);
+      return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId, acceptance);
     }
 
     // ── TIER 2: Attempt real call ──
     try {
-      const { data, error } = await supabase
-        .from('work_orders')
+      const write = supabase.from('work_orders')
         .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId))
-        .eq('id', workOrderId)
-        .eq('organization_id', this.orgId)
-        .select()
-        .single();
+        .eq('id', workOrderId).eq('organization_id', this.orgId);
+      if (serverUpdatedAt) write.eq('updated_at', serverUpdatedAt);
+      if (acceptance) {
+        write.eq('status', 'submitted');
+        if (acceptance.expectedAssigneeId) write.eq('assignee_id', acceptance.expectedAssigneeId);
+        else write.is('assignee_id', null);
+      }
+      const { data, error } = await write.select().single();
 
       if (error) throw error;
       return { data, queuedOffline: false };
     } catch (error) {
       if (isNetworkError(error)) {
-        return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId);
+        return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId, acceptance);
       }
       throw error;
     }
@@ -327,6 +336,8 @@ export class OfflineAwareWorkOrderService {
     data: UpdateWorkOrderData,
     serverUpdatedAt?: string,
     serverSnapshot?: WorkOrderServerSnapshot,
+    inspection?: InspectionChange,
+    requestId?: string,
   ): OfflineAwareResult<Record<string, unknown>> {
     return this.enqueueOffline(
       {
@@ -337,6 +348,7 @@ export class OfflineAwareWorkOrderService {
           changedFields: definedFieldNames(data),
           serverUpdatedAt,
           serverSnapshot,
+          ...(inspection ? { inspection, requestId } : {}),
         },
       },
       {
@@ -352,6 +364,7 @@ export class OfflineAwareWorkOrderService {
     newStatus: WorkOrderStatus,
     serverUpdatedAt?: string,
     assigneeId?: string | null,
+    acceptance?: { expectedAssigneeId: string | null },
   ): OfflineAwareResult<Record<string, unknown>> {
     return this.enqueueOffline(
       {
@@ -360,6 +373,7 @@ export class OfflineAwareWorkOrderService {
           workOrderId,
           newStatus,
           serverUpdatedAt,
+          ...(acceptance ? { acceptance } : {}),
           ...(assigneeId !== undefined ? { assigneeId } : {}),
         },
       },
@@ -376,10 +390,13 @@ export class OfflineAwareWorkOrderService {
   async createEquipmentQuick(
     data: QuickEquipmentCreateData,
   ): Promise<OfflineAwareResult<{ id: string; [key: string]: unknown }>> {
-    return this.createEquipment(
-      () => EquipmentService.createQuick(this.orgId, data),
-      () => this.queueEquipmentCreateQuick(data),
+    const submission = beginSubmission(['quick', this.orgId, this.userId, data]);
+    const result = await this.createEquipment(
+      () => EquipmentService.createQuick(this.orgId, data, submission.requestId),
+      () => this.queueEquipmentCreateQuick({ ...data, requestId: submission.requestId }),
     );
+    submission.acknowledge();
+    return result;
   }
 
   // ── Equipment Create (Full) ──────────────────────────────────────────────
@@ -387,10 +404,13 @@ export class OfflineAwareWorkOrderService {
   async createEquipmentFull(
     data: EquipmentCreateData,
   ): Promise<OfflineAwareResult<{ id: string; [key: string]: unknown }>> {
-    return this.createEquipment(
-      () => EquipmentService.create(this.orgId, data),
-      () => this.queueEquipmentCreateFull(data),
+    const submission = beginSubmission(['equipment', this.orgId, this.userId, data]);
+    const result = await this.createEquipment(
+      () => EquipmentService.create(this.orgId, data, submission.requestId),
+      () => this.queueEquipmentCreateFull({ ...data, requestId: submission.requestId }),
     );
+    submission.acknowledge();
+    return result;
   }
 
   /** Shared online/offline flow for the quick and full equipment create forms. */
@@ -420,7 +440,7 @@ export class OfflineAwareWorkOrderService {
       return this.queueEquipmentUpdate(equipmentId, data, serverUpdatedAt);
     }
     try {
-      const result = await EquipmentService.update(this.orgId, equipmentId, data);
+      const result = await EquipmentService.update(this.orgId, equipmentId, data, serverUpdatedAt);
       if (!result.success || !result.data) throw new Error(result.error || 'Failed to update equipment');
       return { data: result.data, queuedOffline: false };
     } catch (error) {
@@ -503,17 +523,22 @@ export class OfflineAwareWorkOrderService {
   async updateInventoryItem(
     itemId: string,
     formData: Partial<InventoryItemFormData>,
+    version?: string,
   ): Promise<OfflineAwareResult<InventoryItem>> {
+    const submission = beginSubmission(['inventory-edit', this.orgId, this.userId, itemId, version, formData]);
+    const { requestId } = submission;
     const queue = () =>
       this.enqueueOffline<InventoryItem>(
-        { type: 'inventory_update', payload: { itemId, formData } },
+        { type: 'inventory_update', payload: { itemId, formData, version, requestId } },
         {
           queued: 'Inventory item update queued offline',
           failed: 'Failed to enqueue offline inventory item update',
           context: { itemId },
         },
       );
-    return this.runOrQueue(() => updateInventoryItem(this.orgId, itemId, formData), queue);
+    const result = await this.runOrQueue(() => updateInventoryItem(this.orgId, itemId, formData, version, requestId), queue);
+    submission.acknowledge();
+    return result;
   }
 
   /**
@@ -586,14 +611,13 @@ export class OfflineAwareWorkOrderService {
   async updateWorkingHours(
     data: UpdateWorkingHoursData,
   ): Promise<OfflineAwareResult<unknown>> {
-    if (this.shouldQueue(data.equipmentId)) return this.queueEquipmentHours(data);
-    try {
-      await updateEquipmentWorkingHours(data);
-      return { data: null, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) return this.queueEquipmentHours(data);
-      throw error;
-    }
+    const submission = beginSubmission(['meter', this.orgId, this.userId, data]);
+    const reading = { ...data, requestId: data.requestId ?? submission.requestId };
+    const queue = () => this.queueEquipmentHours(reading);
+    const result = this.shouldQueue(data.equipmentId) ? queue() : await this.runOrQueue<unknown>(
+      async () => { await updateEquipmentWorkingHours(reading, this.orgId); return null; }, queue);
+    submission.acknowledge();
+    return result;
   }
 
   // ── Equipment Note (text only) ──────────────────────────────────────────
@@ -606,31 +630,17 @@ export class OfflineAwareWorkOrderService {
     machineHours?: number,
     images: File[] = [],
   ): Promise<OfflineAwareResult<EquipmentNote>> {
-    if (this.shouldQueue(equipmentId)) {
-      return this.queueEquipmentNote(equipmentId, content, hoursWorked, isPrivate, machineHours, images);
-    }
+    const noteRequestId = crypto.randomUUID();
+    const photoIds = images.map(() => crypto.randomUUID());
+    const enqueue = () => this.queueEquipmentNote(equipmentId, content, hoursWorked, isPrivate,
+      machineHours, images, noteRequestId, photoIds);
+    if (this.shouldQueue(equipmentId)) return enqueue();
     try {
-      const note = await createEquipmentNoteWithImages(
-        equipmentId,
-        content,
-        hoursWorked,
-        isPrivate,
-        images,
-        this.orgId,
-        machineHours,
-      );
+      const note = await createEquipmentNoteWithImages(equipmentId, content, hoursWorked,
+        isPrivate, images, this.orgId, machineHours, noteRequestId, photoIds);
       return { data: note, queuedOffline: false };
     } catch (error) {
-      if (isNetworkError(error)) {
-        return this.queueEquipmentNote(
-          equipmentId,
-          content,
-          hoursWorked,
-          isPrivate,
-          machineHours,
-          images,
-        );
-      }
+      if (isConnectionFailure(error)) return enqueue();
       throw error;
     }
   }
@@ -645,38 +655,17 @@ export class OfflineAwareWorkOrderService {
     machineHours?: number,
     images: File[] = [],
   ): Promise<OfflineAwareResult<WorkOrderNote>> {
-    if (this.shouldQueue(workOrderId)) {
-      return this.queueWorkOrderNote(
-        workOrderId,
-        content,
-        hoursWorked,
-        isPrivate,
-        machineHours,
-        images,
-      );
-    }
+    const noteRequestId = crypto.randomUUID();
+    const photoIds = images.map(() => crypto.randomUUID());
+    const enqueue = () => this.queueWorkOrderNote(workOrderId, content, hoursWorked, isPrivate,
+      machineHours, images, noteRequestId, photoIds);
+    if (this.shouldQueue(workOrderId)) return enqueue();
     try {
-      const note = await createWorkOrderNoteWithImages(
-        workOrderId,
-        content,
-        hoursWorked,
-        isPrivate,
-        images,
-        this.orgId,
-        machineHours,
-      );
+      const note = await createWorkOrderNoteWithImages(workOrderId, content, hoursWorked,
+        isPrivate, images, this.orgId, machineHours, noteRequestId, photoIds);
       return { data: note, queuedOffline: false };
     } catch (error) {
-      if (isNetworkError(error)) {
-        return this.queueWorkOrderNote(
-          workOrderId,
-          content,
-          hoursWorked,
-          isPrivate,
-          machineHours,
-          images,
-        );
-      }
+      if (isConnectionFailure(error)) return enqueue();
       throw error;
     }
   }
@@ -684,7 +673,7 @@ export class OfflineAwareWorkOrderService {
   // ── Private queue helpers (equipment & notes) ─────────────────────────────
 
   private queueEquipmentCreateQuick(
-    data: QuickEquipmentCreateData,
+    data: QuickEquipmentCreateData & { requestId: string },
   ): OfflineAwareResult<{ id: string; [key: string]: unknown }> {
     return this.enqueueOffline(
       { type: 'equipment_create', payload: data },
@@ -696,7 +685,7 @@ export class OfflineAwareWorkOrderService {
   }
 
   private queueEquipmentCreateFull(
-    data: EquipmentCreateData,
+    data: EquipmentCreateData & { requestId: string },
   ): OfflineAwareResult<{ id: string; [key: string]: unknown }> {
     return this.enqueueOffline(
       { type: 'equipment_create_full', payload: data },
@@ -719,7 +708,7 @@ export class OfflineAwareWorkOrderService {
           equipmentId,
           data,
           changedFields: definedFieldNames(data),
-          serverUpdatedAt: serverUpdatedAt || new Date().toISOString(),
+          serverUpdatedAt,
         },
       },
       {
@@ -748,6 +737,8 @@ export class OfflineAwareWorkOrderService {
     isPrivate: boolean,
     machineHours?: number,
     images: File[] = [],
+    noteRequestId?: string,
+    photoIds?: string[],
   ): Promise<OfflineAwareResult<EquipmentNote>> {
     const failed = 'Failed to enqueue offline equipment note';
     const imageRefs = images.length ? await this.stageImages(images, failed) : undefined;
@@ -756,6 +747,7 @@ export class OfflineAwareWorkOrderService {
       {
         type: 'equipment_note',
         payload: {
+          noteRequestId, photoIds,
           equipmentId,
           content,
           hoursWorked,
@@ -775,6 +767,8 @@ export class OfflineAwareWorkOrderService {
     isPrivate: boolean,
     machineHours?: number,
     images: File[] = [],
+    noteRequestId?: string,
+    photoIds?: string[],
   ): Promise<OfflineAwareResult<WorkOrderNote>> {
     const failed = 'Failed to enqueue offline work order note';
     const imageRefs = images.length ? await this.stageImages(images, failed) : undefined;
@@ -783,6 +777,7 @@ export class OfflineAwareWorkOrderService {
       {
         type: 'work_order_note',
         payload: {
+          noteRequestId, photoIds,
           workOrderId,
           content,
           hoursWorked,
@@ -810,24 +805,14 @@ export class OfflineAwareWorkOrderService {
     checklistData: PMChecklistItem[];
     notes?: string;
   }): Promise<OfflineAwareResult<PreventativeMaintenance>> {
-    if (!navigator.onLine) {
-      return this.queuePMInit(input);
-    }
-    try {
-      const pm = await createPM({
-        workOrderId: input.workOrderId,
-        equipmentId: input.equipmentId,
-        organizationId: this.orgId,
-        checklistData: input.checklistData,
-        notes: input.notes,
-        templateId: input.templateId,
-      });
+    const submission = beginSubmission(['init-pm', this.orgId, this.userId, input]);
+    const result = await this.runOrQueue(async () => {
+      const pm = await createPM({ ...input, organizationId: this.orgId }, submission.requestId);
       if (!pm) throw new Error('Failed to create PM');
-      return { data: pm, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) return this.queuePMInit(input);
-      throw error;
-    }
+      return pm;
+    }, () => this.queuePMInit({ ...input, requestId: submission.requestId }));
+    submission.acknowledge();
+    return result;
   }
 
   // ── Preventative Maintenance — update ────────────────────────────────────
@@ -837,9 +822,7 @@ export class OfflineAwareWorkOrderService {
    * collapse via `OfflineQueueService.compact()` so a 50-item checklist
    * session syncs as a single network call.
    *
-   * `serverUpdatedAt` is the snapshot of `pm.updated_at` the user saw when
-   * they began editing — the processor uses it for server-wins conflict
-   * detection on `status` (a server-side completion always wins).
+   * Online and offline updates share the revision seen by the editor.
    */
   async updatePM(
     pmId: string,
@@ -850,7 +833,7 @@ export class OfflineAwareWorkOrderService {
       return this.queuePMUpdate(pmId, data, serverUpdatedAt);
     }
     try {
-      const pm = await updatePM(pmId, data, this.orgId);
+      const pm = await updatePM(pmId, data, this.orgId, serverUpdatedAt);
       if (!pm) throw new Error('Failed to update PM');
       return { data: pm, queuedOffline: false };
     } catch (error) {
@@ -861,23 +844,18 @@ export class OfflineAwareWorkOrderService {
 
   // ── Preventative Maintenance — delete ────────────────────────────────────
 
-  async deletePM(
-    pmId: string,
-  ): Promise<OfflineAwareResult<null>> {
-    if (this.shouldQueue(pmId)) {
-      return this.queuePMDelete(pmId);
-    }
-    try {
-      const deleted = await deletePM(pmId, this.orgId);
-      if (!deleted) throw new Error('Failed to delete PM');
-      return { data: null, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) return this.queuePMDelete(pmId);
-      throw error;
-    }
+  async deletePM(pmId: string, reviewed?: ReviewedInspection): Promise<OfflineAwareResult<null>> {
+    if (!reviewed) throw new Error('Missing inspection revision');
+    const queue = () => this.queuePMDelete(pmId, reviewed);
+    if (this.shouldQueue(pmId)) return queue();
+    return this.runOrQueue(async () => {
+      if (!await deletePM(pmId, this.orgId, reviewed)) throw new Error('Inspection changed. Review before deleting.');
+      return null;
+    }, queue);
   }
 
   private queuePMInit(input: {
+    requestId: string;
     workOrderId: string;
     equipmentId: string;
     templateId?: string;
@@ -888,6 +866,7 @@ export class OfflineAwareWorkOrderService {
       {
         type: 'pm_init',
         payload: {
+          requestId: input.requestId,
           workOrderId: input.workOrderId,
           equipmentId: input.equipmentId,
           templateId: input.templateId,
@@ -930,9 +909,9 @@ export class OfflineAwareWorkOrderService {
     );
   }
 
-  private queuePMDelete(pmId: string): OfflineAwareResult<null> {
+  private queuePMDelete(pmId: string, reviewed: ReviewedInspection): OfflineAwareResult<null> {
     return this.enqueueOffline(
-      { type: 'pm_delete', payload: { pmId } },
+      { type: 'pm_delete', payload: { pmId, reviewed } },
       {
         queued: 'PM delete queued offline',
         failed: 'Failed to enqueue offline PM delete',

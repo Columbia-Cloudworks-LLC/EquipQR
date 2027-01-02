@@ -10,6 +10,8 @@ personas: ["technician","manager"]
 
 You can scan equipment, run work orders, and record parts with no signal. EquipQR saves each change on your device and sends the change when the connection returns. For the full list of offline features, see [Working offline](../../concepts/working-offline.md).
 
+<GuidePlayer guide="how-work-without-a-signal" />
+
 ## Prepare before you lose signal
 
 EquipQR saves your data while you have a connection. To make sure that your device holds a current copy, complete the following steps:

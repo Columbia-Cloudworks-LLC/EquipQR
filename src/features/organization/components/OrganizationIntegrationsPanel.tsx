@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { QuickBooksIntegration } from './QuickBooksIntegration';
 import { GoogleWorkspaceIntegration } from './GoogleWorkspaceIntegration';
 import { GoogleWorkspaceExportDestinationCard } from './GoogleWorkspaceExportDestinationCard';
@@ -10,11 +11,24 @@ interface OrganizationIntegrationsPanelProps {
 const OrganizationIntegrationsPanel: React.FC<OrganizationIntegrationsPanelProps> = ({
   currentUserRole,
 }) => {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!['#workspace', '#drive', '#quickbooks'].includes(hash)) return;
+    const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView?.());
+    return () => cancelAnimationFrame(frame);
+  }, [hash]);
+
   return (
-    <div className="divide-y divide-border/60 sm:divide-y-0 sm:space-y-3">
-      <QuickBooksIntegration currentUserRole={currentUserRole} />
-      <GoogleWorkspaceIntegration currentUserRole={currentUserRole} />
-      <GoogleWorkspaceExportDestinationCard currentUserRole={currentUserRole} />
+    <div className="space-y-4">
+      <div id="workspace" className="scroll-mt-4">
+        <GoogleWorkspaceIntegration currentUserRole={currentUserRole} />
+      </div>
+      <div id="drive" className="scroll-mt-4">
+        <GoogleWorkspaceExportDestinationCard currentUserRole={currentUserRole} />
+      </div>
+      <div id="quickbooks" className="scroll-mt-4">
+        <QuickBooksIntegration currentUserRole={currentUserRole} />
+      </div>
     </div>
   );
 };

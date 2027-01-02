@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@vitest-harness/utils/test-utils';
+import { CookieConsentProvider } from '@/contexts/CookieConsentContext';
 import PrivacyPolicy from './PrivacyPolicy';
+import { LANDING_UTM_STORAGE_KEY, UTM_PARAM_NAMES } from '@/lib/googleAnalytics';
 
 vi.mock('react-router-dom', async () => {
   const { createReactRouterDomTestMock } = await import(
@@ -14,13 +16,23 @@ describe('PrivacyPolicy', () => {
     vi.clearAllMocks();
   });
 
+  it('names exactly the campaign fields retained while awaiting consent', () => {
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
+    const notice = screen.getByText(LANDING_UTM_STORAGE_KEY).closest('p');
+    const tags = Array.from(notice?.querySelectorAll('code') ?? [], node => node.textContent);
+    expect(tags.filter(tag => tag?.startsWith('utm_'))).toEqual([...UTM_PARAM_NAMES]);
+    expect(notice).toHaveTextContent(/unless you opt in/i);
+  });
+
   it('renders shell, navigation, numbered sections, and data-handling promises', () => {
-    render(<PrivacyPolicy />);
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
 
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Privacy Policy');
     expect(screen.getByText(/Last updated:/)).toBeInTheDocument();
-    expect(screen.getByText(/October 14, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/December 27, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/25% sample of eligible app pages/)).toBeInTheDocument();
+    expect(screen.getByText(/On our separate public Help Center/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading').length).toBeGreaterThan(1);
 
@@ -85,12 +97,12 @@ describe('PrivacyPolicy', () => {
   });
 
   it('lists subprocessors, California rights tables, and contact / privacy-request links', () => {
-    render(<PrivacyPolicy />);
+    render(<CookieConsentProvider><PrivacyPolicy /></CookieConsentProvider>);
 
     expect(screen.getByText('4. External Service Providers (Subprocessors)')).toBeInTheDocument();
     expect(screen.getByText(/4\.1 Supabase/)).toBeInTheDocument();
     expect(screen.getByText(/4\.2 Google Maps Platform/)).toBeInTheDocument();
-    expect(screen.getByText(/4\.3 hCaptcha/)).toBeInTheDocument();
+    expect(screen.getByText(/4\.3 Cloudflare Turnstile/)).toBeInTheDocument();
     expect(screen.getByText(/4\.4 Resend/)).toBeInTheDocument();
     expect(screen.getByText(/4\.5 Vercel/)).toBeInTheDocument();
     expect(screen.getByText(/4\.7 QuickBooks Online.*Optional Integration/)).toBeInTheDocument();

@@ -59,6 +59,7 @@ describe('MobileWorkOrderActionSheet', () => {
     open: true,
     onOpenChange: vi.fn(),
     workOrderId: 'wo-1',
+    identity: { title: 'Pump repair', equipmentName: 'Boom lift' },
     workOrderStatus: 'in_progress' as const,
     equipmentTeamId: 'team-1',
     organizationId: 'org-1',
@@ -147,6 +148,8 @@ describe('MobileWorkOrderActionSheet', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Work order actions')).toBeInTheDocument();
+    expect(screen.getByText('Pump repair')).toBeVisible();
+    expect(screen.getByText(/Boom lift · In Progress/i)).toBeVisible();
     expect(screen.getByText('Download')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /view full details/i })).not.toBeInTheDocument();
   });
@@ -227,6 +230,8 @@ describe('MobileWorkOrderActionSheet', () => {
 
     expect(screen.queryByRole('button', { name: /delete work order/i })).not.toBeInTheDocument();
     expect(screen.getByText('Work order actions')).toBeInTheDocument();
+    expect(screen.getByText('Pump repair')).toBeVisible();
+    expect(screen.getByText(/Boom lift · In Progress/i)).toBeVisible();
     expect(screen.getByText('Download')).toBeInTheDocument();
   });
 });

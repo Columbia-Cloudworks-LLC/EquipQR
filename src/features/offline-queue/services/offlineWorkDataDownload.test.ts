@@ -28,7 +28,7 @@ vi.mock('@/features/work-orders/services/workOrderListService', () => ({
 
 vi.mock('@/features/work-orders/services/workOrderService', () => ({
   WorkOrderService: class {
-    getById(...args: unknown[]) {
+    getOfflineDetails(...args: unknown[]) {
       return mocks.getById(...args);
     }
   },
@@ -39,14 +39,11 @@ vi.mock('@/features/work-orders/services/workOrderService', () => ({
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: () => {
-      const filters: Record<string, string> = {};
+      let ids: string[] = [];
       const chain = {
-        select: () => chain,
-        eq: (column: string, value: string) => {
-          filters[column] = value;
-          return chain;
-        },
-        limit: () => mocks.getPM(filters.work_order_id),
+        select: () => chain, order: () => chain, eq: () => chain,
+        in: (_: string, batch: string[]) => { ids = batch; return chain; },
+        range: () => mocks.getPM(ids),
       };
       return chain;
     },
@@ -99,15 +96,39 @@ describe('downloadWorkOrdersForOffline', () => {
   beforeEach(() => {
     queryClient = new QueryClient();
     Object.values(mocks).forEach((mock) => mock.mockReset());
-    mocks.getById.mockImplementation((id: string) =>
-      Promise.resolve({ success: true, data: { id, title: `Full record ${id}` } }),
-    );
-    mocks.getPM.mockImplementation((workOrderId: string) =>
-      Promise.resolve({ data: [{ id: `pm-${workOrderId}` }], error: null }),
-    );
+    mocks.getById.mockImplementation(async (ids: string[]) => ids.map(id => ({ id, title: `Full record ${id}` })));
+    mocks.getPM.mockImplementation(async (ids: string[]) => ({
+      data: ids.map(id => ({ id: `pm-${id}`, work_order_id: id, equipment_id: `eq-for-${id}` })), error: null,
+    }));
     mocks.getCostsByWorkOrder.mockImplementation((ids: string[]) =>
       Promise.resolve(new Map(ids.map((id) => [id, id === 'wo-open' ? [{ id: 'cost-1', work_order_id: id }] : []]))),
     );
+  });
+
+  it('S9 preserves the first total and resumes tied timestamps after the final id', async () => {
+    const date = '2026-01-01T03:04:05.123456+00:00';
+    const data = Array.from({ length: 201 }, (_, i) => ({
+      ...listRow('order-' + i.toString().padStart(3, '0'), 'completed'), createdDate: date,
+    }));
+    mocks.getFilteredList.mockResolvedValueOnce({ data: data.slice(0, 200), count: 201 })
+      .mockResolvedValueOnce({ data: data.slice(200), count: 201 });
+    expect(await downloadWorkOrdersForOffline(queryClient, ORG_ID, USER_ID, { userTeamIds: ['a'] })).toBe(true);
+    expect(mocks.getFilteredList.mock.calls[1][2]).toEqual({ date, id: 'order-199', total: 201 });
+    expect(queryClient.getQueryData(offlineSavedKeys.workOrderList(ORG_ID, 'a'))).toEqual(data);
+  });
+
+  it('S5 stores 150 orders and checklists in six scoped reads', async () => {
+    const data = Array.from({ length: 150 }, (_, i) => listRow('job-' + i, 'assigned', true));
+    mocks.getFilteredList.mockResolvedValue({ data, count: 150 });
+    expect(await downloadWorkOrdersForOffline(queryClient, ORG_ID, USER_ID, { userTeamIds: ['a'] })).toBe(true);
+    expect(mocks.getById).toHaveBeenCalledTimes(3);
+    expect(mocks.getPM).toHaveBeenCalledTimes(3);
+    expect(mocks.getById.mock.calls[0][1]).toMatchObject({ userTeamIds: ['a'], isOrgAdmin: false });
+    for (const row of data) {
+      expect(queryClient.getQueryData(workOrderKeys.detailScoped(ORG_ID, row.id, 'a'))).toBeDefined();
+      expect(queryClient.getQueryData(queryKeys.preventiveMaintenance.byWorkOrderAndEquipment(row.id,
+        row.equipment_id, ORG_ID))).toBeDefined();
+    }
   });
 
   it('saves the costs of each open work order, including "none", so the cost list opens offline', async () => {
@@ -158,14 +179,16 @@ describe('downloadWorkOrdersForOffline', () => {
       queryClient.getQueryData(
         queryKeys.preventiveMaintenance.byWorkOrderAndEquipment('wo-open', 'eq-for-wo-open', ORG_ID),
       ),
-    ).toEqual({ id: 'pm-wo-open' });
+    ).toMatchObject({ id: 'pm-wo-open' });
     // Closed work orders stay in the list only.
-    expect(mocks.getById).toHaveBeenCalledTimes(2);
+    expect(mocks.getById).toHaveBeenCalledTimes(1);
     expect(mocks.getPM).toHaveBeenCalledTimes(1);
   });
 
   it('fetches every page of a long list', async () => {
-    const fullPage = Array.from({ length: 200 }, (_, index) => listRow(`wo-${index}`, 'completed'));
+    const fullPage = Array.from({ length: 200 }, (_, index) => ({
+      ...listRow(`wo-${index}`, 'completed'), createdDate: '2026-01-01T00:00:00.000Z',
+    }));
     mocks.getFilteredList
       .mockResolvedValueOnce({ data: fullPage, count: 201 })
       .mockResolvedValueOnce({ data: [listRow('wo-last', 'completed')], count: 201 });
@@ -173,7 +196,7 @@ describe('downloadWorkOrdersForOffline', () => {
     await downloadWorkOrdersForOffline(queryClient, ORG_ID, USER_ID, { isOrgAdmin: true });
 
     expect(mocks.getFilteredList).toHaveBeenCalledTimes(2);
-    expect(mocks.getFilteredList.mock.calls[1][1]).toMatchObject({ page: 2 });
+    expect(mocks.getFilteredList.mock.calls[1][2]).toEqual({ date: '2026-01-01T00:00:00.000Z', id: 'wo-199', total: 201 });
     expect(queryClient.getQueryData(offlineSavedKeys.workOrderList(ORG_ID, 'org-admin'))).toHaveLength(201);
   });
 
@@ -187,7 +210,7 @@ describe('downloadWorkOrdersForOffline', () => {
 
   it('reports failure when an open work order could not be saved', async () => {
     mocks.getFilteredList.mockResolvedValue({ data: [listRow('wo-open', 'assigned')], count: 1 });
-    mocks.getById.mockResolvedValue({ success: false, error: 'Failed to fetch' });
+    mocks.getById.mockResolvedValue([]);
 
     await expect(
       downloadWorkOrdersForOffline(queryClient, ORG_ID, USER_ID, { isOrgAdmin: true }),

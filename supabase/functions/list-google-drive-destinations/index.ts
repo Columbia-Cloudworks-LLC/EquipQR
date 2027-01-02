@@ -1,6 +1,5 @@
+import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import {
-  createAdminSupabaseClient,
-  verifyOrgAdmin,
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
@@ -31,7 +30,6 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
   try {
     const auth = await requireUserPost(req);
     if (auth instanceof Response) return auth;
-    const { supabase } = auth;
 
     let body: ListDestinationsRequest;
     try {
@@ -45,12 +43,11 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
       return createErrorResponse("Missing required field: organizationId", 400, { req });
     }
 
-    const isAdmin = await verifyOrgAdmin(supabase, auth.user.id, organizationId);
-    if (!isAdmin) {
+    const access = await authorizeOrgOperation(auth, organizationId, "list-drive");
+    if (!access) {
       return createErrorResponse("Forbidden: Only owners and admins can browse Drive destinations", 403, { req });
     }
-
-    const adminClient = createAdminSupabaseClient();
+    const { adminClient } = access;
     const tokenResult = await getGoogleAccessTokenOrError(adminClient, organizationId);
     if (tokenResult instanceof GoogleWorkspaceTokenError) {
       return googleTokenErrorJsonResponse(tokenResult, req);

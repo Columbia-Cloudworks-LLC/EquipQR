@@ -14,7 +14,6 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Create the first team',
   ctaDescription:
     'Create a free account, add a team, and put the first machines on it.',
-  ctaPrimaryText: 'Create the first team',
 };
 
 export const benefits: Benefit[] = [
@@ -80,6 +79,6 @@ export const showcases: ImageScreenshot[] = [
     imageAlt: 'Team detail page showing role assignments for team members',
     title: 'Role-Based Team Access',
     description:
-      'Assign each team member a role. Manager, Technician, Requestor, or Viewer. Managers oversee the team and handle work order flow. Technicians perform and log work. Requestors submit work order requests directly from a QR scan. Viewers get read-only access. Every action is attributed by role so you always know who did what.',
+      'Assign each team member a role. Manager, Technician, Requestor, or Viewer. Managers oversee the team and handle work order flow. Technicians perform and log work. Requestors submit work order requests directly from a QR scan. Viewers get read-only access.',
   },
 ];

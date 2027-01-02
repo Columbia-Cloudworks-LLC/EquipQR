@@ -22,10 +22,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 import { supabase } from '@/integrations/supabase/client';
 import {
   getConnectionStatus,
-  disconnectQuickBooks,
+  updateQuickBooksConnection,
   getTeamCustomerMapping,
-  updateTeamCustomerMapping,
-  clearTeamCustomerMapping,
   searchCustomers,
   getExportLogs,
   getLastSuccessfulExport,
@@ -147,54 +145,29 @@ describe('QuickBooks Service', () => {
       expect(result.isConnected).toBe(false);
     });
 
-    it('should return not connected on RPC error', async () => {
+    it('distinguishes RPC errors from a disconnected company', async () => {
       vi.mocked(supabase.rpc).mockResolvedValueOnce(
         mockRpcFailure('Permission denied', { code: 'PERM001', status: 403, statusText: 'Forbidden' }),
       );
 
-      const result = await getConnectionStatus(mockOrganizationId);
-
-      expect(result.isConnected).toBe(false);
+      await expect(getConnectionStatus(mockOrganizationId)).rejects.toThrow('Could not check');
     });
   });
 
-  describe('disconnectQuickBooks', () => {
-    it('should disconnect successfully', async () => {
-      const mockResult = {
-        success: true,
-        message: 'QuickBooks disconnected successfully',
-      };
-
-      vi.mocked(supabase.rpc).mockResolvedValueOnce(mockRpcSuccess([mockResult]));
-
-      await expect(disconnectQuickBooks(mockOrganizationId)).resolves.not.toThrow();
-      expect(supabase.rpc).toHaveBeenCalledWith('disconnect_quickbooks', {
-        p_organization_id: mockOrganizationId,
-        p_realm_id: undefined,
+  describe('updateQuickBooksConnection', () => {
+    it.each(['revoked', 'pending'])('reports the actual provider result %s', async result => {
+      vi.mocked(supabase.functions.invoke).mockResolvedValueOnce({ data: { result }, error: null });
+      await expect(updateQuickBooksConnection(mockOrganizationId, 'active', 'revoke')).resolves.toBe(result);
+      expect(supabase.functions.invoke).toHaveBeenCalledWith('quickbooks-connection', {
+        body: { organizationId: mockOrganizationId, connectionId: 'active', action: 'revoke', clearLinks: false },
       });
     });
 
-    it('should throw error on RPC failure', async () => {
-      vi.mocked(supabase.rpc).mockResolvedValueOnce(
-        mockRpcFailure('Permission denied', { code: 'PERM001', status: 403, statusText: 'Forbidden' }),
-      );
-
-      await expect(disconnectQuickBooks(mockOrganizationId)).rejects.toThrow(
-        'Failed to disconnect QuickBooks: Permission denied'
-      );
-    });
-
-    it('should throw error when disconnect fails', async () => {
-      const mockResult = {
-        success: false,
-        message: 'No QuickBooks connection found to disconnect',
-      };
-
-      vi.mocked(supabase.rpc).mockResolvedValueOnce(mockRpcSuccess([mockResult]));
-
-      await expect(disconnectQuickBooks(mockOrganizationId)).rejects.toThrow(
-        'No QuickBooks connection found to disconnect'
-      );
+    it('rejects failed or stale decisions', async () => {
+      vi.mocked(supabase.functions.invoke).mockResolvedValueOnce({ data: null, error: new Error('Conflict') });
+      await expect(updateQuickBooksConnection(mockOrganizationId, 'stale', 'revoke')).rejects.toThrow('Could not update');
+      vi.mocked(supabase.functions.invoke).mockResolvedValueOnce({ data: { result: 'pending' }, error: null });
+      await expect(updateQuickBooksConnection(mockOrganizationId, 'stale', 'confirm')).rejects.toThrow('Could not update');
     });
   });
 
@@ -241,59 +214,6 @@ describe('QuickBooks Service', () => {
       expect(result).toBeNull();
       expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
       expect(mockChain.maybeSingle).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('updateTeamCustomerMapping', () => {
-    it('should create or update mapping', async () => {
-      const mockMapping = {
-        id: 'mapping-123',
-        organization_id: mockOrganizationId,
-        team_id: mockTeamId,
-        quickbooks_customer_id: 'qb-cust-456',
-        display_name: 'Test Customer',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-
-      const mockChain = {
-        upsert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockMapping, error: null }),
-      };
-
-      vi.mocked(supabase.from).mockReturnValue(mockChain as unknown as ReturnType<typeof supabase.from>);
-
-      const result = await updateTeamCustomerMapping(
-        mockOrganizationId,
-        mockTeamId,
-        'qb-cust-456',
-        'Test Customer'
-      );
-
-      expect(result).toEqual(mockMapping);
-      expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
-    });
-  });
-
-  describe('clearTeamCustomerMapping', () => {
-    it('should delete mapping successfully', async () => {
-      const mockChain = {
-        delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-      };
-
-      // Make the second eq call resolve with the result
-      mockChain.eq.mockReturnValueOnce(mockChain).mockResolvedValueOnce({ error: null });
-
-      vi.mocked(supabase.from).mockReturnValue(mockChain as unknown as ReturnType<typeof supabase.from>);
-
-      await expect(clearTeamCustomerMapping(mockOrganizationId, mockTeamId)).resolves.toBeUndefined();
-
-      expect(supabase.from).toHaveBeenCalledWith('quickbooks_team_customers');
-      expect(mockChain.delete).toHaveBeenCalledTimes(1);
-      expect(mockChain.eq).toHaveBeenNthCalledWith(1, 'organization_id', mockOrganizationId);
-      expect(mockChain.eq).toHaveBeenNthCalledWith(2, 'team_id', mockTeamId);
     });
   });
 

@@ -1,3 +1,4 @@
+import { googleCreate } from "../_shared/google-create.ts";
 import {
   createAdminSupabaseClient,
   createErrorResponse,
@@ -181,12 +182,13 @@ Deno.serve((req) => handleAuthenticatedExportPost(
       // --- Create new Google Doc first (safe: old doc stays intact on failure) ---
       const dateStr = new Date().toISOString().split("T")[0];
 
-      const doc = await createInternalPacketDoc(
+      const doc = await googleCreate(adminClient, organizationId, user.id,
+        ["doc",workOrderId,targetParentId], () => createInternalPacketDoc(
         tokenResult.accessToken,
         packetData,
         targetParentId,
         dateStr,
-      );
+      ), file => file.id);
       createdDocId = doc.id;
 
       const packet = buildExecutivePacketRequests(packetData);

@@ -1,3 +1,4 @@
+import { SyncConflictError } from './SyncConflictError';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { OfflineQueueProcessor } from './offlineQueueProcessor';
 import { OfflineQueueService } from './offlineQueueService';
@@ -103,6 +104,11 @@ vi.mock('@/features/pm-templates/services/preventativeMaintenanceService', async
   };
 });
 
+const loadTemplate = vi.hoisted(() => vi.fn());
+vi.mock('@/features/pm-templates/services/pmChecklistTemplatesService', () => ({
+  pmChecklistTemplatesService: { getTemplate: loadTemplate },
+}));
+
 vi.mock('@/services/offlineQueueProcessorImages', () => ({
   loadQueueItemImageFiles: (...args: unknown[]) => mockLoadQueueItemImageFiles(...args),
   cleanupQueueItemBlobs: vi.fn(async () => undefined),
@@ -189,7 +195,7 @@ describe('OfflineQueueProcessor', () => {
     processor = new OfflineQueueProcessor(queueService, queryClient);
 
     // Defaults: valid session + valid user
-    mockGetSession.mockResolvedValue({ data: { session: { access_token: 'tok' } } });
+    mockGetSession.mockResolvedValue({ data: { session: { access_token: 'tok', user: { id: USER_ID } } } });
     mockSupabaseAuth.mockResolvedValue({ data: { claims: { sub: USER_ID } }, error: null });
     // One File per requested photo ref, named after its blob key.
     mockLoadQueueItemImageFiles.mockImplementation(
@@ -260,7 +266,7 @@ describe('OfflineQueueProcessor', () => {
   it('processes work_order_update items via supabase with organization scoping', async () => {
     const item = createPendingItem({
       type: 'work_order_update',
-      payload: { workOrderId: 'wo-123', data: { title: 'Updated title' } },
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', data: { title: 'Updated title' } },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
@@ -270,7 +276,7 @@ describe('OfflineQueueProcessor', () => {
       return {
         eq: eqMock,
         select: vi.fn().mockReturnValue({
-          single: vi.fn().mockResolvedValue({ data: {}, error: null }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
         }),
       };
     });
@@ -283,6 +289,7 @@ describe('OfflineQueueProcessor', () => {
 
     const result = await processor.processAll();
     expect(result.succeeded).toBe(1);
+    expect(eqCalls).toContainEqual(['updated_at', 'v1']);
     expect(eqCalls).toContainEqual(['id', 'wo-123']);
     expect(eqCalls).toContainEqual(['organization_id', ORG_ID]);
   });
@@ -290,7 +297,7 @@ describe('OfflineQueueProcessor', () => {
   it('processes work_order_status items via supabase with organization scoping', async () => {
     const item = createPendingItem({
       type: 'work_order_status',
-      payload: { workOrderId: 'wo-123', newStatus: 'completed' },
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'completed' },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
@@ -300,7 +307,7 @@ describe('OfflineQueueProcessor', () => {
       return {
         eq: eqMock,
         select: vi.fn().mockReturnValue({
-          single: vi.fn().mockResolvedValue({ data: {}, error: null }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
         }),
       };
     });
@@ -313,6 +320,7 @@ describe('OfflineQueueProcessor', () => {
 
     const result = await processor.processAll();
     expect(result.succeeded).toBe(1);
+    expect(eqCalls).toContainEqual(['updated_at', 'v1']);
     expect(eqCalls).toContainEqual(['id', 'wo-123']);
     expect(eqCalls).toContainEqual(['organization_id', ORG_ID]);
   });
@@ -320,14 +328,14 @@ describe('OfflineQueueProcessor', () => {
   it('replays work_order_status with the same columns as an online status change', async () => {
     const item = createPendingItem({
       type: 'work_order_status',
-      payload: { workOrderId: 'wo-123', newStatus: 'in_progress', assigneeId: 'user-9' },
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'in_progress', assigneeId: 'user-9' },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
     const eqMock = vi.fn(() => ({
       eq: eqMock,
       select: vi.fn().mockReturnValue({
-        single: vi.fn().mockResolvedValue({ data: {}, error: null }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
       }),
     }));
     const updateMock = vi.fn().mockReturnValue({ eq: eqMock });
@@ -409,9 +417,19 @@ describe('OfflineQueueProcessor', () => {
 
   // ── Session refresh ────────────────────────────────────────────────────
 
+  it('stops before replay if another user signs in during sync', async () => {
+    const item = createPendingItem();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    mockGetSession.mockResolvedValueOnce({ data: { session: { user: { id: USER_ID } } } })
+      .mockResolvedValueOnce({ data: { session: { user: { id: 'other' } } } });
+    expect((await processor.processAll()).interrupted).toBe(true);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(queueService.getPendingCount()).toBe(1);
+  });
+
   it('refreshes session when getSession returns null', async () => {
     mockGetSession.mockResolvedValueOnce({ data: { session: null } });
-    mockRefreshSession.mockResolvedValueOnce({ error: null });
+    mockRefreshSession.mockResolvedValueOnce({ data: { session: { user: { id: USER_ID } } }, error: null });
 
     queueService.enqueue({
       type: 'work_order_create',
@@ -446,57 +464,151 @@ describe('OfflineQueueProcessor', () => {
 
   // ── Conflict detection (status) ────────────────────────────────────────
 
-  it('skips status change when server WO is already completed (server-wins)', async () => {
-    const item = createPendingItem({
-      type: 'work_order_status',
-      payload: {
-        workOrderId: 'wo-123',
-        newStatus: 'in_progress',
-        serverUpdatedAt: '2026-01-01T00:00:00Z',
-      },
-    });
+  it.each([true, false])('W2 checks submitted status, assignee and revision on replay, match=%s', async (match) => {
+    const item = createPendingItem({ type: 'work_order_status', payload: {
+      workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'assigned', assigneeId: USER_ID,
+      acceptance: { expectedAssigneeId: null },
+    } });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-
-    const selectEqMock = vi.fn((column: string, value: string) => {
-      void column;
-      void value;
-      return {
-        eq: selectEqMock,
-        single: vi.fn().mockResolvedValue({
-          data: { status: 'completed', updated_at: '2026-02-01T00:00:00Z' },
-          error: null,
-        }),
-      };
-    });
-
-    const updateEqMock = vi.fn((column: string, value: string) => {
-      void column;
-      void value;
-      return {
-        eq: updateEqMock,
-        select: vi.fn().mockReturnValue({
-          single: vi.fn().mockResolvedValue({ data: {}, error: null }),
-        }),
-      };
-    });
-
-    mockSupabaseFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: selectEqMock,
-      }),
-      update: vi.fn().mockReturnValue({
-        eq: updateEqMock,
-      }),
-    });
-
+    const query = {
+      update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: match ? { id: 'wo-123' } : null }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
     const result = await processor.processAll();
-    expect(result.succeeded).toBe(1);
-    expect(result.conflicts).toHaveLength(1);
-    expect(result.conflicts[0].type).toBe('status_conflict');
-    expect(result.conflicts[0].details).toContain('completed');
+    expect(query.eq).toHaveBeenCalledWith('status','submitted');
+    expect(query.is).toHaveBeenCalledWith('assignee_id',null);
+    expect(query.eq).toHaveBeenCalledWith('updated_at','v1');
+    expect(result.succeeded).toBe(Number(match));
+    if (!match) {
+      expect(result.conflicts[0].type).toBe('status_conflict');
+      expect(queueService.getAll()[0].status).toBe('failed');
+    }
+  });
+
+  describe('offline accept and start', () => {
+    function queueBoth() {
+      const base = { type: 'work_order_status' as const, organizationId: ORG_ID, userId: USER_ID };
+      const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };
+      queueService.enqueue({ ...base, payload: {
+        ...job, newStatus: 'assigned', assigneeId: USER_ID, acceptance: { expectedAssigneeId: null },
+      } });
+      queueService.enqueue({ ...base, payload: { ...job, newStatus: 'in_progress' } });
+    }
+
+    function server() {
+      let revision = 'v1';
+      let expected: string | undefined;
+      const writes = vi.fn();
+      const query = {
+        update: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+        eq(column: string, value: string) {
+          if (column === 'updated_at') expected = value;
+          return query;
+        },
+        async maybeSingle() {
+          writes(expected);
+          if (expected !== revision) return { data: null, error: null };
+          revision = revision === 'v1' ? 'v2' : 'v3';
+          return { data: { id: 'wo-123', updated_at: revision }, error: null };
+        },
+      };
+      mockSupabaseFrom.mockReturnValue(query);
+      return { writes, query, dispatchEdit: () => { revision = 'dispatcher'; } };
+    }
+
+    it('uses the revision returned by Accept for Start in the same sync', async () => {
+      queueBoth();
+      const db = server();
+      expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(db.query.select).toHaveBeenCalledWith(expect.stringContaining('updated_at'));
+      expect(queueService.getCount()).toBe(0);
+    });
+
+    it.each([true, false])('persists Start across restart and respects a later dispatch edit (%s)', async edited => {
+      queueBoth();
+      const db = server();
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => !db.writes.mock.calls.length);
+      expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(reopened.getAll()).toMatchObject([{ payload: { newStatus: 'in_progress', serverUpdatedAt: 'v2' } }]);
+      if (edited) db.dispatchEdit();
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(result.conflicts).toHaveLength(edited ? 1 : 0);
+      if (edited) expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { serverUpdatedAt: 'v2' } }]);
+      else expect(reopened.getCount()).toBe(0);
+    });
+
+    it('keeps Start behind a retrying or rejected acceptance', async () => {
+      queueBoth();
+      const db = server();
+      const send = vi.spyOn(db.query, 'maybeSingle').mockRejectedValueOnce(new Error('Write rejected'));
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, remaining: 2 });
+      expect(queueService.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0 }]);
+      db.dispatchEdit();
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, failed: 2 });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(queueService.getAll()).toMatchObject([{ status: 'failed' }, { status: 'failed' }]);
+    });
+  });
+
+  it('P4 retains a parent when storing its checklist retry fails', async () => {
+    const order = queueService.enqueue({
+      type: 'work_order_create', organizationId: ORG_ID, userId: USER_ID,
+      payload: { title: 'Pump service', description: 'Quarterly', equipmentId: 'pump',
+        priority: 'medium', hasPM: true, pmTemplateId: 'pump-inspection' },
+    });
+    mockCreate.mockResolvedValueOnce({ success: true, data: { id: 'pump-job' } });
+    loadTemplate.mockRejectedValueOnce(new Error('Unavailable'));
+    vi.spyOn(queueService, 'replaceWithFollowUps').mockImplementationOnce(() => { throw new Error('quota'); });
+    vi.spyOn(queueService, 'enqueue').mockImplementationOnce(() => { throw new Error('quota'); });
+    expect((await processor.processAll()).succeeded).toBe(0);
+    expect(new OfflineQueueService(USER_ID, ORG_ID).getAll()[0].id).toBe(order.id);
+    const restored = new OfflineQueueService(USER_ID, ORG_ID);
+    const retry = new OfflineQueueProcessor(restored, queryClient);
+    loadTemplate.mockResolvedValueOnce({
+      id: 'pump-inspection', organization_id: ORG_ID, name: 'Pump',
+      template_data: [{ id: 'valve', title: 'Check pressure' }],
+    });
+    mockCreatePM.mockResolvedValueOnce({ id: 'pm1', updated_at: 'v1' });
+    expect((await retry.processAll()).succeeded).toBe(1);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreatePM).toHaveBeenCalledTimes(1);
+    expect(restored.getAll()).toEqual([]);
   });
 
   // ── Equipment handler tests ──────────────────────────────────────────────
+
+  it.each(['equipment_create', 'equipment_create_full'] as const)(
+    'E1 resumes a committed %s after a lost response and restart',
+    async (type) => {
+      const requestId = crypto.randomUUID();
+      const quick = type === 'equipment_create';
+      const item = createPendingItem({
+        type, payload: { ...makeEquipmentCreatePayload(), name: 'Loader', manufacturer: 'Cat',
+          model: 'D6', serial_number: 'SN-001', team_id: 'team-1', requestId },
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+      const create = quick ? mockEquipmentCreateQuick : mockEquipmentCreate;
+      const saved = new Set<string>();
+      const insert = async (_org: string, _payload: unknown, key: string) => {
+        if (!saved.has(key)) {
+          saved.add(key);
+          throw new TypeError('Failed to fetch');
+        }
+        return { success: true, data: { id: key } };
+      };
+      create.mockImplementationOnce(insert).mockImplementationOnce(insert);
+      expect((await processor.processAll()).interrupted).toBe(true);
+      const recovered = new OfflineQueueProcessor(new OfflineQueueService(USER_ID, ORG_ID), queryClient);
+      expect((await recovered.processAll()).succeeded).toBe(1);
+      expect((await recovered.processAll()).succeeded).toBe(0);
+      expect([...saved]).toEqual([requestId]);
+      expect(create).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('processes equipment_create via EquipmentService.createQuick()', async () => {
     const payload = { name: 'Loader', manufacturer: 'Cat', model: 'D6', serial_number: 'SN-001', team_id: 'team-1' };
@@ -511,7 +623,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockEquipmentCreateQuick).toHaveBeenCalledWith(ORG_ID, payload);
+    expect(mockEquipmentCreateQuick).toHaveBeenCalledWith(ORG_ID, payload, item.id);
     expect(queueService.getCount()).toBe(0);
   });
 
@@ -528,7 +640,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockEquipmentCreate).toHaveBeenCalledWith(ORG_ID, payload);
+    expect(mockEquipmentCreate).toHaveBeenCalledWith(ORG_ID, payload, item.id);
   });
 
   it('does not re-create equipment when the queue item already synced (idempotent replay)', async () => {
@@ -573,7 +685,7 @@ describe('OfflineQueueProcessor', () => {
   it('processes equipment_update via EquipmentService.update()', async () => {
     const item = createPendingItem({
       type: 'equipment_update',
-      payload: { equipmentId: 'eq-1', data: { name: 'Updated Loader' } },
+      payload: { equipmentId: 'eq-1', serverUpdatedAt: 'v1', data: { name: 'Updated Loader' } },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
@@ -582,11 +694,11 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockEquipmentUpdate).toHaveBeenCalledWith(ORG_ID, 'eq-1', { name: 'Updated Loader' });
+    expect(mockEquipmentUpdate).toHaveBeenCalledWith(ORG_ID, 'eq-1', { name: 'Updated Loader' }, 'v1');
   });
 
   it('processes equipment_hours via updateEquipmentWorkingHours()', async () => {
-    const payload = { equipmentId: 'eq-1', newHours: 500, organizationId: ORG_ID };
+    const payload = { equipmentId: 'eq-1', newHours: 500 };
     const item = createPendingItem({
       type: 'equipment_hours',
       payload,
@@ -598,7 +710,21 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockUpdateWorkingHours).toHaveBeenCalledWith(payload);
+    expect(mockUpdateWorkingHours).toHaveBeenCalledWith({ ...payload, requestId: item.id }, ORG_ID);
+  });
+
+  it('M2 retains a rejected meter reading for immediate review', async () => {
+    const item = createPendingItem({
+      type: 'equipment_hours',
+      payload: { equipmentId: 'eq-1', newHours: 500 },
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    mockUpdateWorkingHours.mockRejectedValueOnce(new SyncConflictError('Reading rejected'));
+
+    const result = await processor.processAll();
+
+    expect(result.succeeded).toBe(0);
+    expect(queueService.getById(item.id)).toMatchObject({ status: 'failed', retryCount: 0 });
   });
 
   it('records a queued scan with the time it happened', async () => {
@@ -651,7 +777,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockCreateEquipmentNote).toHaveBeenCalledWith('eq-1', 'Oil changed', 2, false, [], ORG_ID, undefined);
+    expect(mockCreateEquipmentNote).toHaveBeenCalledWith('eq-1', 'Oil changed', 2, false, [], ORG_ID, undefined, item.id);
   });
 
   it('processes work_order_note with empty images array', async () => {
@@ -666,7 +792,7 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockCreateWorkOrderNote).toHaveBeenCalledWith('wo-1', 'Parts ordered', 1, true, [], ORG_ID, undefined);
+    expect(mockCreateWorkOrderNote).toHaveBeenCalledWith('wo-1', 'Parts ordered', 1, true, [], ORG_ID, undefined, item.id);
   });
 
   it('invalidates equipment query cache after equipment sync', async () => {
@@ -708,10 +834,23 @@ describe('OfflineQueueProcessor', () => {
     expect(all[0].lastError).toContain('Session expired');
   });
 
+  it('P2 keeps a stale inspection removal for review after a zero-row delete', async () => {
+    const item = createPendingItem({
+      type: 'pm_delete',
+      payload: { pmId: 'pm-123', reviewed: { version: 'v1', status: 'pending' } },
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    mockDeletePM.mockResolvedValueOnce(false);
+
+    const result = await processor.processAll();
+    expect(result.failed).toBe(1);
+    expect(queueService.getById(item.id)).toMatchObject({ status: 'failed', lastError: expect.stringContaining('Review') });
+  });
+
   it('processes pm_delete using tenant-scoped deletePM()', async () => {
     const item = createPendingItem({
       type: 'pm_delete',
-      payload: { pmId: 'pm-123' },
+      payload: { pmId: 'pm-123', reviewed: { version: 'v1', status: 'pending' } },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
     mockDeletePM.mockResolvedValueOnce(true);
@@ -721,7 +860,7 @@ describe('OfflineQueueProcessor', () => {
     expect(result.succeeded).toBe(1);
     expect(result.failed).toBe(0);
     expect(queueService.getCount()).toBe(0);
-    expect(mockDeletePM).toHaveBeenCalledWith('pm-123', ORG_ID);
+    expect(mockDeletePM).toHaveBeenCalledWith('pm-123', ORG_ID, { version: 'v1', status: 'pending' });
   });
 
   it('remaps offline equipment id before work order create replay', async () => {
@@ -877,6 +1016,210 @@ describe('OfflineQueueProcessor', () => {
     expect(queueService.getCount()).toBe(0);
   });
 
+  it.each(['completed', 'cancelled'])('preserves a newer %s PM against an offline sign-off', async (status) => {
+    queueService.enqueue({
+      type: 'pm_update',
+      organizationId: ORG_ID,
+      userId: USER_ID,
+      payload: {
+        pmId: 'pm-1', serverUpdatedAt: '2026-01-01T09:00:00Z', notes: 'Offline',
+        status: 'completed', completedAt: '2026-01-01T10:00:00Z', completedBy: USER_ID,
+      },
+    });
+    const row = { status, updated_at: '2026-01-01T12:00:00Z', completed_by: 'another-tech' };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: row, error: null }),
+      update: vi.fn().mockReturnThis(),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const result = await processor.processAll();
+    expect(query.update).not.toHaveBeenCalled();
+    expect(result.conflicts).toMatchObject([{ type: 'status_conflict' }]);
+    expect(result.remaining).toBe(0);
+  });
+
+  it('allows an explicit template reset only against the confirmed server revision', async () => {
+    const serverUpdatedAt = '2026-01-01T10:00:00Z';
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { status: 'completed', updated_at: serverUpdatedAt, work_order_id: 'wo-1' }, error: null,
+      }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const payload = {
+      pmId: 'pm-1', templateId: 't-1', status: 'pending' as const, completedAt: null, completedBy: null,
+    };
+    for (const baseline of ['2026-01-01T09:00:00Z', serverUpdatedAt]) {
+      queueService.enqueue({
+        type: 'pm_update', organizationId: ORG_ID, userId: USER_ID,
+        payload: { ...payload, serverUpdatedAt: baseline },
+      });
+      const result = await processor.processAll();
+      expect(result.conflicts).toHaveLength(baseline === serverUpdatedAt ? 0 : 1);
+      expect(result.remaining).toBe(0);
+    }
+    expect(query.update).toHaveBeenCalledTimes(1);
+    expect(query.eq).toHaveBeenCalledWith('updated_at', serverUpdatedAt);
+  });
+
+  describe('offline template replacement', () => {
+    const reviewed = '2026-01-01T10:00:00Z';
+    const next = '2026-01-01T11:00:00Z';
+    const checklist = [{ id: 'belt', title: 'Belt', section: 'Engine', required: true, condition: null }];
+    function enqueueChange() {
+      const base = { organizationId: ORG_ID, userId: USER_ID, type: 'pm_update' as const };
+      const reset = queueService.enqueue({ ...base, payload: {
+        pmId: 'pm-1', serverUpdatedAt: reviewed, templateId: 'new', checklistData: checklist,
+        status: 'pending', completedAt: null, completedBy: null,
+      } });
+      for (const notes of ['Initial', 'New work']) {
+        queueService.enqueue({ ...base, payload: {
+          pmId: 'pm-1', serverUpdatedAt: reviewed, notes, status: 'in_progress',
+        } });
+      }
+      return reset;
+    }
+
+    function server(status = 'completed', updated_at = reviewed) {
+      let row = { status, updated_at, work_order_id: 'wo-1', template_id: 'original', notes: '' };
+      let reject = false;
+      const writes = vi.fn();
+      mockSupabaseFrom.mockImplementation(() => {
+        let patch: Partial<typeof row> | undefined;
+        const filters: [string, string][] = [];
+        const query = {
+          select: () => query,
+          update: (values: Partial<typeof row>) => { patch = values; return query; },
+          eq: (key: string, value: string) => { filters.push([key, value]); return query; },
+          in: () => query,
+          async single() {
+            if (patch) {
+              const expected = filters.find(([key]) => key === 'updated_at')?.[1];
+              writes(patch, expected);
+              if (reject || expected !== row.updated_at) return { data: null, error: { code: 'PGRST116' } };
+              row = { ...row, ...patch, updated_at: next };
+            }
+            return { data: row, error: null };
+          },
+        };
+        return query;
+      });
+      return { writes, read: () => row, reject: (value: boolean) => { reject = value; } };
+    }
+
+    it('persists the reviewed reset before the latest dependent edit, even after repeated compaction', async () => {
+      const db = server();
+      enqueueChange();
+      queueService.compact();
+      queueService.compact();
+      expect(queueService.getAll().map(i => i.payload)).toMatchObject([
+        { templateId: 'new', status: 'pending', completedAt: null, completedBy: null },
+        { status: 'in_progress', notes: 'New work' },
+      ]);
+      expect(await processor.processAll()).toMatchObject({ conflicts: [], remaining: 0 });
+      expect(db.writes.mock.calls).toEqual([
+        [expect.objectContaining({ status: 'pending', template_id: 'new' }), reviewed],
+        [expect.objectContaining({ status: 'in_progress', notes: 'New work' }), next],
+      ]);
+      expect(db.read()).toMatchObject({ template_id: 'new', notes: 'New work' });
+      expect(queueService.getAll()).toEqual([]);
+    });
+
+    it('holds dependent edits across a rejected reset and retries the same revision', async () => {
+      const db = server();
+      const reset = enqueueChange();
+      db.reject(true);
+      await processor.processAll();
+      expect(db.writes).toHaveBeenCalledTimes(1);
+      expect(queueService.getById(reset.id)).toMatchObject({ status: 'pending', retryCount: 1 });
+      expect(queueService.getAll()[1]).toMatchObject({ status: 'pending', retryCount: 0 });
+      db.reject(false);
+      await processor.processAll();
+      expect(db.read()).toMatchObject({ template_id: 'new', notes: 'New work' });
+      expect(queueService.getCount()).toBe(0);
+    });
+
+    it.each(['pending', 'completed'])('preserves the edit across restart if a %s PM changes after reset', async status => {
+      const db = server();
+      enqueueChange();
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => db.writes.mock.calls.length === 0);
+      expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(reopened.getAll()).toMatchObject([
+        { payload: { notes: 'New work', serverUpdatedAt: next } },
+      ]);
+      const external = server(status, '2026-01-01T12:00:00Z');
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(result.conflicts).toHaveLength(1);
+      expect(external.writes).not.toHaveBeenCalled();
+      expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { notes: 'New work' } }]);
+    });
+
+    it.each(['in_progress', 'completed'])('retains both changes for review when the server moved to %s', async status => {
+      const db = server(status, next);
+      enqueueChange();
+      const result = await processor.processAll();
+      expect(result.conflicts).toHaveLength(1);
+      expect(db.writes).not.toHaveBeenCalled();
+      expect(queueService.getAll()).toMatchObject([
+        { status: 'failed', payload: { templateId: 'new' } },
+        { status: 'failed', payload: { notes: 'New work' } },
+      ]);
+    });
+  });
+
+  it('guards the replay write against a sign-off between read and update', async () => {
+    queueService.enqueue({
+      type: 'pm_update', organizationId: ORG_ID, userId: USER_ID,
+      payload: { pmId: 'pm-1', status: 'completed', completedBy: USER_ID },
+    });
+    const row = { status: 'in_progress', updated_at: '2026-01-01T10:00:00Z', work_order_id: 'wo-1' };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      single: vi.fn()
+        .mockResolvedValueOnce({ data: row, error: null })
+        .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } })
+        .mockResolvedValueOnce({ data: { ...row, status: 'completed' }, error: null }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+    const result = await processor.processAll();
+    expect(query.in).toHaveBeenCalledWith('status', ['pending', 'in_progress']);
+    expect(query.eq).toHaveBeenCalledWith('updated_at', row.updated_at);
+    expect(query.eq).toHaveBeenCalledWith('organization_id', ORG_ID);
+    expect(result.conflicts).toMatchObject([{ type: 'status_conflict', workOrderId: 'wo-1' }]);
+    expect(result.remaining).toBe(0);
+  });
+
+  it('P3 retries a selected checklist with the original parent id', async () => {
+    const order = queueService.enqueue({
+      type: 'work_order_create', organizationId: ORG_ID, userId: USER_ID,
+      payload: { title: 'Pump service', description: 'Quarterly', equipmentId: 'pump',
+        priority: 'medium', hasPM: true, pmTemplateId: 'pump-inspection' },
+    });
+    mockCreate.mockResolvedValueOnce({ success: true, data: { id: 'pump-job' } });
+    loadTemplate.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({
+      id: 'pump-inspection', organization_id: ORG_ID, name: 'Pump',
+      template_data: [{ id: 'valve', title: 'Check pressure' }],
+    });
+    await processor.processAll();
+    expect(mockCreatePM).not.toHaveBeenCalled();
+    expect(queueService.getAll()).toMatchObject([{ type: 'pm_init', payload: { templateId: 'pump-inspection' } }]);
+    mockCreatePM.mockResolvedValueOnce({ id: 'pump-checklist' });
+    await processor.processAll();
+    expect(mockCreate).toHaveBeenCalledOnce();
+    expect(mockCreatePM).toHaveBeenCalledWith(expect.objectContaining({
+      templateId: 'pump-inspection', checklistData: [expect.objectContaining({ id: 'valve' })],
+    }), order.id);
+  });
+
   it('resolves queued PM edits after the PM init is retried separately', async () => {
     const parent = queueService.enqueue({
       type: 'work_order_create',
@@ -892,7 +1235,7 @@ describe('OfflineQueueProcessor', () => {
     });
     const pmUpdate = queueService.enqueue({
       type: 'pm_update',
-      payload: { pmId: `offline-pm-${parent.id}`, notes: 'Checked fluids' },
+      payload: { pmId: `offline-pm-${parent.id}`, serverUpdatedAt: 'local-only', notes: 'Checked fluids' },
       organizationId: ORG_ID,
       userId: USER_ID,
     });
@@ -906,12 +1249,15 @@ describe('OfflineQueueProcessor', () => {
     expect(afterFirst.map(i => i.type).sort()).toEqual(['pm_init', 'pm_update']);
     expect(queueService.getById(pmUpdate.id)).toMatchObject({ status: 'pending', retryCount: 0 });
 
-    mockCreatePM.mockResolvedValueOnce({ id: 'server-pm-3' });
+    mockCreatePM.mockResolvedValueOnce({ id: 'server-pm-3', updated_at: '2026-01-01T12:00:00Z' });
     const updateChain = {
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: { id: 'server-pm-3' }, error: null }),
+      in: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { id: 'server-pm-3', status: 'pending', updated_at: '2026-01-01T12:00:00Z' }, error: null,
+      }),
     };
     mockSupabaseFrom.mockReturnValue(updateChain);
 
@@ -919,6 +1265,7 @@ describe('OfflineQueueProcessor', () => {
 
     expect(second).toMatchObject({ succeeded: 2, failed: 0, remaining: 0 });
     expect(updateChain.eq).toHaveBeenCalledWith('id', 'server-pm-3');
+    expect(updateChain.eq).toHaveBeenCalledWith('updated_at', '2026-01-01T12:00:00Z');
   });
 
   // ── Photos ──────────────────────────────────────────────────────────────
@@ -935,6 +1282,31 @@ describe('OfflineQueueProcessor', () => {
   function uploadedFileNames(mock: typeof mockUploadWorkOrderNoteImage): string[] {
     return mock.mock.calls.map(call => (call[2] as File).name);
   }
+
+  it('N1 retries the same note and photo IDs after both responses are lost', async () => {
+    const item = queueService.enqueue({
+      type: 'work_order_note', organizationId: ORG_ID, userId: USER_ID,
+      payload: { workOrderId: 'wo-1', content: 'Repair', hoursWorked: 2, imageRefs: makeImageRefs(1) },
+    });
+    const notes = new Set<string>();
+    const photos = new Set<string>();
+    mockCreateWorkOrderNote.mockImplementation(async (...args) => {
+      const id = args[7];
+      if (!notes.has(id)) { notes.add(id); throw new TypeError('Failed to fetch'); }
+      return { id };
+    });
+    mockUploadWorkOrderNoteImage.mockImplementation(async (...args) => {
+      const id = args[4];
+      if (!photos.has(id)) { photos.add(id); throw new TypeError('Failed to fetch'); }
+      return { id };
+    });
+    expect((await processor.processAll()).interrupted).toBe(true);
+    expect((await processor.processAll()).interrupted).toBe(true);
+    expect((await processor.processAll()).succeeded).toBe(1);
+    expect([...notes]).toEqual([item.id]);
+    expect([...photos]).toEqual([expect.any(String)]);
+    expect(mockCreateWorkOrderNote.mock.calls[1][2]).toBe(2);
+  });
 
   it('resumes a 10-photo note from the photo where the connection dropped', async () => {
     const item = queueService.enqueue({
@@ -960,8 +1332,11 @@ describe('OfflineQueueProcessor', () => {
       payload: { syncedNoteId: 'note-1', uploadedBlobKeys: ['photo-1', 'photo-2', 'photo-3'] },
     });
 
+    const stablePhoto = mockUploadWorkOrderNoteImage.mock.calls[3][4];
+    expect(stablePhoto).toEqual(expect.any(String));
     mockUploadWorkOrderNoteImage.mockClear();
     const second = await processor.processAll();
+    expect(mockUploadWorkOrderNoteImage.mock.calls[0][4]).toBe(stablePhoto);
 
     expect(second).toMatchObject({ succeeded: 1, failed: 0, remaining: 0 });
     expect(mockCreateWorkOrderNote).toHaveBeenCalledTimes(1); // note not created twice

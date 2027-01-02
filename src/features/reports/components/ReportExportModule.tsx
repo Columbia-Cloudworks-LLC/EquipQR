@@ -26,6 +26,7 @@ import {
 import { WorksheetSelector } from '@/features/work-orders/components/WorksheetSelector';
 
 const EXPORT_ROW_LIMIT = 50_000;
+const WORKBOOK_LIMIT = 5_000;
 
 const REPORT_ICONS: Record<string, LucideIcon> = {
   Forklift,
@@ -65,12 +66,13 @@ const ModuleHeader: React.FC<ModuleHeaderProps> = ({ config, icon, featured }) =
 );
 
 interface ModuleStatsProps {
+  isExcel: boolean;
   recordCount: number;
   isLoadingCount: boolean;
   compact?: boolean;
 }
 
-const ModuleStats: React.FC<ModuleStatsProps> = ({ recordCount, isLoadingCount, compact }) => (
+const ModuleStats: React.FC<ModuleStatsProps> = ({ recordCount, isLoadingCount, compact, isExcel }) => (
   <div className={cn('space-y-1', compact && 'text-xs')}>
     {isLoadingCount ? (
       <Skeleton className="h-4 w-24" />
@@ -81,7 +83,10 @@ const ModuleStats: React.FC<ModuleStatsProps> = ({ recordCount, isLoadingCount, 
         {recordCount.toLocaleString()} RECORDS
       </span>
     )}
-    {recordCount > EXPORT_ROW_LIMIT && !isLoadingCount && (
+    {isExcel && recordCount > WORKBOOK_LIMIT && !isLoadingCount && (
+      <p role="status" className="text-sm text-warning">Choose a shorter date range to export at most 5,000 work orders.</p>
+    )}
+    {!isExcel && recordCount > EXPORT_ROW_LIMIT && !isLoadingCount && (
       <p className="text-[10px] text-warning">Export capped at 50,000 rows</p>
     )}
   </div>
@@ -184,7 +189,7 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
   const hasWorksheetSelection = featured && isExcel;
   const hasColumnSelection = !isExcel;
   const isExportBlocked =
-    isDisabled ||
+    isDisabled || isLoadingCount || (isExcel && recordCount > WORKBOOK_LIMIT) ||
     (hasWorksheetSelection && selectedWorksheets.length === 0) ||
     (hasColumnSelection && selectedColumns.length === 0);
   const iconSize = featured ? 'h-10 w-10' : 'h-8 w-8';
@@ -241,7 +246,7 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
               {worksheetSelector}
             </div>
             <div className="flex flex-col justify-between border-border/40 lg:border-l lg:pl-6">
-              <ModuleStats recordCount={recordCount} isLoadingCount={isLoadingCount} />
+              <ModuleStats isExcel={isExcel} recordCount={recordCount} isLoadingCount={isLoadingCount} />
               <div className="mt-6">{exportActions}</div>
             </div>
           </div>
@@ -257,7 +262,7 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
       {!featured && (
         <CardContent className="mt-auto hidden pt-0 sm:block">
           <div className="flex items-end justify-between gap-3 border-t border-border/40 pt-4">
-            <ModuleStats recordCount={recordCount} isLoadingCount={isLoadingCount} />
+            <ModuleStats isExcel={isExcel} recordCount={recordCount} isLoadingCount={isLoadingCount} />
             {exportActions}
           </div>
         </CardContent>
@@ -276,6 +281,7 @@ export const ReportExportModule: React.FC<ReportExportModuleProps> = ({
             {worksheetSelector}
             <div className="mt-2">
               <ModuleStats
+                isExcel={isExcel}
                 recordCount={recordCount}
                 isLoadingCount={isLoadingCount}
                 compact

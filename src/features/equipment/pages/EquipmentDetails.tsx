@@ -1,7 +1,15 @@
+import { FinanceLink } from '@/features/financing/FinanceLink';
+import { TransportLink } from '@/features/transport/TransportLink';
+import { useTransportStatus } from '@/features/transport/useTransportStatus';
+import { useRentalStatus } from '@/features/rentals/useRentalStatus';
+import { RentalNotice } from '@/features/rentals/RentalLink';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
+import { LoadError } from '@/components/common/LoadError';
 import { EquipmentManuals } from '@/features/equipment/manuals/EquipmentManuals';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { TabsContent } from '@/components/ui/tabs';
@@ -81,12 +89,10 @@ const EquipmentDetails = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
-  const { data: serviceTag } = useServiceTag(currentOrganization?.id, equipmentId);
-  const archived = serviceTag?.state === 'archived';
   const { getUserTeamIds, isLoading: teamsLoading } = useTeamMembership();
   const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
   const teamsReady = isOrgAdmin || !teamsLoading;
-  const { data: equipment, isLoading: equipmentLoading } = useEquipmentById(
+  const { data: equipment, isLoading: equipmentLoading, error: equipmentError, refetch } = useEquipmentById(
     currentOrganization?.id || '',
     equipmentId,
     {
@@ -95,6 +101,16 @@ const EquipmentDetails = () => {
       enabled: teamsReady,
     },
   );
+  // Admins can read released equipment. Other members need the tag lookup
+  // even when the equipment row is hidden to reach its released history.
+  const { data: serviceTag, isLoading: tagLoading } = useServiceTag(
+    currentOrganization?.id,
+    isOrgAdmin ? equipment?.id : equipmentId,
+  );
+  const liveUnit = equipment && !isOfflineEquipmentId(equipment.id) && !currentOrganization?.isSupportAccess ? equipment.id : undefined;
+  const rental = useRentalStatus(currentOrganization?.id, liveUnit);
+  const transport = useTransportStatus(currentOrganization?.id, liveUnit);
+  const archived = serviceTag?.state === 'archived';
   // Equipment created offline is shown under a placeholder id. Once it syncs
   // that id is gone, so return to the list, where it now appears for real.
   const placeholderGone =
@@ -104,7 +120,7 @@ const EquipmentDetails = () => {
   }, [placeholderGone, navigate]);
 
   const isMobile = useIsMobile();
-  const isQRScan = searchParams.get('qr') === 'true';
+  const isQRScan = searchParams.get('qr') === 'true' && searchParams.get('source') !== 'upload';
   const { canView: canViewInventory, isLoading: inventoryAccessLoading } = useInventoryAccess();
   const { activeEquipmentId } = useEquipmentCardTransitionState();
   const isTransitionActive = !!equipmentId && activeEquipmentId === equipmentId;
@@ -113,6 +129,11 @@ const EquipmentDetails = () => {
 
   const [activeTab, setActiveTab] = useState(() => normalizeTabParam(searchParams.get('tab')));
   const [isWorkOrderFormOpen, setIsWorkOrderFormOpen] = useState(false);
+  const [noteRequest, setNoteRequest] = useState(0);
+  const openNote = () => {
+    setActiveTab('notes');
+    setNoteRequest(value => value + 1);
+  };
   const [isQRCodeOpen, setIsQRCodeOpen] = useState(false);
   const [qrInitialVariant, setQrInitialVariant] = useState<EquipmentQRVariant>('equipment');
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -151,11 +172,15 @@ const EquipmentDetails = () => {
     setSearchParams,
   ]);
 
+  const permissions = useUnifiedPermissions();
+  const canCreateOrder = !!equipment && !archived && permissions.workOrders.canCreateForTeam(equipment.team_id);
+  const startOrder = canCreateOrder ? () => setIsWorkOrderFormOpen(true) : undefined;
+
   useEffect(() => {
-    if (!equipment || archived) return;
+    if (!equipment || tagLoading || archived) return;
 
     if (searchParams.get('showQR') === 'true') {
-      setIsQRCodeOpen(true);
+      setIsQRCodeOpen(!isOfflineEquipmentId(equipment.id));
       const next = new URLSearchParams(searchParams);
       next.delete('showQR');
       setSearchParams(next, { replace: true });
@@ -164,12 +189,12 @@ const EquipmentDetails = () => {
     const createParam = searchParams.get('createWorkOrder');
     if (!createParam) return;
 
-    setIsWorkOrderFormOpen(true);
+    if (canCreateOrder) setIsWorkOrderFormOpen(true);
 
     const nextSearchParams = new URLSearchParams(searchParams);
     nextSearchParams.delete('createWorkOrder');
     setSearchParams(nextSearchParams, { replace: true });
-  }, [equipment, searchParams, setSearchParams, archived]);
+  }, [equipment, searchParams, setSearchParams, tagLoading, archived, canCreateOrder]);
 
   useEquipmentScanLogger({
     equipmentId,
@@ -177,17 +202,14 @@ const EquipmentDetails = () => {
     scanLocationCollectionEnabled: currentOrganization?.scanLocationCollectionEnabled,
     isQRScan,
     equipment,
-    equipmentName: equipment?.name,
-    organizationName: currentOrganization?.name,
   });
 
   const assignedTeam = (equipment?.team ?? null) as EquipmentTeamSummary | null;
-  const permissions = useUnifiedPermissions();
   const canEditLocation = equipment && !archived
     ? permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit
     : false;
   const { saveAssignedLocation, isSavingLocation: isSavingSummaryLocation } =
-    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipmentId);
+    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipmentId, equipment?.updated_at);
   const { isLoaded: isPlacesLoadedForSummary } = useGoogleMapsLoader({
     enabled: isEditingSummaryLocation,
   });
@@ -196,11 +218,12 @@ const EquipmentDetails = () => {
     ? canCreateEquipmentForTeam(equipment.team_id)
     : canCreateEquipment();
   const handleOpenCloneForm = canCreateEquipmentHere ? () => setIsCloneFormOpen(true) : undefined;
-  const isLoading = orgLoading || equipmentLoading || (!isOrgAdmin && teamsLoading);
+  const isLoading = orgLoading || equipmentLoading || tagLoading || (!isOrgAdmin && teamsLoading);
   const isAdmin =
     currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin';
 
   const handleOpenQrCode = (initialVariant: EquipmentQRVariant = 'equipment') => {
+    if (!equipment || isOfflineEquipmentId(equipment.id)) return;
     setQrInitialVariant(initialVariant);
     setIsQRCodeOpen(true);
   };
@@ -248,6 +271,15 @@ const EquipmentDetails = () => {
             </div>
           </div>
         </div>
+      </Page>
+    );
+  }
+
+  if (!equipment && equipmentError && equipmentError.message !== 'Equipment not found') {
+    return (
+      <Page maxWidth="2xl" className="space-y-4">
+        <PageHeader title="Equipment Details" backLink={{ label: 'Back to Equipment', href: '/dashboard/equipment' }} />
+        <LoadError label="this equipment" retry={refetch} />
       </Page>
     );
   }
@@ -300,6 +332,11 @@ const EquipmentDetails = () => {
         className="space-y-3 md:space-y-6"
         style={getEquipmentViewTransitionStyle('shell', isTransitionActive)}
       >
+        {isOfflineEquipmentId(equipment.id) && (
+          <p role="status" className="rounded-md bg-muted p-3 text-sm">
+            This machine is waiting to sync. You can print its QR label after it syncs.
+          </p>
+        )}
         {isAdmin && !currentOrganization.isSupportAccess && !archived && !isOfflineEquipmentId(equipment.id) && (
           <AccessRequests key={equipment.id} org={currentOrganization.id} equipment={equipment.id} />
         )}
@@ -310,7 +347,7 @@ const EquipmentDetails = () => {
           <>
             <MobileEquipmentHeader
               equipment={equipment}
-              onShowQRCode={() => handleOpenQrCode()}
+              onShowQRCode={isOfflineEquipmentId(equipment.id) ? undefined : () => handleOpenQrCode()}
               onShowWorkingHours={archived ? undefined : () => setIsWorkingHoursModalOpen(true)}
               onAddAnotherLikeThis={handleOpenCloneForm}
             />
@@ -321,16 +358,16 @@ const EquipmentDetails = () => {
             {!archived && (
               <MobileEquipmentActionBar
                 equipmentId={equipment.id}
-                onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
-                onAddNote={() => setActiveTab('notes')}
+                onCreateWorkOrder={startOrder}
+                onAddNote={openNote}
                 moreActions={
                   <EquipmentQuickAccessDrawer
                     equipmentId={equipment.id}
                     equipmentName={equipment.name}
                     organizationId={currentOrganization.id}
                     onShowQrCode={(variant) => handleOpenQrCode(variant)}
-                    onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
-                    onAddNote={() => setActiveTab('notes')}
+                    onCreateWorkOrder={startOrder}
+                    onAddNote={openNote}
                     onAddAnotherLikeThis={handleOpenCloneForm}
                   />
                 }
@@ -385,17 +422,17 @@ const EquipmentDetails = () => {
                     equipmentId={equipment.id}
                     organizationId={currentOrganization.id}
                   />
-                  <Button disabled={archived} variant="default" onClick={() => setIsWorkOrderFormOpen(true)}>
+                  {startOrder && <Button variant="default" onClick={startOrder}>
                     <Plus className="h-4 w-4 mr-2" />
                     Work Order
-                  </Button>
+                  </Button>}
                   {handleOpenCloneForm && (
                     <Button variant="outline" onClick={handleOpenCloneForm}>
                       <CopyPlus className="h-4 w-4 mr-2" />
                       Add Another Like This
                     </Button>
                   )}
-                  <Button variant="outline" onClick={() => handleOpenQrCode()}>
+                  <Button variant="outline" disabled={isOfflineEquipmentId(equipment.id)} onClick={() => handleOpenQrCode()}>
                     <QrCode className="h-4 w-4 mr-2" />
                     QR Code
                   </Button>
@@ -427,16 +464,29 @@ const EquipmentDetails = () => {
           </>
         )}
 
+        {liveUnit && isShopAdmin(currentOrganization) && (equipment.ownership_type === 'shop' || serviceTag?.trade) &&
+          <FinanceLink equipment={liveUnit} />}
+        <RentalNotice data={rental} equipment={equipment.id} />
+        {liveUnit && (transport || equipment.ownership_type === 'shop' || serviceTag?.trade) &&
+          <TransportLink scope="equipment" id={liveUnit} office={isShopAdmin(currentOrganization)} stage={transport} />}
         <ResponsiveEquipmentTabs
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={tab => {
+              setActiveTab(tab);
+              setNoteRequest(0);
+            }}
           showPartsTab={canViewInventory}
         >
           <TabsContent value="details">
             <EquipmentDetailsTab
+              trade={serviceTag?.trade}
+              custodyLocked={!!rental?.stage || !!transport}
               equipment={equipment}
               assignedTeam={assignedTeam}
             />
+            {!isOfflineEquipmentId(equipment.id) && (
+              <EvidenceLink org={currentOrganization.id} context={{ subject: 'equipment', subjectId: equipment.id }} />
+            )}
             {!isOfflineEquipmentId(equipment.id) && (
               <EquipmentManuals key={'manuals-' + equipment.id} org={currentOrganization.id}
                 equipment={equipment.id} manage={isAdmin && !archived} />
@@ -448,6 +498,14 @@ const EquipmentDetails = () => {
                 equipment={equipment.id}
                 prior={archived ? serviceTag?.chapters.slice(0, -1) : serviceTag?.chapters}
               />
+            )}
+            {isShopAdmin(currentOrganization) && !isOfflineEquipmentId(equipment.id) &&
+              (equipment.ownership_type === 'shop' || serviceTag?.trade) && (
+              <Link to={'/dashboard/acquisitions?equipment=' + equipment.id}
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-4 text-sm font-medium hover:bg-muted/50">
+                <span>Acquisition &amp; resale</span>
+                <span className="text-primary">{serviceTag?.trade && serviceTag.trade !== 'inventory' ? 'Open private record' : 'Review purchase and costs'} →</span>
+              </Link>
             )}
             {isAdmin && !isOfflineEquipmentId(equipment.id) && !archived && (
               <EquipmentAutomation key={equipment.id} org={currentOrganization.id} id={equipment.id} />
@@ -463,6 +521,8 @@ const EquipmentDetails = () => {
             {activeTab === 'notes' && (
               <Suspense fallback={<TabContentSkeleton />}>
                 <EquipmentNotesTab
+                  key={equipment.id}
+                  noteRequest={noteRequest}
                   equipmentId={equipment.id}
                   organizationId={currentOrganization.id}
                   equipmentTeamId={equipment.team_id || undefined}
@@ -479,7 +539,7 @@ const EquipmentDetails = () => {
                   archived={archived}
                   equipmentId={equipment.id}
                   organizationId={currentOrganization.id}
-                  onCreateWorkOrder={() => setIsWorkOrderFormOpen(true)}
+                  onCreateWorkOrder={startOrder}
                   equipmentManufacturer={equipment.manufacturer}
                   equipmentModel={equipment.model}
                   equipmentSerialNumber={equipment.serial_number}
@@ -507,6 +567,7 @@ const EquipmentDetails = () => {
             {activeTab === 'images' && (
               <Suspense fallback={<TabContentSkeleton />}>
                 <EquipmentImagesTab
+                  key={equipment.id}
                   equipmentId={equipment.id}
                   organizationId={currentOrganization.id}
                   equipmentTeamId={equipment.team_id || undefined}
@@ -574,11 +635,12 @@ const EquipmentDetails = () => {
 
         <EquipmentDetailsModals
           equipmentId={equipmentId}
+          serialNumber={equipment.serial_number}
           equipmentName={equipment.name}
           organizationId={currentOrganization.id}
           isAdmin={isAdmin}
           isWorkOrderFormOpen={isWorkOrderFormOpen}
-          isQRCodeOpen={isQRCodeOpen}
+          isQRCodeOpen={isQRCodeOpen && !isOfflineEquipmentId(equipment.id)}
           qrInitialVariant={qrInitialVariant}
           isDeleteDialogOpen={isDeleteDialogOpen}
           isWorkingHoursModalOpen={isWorkingHoursModalOpen}

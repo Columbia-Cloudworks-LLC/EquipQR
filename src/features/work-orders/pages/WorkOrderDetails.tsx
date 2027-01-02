@@ -1,3 +1,12 @@
+import { PaymentFollowUp } from '../components/PaymentFollowUp';
+import { OfficeReview } from '../components/OfficeReview';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
+import RequestUpdates from '../components/RequestUpdates';
+import { isOfflineId } from '../types/offlineMergedWorkOrder';
+import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
+import { LoadError } from '@/components/common/LoadError';
+import Page from '@/components/layout/Page';
+import PageHeader from '@/components/layout/PageHeader';
 import { ServiceFiles } from '@/features/shop-files/ServiceFiles';
 import React, { useState, useRef, useMemo } from 'react';
 import { useParams, useSearchParams, Navigate } from 'react-router-dom';
@@ -83,7 +92,9 @@ const WorkOrderDetails = () => {
     equipment,
     pmData,
     workOrderLoading,
+    retryWorkOrder,
     pmLoading,
+    retryPM,
     pmError,
     permissionLevels,
     formMode,
@@ -141,7 +152,8 @@ const WorkOrderDetails = () => {
     initializePMChecklist,
   });
 
-  const canEditInlineFields = canEdit && !isWorkOrderLocked;
+  const canEditInlineFields = canEdit && !isWorkOrderLocked &&
+    ![workOrder?.description, workOrder?.title].some(text => text?.includes('[price hidden]'));
   const canEditAssignment = permissionLevels.canAssign && !isWorkOrderLocked;
   const canEditEquipmentLocation =
     canEditInlineFields &&
@@ -149,7 +161,7 @@ const WorkOrderDetails = () => {
     permissions.equipment.getPermissions(equipment.team_id || undefined).canEdit;
 
   const { saveAssignedLocation, isSavingLocation: isSavingWorkOrderEquipmentLocation } =
-    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipment?.id);
+    useSaveEquipmentAssignedLocation(currentOrganization?.id, equipment?.id, equipment?.updated_at);
   const { isLoaded: isPlacesLoadedForWorkOrderLocation } = useGoogleMapsLoader({
     enabled: isEditingWorkOrderEquipmentLocation,
   });
@@ -197,7 +209,7 @@ const WorkOrderDetails = () => {
     handleCancelPMChange,
     getPMDataDetails,
     isUpdating: isUpdatingWorkOrder,
-  } = useWorkOrderDetailsActions(workOrderId || '', currentOrganization?.id || '', pmData);
+  } = useWorkOrderDetailsActions(workOrderId || '', currentOrganization?.id || '', pmData, workOrder?.updated_at);
 
   const pmWarningDetails = useMemo(() => getPMDataDetails(), [getPMDataDetails]);
 
@@ -218,22 +230,25 @@ const WorkOrderDetails = () => {
         return;
       }
       const equipmentIdForPm = selectedEquipmentId || workOrder?.equipment_id || '';
-      const outcome = await handleUpdateWorkOrder(data, workOrder?.has_pm, equipmentIdForPm);
-      if (outcome === 'completed') {
-        setShowPMManagementDialog(false);
-      } else {
-        pmManagementPendingConfirmRef.current = true;
+      try {
+        const outcome = await handleUpdateWorkOrder(data, workOrder?.has_pm, equipmentIdForPm);
+        if (outcome === 'completed') {
+          setShowPMManagementDialog(false);
+        } else {
+          pmManagementPendingConfirmRef.current = true;
+        }
+      } catch {
+        // The action reports the error. Keep the selected template available to retry.
+        pmManagementPendingConfirmRef.current = false;
       }
     },
     [canManagePM, handleUpdateWorkOrder, selectedEquipmentId, workOrder?.equipment_id, workOrder?.has_pm],
   );
 
   const handleConfirmPMChangeFromDetails = React.useCallback(async () => {
-    await handleConfirmPMChange();
-    if (pmManagementPendingConfirmRef.current) {
-      pmManagementPendingConfirmRef.current = false;
-      setShowPMManagementDialog(false);
-    }
+    const saved = await handleConfirmPMChange();
+    if (saved && pmManagementPendingConfirmRef.current) setShowPMManagementDialog(false);
+    pmManagementPendingConfirmRef.current = false;
   }, [handleConfirmPMChange]);
 
   const handleCancelPMChangeFromDetails = React.useCallback(() => {
@@ -242,7 +257,7 @@ const WorkOrderDetails = () => {
   }, [handleCancelPMChange]);
 
   const canCaptureCosts =
-    canViewWorkOrderCosts && (canAddCosts || canEditCosts) && !isWorkOrderLocked;
+    (canAddCosts || canEditCosts) && !isWorkOrderLocked;
 
   const workTimer = useWorkTimer(workOrderId, currentOrganization?.id, user?.id, canCaptureCosts);
   const offlineQueue = useOfflineQueue();
@@ -308,7 +323,9 @@ const WorkOrderDetails = () => {
     notesSectionRef,
     pmSectionRef,
     onAutoOpenPDFDialog: () => openMobilePdfDialog(false),
-    onAutoDownloadWorksheet: exports.handleMobileDownloadWorksheet,
+    onAutoDownloadWorksheet: () => {
+      if (!isWorkOrderLocked) void exports.handleMobileDownloadWorksheet();
+    },
   });
 
   if (!workOrderId) {
@@ -328,8 +345,16 @@ const WorkOrderDetails = () => {
   }
 
   if (!workOrder) {
-    logNavigationEvent('REDIRECT_NO_WORK_ORDER_DATA', { workOrderId });
-    return <Navigate to="/dashboard/work-orders" replace />;
+    return (
+      <Page maxWidth="2xl" className="space-y-4">
+        <PageHeader
+          title={retryWorkOrder ? 'Work order details' : 'Work order unavailable'}
+          backLink={{ label: 'Back to work orders', href: '/dashboard/work-orders' }}
+          description={retryWorkOrder ? undefined : 'Check the link and your selected organization, or ask your team about access.'}
+        />
+        {retryWorkOrder && <LoadError label="this work order" retry={retryWorkOrder} />}
+      </Page>
+    );
   }
 
   logNavigationEvent('SUCCESSFUL_RENDER', {
@@ -379,8 +404,34 @@ const WorkOrderDetails = () => {
     costsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const officeReview = user && currentOrganization.id === workOrder.organization_id &&
+    isOrgAdminRole(currentOrganization.userRole) && currentOrganization.userStatus === 'active' &&
+    !currentOrganization.isSupportAccess &&
+    !isOfflineId(workOrder.id) && (
+      <>
+        {workOrder.status === 'completed' && (
+          <OfficeReview key={'review-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+            open={searchParams.get('billing') === 'review'} />
+        )}
+        <PaymentFollowUp key={'payment-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+          open={searchParams.get('payments') === 'review'} delivery={searchParams.get('delivery')} />
+      </>
+    );
+
   const jobTools = (
     <>
+      {user && currentOrganization.id === workOrder.organization_id &&
+        !workOrder.is_historical && !isOfflineId(workOrder.id) &&
+        (canUsePrivateNotes || workOrder.created_by === user.id) && (
+        <RequestUpdates
+          key={workOrder.id + user.id}
+          order={workOrder}
+          userId={user.id}
+          staff={canUsePrivateNotes}
+          locked={isWorkOrderLocked}
+        />
+      )}
+      <EvidenceLink org={currentOrganization.id} context={{ subject: 'ticket', subjectId: workOrder.id }} />
       {permissionLevels.exportAudience === 'admin' && workOrder.status === 'completed' && (
         <ServiceFiles
           key={'file-' + workOrder.id}
@@ -391,7 +442,7 @@ const WorkOrderDetails = () => {
         />
       )}
       {(canCaptureCosts || workTimer.entryId) && (
-        <LaborTimer key={'labor-' + workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
+        <LaborTimer hidePrices={!canViewWorkOrderCosts} key={'labor-' + workOrder.id} timer={workTimer} workOrderId={workOrder.id} editable={canCaptureCosts} />
       )}
       {equipment && !isWorkOrderLocked && (
         <EquipmentQROpenWorkOrders
@@ -453,11 +504,12 @@ const WorkOrderDetails = () => {
                     {canCompletePmGate || isWorkOrderLocked ? 'View PM' : getPMActionLabel(pmChecklist)}
                   </Button>
                 )}
-                {canViewWorkOrderCosts && <Button variant="outline" onClick={scrollToCostsSection}>Parts &amp; labor</Button>}
+                <Button variant="outline" onClick={scrollToCostsSection}>Parts &amp; labor</Button>
                 <Button variant="outline" onClick={() => notesSectionRef.current?.scrollIntoView({ block: 'start' })}>
                   Notes &amp; activity
                 </Button>
               </div>
+              {officeReview}
               {jobTools}
             </>
           )}
@@ -468,13 +520,14 @@ const WorkOrderDetails = () => {
                   <p className="break-words font-medium">{equipment?.name ?? workOrder.equipmentName}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {resolveWorkOrderAssignment(workOrder).name}
-                    {isOverdue(workOrder.due_date, workOrder.status) && (
+                    {isOverdue(workOrder.due_date, workOrder.status, workOrder.due_date_has_time) && (
                       <span className="font-medium text-destructive"> · Overdue</span>
                     )}
                   </p>
                 </div>
                 <span className="text-muted-foreground">{formatStatus(workOrder.status)}</span>
               </div>
+              {officeReview}
               <WorkOrderDetailsMobileContent
                 workOrder={workOrder}
                 equipment={equipment}
@@ -651,9 +704,10 @@ const WorkOrderDetails = () => {
         onClose={() => setShowWorkOrderQr(false)}
         workOrderId={workOrder.id}
         workOrderTitle={workOrder.title}
+        identity={{ ...workOrder, equipmentName: equipment?.name ?? workOrder.equipmentName }}
         onPrintFieldWorksheet={() => void exports.handleMobileDownloadWorksheet()}
         isPrintingWorksheet={exports.isMobileWorksheetGenerating}
-        showFieldWorksheet={permissionLevels.exportAudience === 'admin'}
+        showFieldWorksheet={permissionLevels.exportAudience === 'admin' && !isWorkOrderLocked}
       />
 
       <PMChangeWarningDialog
@@ -685,6 +739,7 @@ const WorkOrderDetails = () => {
         equipmentId={selectedEquipmentId || workOrder.equipment_id}
         pmLoading={pmLoading}
         isUpdating={isUpdatingWorkOrder}
+        onRetry={retryPM}
         onSave={handleSavePMManagement}
       />
     </div>

@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createQueryClientWrapper, waitForHookSuccess } from '@vitest-harness/utils/test-utils';
 import {
   useEquipment,
+  useEquipmentList,
   useEquipmentById,
   useEquipmentScans,
   useEquipmentManufacturersAndModels
@@ -31,6 +32,7 @@ import type {
 vi.mock('@/features/equipment/services/EquipmentService', () => ({
   EquipmentService: {
     getAll: vi.fn(),
+    getFilteredList: vi.fn(),
     getSummaries: vi.fn(),
     getById: vi.fn(),
     getScansByEquipmentId: vi.fn(),
@@ -77,6 +79,9 @@ const toEquipmentRow = (fixture: TestEquipment): EquipmentWithTeam => ({
   model: fixture.model,
   serial_number: fixture.serial_number,
   service_released_at: null,
+  ownership_type: null,
+  asset_classification: null,
+  equipment_kind: null,
   status: fixture.status,
   location: fixture.location ?? '',
   team_id: fixture.team_id,
@@ -130,6 +135,21 @@ describe('useEquipment', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.each([['org-b', 'team-a'], ['org-a', 'team-b']])(
+    'does not reuse a list while loading %s / %s', async (org, team) => {
+      vi.mocked(EquipmentService.getFilteredList)
+        .mockResolvedValueOnce(apiSuccess({ data: [], count: 17 }))
+        .mockImplementationOnce(() => new Promise(() => {}));
+      const { result, rerender } = renderHook(
+        (scope: { org: string; team: string }) => useEquipmentList(scope.org, { team: scope.team }),
+        { wrapper: createWrapper(), initialProps: { org: 'org-a', team: 'team-a' } },
+      );
+      await waitFor(() => expect(result.current.data?.count).toBe(17));
+      rerender({ org, team });
+      expect(result.current.data).toBeUndefined();
+    },
+  );
 
   describe('useEquipment (main hook)', () => {
     beforeEach(() => {

@@ -15,6 +15,7 @@ export async function postIntuitTokenRequest(
 
   const response = await fetch(QBO_TOKEN_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(20000),
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       "Authorization": `Basic ${basicAuth}`,

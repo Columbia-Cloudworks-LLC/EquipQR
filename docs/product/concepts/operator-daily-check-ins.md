@@ -55,7 +55,7 @@ When an operator scans a check-in code, the public page loads the assigned templ
 The following rules protect each submission:
 
 - **Insert only.** An operator cannot edit an earlier ledger row.
-- **Abuse protection.** hCaptcha, when your deployment configures the service, and server-side rate limits guard the public form.
+- **Abuse protection.** Cloudflare Turnstile and server-side rate limits protect the public form.
 - **Optional location.** EquipQR captures a GPS position only when your organization enables scan location collection and the template includes a **GPS location** field. A submission still succeeds when the operator denies location permission.
 
 ## What deletion does

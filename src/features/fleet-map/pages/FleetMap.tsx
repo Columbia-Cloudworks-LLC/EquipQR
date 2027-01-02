@@ -1,4 +1,6 @@
+import type { FleetMapSource } from '@/utils/effectiveLocation';
 
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,7 @@ import { useTeamFleetData } from '@/features/teams/hooks/useTeamFleetData';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MapView } from '@/features/fleet-map/components/MapView';
 import type { TeamHQLocation } from '@/features/fleet-map/components/MapView';
+import { fleetFreshness } from '../utils/fleetFreshness';
 import EquipmentPanel from '@/features/fleet-map/components/EquipmentPanel';
 import type { UnlocatedEquipment } from '@/features/fleet-map/components/EquipmentPanel';
 import Page from '@/components/layout/Page';
@@ -27,6 +30,7 @@ import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 
 const FleetMap: React.FC = () => {
+  useDocumentTitle('Fleet Map');
   const {
     googleMapsKey,
     mapId: googleMapsMapId,
@@ -38,7 +42,10 @@ const FleetMap: React.FC = () => {
   const isMobile = useIsMobile();
   const { selectedTeamId } = useSelectedTeam();
 
+  const [source, setSource] = useState<FleetMapSource | 'all'>('all');
+  const [fitTarget, setFitTarget] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [focusEquipmentId, setFocusEquipmentId] = useState<string | null>(null);
 
   // Translate the global selection into the sentinel the existing service
@@ -54,10 +61,7 @@ const FleetMap: React.FC = () => {
 
   // Open panel by default on desktop once data is available
   useEffect(() => {
-    if (!isMobile && teamFleetData?.hasLocationData && !panelOpen) {
-      setPanelOpen(true);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    setPanelOpen(!isMobile && !!teamFleetData?.hasLocationData);
   }, [isMobile, teamFleetData?.hasLocationData]);
 
   // Get equipment locations for selected team
@@ -70,15 +74,10 @@ const FleetMap: React.FC = () => {
     return teamData?.equipment || [];
   }, [teamFleetData, fleetTeamKey]);
 
-  // Build unlocated equipment list
-  const unlocatedEquipment: UnlocatedEquipment[] = useMemo(() => {
-    if (!teamFleetData) return [];
-    // Unlocated = total equipment count minus located
-    // We don't have full unlocated data from the service, so we compute from the difference
-    // For now, return an empty array -- the service would need to also return unlocated items
-    // This is a display enhancement we can add later
-    return [];
-  }, [teamFleetData]);
+  const unlocatedEquipment: UnlocatedEquipment[] = useMemo(() =>
+    (teamFleetData?.teamEquipmentData ?? [])
+      .filter(team => fleetTeamKey === 'all' || team.teamId === fleetTeamKey)
+      .flatMap(team => team.unlocated ?? []), [teamFleetData, fleetTeamKey]);
 
   // Build team HQ locations for star markers (filtered by selected team).
   // The 'unassigned' bucket is filtered out — there is no team HQ for it.
@@ -114,7 +113,9 @@ const FleetMap: React.FC = () => {
     }));
   }, [teamFleetData, fleetTeamKey]);
 
-  const totalEquipmentCount = teamFleetData?.totalEquipmentCount || 0;
+  const totalEquipmentCount = fleetTeamKey === 'all'
+    ? teamFleetData?.totalEquipmentCount ?? 0
+    : teamFleetData?.teamEquipmentData.find(team => team.teamId === fleetTeamKey)?.equipmentCount ?? 0;
   const hasLocationData = teamFleetData?.hasLocationData || false;
   const isLoading = teamFleetLoading || mapsKeyLoading;
   const error = teamFleetError || mapsKeyError;
@@ -126,6 +127,8 @@ const FleetMap: React.FC = () => {
       setHasCompletedInitialLoad(true);
     }
   }, [hasFirstPaintInputs]);
+
+  const latest = useMemo(() => fleetFreshness(equipmentLocations), [equipmentLocations]);
 
   // Handle equipment select from panel
   const handleEquipmentSelect = (id: string) => {
@@ -150,7 +153,7 @@ const FleetMap: React.FC = () => {
       return (
         <Page maxWidth="7xl" padding="responsive">
           <div className="space-y-4">
-            <PageHeader title="Fleet Map" description="Unable to load fleet map data" />
+            <PageHeader title="Fleet Map" />
             <FleetMapErrorBoundary error={errorMessage} onRetry={() => window.location.reload()} isRetrying={false} />
           </div>
         </Page>
@@ -179,7 +182,7 @@ const FleetMap: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <div className="space-y-4">
-          <PageHeader title="Fleet Map" description={errorMessage} />
+          <PageHeader title="Fleet Map" />
           <FleetMapErrorBoundary error={errorMessage} onRetry={retryMapsKey} isRetrying={mapsKeyLoading} />
         </div>
       </Page>
@@ -216,26 +219,29 @@ const FleetMap: React.FC = () => {
   // Team scope is owned by the global TopBar `useSelectedTeam` — there is no
   // per-page team selector on this toolbar by design.
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col">
+    <div className="fleet-map-page h-[calc(100dvh-9rem)] min-h-80 flex flex-col md:h-[calc(100dvh-4rem)]">
       {/* Toolbar — left: panel toggle | right: status summary */}
-      <div className="flex items-center px-4 py-2 bg-background border-b shadow-sm z-10 flex-shrink-0">
-        {/* Left controls group */}
+      <div className="flex flex-wrap items-center gap-y-1 px-3 py-2 bg-background border-b shadow-sm z-10 flex-shrink-0">
+        <h1 className="mr-3 text-base font-semibold" data-route-heading="true" tabIndex={-1}>Fleet Map</h1>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setPanelOpen(!panelOpen)}
-            className="gap-1.5 h-8 bg-background"
+            aria-expanded={panelOpen}
+            aria-label={panelOpen ? "Hide equipment list" : "Show equipment list"}
+            className="gap-1.5 h-11 bg-background sm:h-8"
           >
             {panelOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{panelOpen ? 'Hide Panel' : 'Equipment'}</span>
+            <span>{panelOpen ? 'Hide list' : 'Show list'}</span>
           </Button>
+          <div ref={setFitTarget} />
         </div>
 
         <div className="flex-1" />
 
         {/* Right status group */}
-        <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex w-full items-center gap-2 text-xs text-muted-foreground sm:w-auto">
           <div className="w-px h-4 bg-border/40" />
           <MapPin className="h-3.5 w-3.5" />
           <span>
@@ -244,6 +250,7 @@ const FleetMap: React.FC = () => {
             <span className="font-semibold text-foreground">{totalEquipmentCount}</span>
             {' located'}
           </span>
+          {latest?.isStale && <span className="font-medium text-foreground">· Stale, {latest.label}</span>}
         </div>
       </div>
 
@@ -254,9 +261,10 @@ const FleetMap: React.FC = () => {
           isOpen={panelOpen}
           onClose={() => setPanelOpen(false)}
           locatedEquipment={equipmentLocations}
+          source={source}
           unlocatedEquipment={unlocatedEquipment}
           totalEquipmentCount={totalEquipmentCount}
-          selectedEquipmentId={focusEquipmentId}
+          selectedEquipmentId={selectedEquipmentId}
           onEquipmentSelect={handleEquipmentSelect}
         />
 
@@ -272,13 +280,21 @@ const FleetMap: React.FC = () => {
             // bubbling to the global "Something went wrong" page.
             <FleetMapErrorBoundary>
               <MapView
+                fitControl={{ target: fitTarget, reveal: () => {
+                  setPanelOpen(false);
+                  setFocusEquipmentId(null);
+                } }}
                 googleMapsKey={googleMapsKey}
                 mapId={googleMapsMapId}
                 equipmentLocations={equipmentLocations}
                 filteredLocations={equipmentLocations}
+                sourceControl={{ value: source, onChange: value => {
+                  setSource(value);
+                  setFocusEquipmentId(null);
+                } }}
                 teamHQLocations={teamHQLocations}
                 focusEquipmentId={focusEquipmentId}
-                onMarkerClick={(id) => setFocusEquipmentId(id)}
+                onEquipmentSelectionChange={setSelectedEquipmentId}
               />
             </FleetMapErrorBoundary>
           ) : (

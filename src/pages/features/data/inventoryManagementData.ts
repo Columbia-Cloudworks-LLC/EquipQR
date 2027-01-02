@@ -28,13 +28,12 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Add the first parts',
   ctaDescription:
     'Create a free account and start tracking stock on the next job.',
-  ctaPrimaryText: 'Add the first parts',
 };
 
 export const capabilities: Capability[] = [
   {
     name: 'Parts Catalog',
-    description: 'Maintain a central catalog of parts and supplies with part numbers, descriptions, and preferred vendors.',
+    description: 'Record each part’s SKU, description, shelf location and default unit cost.',
     icon: ListChecks,
   },
   {
@@ -49,7 +48,7 @@ export const capabilities: Capability[] = [
   },
   {
     name: 'Low Stock Alerts',
-    description: 'Set minimum quantities and get notified when stock falls below threshold. Reorder before the next job stalls.',
+    description: 'Set a low-stock threshold for each item. Check the flags in the inventory list before placing an order.',
     icon: AlertTriangle,
   },
   {
@@ -70,7 +69,7 @@ export const benefits: Benefit[] = [
     icon: AlertTriangle,
     title: 'Set a reorder point',
     description:
-      'Choose a minimum quantity per item. The app alerts you when stock drops below it.',
+      'Choose a threshold for each item. A low-stock flag shows when the count reaches it.',
   },
   {
     icon: Link2,
@@ -85,7 +84,7 @@ export const steps: Step[] = [
     number: 1,
     title: 'Add Inventory Items',
     description:
-      'Create items with part numbers, descriptions, and optional min/max quantities. Organize with categories or custom fields to match your catalog structure.',
+      'Enter the part name, SKU and quantity on hand. Add a shelf location and set the low-stock threshold.',
   },
   {
     number: 2,
@@ -103,7 +102,7 @@ export const steps: Step[] = [
     number: 4,
     title: 'Stay Ahead of Stockouts',
     description:
-      'Rely on low-stock alerts to reorder before you run out. View dashboards and reports to analyze usage patterns and plan replenishment.',
+      'Check the inventory list for low-stock items. Review recent issues and receipts to decide how much to reorder.',
   },
 ];
 

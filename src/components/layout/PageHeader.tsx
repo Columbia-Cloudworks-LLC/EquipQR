@@ -1,7 +1,8 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export interface BreadcrumbItem {
@@ -58,33 +59,35 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   descriptionStyle,
 }) => {
   useDocumentTitle(title);
+  const parent = DEVICE_NAVIGATION_ENABLED ? breadcrumbs?.slice().reverse().find(item => item.href) : undefined;
+  const back = backLink ?? (parent?.href ? { href: parent.href, label: parent.label } : undefined);
 
   return (
     <div className={cn(densityClasses[density], className)}>
-      {backLink && (
+      {back && (
         <div className="flex items-center">
           <Link
-            to={backLink.href}
+            to={back.href}
             className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            <span aria-hidden="true">←</span>
-            <span>{backLink.label}</span>
+            <ArrowLeft size={16} aria-hidden />
+            <span>{back.label}</span>
           </Link>
         </div>
       )}
 
       {/* Breadcrumbs */}
-      {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
+      {(!DEVICE_NAVIGATION_ENABLED || !back) && breadcrumbs && breadcrumbs.length > 0 && (
+        <nav className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" aria-label="Breadcrumb">
           {breadcrumbs.map((item, index) => (
-            <div key={`${item.label}-${index}`} className="flex items-center gap-1.5">
+            <div key={`${item.label}-${index}`} className="flex min-w-0 max-w-full items-center gap-1.5">
               {index > 0 && (
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
               )}
               {item.href ? (
                 <Link
                   to={item.href}
-                  className="hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
+                  className="wrap-anywhere hover:text-foreground hover:underline underline-offset-4 decoration-muted-foreground/40 transition-colors"
                 >
                   {item.label}
                 </Link>
@@ -99,12 +102,12 @@ const PageHeader: React.FC<PageHeaderProps> = ({
       )}
 
       {/* Header content - responsive layout: stacks on mobile, side-by-side on larger screens */}
-      <div className={cn("flex gap-3 sm:flex-row sm:items-start sm:justify-between", inlineActions ? "flex-row flex-wrap items-center justify-between" : "flex-col")}>
-        <div className="min-w-0 flex-1 space-y-1">
+      <div className={cn("flex gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between", inlineActions ? "flex-row flex-wrap items-center justify-between" : "flex-col")}>
+        <div className="min-w-0 flex-1 space-y-1 sm:basis-52">
           {/* Title row with inline meta on desktop */}
           <div className="flex flex-wrap items-center gap-2">
             <h1
-              className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+              className="min-w-0 wrap-anywhere text-[1.375rem] leading-tight font-semibold tracking-tight text-foreground sm:text-[1.625rem]"
               data-route-heading="true"
               tabIndex={-1}
               style={titleStyle}
@@ -113,7 +116,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
             </h1>
             {/* Meta badges/labels - inline with title on desktop (and mobile when inlineMetaOnMobile) */}
             {meta && (
-              <div className={cn('flex items-center gap-2', !inlineMetaOnMobile && 'hidden sm:flex')}>
+              <div className={cn('flex max-w-full flex-wrap items-center gap-2', !inlineMetaOnMobile && 'hidden sm:flex')}>
                 {meta}
               </div>
             )}
@@ -121,7 +124,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           
           {/* Meta badges/labels - below title on mobile unless inlineMetaOnMobile */}
           {meta && !inlineMetaOnMobile && (
-            <div className="flex items-center gap-2 sm:hidden">
+            <div className="flex flex-wrap items-center gap-2 sm:hidden">
               {meta}
             </div>
           )}
@@ -129,7 +132,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
           {description && (
             <p
               className={cn(
-                "text-sm text-muted-foreground line-clamp-2",
+                "max-w-prose text-sm leading-relaxed text-muted-foreground wrap-anywhere",
                 hideDescriptionOnMobile && "hidden md:block"
               )}
               style={descriptionStyle}

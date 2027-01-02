@@ -29,6 +29,7 @@ const footerSections: FooterSection[] = [
   {
     title: 'Product',
     links: [
+      { href: '/#features', label: 'All features', type: 'route' },
       { href: '/how-it-works', label: 'How It Works', type: 'route' },
       {
         href: '/features/qr-code-integration',
@@ -67,6 +68,8 @@ const footerSections: FooterSection[] = [
       { href: '/terms-of-service', label: 'Terms', type: 'route' },
       { href: '/privacy-policy', label: 'Privacy', type: 'route' },
       { href: '/do-not-sell-or-share', label: 'Do Not Sell or Share', type: 'route' },
+      { href: '/privacy-request', label: 'Privacy request', type: 'route' },
+      { href: '/security', label: 'Security controls', type: 'route' },
       { href: '/right-to-repair', label: 'Right to Repair', type: 'route' },
     ],
   },

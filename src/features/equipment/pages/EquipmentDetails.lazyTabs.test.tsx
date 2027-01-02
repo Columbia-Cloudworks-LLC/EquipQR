@@ -23,6 +23,10 @@ const LAZY_TAB_TEST_IDS = [
   'scan-history-tab',
 ] as const;
 
+vi.mock('@/features/rentals/RentalLink', () => ({ RentalNotice: () => null }));
+vi.mock('@/features/transport/useTransportStatus', () => ({ useTransportStatus: () => undefined }));
+vi.mock('@/features/rentals/useRentalStatus', () => ({ useRentalStatus: () => undefined }));
+vi.mock('@/features/private-evidence/EvidenceLink', () => ({ EvidenceLink: () => null }));
 vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));
 vi.mock('@/features/equipment/components/EquipmentNotesTab', () => ({
   default: () => <div data-testid="notes-tab" />,
@@ -49,7 +53,8 @@ vi.mock('@/features/equipment/components/EquipmentDetailsTab', () => ({
 // The passport panel fetches through auth and React Query independently of tabs.
 vi.mock('@/features/pm-templates/automation/PMAutomation', () => ({ EquipmentAutomation: () => null }));
 vi.mock('../passport/AccessRequests', () => ({ AccessRequests: () => null }));
-vi.mock('../passport/useServiceTag', () => ({ useServiceTag: () => ({ data: undefined }) }));
+const tagStatus = vi.hoisted(() => vi.fn(() => ({ data: undefined, isLoading: false })));
+vi.mock('../passport/useServiceTag', () => ({ useServiceTag: tagStatus }));
 
 // Page chrome that is not under test.
 vi.mock('@/features/equipment/components/EquipmentDetailsDesktopSummary', () => ({
@@ -59,7 +64,7 @@ vi.mock('@/features/equipment/components/EquipmentServiceSummaryBadge', () => ({
   EquipmentServiceSummaryBadge: () => null,
 }));
 vi.mock('@/features/equipment/components/EquipmentDetailsModals', () => ({
-  EquipmentDetailsModals: () => null,
+  EquipmentDetailsModals: ({ isQRCodeOpen }: { isQRCodeOpen: boolean }) => isQRCodeOpen ? <div>QR preview</div> : null,
 }));
 vi.mock('@/features/equipment/components/EquipmentForm', () => ({ default: () => null }));
 vi.mock('@/features/equipment/components/MobileEquipmentHeader', () => ({ default: () => null }));
@@ -86,10 +91,11 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
   useTeamMembership: () => ({ getUserTeamIds: () => [], isLoading: false }),
 }));
+const machine = vi.hoisted(() => ({ id: 'eq-1', missing: false }));
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentById: () => ({
-    data: {
-      id: 'eq-1',
+    data: machine.missing ? undefined : {
+      id: machine.id,
       name: 'Forklift A1',
       manufacturer: 'Toyota',
       model: '8FGU25',
@@ -113,6 +119,7 @@ vi.mock('@/features/equipment/transitions/useScrollMainContentToTopOnMount', () 
 vi.mock('@/hooks/useUnifiedPermissions', () => ({
   useUnifiedPermissions: () => ({
     equipment: { getPermissions: () => ({ canEdit: false }) },
+    workOrders: { canCreateForTeam: () => false },
   }),
 }));
 vi.mock('@/features/equipment/hooks/useSaveEquipmentAssignedLocation', () => ({
@@ -133,7 +140,7 @@ vi.mock('@/hooks/usePermissions', () => ({
 
 const renderPage = (search = '') =>
   render(
-    <MemoryRouter initialEntries={[`/dashboard/equipment/eq-1${search}`]}>
+    <MemoryRouter initialEntries={[`/dashboard/equipment/${machine.id}${search}`]}>
       <Routes>
         <Route path="/dashboard/equipment/:equipmentId" element={<EquipmentDetails />} />
       </Routes>
@@ -157,6 +164,28 @@ const expectOnlyLazyTabMounted = (mounted: (typeof LAZY_TAB_TEST_IDS)[number] | 
 };
 
 describe('EquipmentDetails lazy-tab gating (issue #694)', () => {
+  it('skips the owner tag lookup when the machine no longer exists', async () => {
+    machine.missing = true;
+    try {
+      renderPage();
+      expect(await screen.findByRole('heading', { name: 'Equipment not found' })).toBeInTheDocument();
+      expect(tagStatus).toHaveBeenLastCalledWith('org-1', undefined);
+    } finally {
+      machine.missing = false;
+    }
+  });
+
+  it('blocks a QR deep link until a queued machine has a permanent ID', async () => {
+    machine.id = 'offline-equip-123';
+    try {
+      renderPage('?showQR=true');
+      expect(await screen.findByText(/print its QR label after it syncs/)).toBeInTheDocument();
+      expect(screen.queryByText('QR preview')).not.toBeInTheDocument();
+    } finally {
+      machine.id = 'eq-1';
+    }
+  });
+
   it('mounts only the details tab on initial load', async () => {
     renderPage();
 

@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 import { getInvokeErrorPayload } from '@/services/google-workspace/invokeError';
@@ -17,19 +18,20 @@ export async function exportReport(
   organizationId: string,
   filters: ExportFilters,
   columns: string[],
-  options?: { asyncMode?: boolean },
+  options?: { asyncMode?: boolean; requestId?: string },
 ): Promise<Blob | { async: true; jobId: string; status: string }> {
   const asyncMode =
     options?.asyncMode === true ||
     (options?.asyncMode !== false && (reportType === 'equipment' || reportType === 'work-orders'));
 
-  const request: ExportRequest & { async?: boolean } = {
+  const submission = asyncMode ? beginSubmission(['export', organizationId, reportType, columns, filters]) : null;
+  const request: ExportRequest & { async?: boolean; requestId?: string } = {
     reportType,
     organizationId,
     filters,
     columns,
     format: 'csv',
-    ...(asyncMode ? { async: true } : {}),
+    ...(asyncMode ? { async: true, requestId: options?.requestId ?? submission?.requestId } : {}),
   };
 
   logger.info('Initiating report export', {
@@ -73,6 +75,7 @@ export async function exportReport(
     'jobId' in data
   ) {
     const job = data as { async: true; jobId: string; status: string };
+    submission?.acknowledge();
     return { async: true, jobId: job.jobId, status: job.status };
   }
 
@@ -125,7 +128,8 @@ export async function getReportRecordCount(
   try {
     switch (reportType) {
       case 'equipment': {
-        const { count } = await buildEquipmentExportCountQuery(organizationId, filters);
+        const { count, error } = await buildEquipmentExportCountQuery(organizationId, filters);
+        if (error) throw error;
         return count ?? 0;
       }
 
@@ -133,51 +137,45 @@ export async function getReportRecordCount(
         if (accessibleTeamIds !== undefined && accessibleTeamIds.length === 0) {
           return 0;
         }
-        const { count } = await buildWorkOrderExportCountQuery(organizationId, {
+        const { count, error } = await buildWorkOrderExportCountQuery(organizationId, {
           status: filters.status,
           teamId: filters.teamId,
           priority: filters.priority,
           dateRange: filters.dateRange,
         }, accessibleTeamIds);
+        if (error) throw error;
         return count ?? 0;
       }
 
       case 'inventory': {
-        let query = supabase
+        if (filters.location) {
+          const {data,error}=await supabase.rpc('inventory_window', {
+            p_org: organizationId, p_filters: {locationContains:filters.location}, p_skip: 0, p_take: 1,
+          });
+          if (error) throw error;
+          if (data && typeof data === 'object' && 'total' in data && typeof data.total === 'number') return data.total;
+          throw new Error('Incomplete inventory count');
+        }
+        const query = supabase
           .from('inventory_items')
           .select('id', { count: 'exact', head: true })
           .eq('organization_id', organizationId);
 
-        if (filters.location) {
-          query = query.ilike('location', `%${filters.location}%`);
-        }
-
-        const { count } = await query;
+        const { count, error } = await query;
+        if (error) throw error;
         return count ?? 0;
       }
 
       case 'scans': {
-        // Scans require joining through equipment to filter by org
-        // This is a simplified count - the actual export handles this server-side
-        const { data: equipment } = await supabase
-          .from('equipment')
-          .select('id')
-          .eq('organization_id', organizationId);
-
-        if (!equipment || equipment.length === 0) {
-          return 0;
-        }
-
-        const equipmentIds = equipment.map(e => e.id);
-        
         let query = supabase
           .from('scans')
-          .select('id', { count: 'exact', head: true })
-          .in('equipment_id', equipmentIds);
+          .select('id, equipment!inner(organization_id)', { count: 'exact', head: true })
+          .eq('equipment.organization_id', organizationId);
 
         query = applyDateRangeFilter(query, 'scanned_at', filters.dateRange);
 
-        const { count } = await query;
+        const { count, error } = await query;
+        if (error) throw error;
         return count ?? 0;
       }
 
@@ -189,7 +187,8 @@ export async function getReportRecordCount(
 
         query = applyDateRangeFilter(query, 'submitted_at', filters.dateRange);
 
-        const { count } = await query;
+        const { count, error } = await query;
+        if (error) throw error;
         return count ?? 0;
       }
 
@@ -201,29 +200,17 @@ export async function getReportRecordCount(
 
         query = applyDateRangeFilter(query, 'submitted_at', filters.dateRange);
 
-        const { count } = await query;
+        const { count, error } = await query;
+        if (error) throw error;
         return count ?? 0;
       }
 
       case 'alternate-groups': {
-        // Count members across all alternate groups for this organization
-        // Each member (inventory item or part identifier) is one row in the export
-        const { data: groups } = await supabase
-          .from('part_alternate_groups')
-          .select('id')
-          .eq('organization_id', organizationId);
-
-        if (!groups || groups.length === 0) {
-          return 0;
-        }
-
-        const groupIds = groups.map(g => g.id);
-        
-        const { count } = await supabase
+        const { count, error } = await supabase
           .from('part_alternate_group_members')
-          .select('id', { count: 'exact', head: true })
-          .in('group_id', groupIds);
-
+          .select('id, part_alternate_groups!inner(organization_id)', { count: 'exact', head: true })
+          .eq('part_alternate_groups.organization_id', organizationId);
+        if (error) throw error;
         return count ?? 0;
       }
 
@@ -232,6 +219,6 @@ export async function getReportRecordCount(
     }
   } catch (error) {
     logger.error('Failed to get report record count', { error, reportType });
-    return 0;
+    throw error;
   }
 }

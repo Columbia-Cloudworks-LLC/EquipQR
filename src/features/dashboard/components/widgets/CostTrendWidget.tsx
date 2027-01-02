@@ -1,3 +1,5 @@
+import { format, startOfWeek, subMonths, subWeeks } from 'date-fns';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { DollarSign } from 'lucide-react';
@@ -15,8 +17,8 @@ interface CostDataPoint {
   totalCents: number;
 }
 
-function formatCurrency(cents: number): string {
-  return `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+function formatCurrency(cents: number, digits = 0): string {
+  return `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 /**
@@ -28,47 +30,40 @@ const CostTrendWidget: React.FC = () => {
   const organizationId = currentOrganization?.id;
   const [period, setPeriod] = useState<Period>('monthly');
 
-  const { data: rawData, isLoading } = useCostTrend(organizationId);
+  const { data: rawData, dataUpdatedAt, isLoading, isError, isPaused, refetch } = useCostTrend(organizationId);
 
   const chartData = useMemo((): CostDataPoint[] => {
     if (!rawData || rawData.length === 0) return [];
 
+    const now = new Date(dataUpdatedAt || Date.now());
+    const weekly = period === 'weekly';
+    const keyFor = (date: Date) => weekly
+      ? format(startOfWeek(date, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+      : format(date, 'yyyy-MM');
+
     const buckets = new Map<string, number>();
-
-    for (const row of rawData) {
-      const date = new Date(row.createdAt);
-      let key: string;
-
-      if (period === 'weekly') {
-        // ISO week: find Monday of the week
-        const d = new Date(date);
-        const day = d.getDay();
-        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-        d.setDate(diff);
-        key = d.toISOString().slice(0, 10);
-      } else {
-        key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      }
-
-      buckets.set(key, (buckets.get(key) ?? 0) + row.totalPriceCents);
+    for (let i = 11; i >= 0; i--) {
+      buckets.set(keyFor(weekly ? subWeeks(now, i) : subMonths(now, i)), 0);
     }
+    for (const row of rawData) {
+      const key = keyFor(new Date(row.createdAt));
+      const current = buckets.get(key);
+      if (current !== undefined) buckets.set(key, current + row.totalPriceCents);
+    }
+    return Array.from(buckets, ([period, totalCents]) => ({ period, totalCents }));
+  }, [rawData, period, dataUpdatedAt]);
 
-    return Array.from(buckets.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-12) // Show last 12 periods
-      .map(([p, totalCents]) => ({ period: p, totalCents }));
-  }, [rawData, period]);
-
+  if (isPaused && !rawData) return <p role="status">Reconnect to load work order costs.</p>;
   return (
     <Card className="h-full">
       <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <DollarSign className="h-4 w-4" />
               Cost Trend
             </CardTitle>
-            <CardDescription className="text-xs">Work order costs over time</CardDescription>
+            <CardDescription className="text-xs">Last 12 {period === 'weekly' ? 'weeks' : 'months'}, including the current period</CardDescription>
           </div>
           <div className="flex gap-1">
             <Button
@@ -91,7 +86,9 @@ const CostTrendWidget: React.FC = () => {
         </div>
       </CardHeader>
       <CardContent className="pb-4">
-        {isLoading ? (
+        {isError ? (
+          <LoadError label="work order costs" retry={refetch} />
+        ) : isLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-40 w-full" />
           </div>
@@ -118,7 +115,7 @@ const CostTrendWidget: React.FC = () => {
                 tickFormatter={(v: number) => formatCurrency(v)}
               />
               <Tooltip
-                formatter={(value) => [formatCurrency(Number(value)), 'Total Cost']}
+                formatter={(value) => [formatCurrency(Number(value), 2), 'Total Cost']}
                 contentStyle={{
                   backgroundColor: 'hsl(var(--popover))',
                   borderColor: 'hsl(var(--border))',

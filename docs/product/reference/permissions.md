@@ -20,6 +20,12 @@ The following table lists the organization actions for each role:
 | Delete the organization | Yes | No | No | No | No | No | No |
 | View organization details | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Switch organizations | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Manage rentals, returns, and inspections](../how-to/equipment/rent-and-return-equipment) | Yes | Yes | No | No | No | No | No |
+| [Manage transport and delivery receipts](../how-to/equipment/deliver-and-transport-equipment) | Yes | Yes | No | No | No | No | No |
+| [Manage equipment financing and liens](../how-to/equipment/track-equipment-financing-and-liens) | Yes | Yes | No | No | No | No | No |
+| [Record purchases and sales](../how-to/equipment/acquire-and-sell-equipment) and review costs | Yes | Yes | No | No | No | No | No |
+| Review [private documents](../how-to/administration/track-private-documents) and download originals | Yes | Yes | No | No | No | No | No |
+| Review private documents for finished paperwork | Yes | No | No | No | No | No | No |
 
 EquipQR has no billing features, so no billing permissions apply.
 
@@ -32,7 +38,7 @@ The following table lists the member actions for each role:
 | Invite members | Yes | Yes | No | No | No | No | No |
 | Remove members | Yes | Yes | No | No | No | No | No |
 | Change member roles | Yes | Yes, with a limit | No | No | No | No | No |
-| View the member list | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| View People & access in organization settings | Yes | Yes | No | No | No | No | No |
 | Resend invitations | Yes | Yes | No | No | No | No | No |
 
 An Admin cannot change the Owner's role and cannot promote a member to Owner.
@@ -44,8 +50,8 @@ The following table lists the team actions for each role. A Manager can perform 
 | Action | Owner | Admin | Member | Manager | Technician | Requestor | Viewer |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Create teams | Yes | Yes | No | No | No | No | No |
-| Delete teams | Yes | Yes | No | Own team only | No | No | No |
-| Update team settings | Yes | Yes | No | Own team only | No | No | No |
+| Delete teams | Yes | Yes | No | No | No | No | No |
+| Update team settings | Yes | Yes | No | No | No | No | No |
 | Add team members | Yes | Yes | No | Own team only | No | No | No |
 | Remove team members | Yes | Yes | No | Own team only | No | No | No |
 | View teams | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -80,6 +86,8 @@ The following table lists the work order actions for each role:
 | View work orders | Yes | Yes | Relevant work orders only | Yes | Relevant work orders only | Relevant work orders only | Relevant work orders only |
 | Complete work orders | Yes | Yes | No | Yes | Assigned work orders only | No | No |
 | Cancel work orders | Yes | Yes | No | Yes | No | No | No |
+| [Follow up on unpaid invoices](../how-to/work-orders/follow-up-on-invoices) | Yes | Yes | No | No | No | No | No |
+| [Review completed work and invoices](../how-to/work-orders/review-completed-work) | Yes | Yes | No | No | No | No | No |
 | Reopen a completed or cancelled work order | Yes | Yes | No | No | No | No | No |
 | Revert a completed PM checklist | Yes | Yes | No | No | No | No | No |
 
@@ -89,6 +97,14 @@ The two revert actions behave as follows:
 
 - **Revert PM** reopens a completed preventative maintenance (PM) checklist for editing. On a completed work order, the action also returns the work order to the **Accepted** status.
 - **Reopen work order** reopens a completed or cancelled work order and leaves the PM checklist unchanged.
+
+### Finished paperwork
+
+Only owners can enable this workflow and choose employees, teams, approved rates, stock units, and a reviewer. Employees with access can save drafts for their assigned teams. The owner can let an employee add missing equipment, record stock use, or create unsent invoices for a verified customer. Each action has its own permission.
+
+An employee with stock permission can correct a held issue by recording a reason. The stock history retains the original issue and its reversal.
+
+These permissions apply only to finished paperwork. The employee does not gain access to connection settings or other teams.
 
 ## Inventory and cost visibility
 
@@ -110,8 +126,8 @@ The following table lists inventory and cost access. The Manager and Technician 
 
 The following rules refine the table:
 
-- A Parts Consumer can consume or restore parts only on a work order where that person also works: as a Manager or Technician on the work order's team, or as the assignee.
-- An inventory grant never adds cost visibility. A Parts Manager or Parts Consumer sees costs only when that person also holds a Manager or Technician role on the team, or an Owner or Admin role.
+- A Parts Consumer can consume or restore parts on assigned work orders. They can also do so as a Manager or Technician on the work order's team.
+- An inventory grant never adds cost visibility. To see costs, a Parts Manager or Parts Consumer also needs a Manager or Technician role on the team, or an Owner or Admin role.
 - The customer-safe Service Report PDF never includes costs or labor.
 - Only an Owner or Admin can run a bulk export.
 
@@ -143,7 +159,8 @@ Support staff with a live grant can work with operational data. The following ta
 
 | Area | Available to support staff |
 | --- | --- |
-| Equipment, work orders, PM, teams, inventory, notes, customers, scans, and stored files | Yes, until the grant expires |
+| Equipment, work orders, PM, teams, inventory, notes, customers, scans, and team files | Yes, until the grant expires |
+| Private document register, review notes, and original files | No |
 | Member invitations, removals, and role changes | No |
 | Team membership changes | No |
 | Organization settings, ownership transfer, and organization deletion | No |

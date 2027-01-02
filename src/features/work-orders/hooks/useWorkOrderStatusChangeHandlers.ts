@@ -33,7 +33,7 @@ export function useWorkOrderStatusChangeHandlers(
 ) {
   const updateStatusMutation = useWorkOrderStatusUpdate();
   const acceptanceMutation = useWorkOrderAcceptance();
-  const { data: pmData } = usePMByWorkOrderId(workOrder.id);
+  const { data: pmData } = usePMByWorkOrderId(workOrder.has_pm ? workOrder.id : '');
   const { isManager, isTechnician } = useWorkOrderPermissionLevels();
   const { user } = useAuth();
 
@@ -118,13 +118,15 @@ export function useWorkOrderStatusChangeHandlers(
           workOrderId: workOrder.id,
           organizationId,
           assigneeId,
+          expectedAssigneeId: workOrder.assignee_id,
+          serverUpdatedAt: workOrder.updated_at ?? undefined,
         });
       } catch (error) {
         console.error('Error accepting work order:', error);
         throw error;
       }
     },
-    [acceptanceMutation, organizationId, workOrder.id],
+    [acceptanceMutation, organizationId, workOrder.id, workOrder.assignee_id, workOrder.updated_at],
   );
 
   return {

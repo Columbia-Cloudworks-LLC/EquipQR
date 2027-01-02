@@ -1,3 +1,5 @@
+import { getStockHealthPresentation } from '../utils/stockHealth';
+import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import React from 'react';
 import {
   MoreVertical,
@@ -35,6 +37,7 @@ function getQuantityClassName(item: InventoryItem): string {
 export interface MobileInventoryCardProps extends InventoryItemActionHandlers {
   item: InventoryItem;
   groupCount?: number;
+  search?: string;
 }
 
 const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
@@ -47,7 +50,10 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
   onEdit,
   onManageAlternateGroups,
   groupCount = 0,
+  search,
 }) => {
+  const match = searchMatch(item, search);
+  const limited = item.availableUnits != null && item.availableUnits !== item.quantity_on_hand;
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onShowQR(item);
@@ -76,6 +82,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
             <h3 className="line-clamp-2 text-base font-semibold leading-snug text-foreground">
               {item.name}
             </h3>
+            {(match.direct || match.alternate) && <p className="text-xs font-medium">{match.label}</p>}
           </div>
 
           <div className="col-start-2 row-start-1">
@@ -92,10 +99,10 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
 
           <div className="col-start-1 col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-muted-foreground">
             <span className="shrink-0 text-muted-foreground">SKU: {item.sku || '—'}</span>
-            {item.location ? (
-              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${item.location}`}>
+            {inventoryLocation(item) ? (
+              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${inventoryLocation(item)}`}>
                 <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-                <span className="truncate">{item.location}</span>
+                <span className="break-words">{inventoryLocation(item)}</span>
               </span>
             ) : null}
             {groupCount > 0 && (
@@ -114,14 +121,25 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                   getQuantityClassName(item)
                 )}
               >
-                {item.quantity_on_hand}
+                {limited ? item.availableUnits : item.quantity_on_hand}
               </span>
               <span className="pb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                on hand
+                {limited ? 'available' : 'on hand'}
               </span>
             </div>
+            {!limited && (item.quantity_on_hand <= 0 || (item.isLowStock ?? item.quantity_on_hand <= item.low_stock_threshold)) && (
+              <p className={cn('text-xs font-medium', getQuantityClassName(item))}>
+                {getStockHealthPresentation(item).label}
+              </p>
+            )}
+            {limited && (
+              <p className="text-xs text-muted-foreground">
+                {item.quantity_on_hand} on hand
+                {item.availableUnits === 0 && ' · ' + getStockHealthPresentation(item).label}
+              </p>
+            )}
             <InventoryStockBar
-              quantityOnHand={item.quantity_on_hand}
+              quantityOnHand={item.availableUnits ?? item.quantity_on_hand}
               lowStockThreshold={item.low_stock_threshold}
             />
           </div>
@@ -139,7 +157,7 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                   <MoreVertical className="h-4 w-4" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] [&_[role=menuitem]]:min-h-11" onClick={(e) => e.stopPropagation()}>
                 <InventoryItemActionsMenu
                   item={item}
                   canCreate={canCreate}

@@ -1,3 +1,5 @@
+import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
+import { canAccessScopedReportsExport } from '@/features/work-orders/utils/workOrderExportAccess';
 
 import React from 'react';
 import {
@@ -15,6 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Home,
   Forklift,
+  ScanLine,
   ClipboardList,
   Users,
   Map,
@@ -23,10 +26,17 @@ import {
   ClipboardCheck,
   ClipboardSignature,
   FileSignature,
+  FolderLock,
+  ArrowLeftRight,
+  KeyRound,
+  Truck,
+  Landmark,
   Warehouse,
   Search,
   Layers,
   Plug,
+  Settings,
+  LifeBuoy,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
@@ -36,11 +46,13 @@ import { resolveSidebarColor, sidebarInk } from "@/lib/sidebarColor";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useSidebar } from "@/components/ui/sidebar-context";
 import Logo from "@/components/ui/Logo";
-import { ORGANIZATION_INTEGRATIONS_PATH, ORGANIZATION_MEMBERS_PATH } from "@/features/organization/constants/routes";
+import { ORGANIZATION_INTEGRATIONS_PATH, ORGANIZATION_SETTINGS_PATH } from "@/features/organization/constants/routes";
+import { isShopAdmin, orgLinks } from '@/components/settings/settingsRoutes';
 import { useInventoryAccess } from "@/features/inventory/hooks/useInventoryAccess";
 
 interface NavigationItem {
   title: string;
+  shortTitle?: string;
   url: string;
   icon: LucideIcon;
   adminOnly?: boolean;
@@ -66,6 +78,7 @@ const navigationGroups: NavigationGroup[] = [
   {
     label: "Fleet & parts",
     items: [
+      { title: "Scan QR", url: "/dashboard/scan", icon: ScanLine },
       { title: "Fleet Map", url: "/dashboard/fleet-map", icon: Map },
       { title: "Part Lookup", url: "/dashboard/part-lookup", icon: Search, inventoryAccessRequired: true },
       { title: "Part Alternates", url: "/dashboard/alternate-groups", icon: Layers, inventoryAccessRequired: true },
@@ -76,6 +89,11 @@ const navigationGroups: NavigationGroup[] = [
     items: [
       { title: "PM Templates", url: "/dashboard/pm-templates", icon: ClipboardCheck, adminOnly: true },
       { title: "Daily Check-Ins", url: "/dashboard/operator-check-ins", icon: ClipboardSignature, adminOnly: true },
+      { title: "Acquisitions & sales", url: "/dashboard/acquisitions", icon: ArrowLeftRight, adminOnly: true },
+      { title: "Rentals & returns", url: "/dashboard/rentals", icon: KeyRound, adminOnly: true },
+      { title: "Delivery & transport", url: "/dashboard/transport", icon: Truck, adminOnly: true },
+      { title: "Financing & liens", url: "/dashboard/financing", icon: Landmark, adminOnly: true },
+      { title: "Private documents", url: "/dashboard/private-evidence", icon: FolderLock, adminOnly: true },
       { title: "Quick Forms", url: "/dashboard/quick-forms", icon: FileSignature, adminOnly: true },
     ],
   },
@@ -83,10 +101,15 @@ const navigationGroups: NavigationGroup[] = [
     label: "Manage",
     items: [
       { title: "Teams", url: "/dashboard/teams", icon: Users },
-      { title: "Organization", url: ORGANIZATION_MEMBERS_PATH, icon: Building },
+      { title: "Organization", url: ORGANIZATION_SETTINGS_PATH, icon: Building },
       { title: "Integrations", url: ORGANIZATION_INTEGRATIONS_PATH, icon: Plug, adminOnly: true },
     ],
   },
+];
+
+const accountLinks: NavigationItem[] = [
+  { title: "Account settings", shortTitle: "Settings", url: "/dashboard/settings", icon: Settings },
+  { title: "Support & tickets", shortTitle: "Support", url: "/dashboard/support", icon: LifeBuoy },
 ];
 
 const AppSidebar = () => {
@@ -104,17 +127,20 @@ const AppSidebar = () => {
   const color = resolveSidebarColor(user?.user_metadata?.sidebar_color, currentOrganization?.backgroundColor);
   const highlight = { backgroundColor: color, color: sidebarInk(color) };
 
+  const showSettings = isShopAdmin(currentOrganization);
   const isAdmin =
     currentOrganization?.userRole === 'owner' ||
     currentOrganization?.userRole === 'admin';
-  const { canView: canViewInventory } = useInventoryAccess();
+  const { teamMemberships } = useTeamMembership();
+  const showReports = canAccessScopedReportsExport(isAdmin, teamMemberships);
+  const { canView: canViewInventory, retryAccess } = useInventoryAccess();
 
   const renderNavItem = (item: NavigationItem) => {
     const isActive =
-      item.url === ORGANIZATION_MEMBERS_PATH
+      item.url === ORGANIZATION_SETTINGS_PATH
         ? location.pathname.startsWith('/dashboard/organization') &&
           !location.pathname.startsWith(ORGANIZATION_INTEGRATIONS_PATH)
-        : location.pathname === item.url ||
+        : location.pathname.replace(/\/$/, '') === item.url ||
           (item.url !== '/dashboard' && location.pathname.startsWith(item.url + '/'));
     return (
       <SidebarMenuItem key={item.title}>
@@ -122,13 +148,13 @@ const AppSidebar = () => {
           asChild
           style={isActive ? highlight : undefined}
           className={cn(
-            "min-h-9 text-sm transition-colors duration-fast pointer-coarse:min-h-11",
+            "min-h-11 text-sm transition-colors duration-fast md:min-h-9 pointer-coarse:min-h-11",
             isActive && "font-semibold ring-1 ring-inset ring-current/20"
           )}
         >
-          <Link aria-current={isActive ? "page" : undefined} to={item.url} onClick={handleNavClick}>
+          <Link aria-label={item.shortTitle ? item.title : undefined} aria-current={isActive ? "page" : undefined} to={item.url === ORGANIZATION_SETTINGS_PATH && !showSettings ? orgLinks.access : item.url} onClick={handleNavClick}>
             <item.icon className="h-4 w-4" />
-            <span>{item.title}</span>
+            <span>{item.shortTitle ?? item.title}</span>
           </Link>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -139,8 +165,11 @@ const AppSidebar = () => {
     .map((group) => ({
       label: group.label,
       items: group.items.filter((item) => {
+        if (item.url === ORGANIZATION_INTEGRATIONS_PATH && !showSettings) return false;
+        if (item.url === '/dashboard/reports' && !showReports) return false;
+        if (['/dashboard/private-evidence', '/dashboard/acquisitions', '/dashboard/rentals', '/dashboard/transport', '/dashboard/financing'].includes(item.url) && !showSettings) return false;
         if (item.adminOnly && !isAdmin) return false;
-        if (item.inventoryAccessRequired && !canViewInventory) return false;
+        if (item.inventoryAccessRequired && !canViewInventory && !retryAccess) return false;
         return true;
       }),
     }))
@@ -165,7 +194,7 @@ const AppSidebar = () => {
             <React.Fragment key={group.label}>
               {idx > 0 && <Separator className="my-1 opacity-50" />}
               <SidebarGroup className="px-1 py-0">
-                <SidebarGroupLabel className="h-7 font-mono text-[11px] uppercase tracking-wider font-medium text-muted-foreground">
+                <SidebarGroupLabel className="h-8 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {group.label}
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
@@ -177,6 +206,11 @@ const AppSidebar = () => {
             </React.Fragment>
           ))}
         </SidebarContent>
+        <div className="shrink-0 border-t border-sidebar-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <SidebarMenu className="grid grid-cols-2 gap-1">
+            {accountLinks.map(renderNavItem)}
+          </SidebarMenu>
+        </div>
       </div>
     </Sidebar>
   );

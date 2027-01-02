@@ -1,3 +1,4 @@
+import { isOfflineEquipmentId } from '@/features/equipment/hooks/useOfflineMergedEquipment';
 import { useMemo } from 'react';
 import { ClipboardSignature, CopyPlus, MessageSquarePlus, MoreHorizontal, Plus, QrCode } from 'lucide-react';
 import {
@@ -12,7 +13,7 @@ interface EquipmentQuickAccessDrawerProps {
   equipmentName: string;
   organizationId: string;
   onShowQrCode: (variant?: EquipmentQRVariant) => void;
-  onCreateWorkOrder: () => void;
+  onCreateWorkOrder?: () => void;
   onAddNote: () => void;
   /** Omitted when the user cannot create equipment (issue #1643). */
   onAddAnotherLikeThis?: () => void;
@@ -40,7 +41,7 @@ export function EquipmentQuickAccessDrawer({
   const sections = useMemo<QuickAccessSection[]>(() => {
     const enabledAssignments = checkinAssignments.filter((assignment) => assignment.enabled);
 
-    return [
+    const actions: QuickAccessSection[] = [
       {
         id: 'qr-codes',
         title: 'QR codes',
@@ -61,7 +62,7 @@ export function EquipmentQuickAccessDrawer({
           })),
         ],
       },
-      {
+      ...(onCreateWorkOrder ? [{
         id: 'work-orders',
         title: 'Work orders',
         actions: [
@@ -72,7 +73,7 @@ export function EquipmentQuickAccessDrawer({
             onSelect: onCreateWorkOrder,
           },
         ],
-      },
+      }] : []),
       {
         id: 'notes',
         title: 'Notes',
@@ -103,7 +104,8 @@ export function EquipmentQuickAccessDrawer({
           ]
         : []),
     ];
-  }, [checkinAssignments, onShowQrCode, onCreateWorkOrder, onAddNote, onAddAnotherLikeThis]);
+    return isOfflineEquipmentId(equipmentId) ? actions.filter(section => section.id !== 'qr-codes') : actions;
+  }, [equipmentId, checkinAssignments, onShowQrCode, onCreateWorkOrder, onAddNote, onAddAnotherLikeThis]);
 
   return (
     <QuickAccessDrawer

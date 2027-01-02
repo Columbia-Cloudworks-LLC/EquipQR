@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { supabase } from '@/integrations/supabase/client';
 import { logger } from '@/utils/logger';
 
@@ -50,19 +51,13 @@ export async function getTeamEquipmentStats(
   teamId: string
 ): Promise<TeamEquipmentStats> {
   try {
-    const { data, error } = await supabase
+    const equipmentList = await readPages(supabase
       .from('equipment')
       .select('status')
       .is('service_released_at', null)
-      .eq('organization_id', organizationId) // Explicit organization filter (defense-in-depth with RLS)
-      .eq('team_id', teamId);
-
-    if (error) {
-      logger.error('Error fetching team equipment stats:', error);
-      throw error;
-    }
-
-    const equipmentList = data || [];
+      .eq('organization_id', organizationId)
+      .eq('team_id', teamId)
+      .order('id'));
     
     return {
       totalEquipment: equipmentList.length,
@@ -84,42 +79,13 @@ export async function getTeamWorkOrderStats(
   teamId: string
 ): Promise<TeamWorkOrderStats> {
   try {
-    // First, get equipment IDs for this team
-    const { data: equipmentData, error: equipmentError } = await supabase
-      .from('equipment')
-      .select('id')
-      .eq('organization_id', organizationId)
-      .eq('team_id', teamId);
-
-    if (equipmentError) {
-      logger.error('Error fetching team equipment for work orders:', equipmentError);
-      throw equipmentError;
-    }
-
-    const equipmentIds = (equipmentData || []).map(e => e.id);
-
-    if (equipmentIds.length === 0) {
-      return {
-        totalWorkOrders: 0,
-        activeWorkOrders: 0,
-        overdueWorkOrders: 0,
-        completedWorkOrders: 0,
-      };
-    }
-
-    // Get work orders for this team's equipment
-    const { data: workOrderData, error: workOrderError } = await supabase
+    const workOrders = await readPages(supabase
       .from('work_orders')
-      .select('status, due_date')
+      .select('status, due_date, scope:equipment!work_orders_equipment_id_fkey!inner()')
       .eq('organization_id', organizationId)
-      .in('equipment_id', equipmentIds);
-
-    if (workOrderError) {
-      logger.error('Error fetching team work orders:', workOrderError);
-      throw workOrderError;
-    }
-
-    const workOrders = workOrderData || [];
+      .eq('scope.organization_id', organizationId)
+      .eq('scope.team_id', teamId)
+      .order('id'));
     const now = new Date();
     const activeStatuses = ['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold'];
 
@@ -185,25 +151,6 @@ export async function getTeamRecentWorkOrders(
   limit: number = 5
 ): Promise<RecentWorkOrderItem[]> {
   try {
-    // First, get equipment IDs for this team
-    const { data: equipmentData, error: equipmentError } = await supabase
-      .from('equipment')
-      .select('id')
-      .eq('organization_id', organizationId)
-      .eq('team_id', teamId);
-
-    if (equipmentError) {
-      logger.error('Error fetching team equipment for recent work orders:', equipmentError);
-      throw equipmentError;
-    }
-
-    const equipmentIds = (equipmentData || []).map(e => e.id);
-
-    if (equipmentIds.length === 0) {
-      return [];
-    }
-
-    // Get recent work orders for this team's equipment
     const { data, error } = await supabase
       .from('work_orders')
       .select(`
@@ -213,12 +160,14 @@ export async function getTeamRecentWorkOrders(
         status,
         due_date,
         created_date,
+        scope:equipment!work_orders_equipment_id_fkey!inner(),
         assignee:profiles!work_orders_assignee_id_fkey (
           name
         )
       `)
       .eq('organization_id', organizationId)
-      .in('equipment_id', equipmentIds)
+      .eq('scope.organization_id', organizationId)
+      .eq('scope.team_id', teamId)
       .order('created_date', { ascending: false })
       .limit(limit);
 

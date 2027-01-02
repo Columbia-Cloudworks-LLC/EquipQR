@@ -11,16 +11,58 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Security
-
-- **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
-
 ### Added
 
 - **First visit** — Try a sample repair on one phone and see which paperwork can go digital. Choose setup tips for your fleet, customer repairs or both.
 - **Equipment search** — Enter the unit number on an existing asset tag to find a machine from the scanner, even offline with saved records.
+- **Service requests** — Request preventive maintenance from a QR scan. Follow shop views, acceptance, scheduled visits and parts updates on the work order. New requests and assignments appear in the notification bell by default.
+- **Parts receiving** — Import shipments, count offline, verify lot labels and put parts away by bin. Review shop needs and prepare approved sale drafts and owner reports.
+- **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. New matches appear in the open library for review unless you opt in to automatic assignment. Published revisions refresh open manuals, the Drive review count and saved copies. Browser tabs share the download for each revision. Admins can see when a synced Drive source goes missing. Approved copies stay available.
 
-- **Help Center walkthroughs** — Switch between desktop and phone instructions for invitations, parts, checklists, exports, and other shop tasks.
+### Changed
+
+- **Parts receiving** — Find receipts faster by part number, lot tag or serial number in shops with large inventories.
+- **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
+- **Payment follow-up** — Owners and admins can find sent invoices, schedule a private check and confirm full payment on a manual invoice.
+- **Completed work** — Owners and admins can find jobs still awaiting review or an invoice, confirm manual delivery and record why a customer owes nothing.
+- **Visit starts** — Find visits with no recorded start, check the assigned technician and see the visit separately from the deadline on Calendar and Agenda.
+- **Work in progress** — Find jobs still running after 24 hours, see the assigned technician and set a private time to check again.
+- **Parts follow-up** — See held jobs and outstanding parts, set a private time to check again and tell the requestor when all parts arrive.
+- **Dispatch** — See submitted repairs and preventive maintenance on the dashboard and in Work Orders, even with alerts muted or a different team selected. Review the oldest requests first. After acceptance, see which jobs need a technician, a visit or a check on a past visit.
+- **Private documents** — Save unmatched files to your own drafts and split mixed approvals between jobs.
+- **Rental returns** — Receive disputed equipment and review deposit and rental holds separately.
+- **Preview updates** — Run more checks in parallel so fixes can reach preview sooner.
+
+### Fixed
+
+- **Equipment manuals** — The Drive review count refreshes when another admin deletes a shop copy. The folder shows 1 PDF for a single file. Admins can add machines at the same time when approving a Drive PDF or editing an existing manual. The library and open editor update their machine counts automatically. If a new PDF arrives while you edit, review it without losing your equipment selections.
+- **Inventory** — Review packing list corrections, verify each carton and find transferred parts in their current bins. Bulk edits and downloads keep your filters and reports preserve dollar amounts.
+- **Parts and receiving** — Scan loose parts into supplier lists and catch repeat scans and serial numbers. Pick from verified bins, review holds under alternate numbers and replace damaged labels without blocking other bins. Work orders draw from the bins you select. Corrections restore the original stock, and returned parts wait for inspection. Owner reports link shipments and returns.
+- **Dashboard** — Keep totals, deadlines and maintenance alerts in sync with the selected team.
+- **Audit log** — Review and export changes for the selected dates, including note and image details.
+- **Paperwork** — Review travel, labor, purchase orders and warranty wording before importing a slip.
+- **Field screens** — Keep purchase inputs and map controls in reach on small screens.
+
+### Security
+
+- **Shop records** — Strengthened access controls for internal records while keeping team permissions and invitation links intact.
+- **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
+
+### Added
+
+- **Equipment financing and liens** — Track principal, check lender permission before a rental, and verify payoff and written releases before resale.
+- **Delivery and transport** — Book equipment trips, check load and arrival photos, and match freight charges to purchases, sales, and rentals.
+- **Equipment rentals and returns** — Reserve shop equipment, check coverage, record call-off and pickup, and compare photos, hours, fuel, and attachments before the next rental or sale.
+- **Equipment purchases and sales** — Track costs from purchase through resale, check the documents behind each transfer, and preview the service history a buyer can see.
+- **Private documents** — Upload files together, save Drive links or connect a folder. Check suggested matches and dates, review originals in place and reuse verified copies. Track missing files and renewals without sharing private records with the crew.
+- **Repair approvals** — Compare charges with the signed estimate on work orders and finished paperwork. Review differences before invoicing and keep a record of separate customer approval.
+- **Equipment ownership** — Identify customer and shop machines, record their use and equipment class, and see when those details changed.
+- **Page speed** — Choose whether to share page performance measurements in Settings. We also measure load times on public Help Center pages.
+- **Finished paperwork** — Enter completed visits from paper or CSV, check charges and stock together, and create unsent QuickBooks invoices. Owners choose which employees and teams can use each action.
+
+- **Private issue reports** — Report a problem from your current screen, review optional evidence, and follow replies in Support.
+
+- **Help Center walkthroughs** — Find videos on the page where you work. Search Support for captioned walkthroughs and illustrated steps for service requests, dispatch, parts and other shop tasks.
 - **Preview help** — The preview app now opens the matching preview guides.
 - **Help Center** — Watch desktop and mobile walkthroughs or follow annotated screenshots for common shop and field tasks.
 - **QR access** — Owners and admins can approve or decline verified requests from a machine or the Members page. Approval grants the requested Viewer or Requestor role on the assigned team.
@@ -50,6 +92,57 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Offline equipment** — Screen readers announce when an equipment record is waiting to sync.
+- **Offline work orders** — Accept and start a job offline without losing the second change when you reconnect. Failed changes stay on your device for review.
+- **Finished Paperwork** — Receipts and the work list show the current QuickBooks payment status when a paid invoice has a balance again.
+- **Automatic PM drafts** — Long equipment names fit the work order title. The review form tells you when an edited title needs shortening.
+- **Delayed jobs** — Old push notifications expire before delivery. If an export expires while waiting, the report explains how to try again.
+- **Alternate part groups** — Long part names and SKUs wrap inside each card so you can read them on a phone.
+- **Work orders** — Review the exact jobs before assigning a batch to yourself. The calendar refreshes after assignment, and desktop cards let you complete a job.
+- **Customer accounts** — See which teams share an account before changing its QuickBooks customer. Unlinked accounts no longer receive new invoices through an old mapping.
+- **Paperwork access** — If you open a restricted paperwork link, the page tells you who can grant access.
+- **Forms and paperwork** — Keep edits when a form refreshes, retry a failed ledger page, and record new evidence when releasing a billing hold.
+- **Team Details** — The location map loads once when you open a team. If the map stalls, you can retry without reloading the page.
+- **Privacy requests** — Shop owners and admins can open the queue and read case details on narrow phones without scrolling sideways. A missing request links back to the queue.
+
+- **First machine and maintenance** — Return to the right QR label after a reload. A queued job retries its selected checklist, and maintenance alerts include machines beyond the first 1,000.
+
+- **Equipment** — Sort across all pages in bulk edit. Review conflicts before saving over a newer change. Pending machines now appear once in the matching team and search.
+
+- **Shop navigation** — Search for a job number from a worksheet, see more records linked to a customer and open the scanner from the sidebar. Long workspace menus now scroll on phones.
+
+- **Finished paperwork** — Reconfirm the payer after a rejected invoice without changing recorded visits or stock. Open the original work order from its receipt.
+
+- **Privacy requests** — Record required steps, download case evidence and see whether a status notice was accepted. Reports distinguish failed counts from empty results. Mark All Read includes account-wide notifications.
+
+- **Settings and audit log** — Team notifications start with all statuses selected. Failed member and connection checks offer a retry. Audit totals, timelines and downloads now follow the selected records.
+
+- **Checklists and QR links** — Assign templates within the selected team, retry failed assignments and upload another scan after an unrelated QR code. Quick Forms now offers a retry when an existing QR link cannot load.
+
+- **Inventory and bulk edits** — Keep stock filters in exports, look up parts for machines you haven’t added and see which rows need another try after a bulk save.
+
+- **Shop records** — Equipment downloads respect your filters and released archive. Changing machines clears the previous reading. A work order now warns you if its maintenance checklist could not be attached.
+
+- **Phone layouts** — Read work order invoice details, team views and organization settings on narrow screens without scrolling sideways.
+
+- **Dashboard and setup** — Open the right form from Quick Actions, follow maintenance alerts to the affected machines, and return to your original page after setup. Mobile navigation now warns before discarding settings edits.
+
+- **Small screens** — Verification now fits narrow phones on sign-in, recovery and public forms.
+- **Privacy requests** — Save a reference after submitting. Sharing your request with a shop is optional.
+- **Public QR forms** — Choose whether to share your location for each submission. Daily check-ins now tell you when someone else finished first.
+- **Shop guides** — Find tools by task, try a repair on a phone and follow the owner export instructions. Opening the privacy notice keeps your sign-up form intact.
+
+- **Account verification** — Agreement retries stay with the original signup account. Google signup checks that sign-out completed. Two-factor sign-in now distinguishes incorrect codes from connection issues.
+- **Privacy notice** — The cookie notice lists all five campaign tags used for analytics after opt-in.
+- **Account access** — Request a password reset from email sign-in. Google signup now asks for the same agreement as email signup.
+- **Public forms** — Quick Forms respect the shop’s scan location setting. Required yes-or-no questions now show both choices. A check-in already on file is clearly marked when someone else scans the same code.
+- **Sign-in** — Passwords keep their original spaces. Failed attempts keep the email form open, and scanned links return to the requested record after sign-in.
+
+- **Work order maps** — If Google Maps fails to load, the work order stays open. You can still open directions or retry the map when your connection returns.
+- **QuickBooks invoices** — Set PM or unpriced labor charges during review. New invoices need a positive subtotal, and export guidance now identifies them as unsent.
+- **Push notifications** — Fixed a sign-in error that could block delivery from an authorized service.
+- **Repeated submissions** — Retrying a work order, part charge, invoice, or report request no longer creates duplicates. Delayed updates preserve newer changes.
+
 - **Inventory scans** — When a part matches another organization, the scanner shows its name for both single and multiple matches.
 
 - **Equipment demo** — Returning visitors see the updated EX-014 record. Scan or tap the sample tag to try the repair ticket.
@@ -62,6 +155,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 - **Dashboard work orders** — Cancelled jobs no longer appear as active or high priority. Work order totals include records beyond the first page of results.
 
 ### Changed
+
+- **Public pages** — Find feature guides from the main menu, enlarge product screens and jump to key sections of the privacy policy.
+
+- **Settings** — Search personal preferences and shop controls in one place. Review scan privacy, connected apps, and temporary support access before making changes.
 
 - **Work orders** — Review jobs side by side with the queue or switch to cards. On a phone, open **Actions** to add a note, attach a photo or find exports.
 
@@ -76,6 +173,84 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 ### Security
 
 - **Unused database access removed (#1782)** — The GraphQL endpoint, which the app never used, is switched off, and the database logins and helper function left behind by a monitoring tool we no longer use are deleted.
+
+## [3.42.11] - 2026-12-25
+
+### Fixed
+
+- Changing a maintenance template now preserves newer inspections and signatures. A missing or empty template leaves the existing checklist intact.
+- Offline sync applies a template change before later checklist edits and keeps conflicting changes for review.
+
+## [3.42.10] - 2026-12-24
+
+### Fixed
+
+- A successful update now clears the previous error. Late responses no longer replace a newer result or undo a reset.
+
+## [3.42.9] - 2026-12-24
+
+### Fixed
+
+- Rejected checklist ratings stay out of saved records. New offline edits keep their own retry history, and saved data refreshes after sync.
+- Retrying a template save finishes scheduling the existing template. Interrupted CSV imports resume at the first unconfirmed batch while the wizard stays open.
+- Undoing a pause on mobile resumes the work timer. Late location results no longer replace a newer map pin or a cleared address.
+- Report exports stay pending during temporary failures. An older attempt can no longer undo a finished export or send a second notification.
+
+## [3.42.8] - 2026-12-24
+
+### Fixed
+
+- Delayed saves and offline edits now respect completed maintenance checklists and their sign-offs.
+- Checklist notes and template intervals keep the latest edit when saves overlap.
+- CSV imports use the column mapping and team from the approved preview. Changing either requires a fresh preview.
+
+## [3.42.7] - 2026-12-23
+
+### Changed
+
+- Cloudflare Turnstile now verifies email signup, password sign-in, privacy requests, daily operator check-ins and quick forms. A failed submission gets a fresh verification challenge.
+
+## [3.42.6] - 2026-12-23
+
+### Fixed
+
+- Restored the hCaptcha challenge on email signup and privacy requests. Public check-ins and quick forms can also display the challenge when required.
+
+## [3.42.5] - 2026-12-23
+
+### Fixed
+
+- Form validation now runs without triggering browser security warnings. Fleet Map background workers use the same permissions in the trial and current policies.
+
+## [3.42.4] - 2026-12-23
+
+### Security
+
+- Replaced the spreadsheet library used for Excel downloads in work orders, audit logs, operator check-ins and quick forms. Text fields stay literal, and quantities and costs remain numeric.
+
+## [3.42.3] - 2026-12-23
+
+### Security
+
+- Tightened organization and support access to equipment, work orders, parts, photos and exports.
+- Added safeguards for QuickBooks connections, Google Workspace imports, invitations and offline work.
+- Improved validation of CSV files, spreadsheet downloads and scanned QR labels.
+
+### Fixed
+
+- Work orders now retain fractional estimates, and saved zero values remain visible.
+
+## [3.42.2] - 2026-12-22
+
+### Fixed
+
+- Production releases now wait for the correct build and verify that equipqr.app serves it before updating backend functions.
+
+## [3.42.1] - 2026-12-22
+
+### Security
+
+- Updated dependencies used for CSV imports, navigation, and the app and documentation development servers.
 
 ## [3.42.0] - 2026-11-24
 

@@ -91,6 +91,19 @@ describe('useUnifiedPermissions', () => {
         setupUnifiedPermissionsPersonaMocks('owner');
       });
 
+      it('can add equipment images even in a one-person shop', () => {
+        const session = vi.mocked(useSession)();
+        const org = session.getCurrentOrganization();
+        if (!org) throw new Error('Expected owner fixture');
+        vi.mocked(useSession).mockReturnValue({
+          ...session, getCurrentOrganization: () => ({ ...org, memberCount: 1 }),
+        });
+        const { result } = renderHook(() => useUnifiedPermissions(), {
+          wrapper: createUnifiedPermissionsWrapper(),
+        });
+        expect(result.current.getEquipmentNotesPermissions('shop').canUploadImages).toBe(true);
+      });
+
       it('can manage organization', () => {
         const { result } = renderHook(() => useUnifiedPermissions(), {
           wrapper: createUnifiedPermissionsWrapper(),

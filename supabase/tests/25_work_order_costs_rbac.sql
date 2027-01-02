@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(37);
+SELECT plan(44);
 
 -- ============================================================================
 -- Work order costs RBAC — customer roles (requestor/viewer) and plain members
@@ -172,8 +172,8 @@ SELECT set_config('request.jwt.claims', json_build_object('sub', '25000000-0000-
 
 SELECT is(
   (SELECT count(*)::int FROM public.work_order_costs WHERE work_order_id = '25000000-dddd-0000-0000-000000000001'::uuid),
-  1,
-  'team technician can read work order cost rows via RLS'
+  0,
+  'team technician sees no priced rows via RLS'
 );
 
 SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000001', true);
@@ -198,13 +198,14 @@ $$, '42501', NULL, 'requestor cannot insert work order cost rows');
 SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000002', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', '25000000-0000-0000-0000-000000000002')::text, true);
 
-SELECT lives_ok($$
+SELECT throws_ok($$
   INSERT INTO public.work_order_costs (work_order_id, description, quantity, unit_price_cents, created_by)
   VALUES ('25000000-dddd-0000-0000-000000000001'::uuid, 'Tech part', 1, 500, '25000000-0000-0000-0000-000000000002'::uuid);
-$$, 'team technician can insert work order cost rows');
+$$, '42501', NULL, 'team technician uses unpriced work entry instead of directly setting prices');
 
 -- ── adjust_inventory_quantity: work-order-scoped Parts Consumer access ──────
 
+SET LOCAL request.headers = '{"idempotency-key":"25000000-ffff-0000-0000-000000000011"}';
 -- consumer + technician: work-order-scoped consumption allowed
 SELECT is(
   public.adjust_inventory_quantity(
@@ -256,6 +257,7 @@ $$, 'User does not have permission to adjust inventory');
 SELECT set_config('request.jwt.claim.sub', '25000000-0000-0000-0000-000000000005', true);
 SELECT set_config('request.jwt.claims', json_build_object('sub', '25000000-0000-0000-0000-000000000005')::text, true);
 
+SET LOCAL request.headers = '{"idempotency-key":"25000000-ffff-0000-0000-000000000012"}';
 SELECT is(
   public.adjust_inventory_quantity(
     '25000000-ffff-0000-0000-000000000001'::uuid,
@@ -306,5 +308,24 @@ SELECT throws_ok($test$SELECT public.record_work_order_charge(
   '25000000-dddd-0000-0000-000000000001', 'Labor', 1.50, 8500
 )$test$, '22023', 'Charge id reused', 'Reject mismatched cost retry');
 
+SELECT is(jsonb_array_length(public.work_order_service_lines('25000000-aaaa-0000-0000-000000000001','25000000-dddd-0000-0000-000000000001')),5,'technician keeps service history');
+SELECT ok(public.work_order_service_lines('25000000-aaaa-0000-0000-000000000001','25000000-dddd-0000-0000-000000000001')::text not like '%price_cents%', 'field history omits price columns');
+SELECT is(public.work_order_service_lines('25000000-aaaa-0000-0000-000000000099','25000000-dddd-0000-0000-000000000001'),'[]'::jsonb,'service line tenant scope');
+
+RESET ROLE;
+SELECT is((select unit_price_cents from public.work_order_costs where id='25000000-e015-0000-0000-000000000001'),
+  0, 'missing labor rate is held at zero for office review');
+insert into repair_desk.paper_settings(organization_id,settings,changed_by)
+values('25000000-aaaa-0000-0000-000000000001','{"enabled":true,"laborCents":9600}','25000000-0000-0000-0000-000000000001');
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claim.sub='25000000-0000-0000-0000-000000000002';
+SELECT is(public.record_work_order_charge(
+  '25000000-aaaa-0000-0000-000000000001','25000000-e019-0000-0000-000000000001',
+  '25000000-dddd-0000-0000-000000000001','Labor at $96 per hour',3,123),
+  '25000000-e019-0000-0000-000000000001'::uuid,'field hours can be logged');
+SELECT ok(public.work_order_service_lines('25000000-aaaa-0000-0000-000000000001','25000000-dddd-0000-0000-000000000001')::text not like '%$96%', 'service notes mask quoted amounts');
+RESET ROLE;
+SELECT is((select unit_price_cents from public.work_order_costs where id='25000000-e019-0000-0000-000000000001'),
+  9600, 'office receives the configured rate regardless of the submitted price');
 SELECT * FROM finish();
 ROLLBACK;

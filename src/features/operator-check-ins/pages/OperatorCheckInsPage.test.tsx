@@ -117,6 +117,14 @@ describe('OperatorCheckInsPage', () => {
     });
   });
 
+  it('allows a failed template request to be retried', () => {
+    const refetch = vi.fn();
+    mockUseOperatorChecklistTemplates.mockReturnValue({ isError: true, refetch });
+    render(<OperatorCheckInsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it('opens delete confirmation and archives template while preserving collected data', async () => {
     render(<OperatorCheckInsPage />);
 

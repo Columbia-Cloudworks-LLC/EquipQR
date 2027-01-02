@@ -25,6 +25,7 @@ import type { PartAlternateGroup, VerificationStatus } from '@/features/inventor
 const alternateGroupSchema = z.object({
   name: z.string().min(1, 'Name is required').max(200, 'Name is too long'),
   description: z.string().max(1000, 'Description is too long').optional(),
+  replaces_primary: z.boolean(),
   status: z.enum(['unverified', 'verified', 'deprecated']),
   notes: z.string().max(2000, 'Notes are too long').optional(),
   evidence_url: z.string().url('Must be a valid URL').optional().or(z.literal('')),
@@ -61,6 +62,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
     defaultValues: {
       name: group?.name || '',
       description: group?.description || '',
+      replaces_primary: group?.replaces_primary ?? false,
       status: group?.status || 'unverified',
       notes: group?.notes || '',
       evidence_url: group?.evidence_url || '',
@@ -69,8 +71,10 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
 
   const status = watch('status');
 
+  const needsMembers = (group?.member_count ?? 2) < 2;
+  const incomplete = status === 'verified' && (needsMembers || !watch('description')?.trim() || !watch('notes')?.trim());
   const onSubmit = async (data: AlternateGroupFormData) => {
-    if (!currentOrganization) return;
+    if (!currentOrganization || incomplete) return;
 
     try {
       if (isEditing) {
@@ -79,10 +83,11 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
           groupId: group.id,
           data: {
             name: data.name,
-            description: data.description || undefined,
+            description: data.description ?? '',
+            replaces_primary: data.replaces_primary,
             status: data.status,
-            notes: data.notes || undefined,
-            evidence_url: data.evidence_url || undefined,
+            notes: data.notes ?? '',
+            evidence_url: data.evidence_url ?? '',
           },
         });
       } else {
@@ -105,6 +110,11 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      {isEditing && <label className="flex gap-2 text-sm">
+        <input type="checkbox" {...register('replaces_primary')} />
+        One-way replacement. Other parts may replace the primary part only.
+      </label>}
+      {incomplete && <p role="alert">Record fit and verification notes before signing off.</p>}
       {/* Name */}
       <div className="space-y-2">
         <Label htmlFor="name">
@@ -112,7 +122,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         </Label>
         <Input
           id="name"
-          placeholder="e.g., Oil Filter - CAT D6T Compatible"
+          placeholder="e.g. CAT D6T oil filters"
           {...register('name')}
           disabled={isPending}
         />
@@ -123,10 +133,10 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
 
       {/* Description */}
       <div className="space-y-2">
-        <Label htmlFor="description">Description</Label>
+        <Label htmlFor="description">Fit, applications and restrictions</Label>
         <Textarea
           id="description"
-          placeholder="Optional description of this alternate group..."
+          placeholder="Equipment, specification and limitations"
           rows={2}
           {...register('description')}
           disabled={isPending}
@@ -154,7 +164,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
                 Unverified
               </span>
             </SelectItem>
-            <SelectItem value="verified">
+            <SelectItem value="verified" disabled={!isEditing || needsMembers}>
               <span className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-success" />
                 Verified
@@ -170,7 +180,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         </Select>
         <p className="text-xs text-muted-foreground">
           {isEditing
-            ? 'Verified groups are shown with higher priority in search results.'
+            ? 'Verify only after checking at least two part numbers, fit and evidence. Part changes require a new review.'
             : 'Groups start as Unverified. Change to Verified after adding evidence and part numbers.'}
         </p>
       </div>
@@ -180,7 +190,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         <Label htmlFor="notes">Verification Notes</Label>
         <Textarea
           id="notes"
-          placeholder="Evidence or notes supporting this alternate relationship..."
+          placeholder="Why these parts interchange"
           rows={3}
           {...register('notes')}
           disabled={isPending}
@@ -196,7 +206,7 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
         <Input
           id="evidence_url"
           type="url"
-          placeholder="https://example.com/cross-reference-guide"
+          placeholder="https://example.com/parts"
           {...register('evidence_url')}
           disabled={isPending}
         />
@@ -209,11 +219,11 @@ export const AlternateGroupForm: React.FC<AlternateGroupFormProps> = ({
       </div>
 
       {/* Actions */}
-      <div className="flex justify-end gap-2 pt-4">
+      <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isPending}>
+        <Button type="submit" disabled={isPending || incomplete}>
           {isPending ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Group'}
         </Button>
       </div>

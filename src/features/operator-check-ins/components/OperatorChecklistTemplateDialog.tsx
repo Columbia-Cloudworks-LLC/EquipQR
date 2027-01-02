@@ -39,10 +39,12 @@ export function OperatorChecklistTemplateDialog({
   templateId,
 }: OperatorChecklistTemplateDialogProps) {
   const isEdit = Boolean(templateId);
-  const { data: existing } = useOperatorChecklistTemplate(templateId ?? undefined, organizationId);
+  const { data: existing, isError, isLoading, refetch } = useOperatorChecklistTemplate(templateId ?? undefined, organizationId);
   const createMutation = useCreateOperatorChecklistTemplate(organizationId);
   const updateMutation = useUpdateOperatorChecklistTemplate(organizationId);
 
+  const [loadedId, setLoadedId] = useState<string>();
+  const ready = !isEdit || (!isError && loadedId === templateId && existing?.id === templateId);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [dataFields, setDataFields] = useState<OperatorChecklistDataField[]>([]);
@@ -50,7 +52,8 @@ export function OperatorChecklistTemplateDialog({
 
   useEffect(() => {
     if (!open) return;
-    if (existing) {
+    if (existing && existing.id === templateId && loadedId !== templateId) {
+      setLoadedId(existing.id);
       setName(existing.name);
       setDescription(existing.description ?? '');
       setDataFields(existing.template_data.dataFields);
@@ -62,9 +65,10 @@ export function OperatorChecklistTemplateDialog({
       setDataFields(defaults.dataFields);
       setItems(defaults.checklistItems);
     }
-  }, [open, existing, isEdit]);
+  }, [open, existing, isEdit, templateId, loadedId]);
 
   async function handleSave() {
+    if (!ready || createMutation.isPending || updateMutation.isPending) return;
     if (!name.trim()) {
       toast.error('Template name is required.');
       return;
@@ -99,54 +103,64 @@ export function OperatorChecklistTemplateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit operator checklist' : 'New operator checklist'}</DialogTitle>
         </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
 
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Template details</CardTitle>
-              <CardDescription>
-                Name and description help admins identify this checklist when assigning it to
-                equipment.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-0">
-              <div className="space-y-2">
-                <Label htmlFor="template-name">Name</Label>
-                <Input id="template-name" value={name} onChange={(e) => setName(e.target.value)} />
+          {!ready ? (
+            isLoading || (!isError && existing?.id === templateId) ? (
+              <p role="status">Loading checklist…</p>
+            ) : (
+              <div role="alert" className="space-y-3">
+                <p>Could not open this checklist. Retry before editing.</p>
+                <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="template-description">Description</Label>
-                <Textarea
-                  id="template-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={2}
-                  placeholder="Optional internal note for other admins"
-                />
-              </div>
-            </CardContent>
-          </Card>
+            )
+          ) : <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Template details</CardTitle>
+                <CardDescription>
+                  Name and description help admins identify this checklist when assigning it to
+                  equipment.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-0">
+                <div className="space-y-2">
+                  <Label htmlFor="template-name">Name</Label>
+                  <Input id="template-name" value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="template-description">Description</Label>
+                  <Textarea
+                    id="template-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={2}
+                    placeholder="Optional internal note for other admins"
+                  />
+                </div>
+              </CardContent>
+            </Card>
 
-          <OperatorChecklistDataFieldsEditor
-            key={editorSessionKey}
-            fields={dataFields}
-            onChange={setDataFields}
-          />
+            <OperatorChecklistDataFieldsEditor
+              key={editorSessionKey}
+              fields={dataFields}
+              onChange={setDataFields}
+            />
 
-          <OperatorChecklistItemsEditor key={editorSessionKey} items={items} onChange={setItems} />
+            <OperatorChecklistItemsEditor key={editorSessionKey} items={items} onChange={setItems} />
+          </div>}
         </div>
-
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t pt-3">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             onClick={() => void handleSave()}
-            disabled={createMutation.isPending || updateMutation.isPending}
+            disabled={!ready || createMutation.isPending || updateMutation.isPending}
           >
             Save
           </Button>

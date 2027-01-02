@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Notifications from './Notifications';
 
+const markVisible = vi.hoisted(() => vi.fn());
 // Mock hooks
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: vi.fn(() => ({
@@ -16,9 +17,8 @@ vi.mock('@/hooks/useNotificationSettings', () => ({
     data: [],
     isLoading: false
   })),
-  useNotificationSubscription: vi.fn(),
   useMarkAllNotificationsAsRead: vi.fn(() => ({
-    mutateAsync: vi.fn()
+    mutateAsync: markVisible
   }))
 }));
 
@@ -125,10 +125,13 @@ describe('Notifications Page', () => {
       expect(screen.getByText('1 unread')).toBeInTheDocument();
     });
 
-    it('renders mark all read button', () => {
+    it('limits the mark action to visible unread rows', () => {
       render(<Notifications />);
 
-      expect(screen.getByRole('button', { name: /mark all read/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /mark visible as read/i }));
+      expect(markVisible).toHaveBeenCalledWith({ organizationId: 'org-1', ids: ['notif-1'] });
+      fireEvent.change(screen.getByPlaceholderText(/search notifications/i), { target: { value: 'equipment' } });
+      expect(screen.queryByRole('button', { name: /mark visible as read/i })).toBeNull();
     });
   });
 });

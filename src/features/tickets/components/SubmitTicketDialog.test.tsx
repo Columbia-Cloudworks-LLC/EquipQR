@@ -7,6 +7,8 @@ import SubmitTicketDialog from './SubmitTicketDialog';
 const state = vi.hoisted(() => ({
   role: 'owner' as 'owner' | 'admin' | 'member',
   submit: vi.fn(),
+  operatorsFailed: false,
+  retry: vi.fn(),
   grant: vi.fn(),
 }));
 
@@ -26,21 +28,21 @@ vi.mock('../utils/sessionDiagnostics', () => ({
 }));
 
 vi.mock('@/features/organization/hooks/useSupportAccess', () => ({
-  DEFAULT_SUPPORT_ACCESS_HOURS: 72,
+  DEFAULT_SUPPORT_ACCESS_HOURS: 24,
   grantSupportAccess: state.grant,
+  useSupportOperators: () => ({ data: ['ops@example.test'], isError: state.operatorsFailed, refetch: state.retry }),
 }));
 
-function renderDialog() {
+function renderDialog(image?: Promise<string | null>) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return render(<SubmitTicketDialog open onOpenChange={() => {}} />, { wrapper });
+  return render(<SubmitTicketDialog open image={image} onOpenChange={() => {}} />, { wrapper });
 }
 
 function fillAndSubmit() {
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Work orders fail' } });
-  fireEvent.change(screen.getByLabelText('Description / Steps to Reproduce'), {
+  fireEvent.change(screen.getByLabelText('What were you trying to do?'), {
     target: { value: 'Saving a work order shows an error every time.' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Submit Report' }));
@@ -49,12 +51,17 @@ function fillAndSubmit() {
 describe('SubmitTicketDialog support access', () => {
   beforeEach(() => {
     state.role = 'owner';
+    state.operatorsFailed = false;
     state.submit.mockReset();
     state.grant.mockReset();
     state.submit.mockImplementation((_payload, opts: { onSuccess: (r: { ticketId: string }) => void }) =>
       opts.onSuccess({ ticketId: 'ticket-9' }),
     );
-    state.grant.mockResolvedValue({ expiresAt: '2026-10-17T00:00:00Z', extended: false, operatorsNotified: true });
+    state.grant.mockResolvedValue({
+      expiresAt: '2026-10-17T00:00:00Z',
+      extended: false,
+      operatorsNotified: true,
+    });
   });
 
   it('does not grant access unless the owner opts in', () => {
@@ -64,16 +71,28 @@ describe('SubmitTicketDialog support access', () => {
     expect(state.grant).not.toHaveBeenCalled();
   });
 
-  it('grants 72 hours tied to the ticket when the owner opts in', async () => {
+  it('offers a retry without granting stale operator access', async () => {
+    state.operatorsFailed = true;
     renderDialog();
-    fireEvent.click(screen.getByLabelText(/Let EquipQR Support access my organization for 72 hours/));
+    fireEvent.click(screen.getByText('What else is included?'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(state.retry).toHaveBeenCalled();
+    fillAndSubmit();
+    await waitFor(() => expect(state.submit).toHaveBeenCalled());
+    expect(state.grant).not.toHaveBeenCalled();
+  });
+
+  it('grants 24 hours tied to the ticket when the owner opts in', async () => {
+    renderDialog();
+    fireEvent.click(screen.getByLabelText(/Let EquipQR Support access my organization for 24 hours/));
     fillAndSubmit();
     await waitFor(() =>
       expect(state.grant).toHaveBeenCalledWith({
         organizationId: 'org-1',
-        durationHours: 72,
+        durationHours: 24,
         source: 'bug_report',
         ticketRef: 'ticket-9',
+        expectedOperators: ['ops@example.test'],
       }),
     );
   });
@@ -82,6 +101,38 @@ describe('SubmitTicketDialog support access', () => {
     state.role = 'admin';
     renderDialog();
     expect(screen.getByText('Ask your organization owner to grant support access.')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Let EquipQR Support/)).not.toBeInTheDocument();
+  });
+
+  it('sends no attachments or optional logs by default', async () => {
+    renderDialog(Promise.resolve('/9j/test'));
+    await waitFor(() => expect(screen.getByText('Add screenshot')).toBeEnabled());
+    expect(state.submit).not.toHaveBeenCalled();
+    fillAndSubmit();
+    expect(state.submit.mock.calls[0][0]).toMatchObject({
+      evidence: {},
+      includeDiagnostics: false,
+      includeScreenshot: false,
+      includeReplay: false,
+    });
+  });
+
+  it('previews and submits a screenshot only after consent', async () => {
+    renderDialog(Promise.resolve('/9j/test'));
+    await waitFor(() => expect(screen.getByText('Add screenshot')).toBeEnabled());
+    fireEvent.click(screen.getByText('Add screenshot'));
+    expect(screen.getByAltText('Masked screenshot to include')).toBeInTheDocument();
+    expect(state.submit).not.toHaveBeenCalled();
+    fillAndSubmit();
+    expect(state.submit.mock.calls[0][0].evidence).toEqual({ screenshot: '/9j/test' });
+  });
+
+  it('allows removal, cancellation and a text-only fallback', async () => {
+    renderDialog(Promise.resolve('/9j/test'));
+    await waitFor(() => expect(screen.getByText('Add screenshot')).toBeEnabled());
+    fireEvent.click(screen.getByText('Add screenshot'));
+    fireEvent.click(screen.getByText('Remove image'));
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(state.submit).not.toHaveBeenCalled();
   });
 });

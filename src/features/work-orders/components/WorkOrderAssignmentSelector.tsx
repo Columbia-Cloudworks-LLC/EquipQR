@@ -73,7 +73,7 @@ const WorkOrderAssignmentSelector: React.FC<WorkOrderAssignmentSelectorProps> = 
     <div className="space-y-4">
       <div>
         <label htmlFor="work-order-assignment-select" className="text-sm font-medium text-muted-foreground mb-2 block">
-          Change Assignment
+          New assignee
         </label>
         <Select
           value={selectedValue}

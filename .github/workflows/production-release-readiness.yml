@@ -94,7 +94,7 @@ jobs:
           SYNC_VARS_JSON: ${{ toJSON(vars) }}
           # Only the secrets the sync manages (never toJSON(secrets)).
           SYNC_SECRET_RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          SYNC_SECRET_HCAPTCHA_SECRET_KEY: ${{ secrets.HCAPTCHA_SECRET_KEY }}
+          SYNC_SECRET_TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           SYNC_SECRET_TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
           SYNC_SECRET_KDF_SALT: ${{ secrets.KDF_SALT }}
           SYNC_SECRET_INTUIT_CLIENT_SECRET: ${{ secrets.INTUIT_CLIENT_SECRET }}
@@ -104,6 +104,8 @@ jobs:
           SYNC_SECRET_VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           SYNC_SECRET_GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
           SYNC_SECRET_GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          SYNC_SECRET_BETTER_STACK_QUEUE_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUEUE_HEARTBEAT_URL }}
+          SYNC_SECRET_BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL }}
           SYNC_SECRET_DFY_OPERATOR_USER_IDS: ${{ secrets.DFY_OPERATOR_USER_IDS }}
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/sync-deploy-config.mjs
@@ -113,7 +115,28 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
 
+      - name: Require empty Supabase security and performance reports (read only)
+        run: node dev/ci/check-advisors.mjs
+
+  locked-dependencies:
+    name: Verify release dependency graph
+    if: github.event_name == 'push' || inputs.mode == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+      - run: bash dev/ci/install-locked.sh --ignore-scripts
+      - run: npm audit --audit-level=moderate
+
   production-release-readiness:
+    needs: locked-dependencies
     name: Migrate, verify schema, promote Vercel, deploy edge
     if: github.event_name == 'push' || inputs.mode == 'apply'
     runs-on: ubuntu-latest
@@ -178,6 +201,7 @@ jobs:
       # Vercel (VITE_*) and Supabase Edge secrets before promote (triggering a
       # fresh main build when VITE_* values changed) and before the edge deploy.
       - name: Sync deployment configuration from GitHub
+        id: sync_config
         env:
           SYNC_TARGET: production
           SYNC_MODE: apply
@@ -186,7 +210,7 @@ jobs:
           SYNC_VARS_JSON: ${{ toJSON(vars) }}
           # Only the secrets the sync manages (never toJSON(secrets)).
           SYNC_SECRET_RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          SYNC_SECRET_HCAPTCHA_SECRET_KEY: ${{ secrets.HCAPTCHA_SECRET_KEY }}
+          SYNC_SECRET_TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           SYNC_SECRET_TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
           SYNC_SECRET_KDF_SALT: ${{ secrets.KDF_SALT }}
           SYNC_SECRET_INTUIT_CLIENT_SECRET: ${{ secrets.INTUIT_CLIENT_SECRET }}
@@ -196,6 +220,8 @@ jobs:
           SYNC_SECRET_VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           SYNC_SECRET_GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
           SYNC_SECRET_GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          SYNC_SECRET_BETTER_STACK_QUEUE_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUEUE_HEARTBEAT_URL }}
+          SYNC_SECRET_BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL }}
           SYNC_SECRET_DFY_OPERATOR_USER_IDS: ${{ secrets.DFY_OPERATOR_USER_IDS }}
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/sync-deploy-config.mjs
@@ -203,6 +229,8 @@ jobs:
       - name: Wait for Vercel deployment (main, READY)
         id: wait_vercel
         env:
+          # If sync staged a rebuild, the earlier Git build for this SHA is stale.
+          VERCEL_EXPECTED_DEPLOYMENT_ID: ${{ steps.sync_config.outputs.deployment_id }}
           VERCEL_TEAM_ID: team_78VeGDURoofThjZNJOKEBpP5
           VERCEL_PROJECT_ID: prj_P9hRun4B2OdGy8ACCnb0f7jNG6UA
           GITHUB_SHA: ${{ github.sha }}

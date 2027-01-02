@@ -3,28 +3,26 @@
  * 
  * Sends Web Push notifications to a user's registered devices.
  * 
- * This function is called in two ways:
- * 1. From the database via pg_net when a notification is inserted
- * 2. Directly for testing or manual push notifications
- * 
- * Authentication:
- * - When called from pg_net: Uses service role key (verify_jwt = false)
- * - When called directly: Can verify caller has appropriate permissions
- * 
+ * The queue worker and direct service callers must pass gateway JWT
+ * verification and the service-role check before any subscription access.
+ *
  * Required Supabase Secrets:
  * - VAPID_PUBLIC_KEY: VAPID public key for Web Push
  * - VAPID_PRIVATE_KEY: VAPID private key for Web Push  
  * - VAPID_SUBJECT: Contact email (e.g., mailto:support@equipqr.app)
  */
 
+import { claimDelivery } from "../_shared/delivery-claim.ts";
 import {
   createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
+  createUserSupabaseClient,
   handleCorsPreflightIfNeeded,
   withCorrelationId,
 } from "../_shared/supabase-clients.ts";
-import { optionalSecret } from "../_shared/require-secret.ts";
+import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
+import { optionalSecret, requireSecret } from "../_shared/require-secret.ts";
 
 // Web Push library for Deno
 // Note: Using npm specifier for web-push compatibility
@@ -94,7 +92,7 @@ function initializeVapid(): boolean {
 async function sendToSubscription(
   subscription: PushSubscription,
   payload: string
-): Promise<{ success: boolean; subscriptionId: string; error?: string }> {
+): Promise<{ success: boolean; subscriptionId: string; error?: string; rejected?: boolean }> {
   try {
     await webpush.sendNotification(
       {
@@ -127,36 +125,10 @@ async function sendToSubscription(
     return { 
       success: false, 
       subscriptionId: subscription.id, 
-      error: errorMessage 
+      error: errorMessage,
+      rejected: typeof statusCode === "number" && statusCode >= 400,
     };
   }
-}
-
-/**
- * Validate that the request is authenticated with service role key.
- * This function is called from the database via pg_net, which passes the service role key.
- * 
- * @param req - The incoming request
- * @returns true if authenticated with service role key, false otherwise
- */
-function validateServiceRoleAuth(req: Request): boolean {
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader) {
-    return false;
-  }
-
-  // Extract Bearer token
-  const parts = authHeader.trim().split(/\s+/);
-  if (parts.length !== 2 || parts[0]?.toLowerCase() !== "bearer") {
-    return false;
-  }
-
-  const token = parts[1];
-  const expectedServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-
-  // Validate that the token matches the service role key
-  // This ensures only trusted database triggers can call this function
-  return expectedServiceRoleKey !== undefined && token === expectedServiceRoleKey;
 }
 
 export async function handlePushNotification(req: Request): Promise<Response> {
@@ -171,10 +143,13 @@ export async function handlePushNotification(req: Request): Promise<Response> {
       return createErrorResponse("Method not allowed", 405, { req });
     }
 
-    // Security: Validate that request is authenticated with service role key
-    // This function is called from database triggers via pg_net, which passes the service role key
-    // This prevents unauthorized external callers from triggering push notifications
-    if (!validateServiceRoleAuth(req)) {
+    // The gateway verifies signatures (verify_jwt = true). A valid user
+    // token alone never grants permission to send push notifications.
+    const auth = authorizeServiceRoleRequest(
+      req,
+      requireSecret("SUPABASE_SERVICE_ROLE_KEY", { functionName: FUNCTION_NAME }),
+    );
+    if (!auth.ok) {
       logStep("Authentication failed - invalid or missing service role key");
       return createErrorResponse("Unauthorized", 401, { req });
     }
@@ -199,15 +174,22 @@ export async function handlePushNotification(req: Request): Promise<Response> {
 
     logStep("Processing push notification", { user_id, title });
 
-    // Use admin client to look up subscriptions (bypasses RLS)
-    const supabase = createAdminSupabaseClient();
+    // When the caller has a separately issued service JWT, let PostgREST
+    // verify it again on every read and write. Never upgrade it to our key.
+    const supabase = auth.method === "exact-key"
+      ? createAdminSupabaseClient()
+      : createUserSupabaseClient(req);
 
     // Check user's notification preferences
-    const { data: preferences, error: preferencesError } = await supabase
+    const { data: preferences, error: preferencesError, status: preferenceStatus } = await supabase
       .from("notification_preferences")
       .select("push_notifications")
       .eq("user_id", user_id)
       .maybeSingle();
+
+    if (preferenceStatus === 401) {
+      return createErrorResponse("Unauthorized", 401, { req });
+    }
 
     // An unavailable preference store is not consent to send. Retry later.
     if (preferencesError) {
@@ -256,14 +238,27 @@ export async function handlePushNotification(req: Request): Promise<Response> {
       },
     });
 
-    // Send to all subscriptions
-    const results = await Promise.all(
-      subscriptions.map((sub) => sendToSubscription(sub as PushSubscription, pushPayload))
-    );
+    const notification = data?.notification_id;
+    if (typeof notification !== "string" || !notification) {
+      return createErrorResponse("Notification ID required", 400, { req });
+    }
+    const results = await Promise.all(subscriptions.map(async (sub: PushSubscription) => {
+      const claim = await claimDelivery(supabase, "push", user_id, sub.id, notification, pushPayload);
+      if (!claim.acquired) {
+        if (claim.prior.sent) return { success: true, subscriptionId: sub.id, skipped: true };
+        return { success: false, subscriptionId: sub.id,
+          error: claim.prior.expired ? "subscription_expired" : "pending_confirmation" };
+      }
+      const delivery = await sendToSubscription(sub, pushPayload);
+      if (delivery.success) await claim.finish({ sent: true });
+      else if (delivery.error === "subscription_expired") await claim.finish({ expired: true });
+      else if (delivery.rejected) await claim.release();
+      return delivery;
+    }));
 
     // Clean up expired subscriptions
     const expiredSubscriptions = results
-      .filter((r) => !r.success && r.error === "subscription_expired")
+      .filter((r) => !r.success && "error" in r && r.error === "subscription_expired")
       .map((r) => r.subscriptionId);
 
     if (expiredSubscriptions.length > 0) {
@@ -277,7 +272,7 @@ export async function handlePushNotification(req: Request): Promise<Response> {
       }
     }
 
-    const successCount = results.filter((r) => r.success).length;
+    const successCount = results.filter((r) => r.success && !("skipped" in r)).length;
     const failedCount = results.filter((r) => !r.success).length;
 
     logStep("Push notifications sent", { 

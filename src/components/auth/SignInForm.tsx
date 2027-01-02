@@ -1,3 +1,5 @@
+import { useTurnstileToken } from '@/hooks/useTurnstileToken';
+import TurnstileWidget from '@/components/ui/TurnstileWidget';
 import React, { Suspense, lazy, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +32,8 @@ const SignInForm: React.FC<SignInFormProps> = ({
   onMFARequired,
 }) => {
   const { signIn } = useAuth();
+  const { captchaToken, setCaptchaToken, captchaAttempt, resetCaptcha } = useTurnstileToken();
+  const captchaEnabled = Boolean(import.meta.env.VITE_TURNSTILE_SITEKEY);
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -54,7 +58,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
 
     try {
       const emailTrimmed = formData.email.trim();
-      const passwordTrimmed = formData.password.trim();
+      const { password } = formData;
       const emailValid = /[^\s@]+@[^\s@]+\.[^\s@]+/.test(emailTrimmed);
       const nextErrors: { email?: string; password?: string; auth?: string } = {};
 
@@ -64,7 +68,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
         nextErrors.email = 'Enter a valid email address';
       }
 
-      if (!passwordTrimmed) {
+      if (!password.trim()) {
         nextErrors.password = 'Password is required';
       }
 
@@ -75,14 +79,16 @@ const SignInForm: React.FC<SignInFormProps> = ({
 
       setErrors(null);
 
-      const { error } = await signIn(emailTrimmed, passwordTrimmed);
+      if (captchaEnabled && !captchaToken) return;
+      const { error } = captchaToken
+        ? await signIn(emailTrimmed, password, captchaToken)
+        : await signIn(emailTrimmed, password);
       
       if (error) {
         const msg =
           error.message?.trim() ||
           'Sign in failed. Check your email and password.';
         setErrors({ auth: msg });
-        onError(msg);
         return;
       }
 
@@ -98,14 +104,18 @@ const SignInForm: React.FC<SignInFormProps> = ({
           // If MFA check fails, proceed normally — user can still be prompted later
         }
       }
+    } catch {
+      const message = 'Unable to sign in. Check your connection and try again.';
+      setErrors({ auth: message });
     } finally {
+      resetCaptcha();
       setIsLoading(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {DevQuickLogin ? (
+      {DevQuickLogin && !captchaEnabled ? (
         <Suspense fallback={null}>
           <DevQuickLogin onAuthFailure={onError} />
         </Suspense>
@@ -118,7 +128,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
             label="Login with Google"
           />
           <p className="text-center text-xs text-muted-foreground">or</p>
-          <Button type="button" variant="outline" className="w-full" onClick={() => setEmailSignInOpen(true)}>
+          <Button type="button" variant="outline" className="w-full" disabled={isLoading} onClick={() => setEmailSignInOpen(true)}>
             <Mail className="mr-2 h-4 w-4" aria-hidden />
             Login with Email & Password
           </Button>
@@ -130,6 +140,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
         <Label htmlFor="signin-email">Email</Label>
         <Input
           id="signin-email"
+          readOnly={isLoading}
           type="email"
           autoComplete="email"
           inputMode="email"
@@ -155,6 +166,7 @@ const SignInForm: React.FC<SignInFormProps> = ({
         <Label htmlFor="signin-password">Password</Label>
         <Input
           id="signin-password"
+          readOnly={isLoading}
           type="password"
           autoComplete="current-password"
           value={formData.password}
@@ -194,7 +206,20 @@ const SignInForm: React.FC<SignInFormProps> = ({
           </p>
         )}
       </div>
-      <Button type="submit" className="w-full" disabled={isLoading}>
+      <div inert={isLoading} className="inert:opacity-60">
+        <a href="/auth/reset-password" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+          Forgot your password?
+        </a>
+      </div>
+      {captchaEnabled && (
+        <TurnstileWidget
+          key={captchaAttempt}
+          action="login"
+          onSuccess={setCaptchaToken}
+          onExpire={() => setCaptchaToken(null)}
+        />
+      )}
+      <Button type="submit" className="w-full" disabled={isLoading || (captchaEnabled && !captchaToken)}>
         {isLoading && (
           <div role="status" aria-label="Loading">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -204,8 +229,9 @@ const SignInForm: React.FC<SignInFormProps> = ({
       </Button>
       <button
         type="button"
-        className="flex w-full items-center justify-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
-        onClick={() => setEmailSignInOpen(false)}
+        disabled={isLoading}
+        className="flex min-h-11 w-full items-center justify-center gap-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary disabled:opacity-60"
+        onClick={() => { resetCaptcha(); setEmailSignInOpen(false); }}
       >
         <ArrowLeft className="h-4 w-4" aria-hidden />
         Back to Google login

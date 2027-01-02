@@ -46,6 +46,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
       id: 'org-123',
       name: 'Test Org',
       userRole: 'owner',
+      userStatus: 'active',
     },
     isLoading: false,
   }),

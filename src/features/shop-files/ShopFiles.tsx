@@ -1,3 +1,4 @@
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Download, FileUp, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +38,7 @@ function ExportPanel({ org }: { org: string }) {
   return (
     <div className="min-w-0 space-y-3">
       <h4 className="font-medium">Owner export</h4>
+      <VideoGuideLink article="administration/export-shop-data">Watch how to export shop data</VideoGuideLink>
       <p className="text-sm text-muted-foreground">
         Includes customer contacts, machines, jobs, costs, inventory, checklists and forms.
         Excludes private notes, uploads, scan logs and credentials. Store the file securely.
@@ -48,7 +50,7 @@ function ExportPanel({ org }: { org: string }) {
       </select>
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={download} disabled={!!progress}>
-          {progress ? <Loader2 className="animate-spin" /> : <Download />} Export all shop data
+          {progress ? <Loader2 className="animate-spin" /> : <Download />} Export shop data
         </Button>
         {progress && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancel</Button>}
       </div>
@@ -147,6 +149,7 @@ export function ShopFiles({ org, name, owner }: { org: string; name: string; own
       <CardContent className="grid gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-3">
           <h4 className="font-medium">Import CSV</h4>
+          <VideoGuideLink article="administration/import-csv">Watch how to import a CSV file</VideoGuideLink>
           <select className={selectClass} aria-label="Import record type" value={kind}
             onChange={e => setKind(e.target.value === 'equipment' ? 'equipment' : e.target.value === 'parts' ? 'parts' : 'customers')}>
             <option value="customers">Customers</option>

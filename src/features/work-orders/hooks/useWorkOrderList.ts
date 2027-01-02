@@ -8,7 +8,7 @@ import type {
 } from '@/features/work-orders/utils/workOrderListContract'
 
 function listScope(contract: WorkOrderListContract) {
-  return hashKey([contract.organizationId, contract.team, contract.access])
+  return hashKey([contract.organizationId, contract.team, contract.access, contract.submittedReview])
 }
 
 export function useWorkOrderList(
@@ -29,11 +29,12 @@ export function useWorkOrderList(
       return getFilteredList(contract, pagination)
     },
     enabled,
-    staleTime: 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: contract?.submittedReview ? 0 : 60 * 1000,
+    refetchOnWindowFocus: Boolean(contract?.submittedReview),
+    refetchInterval: contract?.submittedReview ? 60_000 : false,
     placeholderData: (data, previousQuery) => {
       const previous = previousQuery?.queryKey[3]
-      if (!data || !previous || !contract || listScope(previous.contract) !== listScope(contract)) {
+      if (contract?.submittedReview || !data || !previous || !contract || listScope(previous.contract) !== listScope(contract)) {
         return undefined
       }
       // Keep the footer aligned with the visible rows until the new search resolves.

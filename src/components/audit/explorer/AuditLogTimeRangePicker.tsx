@@ -6,7 +6,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { Calendar } from 'lucide-react';
-import { format as formatDate } from 'date-fns';
+import { formatInTimeZone } from 'date-fns-tz';
+import { dateInputToLocalStartIso, dateInputToExclusiveEndIso } from '@/utils/localDateInputIso';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Popover,
@@ -16,11 +18,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { AuditLogTimePreset } from '@/types/audit';
-import {
-  dateInputToExclusiveEndIso,
-  dateInputToLocalStartIso,
-} from '@/utils/localDateInputIso';
-
 const PRESET_BUTTONS: Array<{
   value: Exclude<AuditLogTimePreset, 'custom'>;
   label: string;
@@ -43,24 +40,6 @@ export interface AuditLogTimeRangePickerProps {
   onChange: (preset: AuditLogTimePreset, isoFrom?: string, isoTo?: string) => void;
 }
 
-function isoToDateInput(iso: string | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return formatDate(d, 'yyyy-MM-dd');
-}
-
-/** Maps an exclusive `dateTo` ISO bound back to the inclusive end calendar day for `<input type="date">`. */
-function exclusiveUpperIsoToDateInput(iso: string | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  if (iso.includes('T')) {
-    return formatDate(new Date(d.getTime() - 1), 'yyyy-MM-dd');
-  }
-  return formatDate(d, 'yyyy-MM-dd');
-}
-
 export function AuditLogTimeRangePicker({
   preset,
   isoFrom,
@@ -68,24 +47,29 @@ export function AuditLogTimeRangePicker({
   onChange,
 }: AuditLogTimeRangePickerProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const [draftFrom, setDraftFrom] = useState(() => isoToDateInput(isoFrom));
-  const [draftTo, setDraftTo] = useState(() => exclusiveUpperIsoToDateInput(isoTo));
+  const { timeZone } = useFormatTimestamp();
+  const startDate = isoFrom ? formatInTimeZone(isoFrom, timeZone, 'yyyy-MM-dd') : '';
+  const endDate = isoTo ? formatInTimeZone(Date.parse(isoTo) - 1, timeZone, 'yyyy-MM-dd') : '';
+  const [draftFrom, setDraftFrom] = useState(startDate);
+  const [draftTo, setDraftTo] = useState(endDate);
 
   useEffect(() => {
-    setDraftFrom(isoToDateInput(isoFrom));
-    setDraftTo(exclusiveUpperIsoToDateInput(isoTo));
-  }, [isoFrom, isoTo, popoverOpen]);
+    setDraftFrom(startDate);
+    setDraftTo(endDate);
+  }, [startDate, endDate, popoverOpen]);
 
-  const customLabel =
-    preset === 'custom' && isoFrom && isoTo
-      ? `${formatDate(new Date(isoFrom), 'MMM d')} – ${formatDate(
-          new Date(new Date(isoTo).getTime() - 1),
-          'MMM d'
-        )}`
-      : 'Custom';
+  const partialRange = !!isoFrom && !!isoTo && draftFrom === startDate && draftTo === endDate && (
+    Date.parse(isoFrom) !== Date.parse(dateInputToLocalStartIso(startDate, timeZone)) ||
+    Date.parse(isoTo) !== Date.parse(dateInputToExclusiveEndIso(endDate, timeZone))
+  );
+  const today = formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd');
+  const future = draftFrom > today || draftTo > today;
+  const reversed = Boolean(draftFrom && draftTo && draftFrom > draftTo);
+  const customLabel = preset === 'custom' && startDate && endDate
+    ? startDate + ' – ' + endDate : 'Custom';
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <ToggleGroup
         type="single"
         size="sm"
@@ -94,13 +78,14 @@ export function AuditLogTimeRangePicker({
           if (!v) return;
           onChange(v as AuditLogTimePreset);
         }}
+        className="flex-wrap"
         aria-label="Time range preset"
       >
         {PRESET_BUTTONS.map((btn) => (
           <ToggleGroupItem
             key={btn.value}
             value={btn.value}
-            className="h-7 px-2 text-xs"
+            className="h-8 whitespace-nowrap px-2 text-xs data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground"
             aria-label={btn.ariaLabel}
           >
             {btn.label}
@@ -113,7 +98,7 @@ export function AuditLogTimeRangePicker({
           <Button
             variant={preset === 'custom' ? 'default' : 'outline'}
             size="sm"
-            className="h-7 gap-1.5 px-2 text-xs"
+            className="min-h-8 max-w-full gap-1.5 whitespace-normal px-2 text-xs"
             aria-label="Custom date range"
           >
             <Calendar className="h-3 w-3" />
@@ -123,13 +108,14 @@ export function AuditLogTimeRangePicker({
         <PopoverContent align="start" className="w-72 p-3">
           <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Custom range
+              Custom range ({timeZone})
             </p>
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted-foreground">From</span>
                 <Input
                   type="date"
+                  max={today}
                   value={draftFrom}
                   onChange={(e) => setDraftFrom(e.target.value)}
                   className="h-8 text-xs"
@@ -140,6 +126,7 @@ export function AuditLogTimeRangePicker({
                 <span className="text-[10px] text-muted-foreground">To</span>
                 <Input
                   type="date"
+                  max={today}
                   value={draftTo}
                   onChange={(e) => setDraftTo(e.target.value)}
                   className="h-8 text-xs"
@@ -147,6 +134,12 @@ export function AuditLogTimeRangePicker({
                 />
               </div>
             </div>
+            {future && !reversed && (
+              <p role="alert" className="text-xs text-destructive">Choose today or an earlier date.</p>
+            )}
+            {reversed && (
+              <p role="alert" className="text-xs text-destructive">End date must be on or after the start date.</p>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <Button
                 variant="ghost"
@@ -159,16 +152,15 @@ export function AuditLogTimeRangePicker({
               <Button
                 size="sm"
                 className="h-7 text-xs"
-                disabled={!draftFrom || !draftTo}
+                disabled={!draftFrom || !draftTo || reversed || future}
                 onClick={() => {
-                  const fromIso = dateInputToLocalStartIso(draftFrom);
-                  const toIso = dateInputToExclusiveEndIso(draftTo);
-                  if (!fromIso || !toIso) return;
+                  const fromIso = dateInputToLocalStartIso(draftFrom, timeZone);
+                  const toIso = dateInputToExclusiveEndIso(draftTo, timeZone);
                   onChange('custom', fromIso, toIso);
                   setPopoverOpen(false);
                 }}
               >
-                Apply
+                {partialRange ? 'Use full days' : 'Apply'}
               </Button>
             </div>
           </div>

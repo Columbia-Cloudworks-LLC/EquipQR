@@ -6,7 +6,7 @@ import { toast } from '@/hooks/use-toast';
 import { showErrorToast, getErrorMessage } from '@/utils/errorHandling';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
-import type { WorkOrderServerSnapshot } from '@/services/offlineQueueService';
+import type { WorkOrderServerSnapshot, InspectionChange } from '@/services/offlineQueueService';
 import { preventiveMaintenance } from '@/lib/queryKeys';
 import { invalidateWorkOrderCaches } from '@/features/work-orders/utils/invalidateWorkOrderQueries';
 
@@ -38,6 +38,7 @@ export const useUpdateWorkOrder = () => {
       data,
       serverUpdatedAt,
       serverSnapshot,
+      inspection,
     }: {
       workOrderId: string;
       data: UpdateWorkOrderData;
@@ -48,13 +49,14 @@ export const useUpdateWorkOrder = () => {
        * blindly overwriting the server with stale offline values.
        */
       serverSnapshot?: WorkOrderServerSnapshot;
+      inspection?: InspectionChange;
     }): Promise<UpdateWorkOrderResult> => {
       if (!currentOrganization?.id || !user?.id) {
         throw new Error('Organization or user not available');
       }
 
       const svc = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
-      const result = await svc.updateWorkOrder(workOrderId, data, serverUpdatedAt, serverSnapshot);
+      const result = await svc.updateWorkOrder(workOrderId, data, serverUpdatedAt, serverSnapshot, inspection);
 
       if (result.queuedOffline) {
         offlineCtx?.refresh();

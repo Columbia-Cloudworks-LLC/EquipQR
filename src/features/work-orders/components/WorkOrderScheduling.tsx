@@ -19,8 +19,12 @@ import { WorkOrderDueTimePicker } from '@/features/work-orders/components/WorkOr
 import { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { cn } from '@/lib/utils';
 
-/** Time applied when the user taps "Add time" on an all-day due date. */
-const DEFAULT_DUE_TIME = '09:00';
+/** Keep the suggested time on the selected day, including late at night. */
+function suggestedDueTime(day: string, now = new Date()): string {
+  if ((day && day !== dueDatePresetValue(0, now)) || now.getHours() < 9) return '09:00';
+  if (now.getHours() === 23) return '23:59';
+  return String(now.getHours() + 1) + ':00';
+}
 
 /** One-tap due dates, as days from today. */
 const DUE_DATE_PRESETS: ReadonlyArray<{ label: string; ariaLabel: string; days: number }> = [
@@ -44,6 +48,7 @@ interface WorkOrderSchedulingProps {
   setValue: <K extends keyof WorkOrderFormData>(field: K, value: WorkOrderFormData[K]) => void;
   /** Log Completed replaces the due date with the service date. */
   hideDueDate?: boolean;
+  hideEstimate?: boolean;
 }
 
 export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
@@ -51,6 +56,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
   errors,
   setValue,
   hideDueDate = false,
+  hideEstimate = false,
 }) => {
   const propDue = React.useMemo(
     () =>
@@ -158,7 +164,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
                 variant="link"
                 size="sm"
                 className="h-auto p-0"
-                onClick={() => handleDueTimeChange(DEFAULT_DUE_TIME)}
+                onClick={() => handleDueTimeChange(suggestedDueTime(dueDayInputValue(due)))}
               >
                 <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
                 Add time
@@ -168,7 +174,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
         </div>
         )}
 
-        <div className="space-y-2">
+        {!hideEstimate && <div className="space-y-2">
           <Label htmlFor="work-order-estimated-hours">Estimated time</Label>
           <div className="relative">
             <Input
@@ -193,7 +199,7 @@ export const WorkOrderScheduling: React.FC<WorkOrderSchedulingProps> = ({
           {errors.estimatedHours && (
             <p className="text-sm text-destructive">{errors.estimatedHours}</p>
           )}
-        </div>
+        </div>}
     </div>
   );
 };

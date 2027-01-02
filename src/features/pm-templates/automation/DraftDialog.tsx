@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { WORK_ORDER_TITLE_LIMIT } from '@/features/work-orders/schemas/workOrderSchema';
 import { type Schedule, useDraftChange } from './pmDrafts';
 
 export type Mode = 'save' | 'submit' | 'remove' | 'pause' | 'resume';
@@ -25,8 +26,12 @@ export function DraftDialog({ org, rule: initialRule, mode, close }: {
   const [date, setDate] = useState(rule.lastDate);
   const [meter, setMeter] = useState(String(rule.lastHours ?? ''));
   const [extra, setExtra] = useState(String(rule.extraValue ?? ''));
-  const [title, setTitle] = useState(rule.title ?? '');
+  // Only shorten generated titles from older drafts. Preserve manual edits for correction.
+  const [title, setTitle] = useState(() => Array.from(rule.title ?? '').slice(0, WORK_ORDER_TITLE_LIMIT).join(''));
+  const titleLength = Array.from(title).length;
+  const tooLong = titleLength > WORK_ORDER_TITLE_LIMIT;
   const [scope, setScope] = useState(rule.description ?? '');
+  const invalidDraft = mode === 'submit' && (tooLong || !title.trim() || !scope.trim());
   const change = useDraftChange(org, rule.equipmentId, close);
   const other = rule.intervalType === 'days' ? 'hours' : 'days';
   const label = mode === 'save' && rule.configured ? 'Save and enable' : labels[mode];
@@ -35,7 +40,7 @@ export function DraftDialog({ org, rule: initialRule, mode, close }: {
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <form className="space-y-4 text-sm" onSubmit={event => {
           event.preventDefault();
-          if (change.isPending) return;
+          if (change.isPending || invalidDraft) return;
           if (mode === 'save') {
             change.mutate({ action: mode, params: {
               lastPmId: rule.lastPmId, templateId: rule.templateId, intervalType: rule.intervalType, intervalValue: rule.intervalValue,
@@ -80,8 +85,13 @@ export function DraftDialog({ org, rule: initialRule, mode, close }: {
           {mode === 'submit' && (
             <>
               <label htmlFor="pm-auto-title" className="block font-medium">Work order title
-                <Input id="pm-auto-title" className="mt-1" required maxLength={150} value={title} onChange={e => setTitle(e.target.value)} />
+                <Input id="pm-auto-title" className="mt-1" required value={title} onChange={e => setTitle(e.target.value)}
+                  aria-invalid={tooLong} aria-describedby="pm-auto-title-count" />
               </label>
+              <p id="pm-auto-title-count" className={tooLong ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+                aria-live="polite">
+                {tooLong ? 'Shorten the title. ' : ''}{titleLength} of {WORK_ORDER_TITLE_LIMIT} characters
+              </p>
               <label htmlFor="pm-auto-scope" className="block font-medium">Scope
                 <Textarea id="pm-auto-scope" className="mt-1" required rows={4} maxLength={2000} value={scope} onChange={e => setScope(e.target.value)} />
               </label>
@@ -93,7 +103,7 @@ export function DraftDialog({ org, rule: initialRule, mode, close }: {
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" disabled={change.isPending} onClick={close}>Cancel</Button>
             <Button type="submit" variant={mode === 'remove' ? 'destructive' : 'default'}
-              disabled={change.isPending || (mode === 'submit' && (!title.trim() || !scope.trim()))}>
+              disabled={change.isPending || invalidDraft}>
               {change.isPending ? 'Saving…' : label}
             </Button>
           </DialogFooter>

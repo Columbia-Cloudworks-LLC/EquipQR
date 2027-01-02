@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@vitest-harness/utils/test-utils';
+import { useSearchParams } from 'react-router-dom';
+import { render, screen, fireEvent } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 
 const mockUseOrganization = vi.fn();
@@ -9,22 +10,13 @@ vi.mock('@/contexts/OrganizationContext', () => ({
 }));
 
 vi.mock('@/hooks/useAuditLog', () => ({
-  useAuditStats: () => ({
-    data: {
-      totalEntries: 42,
-      byEntityType: {},
-      byAction: { INSERT: 10, UPDATE: 25, DELETE: 7 },
-      topActors: [],
-    },
-    isLoading: false,
-  }),
   useOrganizationAuditLog: () => ({
-    data: { data: [], totalCount: 0, hasMore: false },
+    data: { data: [], totalCount: 42, hasMore: false },
     isLoading: false,
     error: null,
   }),
   useAuditTimeline: () => ({
-    data: [],
+    data: [{ bucket: '2026-04-01T00:00:00Z', action: 'UPDATE', count: 42 }],
     isLoading: false,
     error: null,
   }),
@@ -55,7 +47,7 @@ describe('AuditLog page', () => {
 
   it('denies access for non-admin members (#1122)', () => {
     mockUseOrganization.mockReturnValue({
-      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'member' },
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'member', userStatus: 'active' },
     });
 
     render(<AuditLog />);
@@ -67,20 +59,38 @@ describe('AuditLog page', () => {
     expect(screen.queryByTestId('audit-explorer')).not.toBeInTheDocument();
   });
 
+  it('removes cleared deep links from the URL without changing the organization tab', () => {
+    mockUseOrganization.mockReturnValue({
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin', userStatus: 'active' },
+    });
+    function LinkFixture() {
+      const [params, setParams] = useSearchParams();
+      return <>
+        <button onClick={() => setParams('tab=audit&entityType=work_order&entityId=order-1')}>Open record</button>
+        <output data-testid="location">{params.toString()}</output>
+        {params.has('tab') && <AuditLog />}
+      </>;
+    }
+    render(<LinkFixture />);
+    fireEvent.click(screen.getByText('Open record'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear record filter' }));
+    expect(screen.getByTestId('location').textContent).toBe('tab=audit&entityType=work_order');
+    fireEvent.click(screen.getByText('Clear all'));
+    expect(screen.getByTestId('location').textContent).toBe('tab=audit');
+  });
+
   it('renders the explorer (and stats cards) for an org admin', () => {
     mockUseOrganization.mockReturnValue({
-      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin' },
+      currentOrganization: { id: 'org-1', name: 'Acme Org', userRole: 'admin', userStatus: 'active' },
     });
 
     render(<AuditLog />);
 
     // Page header is present.
     expect(screen.getByRole('heading', { name: /Audit Log/i })).toBeInTheDocument();
-    // Organization settings subnav is mounted (audit log lives under org settings, #1122).
-    expect(screen.getByRole('navigation', { name: /organization sections/i })).toBeInTheDocument();
     // Stats cards render with the mocked totals.
     expect(screen.getByText(/Total Entries/i)).toBeInTheDocument();
-    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText(/Total Entries/i).nextElementSibling).toHaveTextContent('42');
     // The explorer is mounted.
     expect(screen.getByTestId('audit-explorer')).toBeInTheDocument();
     // Legacy table is gone — sentinel headers from the old design must not appear.

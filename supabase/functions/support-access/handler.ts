@@ -35,7 +35,12 @@ const logStep = createStructuredLogger(FUNCTION_NAME);
 
 const requestSchema = z.object({
   organizationId: z.string().uuid(),
-  durationHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).default(72),
+  requestId: z.string().uuid().optional(),
+  expectedVersion: z.union([z.literal("none"),z.string().datetime({ offset: true })]).optional(),
+  durationHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).default(24),
+  action: z.enum(["operators", "grant"]).default("grant"),
+  expectedOperators: z.array(z.string().email()).max(100).optional(),
+  reason: z.string().trim().min(3).max(240).optional(),
   source: z.enum(["settings", "bug_report"]).default("settings"),
   ticketRef: z.string().trim().max(100).optional(),
 });
@@ -44,6 +49,7 @@ const grantResultSchema = z.object({
   grant_id: z.string(),
   expires_at: z.string(),
   extended: z.boolean(),
+  replayed: z.boolean().optional(),
 });
 
 const escapeHtml = (unsafe: string): string =>
@@ -59,16 +65,19 @@ export interface SupportAccessBackend {
   isActiveOwner(organizationId: string, userId: string): Promise<boolean>;
   reconcileOperators?(operatorIds: string[]): Promise<void>;
   grant(args: {
+    requestId?: string;
+    expectedVersion?: string;
     organizationId: string;
     grantedBy: string;
     operatorIds: string[];
     durationHours: number;
+    reason: string;
     source: string;
     ticketRef: string | null;
   }): Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
   organizationName(organizationId: string): Promise<string>;
   operatorEmails(operatorIds: string[]): Promise<string[]>;
-  sendEmail(to: string[], subject: string, html: string): Promise<boolean>;
+  sendEmail(to: string[], subject: string, html: string, key: string): Promise<boolean>;
 }
 
 function liveBackend(req: Request): SupportAccessBackend {
@@ -93,7 +102,13 @@ function liveBackend(req: Request): SupportAccessBackend {
       });
     },
     grant: async (args) => {
-      const { data, error } = await adminClient().rpc("grant_support_access", {
+      if (!args.requestId || !args.expectedVersion) {
+        return { data: null, error: { code: "22023", message: "Reviewed version and request ID required" } };
+      }
+      const { data, error } = await createAdminSupabaseClient({
+        "idempotency-key": args.requestId, "x-expected-version": args.expectedVersion,
+      }).rpc("grant_support_with_reason", {
+        p_reason: args.reason,
         p_organization_id: args.organizationId,
         p_granted_by: args.grantedBy,
         p_operator_ids: args.operatorIds,
@@ -115,11 +130,12 @@ function liveBackend(req: Request): SupportAccessBackend {
       }
       return emails;
     },
-    sendEmail: async (to, subject, html) => {
+    sendEmail: async (to, subject, html, key) => {
       const apiKey = optionalSecret("RESEND_API_KEY");
       if (!apiKey) return false;
       const result = await sendResendEmail({
         apiKey,
+        idempotencyKey: key,
         from: "EquipQR <notifications@equipqr.app>",
         to,
         subject,
@@ -175,7 +191,22 @@ export async function handleSupportAccess(
     );
   }
 
+  const operators = (await backend.operatorEmails(operatorIds)).sort();
+  if (operators.length !== operatorIds.length) return createErrorResponse("Support unavailable", 503, opts);
+  if (body.action === "operators") {
+    const response = createJsonResponse({ operators }, 200, opts);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
+  if (JSON.stringify(body.expectedOperators?.sort()) !== JSON.stringify(operators)) {
+    return createErrorResponse("Support operators changed. Please review again.", 409, opts);
+  }
+  const reason = body.source === "bug_report" && body.ticketRef ? "Ticket " + body.ticketRef : body.reason;
+  if (!reason) return createErrorResponse("Support reason required", 400, opts);
   const { data, error } = await backend.grant({
+    requestId: body.requestId,
+    expectedVersion: body.expectedVersion,
+    reason,
     organizationId: body.organizationId,
     grantedBy: user.id,
     operatorIds,
@@ -185,6 +216,7 @@ export async function handleSupportAccess(
   });
   if (error) {
     console.error(`[${FUNCTION_NAME}] grant failed`, { code: error.code });
+    if (error.code === "PT409") return createErrorResponse("Support access changed", 409, opts);
     if (error.code === "42501") {
       return createErrorResponse("Only organization owners can grant support access", 403, opts);
     }
@@ -216,7 +248,7 @@ export async function handleSupportAccess(
       backend.organizationName(body.organizationId),
       backend.operatorEmails(operatorIds),
     ]);
-    if (emails.length > 0) {
+    if (!grant.data.replayed && emails.length > 0) {
       const expires = new Date(grant.data.expires_at).toUTCString();
       const ticket = body.ticketRef ? `<p>Related report: ${escapeHtml(body.ticketRef)}</p>` : "";
       emailed = await backend.sendEmail(
@@ -225,6 +257,7 @@ export async function handleSupportAccess(
         `<p>The owner of <strong>${escapeHtml(orgName)}</strong> ${grant.data.extended ? "extended" : "granted"} EquipQR Support admin access until <strong>${escapeHtml(expires)}</strong>.</p>` +
           ticket +
           `<p><a href="${escapeHtml(resolvePublicSiteUrl())}/dashboard">Open EquipQR</a> and switch to this organization.</p>`,
+        `support/${body.organizationId}/${body.requestId}`,
       );
     }
   } catch (emailError) {

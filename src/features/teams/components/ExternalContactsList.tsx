@@ -180,8 +180,8 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
     <>
       <Card data-clarity-mask="true">
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_20rem]">
               <CardTitle className="flex items-center gap-2">
                 <Contact className="h-5 w-5" />
                 Customer contacts
@@ -192,7 +192,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
               </CardDescription>
             </div>
             {canManage && (
-              <Button size="sm" onClick={openCreate} className="gap-1.5">
+              <Button size="sm" onClick={openCreate} className="shrink-0 gap-1.5">
                 <Plus className="h-4 w-4" />
                 Add contact
               </Button>
@@ -299,7 +299,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                 placeholder="Contact name"
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="contact-email">Email</Label>
                 <Input
@@ -307,7 +307,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="email@example.com"
+                  placeholder="name@shop.com"
                 />
               </div>
               <div className="space-y-2">
@@ -327,7 +327,7 @@ const ExternalContactsList: React.FC<ExternalContactsListProps> = ({
                 id="contact-role"
                 value={form.role}
                 onChange={(e) => setForm({ ...form, role: e.target.value })}
-                placeholder="e.g. Site Manager, Billing"
+                placeholder="e.g. Site manager"
               />
             </div>
           </div>

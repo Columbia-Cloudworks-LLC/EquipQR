@@ -85,7 +85,7 @@ SELECT ok(
 )
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public'
+WHERE n.nspname = 'rpc_private'
   AND p.proname = 'refresh_quickbooks_tokens_manual'
   AND pg_get_function_identity_arguments(p.oid) = '';
 

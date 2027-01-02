@@ -1,8 +1,13 @@
+import { refreshPartViews } from '../utils/refreshPartViews';
+import { inventorySearch, inventoryBins } from '../utils/inventorySearch';
+import { beginSubmission } from '@/utils/replayKey';
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getInventoryItems,
+  inventoryWindow,
+  type InventoryWindow,
   getInventoryListMetadata,
   getRecentlyAdjustedInventoryItemIds,
   getInventoryItemById,
@@ -124,16 +129,11 @@ function isServerSortedField(field: string): field is ServerSortedField {
  * device to the saved copy (no connection).
  */
 export function filterInventoryOffline(items: readonly InventoryItem[], filters: InventoryFilters): InventoryItem[] {
-  const search = filters.search?.trim().toLowerCase();
-  const location = filters.location?.trim().toLowerCase();
-  const has = (value: string | null | undefined, needle: string) =>
-    !!value && value.toLowerCase().includes(needle);
-
+  const matches = inventorySearch(filters.search);
+  const location = filters.location;
   const matching = items.filter((item) => {
-    if (search && !has(item.name, search) && !has(item.sku, search) && !has(item.external_id, search)) {
-      return false;
-    }
-    if (location && !has(item.location, location)) return false;
+    if (!matches(item)) return false;
+    if (location && inventoryBins(item).base !== location && !Object.hasOwn(item.shopBins ?? {}, location)) return false;
     if (filters.lowStockOnly && !item.isLowStock) return false;
     return true;
   });
@@ -161,6 +161,7 @@ export const useInventoryItems = (
   filters: InventoryFilters = {},
   options?: {
     staleTime?: number;
+    page?: { index: number; size: number; quick: string[] };
   }
 ) => {
   const staleTime = options?.staleTime ?? DEFAULT_STALE_TIME;
@@ -171,13 +172,34 @@ export const useInventoryItems = (
     organizationId ? offlineSavedKeys.inventoryList(organizationId) : undefined,
   );
 
+  const client = useQueryClient();
+  const queuedItems = useQueuedItems();
+  const hasQueuedInventory = queuedItems.some(isQueuedInventoryChange);
+  const page = hasQueuedInventory ? undefined : options?.page;
+  const pageKey = (index: number) => [...inventoryKeys.list(organizationId ?? '', filters),
+    'page', page?.quick, page?.size, index] as const;
+  const windowQuery = useQuery({
+    queryKey: pageKey(page?.index ?? 1),
+    enabled: !!organizationId && !!page,
+    queryFn: () => {
+      if (!organizationId || !page) throw new Error('Missing inventory page');
+      const previous = page.index > 1 ? client.getQueryData<InventoryWindow>(pageKey(page.index - 1)) : undefined;
+      return inventoryWindow(organizationId, filters, page, previous?.rows.at(-1));
+    },
+    staleTime,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === organizationId ? previous : undefined,
+  });
+  // Pending edits can make previously hidden items match a search or bin.
+  // Cache the full scoped list once and filter after applying local changes.
+  const listFilters = hasQueuedInventory ? {} : filters;
   const query = useQuery({
-    queryKey: inventoryKeys.list(organizationId ?? '', filters),
+    queryKey: inventoryKeys.list(organizationId ?? '', listFilters),
     queryFn: async () => {
       if (!organizationId) return [];
-      return await getInventoryItems(organizationId, filters);
+      return await getInventoryItems(organizationId, listFilters);
     },
-    enabled: !!organizationId,
+    enabled: !!organizationId && !page,
     staleTime,
     // Keep the previous list visible while sort/filter refetches so mobile
     // filter sheets stay mounted and users can keep adjusting options.
@@ -190,11 +212,7 @@ export const useInventoryItems = (
       return previousData;
     },
   });
-  const useSaved = shouldUseSavedList(savedList, query);
-  // Items created, edited or counted with no connection are still in the
-  // offline queue; show the list as those changes will leave it.
-  const queuedItems = useQueuedItems();
-  const hasQueuedInventory = queuedItems.some(isQueuedInventoryChange);
+  const useSaved = shouldUseSavedList(savedList, page ? windowQuery : query);
   const liveRows = query.data;
   const offlineItems = useMemo(() => {
     const rows = useSaved && savedList ? savedList.rows : hasQueuedInventory ? liveRows : undefined;
@@ -205,8 +223,10 @@ export const useInventoryItems = (
     );
   }, [useSaved, savedList, hasQueuedInventory, liveRows, queuedItems, organizationId, filters]);
 
-  if (!offlineItems) return query;
-  return { ...query, data: offlineItems, isPending: false, isLoading: false, isError: false, error: null };
+  if (offlineItems) return { ...query, data: offlineItems, window: undefined,
+    isPending: false, isLoading: false, isError: false, error: null };
+  if (page) return { ...windowQuery, data: windowQuery.data?.rows, window: windowQuery.data };
+  return { ...query, window: undefined };
 };
 
 export const useInventoryListMetadata = (
@@ -438,9 +458,11 @@ export const useCreateInventoryItem = () => {
       if (!user) throw new Error('User not authenticated');
       // The id is chosen here so an item created offline can be opened,
       // edited and counted before it syncs.
-      const itemId = crypto.randomUUID();
+      const submission = beginSubmission(['create-inventory', organizationId, user.id, formData]);
+      const itemId = submission.requestId;
       const service = new OfflineAwareWorkOrderService(organizationId, user.id);
       const result = await service.createInventoryItem(itemId, formData);
+      submission.acknowledge();
       if (result.queuedOffline || !result.data) {
         offlineCtx?.refresh();
         return buildPendingInventoryItem({
@@ -463,6 +485,7 @@ export const useCreateInventoryItem = () => {
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate inventory items list
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -493,15 +516,17 @@ export const useUpdateInventoryItem = () => {
     mutationFn: async ({
       organizationId,
       itemId,
-      formData
+      formData,
+      version,
     }: {
       organizationId: string;
       itemId: string;
+      version?: string;
       formData: Partial<InventoryItemFormData>;
     }) => {
       if (!user) throw new Error('User not authenticated');
       const service = new OfflineAwareWorkOrderService(organizationId, user.id);
-      const result = await service.updateInventoryItem(itemId, formData);
+      const result = await service.updateInventoryItem(itemId, formData, version);
       if (result.queuedOffline) offlineCtx?.refresh();
       return result.data;
     },
@@ -515,6 +540,7 @@ export const useUpdateInventoryItem = () => {
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate related queries
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -577,6 +603,7 @@ export const useDeleteInventoryItem = () => {
     },
     onSuccess: (_, variables) => {
       // Invalidate inventory items list
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -651,6 +678,7 @@ export const useAdjustInventoryQuantity = (options: { requireServer?: boolean } 
       }
       refreshSavedInventory(variables.organizationId);
       // Invalidate related queries
+      refreshPartViews(queryClient, variables.organizationId, 'inventory');
       queryClient.invalidateQueries({
         queryKey: inventoryKeys.listPrefix(variables.organizationId),
       });
@@ -698,18 +726,18 @@ export const useBulkLinkEquipmentToItem = () => {
     mutationFn: async ({
       organizationId,
       itemId,
-      equipmentIds
+      equipmentIds,
+      originalIds,
     }: {
       organizationId: string;
       itemId: string;
       equipmentIds: string[];
+      originalIds: string[];
     }) => {
-      return await bulkLinkEquipmentToItem(organizationId, itemId, equipmentIds);
+      return await bulkLinkEquipmentToItem(organizationId, itemId, equipmentIds, originalIds);
     },
-    onSuccess: (result, variables) => {
-      // Invalidate queries to refetch compatible equipment
-      invalidateEquipmentLinkQueries(queryClient, variables);
-      
+    onSettled: (_result, _error, variables) => invalidateEquipmentLinkQueries(queryClient, variables),
+    onSuccess: (result) => {
       // Show summary toast with counts
       const { added, removed } = result;
       const messages: string[] = [];
@@ -795,6 +823,9 @@ export const useBulkSetCompatibilityRules = () => {
       // Invalidate rules query
       queryClient.invalidateQueries({
         queryKey: ['compatibility-rules', variables.organizationId, variables.itemId]
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['equipment-matching-rules', variables.organizationId, variables.itemId]
       });
       // Invalidate compatible items queries
       queryClient.invalidateQueries({

@@ -80,10 +80,9 @@ describe('InlineNoteComposer', () => {
       <InlineNoteComposer value="Customer dispute" onChange={vi.fn()} onSubmit={onSubmit} showPrivateToggle />
     );
 
-    const privateToggle = screen.getByRole('switch', { name: 'Private' });
-    expect(privateToggle).not.toBeChecked();
+    const privateToggle = screen.getByRole('button', { name: 'Shared. Make private' });
     fireEvent.click(privateToggle);
-    expect(privateToggle).toBeChecked();
+    expect(privateToggle).toHaveAccessibleName('Private. Make shared');
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Note' }));
 

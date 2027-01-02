@@ -37,7 +37,7 @@ export const QRRedirectHandler: React.FC<QRRedirectHandlerProps> = ({ equipmentI
   // Loading state
   if (state.isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div id="main-content" role="main" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background">
         <Card className="w-full max-w-md mx-4">
           <CardContent className="pt-6">
             <div className="flex flex-col items-center space-y-4">
@@ -63,20 +63,16 @@ export const QRRedirectHandler: React.FC<QRRedirectHandlerProps> = ({ equipmentI
     return <Navigate to={state.targetPath} replace />;
   }
 
-  if (state.error && state.targetPath && !state.needsOrgSwitch) {
-    return <Navigate to={state.targetPath} replace />;
-  }
-
   // Organization switch required
   const orgInfo = state.equipmentInfo || state.inventoryInfo || state.workOrderInfo;
   if (state.needsOrgSwitch && orgInfo) {
     const itemLabel = state.equipmentInfo ? 'equipment' : state.workOrderInfo ? 'work order' : 'item';
     const itemTypeLabel = state.equipmentInfo ? 'Equipment' : state.workOrderInfo ? 'Work order' : 'Inventory item';
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div id="main-content" role="main" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <CardTitle className="flex items-center justify-center space-x-2">
+            <CardTitle as="h1" className="flex items-center justify-center space-x-2">
               <ArrowRight className="h-5 w-5 text-primary" />
               <span>Organization Switch Required</span>
             </CardTitle>
@@ -133,10 +129,10 @@ export const QRRedirectHandler: React.FC<QRRedirectHandlerProps> = ({ equipmentI
   // Error state with retry option
   if (state.error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div id="main-content" role="main" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <CardTitle className="flex items-center justify-center space-x-2 text-destructive">
+            <CardTitle as="h1" className="flex items-center justify-center space-x-2 text-destructive">
               <AlertCircle className="h-5 w-5" />
               <span>Access Error</span>
             </CardTitle>
@@ -176,7 +172,7 @@ export const QRRedirectHandler: React.FC<QRRedirectHandlerProps> = ({ equipmentI
   // Only show this if navigation hasn't already been triggered
   if (state.canProceed && state.targetPath && !shouldNavigate) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div id="main-content" role="main" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-background">
         <Card className="w-full max-w-md mx-4">
           <CardContent className="pt-6">
             <div className="flex flex-col items-center space-y-4">

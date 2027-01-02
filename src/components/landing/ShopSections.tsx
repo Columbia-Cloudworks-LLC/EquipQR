@@ -1,4 +1,4 @@
-import { Check, Download, FileSpreadsheet, LockKeyhole } from 'lucide-react';
+import { ArrowRight, Check, Download, FileSpreadsheet, LockKeyhole } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export const founderEmail = 'nicholas.king@columbiacloudworks.com';
@@ -6,7 +6,7 @@ export const founderEmail = 'nicholas.king@columbiacloudworks.com';
 export function StartFree() {
   return (
     <Link className="shop-button" to="/auth?tab=signup">
-      Start Free
+      Start Free <ArrowRight size={19} aria-hidden />
     </Link>
   );
 }
@@ -32,11 +32,8 @@ export function FieldProof({ full = false }: { full?: boolean }) {
         <div id="about">
           <h2>3-A Equipment</h2>
           <p>The crew in Giddings, Texas, once tracked preventive maintenance on paper. Now a scan at drop-off brings up past inspections and shows the next tech what was checked.</p>
-          <ul className="shop-stats" aria-label="Customer results">
-            <li><strong>100%</strong>Field adoption</li>
-            <li><strong>50%</strong>Faster work order close</li>
-          </ul>
-          {!full && <Link className="shop-link" to="/field-proof">Meet the shop and the builder</Link>}
+          <Link className="shop-link" to="/how-it-works#how-it-works">Try the repair walkthrough</Link>
+          {!full && <p><Link to="/field-proof">Meet the shop and the builder</Link></p>}
         </div>
         <figure>
           <blockquote>
@@ -55,7 +52,7 @@ export function FieldProof({ full = false }: { full?: boolean }) {
 const dataSteps = [
   { icon: FileSpreadsheet, title: 'Import a fleet spreadsheet', detail: 'Save your Excel fleet sheet as CSV. Map the columns and check for errors before import.' },
   { icon: LockKeyhole, title: 'Control access to records', detail: 'No ERP write access required. We don’t sell your shop records or use them to train AI models.' },
-  { icon: Download, title: 'Download service history', detail: 'Download your fleet as CSV. Export work orders, labor and materials to Excel whenever you need them.' },
+  { icon: Download, title: 'Export shop records', detail: 'Owners can export shop records as JSON or a ZIP of CSV files. Save photos separately.' },
 ];
 
 export function DataSteps() {

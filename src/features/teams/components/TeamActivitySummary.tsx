@@ -15,7 +15,7 @@ interface TeamActivitySummaryProps {
 
 interface StatItemProps {
   label: string;
-  value: number;
+  value: number | undefined;
   icon: React.ReactNode;
   href?: string;
   variant?: 'default' | 'warning' | 'success';
@@ -34,7 +34,7 @@ const StatItem: React.FC<StatItemProps> = ({
     <div className={cn('flex items-center gap-3 py-3', href && 'hover:bg-muted/50')}>
       <span className={cn(
         'text-muted-foreground',
-        variant === 'warning' && value > 0 && 'text-warning',
+        variant === 'warning' && (value ?? 0) > 0 && 'text-warning',
         variant === 'success' && 'text-success'
       )} aria-hidden>
         {icon}
@@ -45,9 +45,9 @@ const StatItem: React.FC<StatItemProps> = ({
       ) : (
         <span className={cn(
           'text-lg font-semibold tabular-nums',
-          variant === 'warning' && value > 0 && 'text-warning'
+          variant === 'warning' && (value ?? 0) > 0 && 'text-warning'
         )}>
-          {value}
+          {value ?? '—'}
         </span>
       )}
     </div>
@@ -86,7 +86,7 @@ const TeamActivitySummary: React.FC<TeamActivitySummaryProps> = ({
           {/* Equipment Count */}
           <StatItem
             label="Total Equipment"
-            value={equipmentStats?.totalEquipment ?? 0}
+            value={equipmentStats?.totalEquipment}
             icon={<Forklift className="h-5 w-5" />}
             href={`/dashboard/equipment?team=${teamId}`}
             isLoading={isLoading}
@@ -95,16 +95,16 @@ const TeamActivitySummary: React.FC<TeamActivitySummaryProps> = ({
           {/* Active Work Orders */}
           <StatItem
             label="Active Work Orders"
-            value={workOrderStats?.activeWorkOrders ?? 0}
+            value={workOrderStats?.activeWorkOrders}
             icon={<ClipboardList className="h-5 w-5" />}
-            href={`/dashboard/work-orders?team=${teamId}`}
+            href={`/dashboard/work-orders?team=${teamId}&status=active`}
             isLoading={isLoading}
           />
           
           {/* Overdue Work Orders */}
           <StatItem
             label="Overdue"
-            value={workOrderStats?.overdueWorkOrders ?? 0}
+            value={workOrderStats?.overdueWorkOrders}
             icon={<AlertTriangle className="h-5 w-5" />}
             href={`/dashboard/work-orders?team=${teamId}&date=overdue`}
             variant="warning"
@@ -114,7 +114,7 @@ const TeamActivitySummary: React.FC<TeamActivitySummaryProps> = ({
           {/* Completed Work Orders */}
           <StatItem
             label="Completed"
-            value={workOrderStats?.completedWorkOrders ?? 0}
+            value={workOrderStats?.completedWorkOrders}
             icon={<CheckCircle className="h-5 w-5" />}
             href={`/dashboard/work-orders?team=${teamId}&status=completed`}
             variant="success"

@@ -7,6 +7,7 @@ import {
   updateBlockingReason,
   validateConfirmation,
 } from "./qbo-invoice-review.ts";
+import { handlePaperwork } from "./qbo-paperwork.ts";
 import { getInvoiceServiceDescriptors } from "./qbo-invoice-lines.ts";
 import { QBO_ENVIRONMENT } from "../_shared/quickbooks-config.ts";
 import {
@@ -58,7 +59,8 @@ export async function handleQuickBooksExportInvoice(
     let body: {
       work_order_id?: string;
       review_work_order_id?: string;
-      action?: "review" | "export";
+      action?: "review" | "export" | "paperwork_review" | "paperwork_export" | "paperwork_check" | "paperwork_readiness"
+        | "paperwork_setup_review" | "paperwork_setup_confirm";
       confirmation?: InvoiceConfirmation;
     };
     try {
@@ -66,6 +68,17 @@ export async function handleQuickBooksExportInvoice(
     } catch {
       return createErrorResponse("Invalid JSON body", 400, { req });
     }
+    if (
+      body?.action === "paperwork_review" ||
+      body?.action === "paperwork_export" ||
+      body?.action === "paperwork_check" ||
+      body?.action === "paperwork_readiness" ||
+      body?.action === "paperwork_setup_review" ||
+      body?.action === "paperwork_setup_confirm"
+    ) {
+      return await handlePaperwork(context, user.id, body);
+    }
+
     // New review clients omit the legacy export identifier so old deployments
     // reject them safely. Accept the earlier review shape during rolling updates.
     const work_order_id = body.action === "review"
@@ -139,15 +152,15 @@ export async function handleQuickBooksExportInvoice(
 
     const organizationId = workOrder.organization_id as string;
 
-    // Historical / already-billed records are flagged "do not sync" so paper
-    // backlog entries can never be invoiced a second time.
+    // The database keeps this flag on for all orders owned by Finished Paperwork.
+    // They can only be invoiced through its single-dispatch receipt above.
     if (workOrder.quickbooks_sync_excluded === true) {
       logStep("Work order is excluded from QuickBooks sync");
       return new Response(
         JSON.stringify({
           success: false,
           error:
-            "This work order is marked Historical Only / Do Not Sync. Turn on \"Ready to sync / bill in QuickBooks\" on the work order before exporting.",
+            "This work order is excluded from direct export. For finished paperwork, check its receipt on the desk.",
         }),
         {
           status: 409,
@@ -255,18 +268,81 @@ export async function handleQuickBooksExportInvoice(
       );
     }
 
+    if ((credentials.environment && credentials.environment !== QBO_ENVIRONMENT) ||
+      (workOrder.quickbooks_invoice_id && (workOrder.quickbooks_realm_id !== credentials.realm_id ||
+        workOrder.quickbooks_invoice_environment !== QBO_ENVIRONMENT))) {
+      return Response.json({
+        success: false, error: "Check the original QuickBooks company and environment before exporting this invoice.",
+      }, { status: 409, headers: corsHeaders });
+    }
+
     const exportContext = await loadWorkOrderExportContext(
       supabaseClient,
       work_order_id,
       organizationId,
     );
 
+    const proposed = getInvoiceServiceDescriptors(
+      exportContext.costs,
+      exportContext.notes,
+      {
+        workOrder,
+        pm: exportContext.pmRow,
+      },
+    );
+    // Check the exact export, including labor inferred from technician notes,
+    // before contacting QuickBooks. Both review and dispatch pass through here.
+    const { data: scopeAllowed, error: scopeError } = await supabaseClient.rpc(
+      "paperwork_invoice",
+      {
+        p_action: "ticket_scope",
+        p_org: organizationId,
+        p_id: work_order_id,
+        p_actor: user.id,
+        p_data: {
+          realmId: credentials.realm_id,
+          customerId: customerMapping.quickbooks_customer_id,
+          subtotalCents: proposed.reduce(
+            (sum, line) => sum + Math.round(line.amount * 100),
+            0,
+          ),
+          lines: exportContext.costs.map((cost) => ({
+            id: cost.id,
+            description: cost.description,
+            quantity: cost.quantity,
+            cents: cost.unit_price_cents,
+            part: cost.inventory_item_id ?? null,
+          })),
+        },
+      },
+    );
+    if (
+      scopeError || !scopeAllowed ||
+      (scopeAllowed.basis !== "ticket" &&
+        !(scopeAllowed.basis === "estimate" &&
+          typeof scopeAllowed.approvalKey === "string" && scopeAllowed.approvalKey))
+    ) {
+      throw new InvoiceReviewError(
+        "Check repair approval in Work Order Costs. Verify the payer and enter any additional labor as a saved charge before invoicing.",
+      );
+    }
+
+    const reconciled = scopeAllowed.basis === "estimate";
+    if (reconciled) exportContext.approvalKey = scopeAllowed.approvalKey;
+    const services = reconciled
+      ? getInvoiceServiceDescriptors(exportContext.costs, exportContext.notes, {
+        workOrder,
+        pm: exportContext.pmRow,
+        useSavedLabor: true,
+      })
+      : proposed;
+
     const { accessToken } = await refreshQuickBooksAccessTokenIfNeeded(
       credentials as QuickBooksCredential,
       supabaseClient,
       clientId,
       clientSecret,
-      { onPersistError: "silent", log: logStep },
+      { log: logStep },
     );
 
     const reviewContext = await loadInvoiceReviewContext(
@@ -277,14 +353,6 @@ export async function handleQuickBooksExportInvoice(
       organizationId,
       customerMapping.quickbooks_customer_id,
       logStep,
-    );
-    const services = getInvoiceServiceDescriptors(
-      exportContext.costs,
-      exportContext.notes,
-      {
-        workOrder,
-        pm: exportContext.pmRow,
-      },
     );
     const sourceFingerprint = await invoiceSourceFingerprint({
       workOrder,
@@ -297,12 +365,14 @@ export async function handleQuickBooksExportInvoice(
       reviewContext.saved,
       services,
       credentials.realm_id,
+      reconciled,
     );
     if (body.action === "review") {
       const existing = reviewContext.existing;
       return new Response(
         JSON.stringify({
           success: true,
+          environment: QBO_ENVIRONMENT,
           source_fingerprint: sourceFingerprint,
           saved_details: reviewContext.hasSavedDetails
             ? reviewContext.saved
@@ -333,6 +403,7 @@ export async function handleQuickBooksExportInvoice(
             };
           }),
           blocking_reason: blockingReason,
+          approval_checked: reconciled,
           was_deleted: reviewContext.wasDeleted ?? false,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -354,32 +425,36 @@ export async function handleQuickBooksExportInvoice(
       reviewContext.existing,
       services,
       reviewContext.terms,
+      reconciled,
     );
 
-    const taxState = await confirmCustomerTaxStatus(supabaseClient, logStep, {
-      accessToken,
-      realmId: credentials.realm_id,
-      organizationId,
-      customerMapping,
-    });
+    const prepare = async () => {
+      const taxState = await confirmCustomerTaxStatus(supabaseClient, logStep, {
+        accessToken,
+        realmId: credentials.realm_id,
+        organizationId,
+        customerMapping,
+      });
 
-    const artifacts = await buildPreparedInvoiceArtifacts(
-      accessToken,
-      credentials.realm_id,
-      workOrder,
-      exportContext,
-      taxState,
-      confirmation.service_dates,
-    );
+      const artifacts = await buildPreparedInvoiceArtifacts(
+        accessToken,
+        credentials.realm_id,
+        workOrder,
+        exportContext,
+        taxState,
+        confirmation.service_dates,
+      );
 
-    artifacts.invoiceLines = mergeInvoiceLines(
-      artifacts.invoiceLines,
-      services,
-      reviewContext.existing,
-      reviewContext.saved,
-      confirmation,
-      credentials.realm_id,
-    );
+      artifacts.invoiceLines = mergeInvoiceLines(
+        artifacts.invoiceLines,
+        services,
+        reviewContext.existing,
+        reviewContext.saved,
+        confirmation,
+        credentials.realm_id,
+      );
+      return { artifacts, taxState };
+    };
     const { invoiceId, invoiceNumber, isUpdate } =
       await syncInvoiceToQuickBooks(
         supabaseClient,
@@ -392,8 +467,7 @@ export async function handleQuickBooksExportInvoice(
           realmId: credentials.realm_id,
           accessToken,
           customerMapping,
-          taxState,
-          artifacts,
+          prepare,
           confirmation,
           savedDetails: reviewContext.saved,
           services,

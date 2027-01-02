@@ -1,3 +1,4 @@
+import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import { useMemo } from 'react';
 import {
   getCoreRowModel,
@@ -115,6 +116,7 @@ export function InventoryListDesktopTable({
         cell: ({ row }) => {
           const vm = row.original;
           const item = vm.item;
+          const match = searchMatch(item, filters.search);
           const stockHealth = getStockHealthPresentation(item);
           const stockStatusLabel =
             stockHealth.label === 'Healthy' ? 'In Stock' : stockHealth.label;
@@ -130,6 +132,7 @@ export function InventoryListDesktopTable({
                   >
                     {item.name}
                   </button>
+                  {(match.direct || match.alternate) && <p className="text-xs font-medium">{match.label}</p>}
                   {vm.alternateGroupCount > 0 && (
                     <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                       <Layers className="h-3 w-3" aria-hidden />
@@ -154,7 +157,7 @@ export function InventoryListDesktopTable({
                     <InventoryQuantityValue item={item} />
                   </div>
                   <InventoryStockBar
-                    quantityOnHand={item.quantity_on_hand}
+                    quantityOnHand={item.availableUnits ?? item.quantity_on_hand}
                     lowStockThreshold={item.low_stock_threshold}
                   />
                 </div>
@@ -166,7 +169,7 @@ export function InventoryListDesktopTable({
                 </span>
               );
             case 'location':
-              return <span className="text-muted-foreground">{item.location || '—'}</span>;
+              return <span className="text-muted-foreground">{inventoryLocation(item) || '—'}</span>;
             case 'default_unit_cost':
               return (
                 <span className="tabular-nums text-muted-foreground">
@@ -245,7 +248,7 @@ export function InventoryListDesktopTable({
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)]" onClick={(e) => e.stopPropagation()}>
               <InventoryItemActionsMenu
                 item={item}
                 canCreate={canCreate}
@@ -269,6 +272,7 @@ export function InventoryListDesktopTable({
     columnOrder,
     columnSizing,
     columnVisibility,
+    filters.search,
     filters.sortBy,
     filters.sortOrder,
     formatDate,

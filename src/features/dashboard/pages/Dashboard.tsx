@@ -1,16 +1,24 @@
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { GoogleReviewPrompt } from '@/features/reviews/components/GoogleReviewPrompt';
+import { InvitationInbox } from '@/features/organization/components/InvitationInbox';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Settings2, RotateCcw, AlertTriangle, RefreshCw, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
+import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
+import { useSession } from '@/hooks/useSession';
 import { formatStatus, isOverdue } from '@/features/work-orders/utils/workOrderHelpers';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import {
   useTeamBasedDashboardAccess,
   useTeamBasedDashboardStats,
+  useTeamBasedEquipment,
   useTeamBasedRecentWorkOrders,
 } from '@/features/teams/hooks/useTeamBasedDashboard';
-import { useOrgEquipmentPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
+import { useDashboardPMStatuses } from '@/features/equipment/hooks/useEquipmentPMStatus';
 import { useDashboardLayout } from '@/features/dashboard/hooks/useDashboardLayout';
 import { DashboardGrid } from '@/features/dashboard/components/DashboardGrid';
 import { WidgetCatalog } from '@/features/dashboard/components/WidgetCatalog';
@@ -19,7 +27,9 @@ import { DashboardNoTeamsCard } from '@/features/dashboard/components/DashboardN
 import { DashboardStatsGrid } from '@/features/dashboard/components/DashboardStatsGrid';
 import { FirstJob } from '@/features/onboarding/components/FirstJob';
 import { ProvisionedYardQuickBooksPrompt } from '@/features/onboarding/components/ProvisionedYardQuickBooksPrompt';
+import { LoadError } from '@/components/common/LoadError';
 import Page from '@/components/layout/Page';
+import { PaperworkLink } from '@/features/finished-paperwork/PaperworkLink';
 import PageHeader from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,24 +40,30 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
-import DashboardFAB from '@/features/dashboard/components/DashboardFAB';
+import { useQueryClient } from '@tanstack/react-query';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSelectedTeam } from '@/hooks/useSelectedTeam';
-import { UNASSIGNED_TEAM_ID } from '@/contexts/selected-team-context';
 import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWorkOrderPermissionLevels';
+import { useSubmittedRequests } from '@/features/work-orders/hooks/useSubmittedRequests';
+import { SubmittedRequestsNotice } from '@/features/work-orders/components/SubmittedRequestsNotice';
+import { WorkPlanningQueue } from '@/features/work-orders/components/WorkPlanningQueue';
+import { WorkFollowUpQueue } from '@/features/work-orders/components/WorkFollowUpQueue';
+import { WorkOfficeQueue } from '@/features/work-orders/components/WorkOfficeQueue';
+import { WorkPaymentQueue } from '@/features/work-orders/components/WorkPaymentQueue';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import MobileDashboardHero from '@/features/dashboard/components/MobileDashboardHero';
 import { useCanViewWorkOrderCosts } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
 import {
   filterWidgetsForCostVisibility,
-  orderWidgetsForMobile,
+  mergeVisibleWidgetOrder,
 } from '@/features/dashboard/registry/widgetRegistry';
 import { prioritizeWorkOrdersForDashboard } from '@/features/dashboard/utils/prioritizeWorkOrdersForDashboard';
-import type { WorkOrder } from '@/features/work-orders/types/workOrder';
-import { cn } from '@/lib/utils';
 
 type DashboardRoleBucket = 'technician_requestor' | 'manager_admin' | 'viewer';
+
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Home' : 'Dashboard';
 
 const Dashboard = () => {
   useDocumentTitle('Dashboard');
@@ -56,49 +72,77 @@ const Dashboard = () => {
   const { currentOrganization, isLoading: orgLoading } = useOrganization();
   const { toast } = useToast();
   const organizationId = currentOrganization?.id;
-  const { hasTeamAccess, isLoading: accessLoading } = useTeamBasedDashboardAccess();
-  const { selectedTeamId, selectedTeam } = useSelectedTeam();
-  const { isManager, isTechnician } = useWorkOrderPermissionLevels();
-  const { teamMemberships } = useTeamMembership();
+  const { hasTeamAccess, userTeamIds, isLoading: accessLoading } = useTeamBasedDashboardAccess();
+  const { selectedTeamId } = useSelectedTeam();
+  const { isManager, isTechnician: technicianOnAnyTeam } = useWorkOrderPermissionLevels();
+  const { teamMemberships, error: membershipError } = useTeamMembership();
+  const { refreshSession } = useSession();
+  const selectedRole = teamMemberships.find(team => team.team_id === selectedTeamId)?.role;
+  const isTechnician = selectedTeamId ? selectedRole === 'technician' : technicianOnAnyTeam;
   const canViewWorkOrderCosts = useCanViewWorkOrderCosts();
+
+  // Keep the dispatch inbox independent of the current team and the short priority list.
+  const { context: dispatcher } = useUnifiedPermissions();
+  const online = useBrowserOnline();
+  const accessReady = organizationId && !orgLoading && !accessLoading && hasTeamAccess && !membershipError;
+  const { summary: submitted, refetch: refreshSubmitted } = useSubmittedRequests({
+    organization: currentOrganization,
+    user: accessReady && dispatcher?.userId === user?.id ? dispatcher : null,
+    userTeamIds,
+    selectedTeamId: null,
+  }, online);
+  const submittedScope = submitted?.managedTeamsOnly
+    ? 'Teams you manage.'
+    : 'All teams, including equipment without a team.';
 
   const {
     activeWidgets,
     isLoading: layoutLoading,
+    syncPending,
+    syncError,
+    retrySync,
+    retrySave,
     updateWidgetOrder,
     addWidget,
     removeWidget,
     resetToDefault,
   } = useDashboardLayout(organizationId);
-  const { data: dashboardStats, dataUpdatedAt, refetch: refetchStats } = useTeamBasedDashboardStats(organizationId);
-  const { data: pmStatuses } = useOrgEquipmentPMStatuses(organizationId);
-  const { data: recentWorkOrders = [] } = useTeamBasedRecentWorkOrders(organizationId);
-
+  const queryClient = useQueryClient();
+  const equipmentQuery = useTeamBasedEquipment(organizationId);
+  const scopedEquipment = equipmentQuery.data;
+  const statsQuery = useTeamBasedDashboardStats(organizationId);
+  const { data: dashboardStats, dataUpdatedAt } = statsQuery;
+  const pmQuery = useDashboardPMStatuses(organizationId, scopedEquipment);
+  const pmStatuses = pmQuery.data;
   const roleBucket: DashboardRoleBucket = useMemo(() => {
     if (isManager) return 'manager_admin';
-    const managesTeam = teamMemberships.some((m) => m.role === 'manager');
+    if (selectedTeamId) {
+      if (selectedRole === 'manager' || selectedRole === 'owner') return 'manager_admin';
+      return selectedRole === 'viewer' ? 'viewer' : 'technician_requestor';
+    }
+    const managesTeam = teamMemberships.some((m) => m.role === 'manager' || m.role === 'owner');
     if (managesTeam) return 'manager_admin';
     const onlyViewer =
       teamMemberships.length > 0 && teamMemberships.every((m) => m.role === 'viewer');
     if (onlyViewer) return 'viewer';
-    if (isTechnician) return 'technician_requestor';
     return 'technician_requestor';
-  }, [isManager, isTechnician, teamMemberships]);
+  }, [isManager, teamMemberships, selectedRole, selectedTeamId]);
 
-  const selectedTeamLabel = useMemo(() => {
-    if (!selectedTeamId) return 'All teams';
-    if (selectedTeamId === UNASSIGNED_TEAM_ID) return 'Unassigned';
-    return selectedTeam?.team_name ?? 'Selected team';
-  }, [selectedTeamId, selectedTeam]);
-
+  const ordersQuery = useTeamBasedRecentWorkOrders(organizationId, true,
+    roleBucket === 'technician_requestor' && user?.id
+      ? { field: isTechnician ? 'assignee_id' : 'created_by', userId: user.id }
+      : undefined);
+  const { data: recentWorkOrders = [] } = ordersQuery;
   const overdueCount = dashboardStats?.overdueWorkOrders ?? 0;
-  const pmOverdueCount = pmStatuses?.filter((s) => s.is_overdue).length ?? 0;
+  const overdueMachines = useMemo(() => {
+    const ids = new Set(pmStatuses?.filter(s => s.is_overdue).map(s => s.equipment_id));
+    return (scopedEquipment ?? []).filter(machine => ids.has(machine.id));
+  }, [pmStatuses, scopedEquipment]);
   const needsAttentionCount =
     (dashboardStats?.maintenanceEquipment ?? 0) + (dashboardStats?.inactiveEquipment ?? 0);
 
-  const focus = useMemo(() => {
-    const rows = recentWorkOrders as WorkOrder[];
-    const open = rows.filter(order => order.status !== 'completed' && order.status !== 'cancelled');
+  const queue = useMemo(() => {
+    const open = recentWorkOrders.filter(order => order.status !== 'completed' && order.status !== 'cancelled');
     const personal = roleBucket === 'technician_requestor' && user?.id
       ? open.filter(order => isTechnician
         ? resolveWorkOrderAssignment(order).id === user.id
@@ -109,9 +153,11 @@ const Dashboard = () => {
       : roleBucket === 'manager_admin' ? 'Priority work orders' : 'Open team work';
     return {
       title,
-      orders: prioritizeWorkOrdersForDashboard(personal.length ? personal : open, isMobile ? 3 : 5),
+      orders: personal.length ? personal : open,
     };
-  }, [isMobile, isTechnician, recentWorkOrders, roleBucket, user?.id]);
+  }, [isTechnician, recentWorkOrders, roleBucket, user?.id]);
+  // An order can become overdue even when a refresh returns identical data.
+  const priorityOrders = prioritizeWorkOrdersForDashboard(queue.orders, isMobile ? 3 : 5);
 
   // Requestors/viewers must stay oblivious to cost data — strip cost widgets
   // from the grid, the reorder manager, and the catalog for those roles.
@@ -120,38 +166,52 @@ const Dashboard = () => {
     [activeWidgets, canViewWorkOrderCosts]
   );
 
-  const displayWidgets = useMemo(
-    () => (isMobile ? orderWidgetsForMobile(costSafeWidgets) : costSafeWidgets),
-    [costSafeWidgets, isMobile]
+  const { formatDateTime } = useFormatTimestamp();
+  const lastUpdatedText = dataUpdatedAt
+    ? 'Stats updated at ' + formatDateTime(new Date(dataUpdatedAt))
+    : null;
+
+  const showFirstJob = !selectedTeamId && !statsQuery.isError && dashboardStats?.completedWorkOrders === 0 &&
+    !ordersQuery.isError && !!ordersQuery.data && (!dashboardStats.openWorkOrders || priorityOrders.length > 0) &&
+    (currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin');
+  const alerts = (overdueCount > 0 || needsAttentionCount > 0 || overdueMachines.length > 0) && (
+    <section
+      aria-label="Needs review"
+      className="divide-y rounded-lg border border-destructive/25 bg-destructive/5 px-3 text-sm font-medium"
+      data-testid={isMobile ? 'dashboard-mobile-alert-card' : undefined}
+    >
+      {overdueCount > 0 && (
+        <Link to="/dashboard/work-orders?date=overdue" className="flex min-h-11 items-center gap-2 hover:underline">
+          <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
+          {overdueCount} overdue work order{overdueCount === 1 ? '' : 's'}
+          <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+        </Link>
+      )}
+      {needsAttentionCount > 0 && (
+        <Link to="/dashboard/equipment?status=out_of_service" className="flex min-h-11 items-center gap-2 hover:underline">
+          <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
+          {needsAttentionCount} {needsAttentionCount === 1 ? 'machine needs' : 'machines need'} attention (maintenance or inactive)
+          <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />
+        </Link>
+      )}
+      {overdueMachines.length > 0 && (
+        <details>
+          <summary className="cursor-pointer py-3 hover:underline">
+            Preventive maintenance overdue ({overdueMachines.length})
+          </summary>
+          <ul className="max-h-56 overflow-auto">
+            {overdueMachines.map(machine => (
+              <li key={machine.id}>
+                <Link className="flex min-h-11 items-center justify-between gap-2 wrap-anywhere underline" to={'/dashboard/equipment/' + machine.id}>
+                  {machine.name}<ChevronRight className="size-4 shrink-0" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
-
-  const lastUpdatedText = useMemo(() => {
-    if (!dataUpdatedAt) return null;
-    const minutes = Math.floor((Date.now() - dataUpdatedAt) / 60_000);
-    if (minutes < 1) return 'Updated just now';
-    if (minutes === 1) return 'Updated 1 min ago';
-    return `Updated ${minutes} min ago`;
-  }, [dataUpdatedAt]);
-
-  const alertInfo = useMemo(() => {
-    if (overdueCount === 0 && needsAttentionCount === 0 && pmOverdueCount === 0) return null;
-    const parts: string[] = [];
-    if (overdueCount > 0) parts.push(`${overdueCount} overdue work order${overdueCount === 1 ? '' : 's'}`);
-    if (needsAttentionCount > 0) {
-      parts.push(
-        `${needsAttentionCount} ${needsAttentionCount === 1 ? 'machine needs' : 'machines need'} attention (maintenance or inactive)`
-      );
-    }
-    if (pmOverdueCount > 0) {
-      parts.push(`${pmOverdueCount} PM${pmOverdueCount === 1 ? '' : 's'} overdue`);
-    }
-    return parts.join(', ');
-  }, [overdueCount, needsAttentionCount, pmOverdueCount]);
-
-  const alertHref = useMemo(() => {
-    if (overdueCount > 0 || pmOverdueCount > 0) return '/dashboard/work-orders?date=overdue';
-    return '/dashboard/equipment';
-  }, [overdueCount, pmOverdueCount]);
 
   const [managerOpen, setManagerOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -165,20 +225,43 @@ const Dashboard = () => {
   }, [resetToDefault, toast]);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshDashboard = useCallback(() => {
+    if (!organizationId) return;
+    return queryClient.refetchQueries({
+      type: 'active',
+      predicate: ({ queryKey }) => isDashboardQuery(queryKey, organizationId),
+    }, { cancelRefetch: false });
+  }, [organizationId, queryClient]);
+
+  // Refresh all mounted widgets on a single foreground clock. Independent
+  // timers can show a completed order as both open and closed on one screen.
+  useEffect(() => {
+    if (!organizationId || !hasTeamAccess) return;
+    const refreshVisible = () => {
+      if (!document.hidden && navigator.onLine) void refreshDashboard();
+    };
+    const timer = setInterval(refreshVisible, 60_000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [organizationId, hasTeamAccess, refreshDashboard]);
+
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      await refetchStats();
+      await Promise.all([refreshDashboard(), refreshSubmitted?.({ cancelRefetch: false })]);
     } finally {
       setIsRefreshing(false);
     }
-  }, [refetchStats]);
+  }, [refreshDashboard, refreshSubmitted]);
 
   const handleReorderSave = useCallback(
     (newOrder: string[]) => {
-      updateWidgetOrder(newOrder);
+      updateWidgetOrder(mergeVisibleWidgetOrder(activeWidgets, costSafeWidgets, newOrder));
     },
-    [updateWidgetOrder]
+    [activeWidgets, costSafeWidgets, updateWidgetOrder]
   );
 
   const isLoading = orgLoading || accessLoading || layoutLoading;
@@ -197,9 +280,18 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         <PageHeader
-          title="Dashboard"
+          title={pageTitle}
           description="Select an organization to view your dashboard."
         />
+      </Page>
+    );
+  }
+
+  if (!isLoading && membershipError) {
+    return (
+      <Page maxWidth="full" padding="responsive">
+        <PageHeader title={pageTitle} />
+        <LoadError label="team memberships" retry={() => void refreshSession(true)} />
       </Page>
     );
   }
@@ -208,9 +300,11 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         <PageHeader
-          title="Dashboard"
+          title={pageTitle}
           description={`Welcome to ${currentOrganization.name}`}
         />
+        {user?.id && <InvitationInbox userId={user.id} />}
+        <PaperworkLink org={currentOrganization.id} />
         <DashboardNoTeamsCard organizationName={currentOrganization.name} />
       </Page>
     );
@@ -220,9 +314,9 @@ const Dashboard = () => {
     return (
       <Page maxWidth="full" padding="responsive">
         {isMobile ? (
-          <h1 className="sr-only">Dashboard</h1>
+          <h1 className="sr-only">{pageTitle}</h1>
         ) : (
-          <PageHeader title="Dashboard" description="Loading your fleet overview..." />
+          <PageHeader title={pageTitle} description="Loading your fleet overview..." />
         )}
         <DashboardStatsGrid
           stats={null}
@@ -235,14 +329,14 @@ const Dashboard = () => {
   }
 
   const toolbar = (
-    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
       {lastUpdatedText && (
-        <span className="text-xs text-muted-foreground hidden md:inline mr-1">{lastUpdatedText}</span>
+        <span className="text-xs text-muted-foreground hidden lg:inline mr-1">{lastUpdatedText}</span>
       )}
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8"
+        className="size-11 md:size-9"
         onClick={handleRefresh}
         disabled={isRefreshing}
         title="Refresh dashboard data"
@@ -252,7 +346,7 @@ const Dashboard = () => {
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-8 w-8" title="Dashboard settings">
+          <Button disabled={syncPending || syncError} variant="ghost" size="icon" className="size-11 md:size-9" title="Dashboard settings">
             <Settings2 className="h-4 w-4" />
             <span className="sr-only">Dashboard settings</span>
           </Button>
@@ -277,79 +371,71 @@ const Dashboard = () => {
       <div className="max-w-[1600px] mx-auto">
         <div className="flex flex-col space-y-4">
           <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 flex-1 space-y-3">
-              {isMobile ? (
-                <>
-                  <h1 className="sr-only">Dashboard</h1>
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Team scope</p>
-                    <p className="text-sm text-foreground">{selectedTeamLabel}</p>
-                    <p className="text-xs text-muted-foreground capitalize">
-                      View:&nbsp;
-                      {roleBucket === 'manager_admin'
-                        ? 'Manager / admin analytics'
-                        : roleBucket === 'viewer'
-                          ? 'Viewer'
-                          : 'Field / requestor'}
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <PageHeader title="Dashboard" />
-                  {alertInfo && (
-                    <Link to={alertHref} className="flex items-start gap-2 text-sm font-medium text-destructive hover:underline">
-                      <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" aria-hidden />
-                      <span className="min-w-0 whitespace-normal break-words">{alertInfo}</span>
-                    </Link>
-                  )}
-                </>
-              )}
+            <div className="min-w-0 flex-1">
+              <PageHeader title={pageTitle} />
             </div>
             {toolbar}
           </div>
 
-          {!selectedTeamId && dashboardStats?.completedWorkOrders === 0 &&
-            (currentOrganization.userRole === 'owner' || currentOrganization.userRole === 'admin') && (
+          {submitted && (
+            <section aria-label="Submitted requests">
+              <SubmittedRequestsNotice
+                summary={submitted}
+                description={submittedScope + (selectedTeamId ? ' Review switches the team filter to All teams.' : '')}
+                action="Review oldest first"
+                to="/dashboard/work-orders?team=all&view=list&status=submitted&review=submitted&sort=created:asc"
+              />
+            </section>
+          )}
+          <WorkPlanningQueue onDashboard />
+          <WorkFollowUpQueue onDashboard />
+          <WorkOfficeQueue onDashboard />
+          <WorkPaymentQueue onDashboard />
+          {alerts}
+          {user?.id && <InvitationInbox userId={user.id} />}
+          {showFirstJob && (
               <FirstJob org={currentOrganization.id} equipmentCount={dashboardStats.totalEquipment}
-                order={focus.orders[0]?.id} />
+                order={priorityOrders[0]?.id} />
             )}
           <ProvisionedYardQuickBooksPrompt />
 
-          {isMobile && (
-            <>
-              <MobileDashboardHero />
-              {alertInfo && (
-                <Link
-                  to={alertHref}
-                  className={cn(
-                    'flex w-full items-start gap-3 border-l-4 border-destructive bg-destructive/10 px-4 py-3',
-                    'text-sm font-semibold text-destructive transition-colors hover:bg-destructive/15',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                    'touch-manipulation min-h-[48px]'
-                  )}
-                  data-testid="dashboard-mobile-alert-card"
-                >
-                  <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden />
-                  <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">{alertInfo}</span>
-                  <ChevronRight className="h-5 w-5 flex-shrink-0 opacity-70" aria-hidden />
-                </Link>
-              )}
-            </>
+          <div className="empty:hidden"><PaperworkLink org={currentOrganization.id} /></div>
+          {isMobile && !showFirstJob && dashboardStats?.totalEquipment !== 0 && <MobileDashboardHero />}
+          {syncError && <LoadError label="your dashboard layout" retry={retrySync} />}
+          {retrySave && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm">
+              <span>Couldn’t save your dashboard layout to your account.</span>
+              <Button variant="outline" onClick={retrySave}>Retry save</Button>
+            </div>
+          )}
+          {(statsQuery.isPaused || equipmentQuery.isPaused || pmQuery.isPaused || ordersQuery.isPaused) && (
+            <p role="status">Reconnect to refresh the dashboard. Some information may be unavailable or out of date.</p>
+          )}
+          {(equipmentQuery.isError || pmQuery.isError) && (
+            <LoadError label="maintenance alerts" retry={() => {
+              void equipmentQuery.refetch();
+              void pmQuery.refetch();
+            }} />
+          )}
+          {statsQuery.isError && !costSafeWidgets.includes('stats-grid') && (
+            <LoadError label="dashboard totals" retry={statsQuery.refetch} />
+          )}
+          {ordersQuery.isError && (
+            <LoadError label="priority work orders" retry={ordersQuery.refetch} />
           )}
 
-          {focus.orders.length > 0 && (
+          {priorityOrders.length > 0 && (
             <section aria-label="Priority open work" className="overflow-hidden rounded-lg border bg-card">
               <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 md:px-4">
-                <h2 className="text-sm font-semibold">{focus.title}</h2>
+                <h2 className="text-sm font-semibold">{queue.title}</h2>
                 <Button asChild variant="ghost" size="sm" className="-mr-2 gap-1">
                   <Link to="/dashboard/work-orders">All orders <ChevronRight aria-hidden /></Link>
                 </Button>
               </div>
               <ul className="divide-y">
-                {focus.orders.map(order => {
+                {priorityOrders.map(order => {
                   const assignment = resolveWorkOrderAssignment(order);
-                  const late = isOverdue(order.due_date, order.status);
+                  const late = isOverdue(order.due_date, order.status, order.due_date_has_time);
                   return (
                     <li key={order.id}>
                       <Link
@@ -357,7 +443,7 @@ const Dashboard = () => {
                         className="flex min-h-12 items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-4"
                       >
                         <span className="min-w-0 flex-1 md:grid md:grid-cols-2 md:gap-3">
-                          <span className="block truncate font-medium">{order.title}</span>
+                          <span className="block wrap-anywhere font-medium md:truncate">{order.title}</span>
                           <span className="block truncate text-xs text-muted-foreground md:text-sm">
                             {order.equipmentName || order.equipment?.name || 'Work order'}
                           </span>
@@ -378,12 +464,13 @@ const Dashboard = () => {
             </section>
           )}
 
-          <DashboardGrid activeWidgets={displayWidgets} />
+          <GoogleReviewPrompt key={currentOrganization.id} />
+          <DashboardGrid activeWidgets={costSafeWidgets} />
         </div>
       </div>
 
       <WidgetManager
-        open={managerOpen}
+        open={managerOpen && !syncError && !syncPending}
         onOpenChange={setManagerOpen}
         activeWidgetIds={costSafeWidgets}
         onSave={handleReorderSave}
@@ -391,14 +478,12 @@ const Dashboard = () => {
       />
 
       <WidgetCatalog
-        open={catalogOpen}
+        open={catalogOpen && !syncError && !syncPending}
         onOpenChange={setCatalogOpen}
         activeWidgetIds={costSafeWidgets}
         onAddWidget={addWidget}
         onRemoveWidget={removeWidget}
       />
-
-      <DashboardFAB />
     </Page>
   );
 };

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { Forklift } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,9 +21,7 @@ import {
 const STATUS_COLORS: Record<string, string> = {
   active: 'hsl(var(--chart-1))',
   maintenance: 'hsl(var(--chart-2))',
-  retired: 'hsl(var(--chart-3))',
   inactive: 'hsl(var(--chart-4))',
-  decommissioned: 'hsl(var(--chart-5))',
 };
 
 function getStatusColor(status: string): string {
@@ -66,7 +65,7 @@ const EquipmentByStatusWidget: React.FC = () => {
   const { currentOrganization } = useOrganization();
   const organizationId = currentOrganization?.id;
 
-  const { data, isLoading } = useEquipmentByStatus(organizationId);
+  const { data, isLoading, isError, isPaused, refetch } = useEquipmentByStatus(organizationId);
   const totalCount = useDonutStatusCountTotal(data);
   const chartData = useDonutStatusChartData(data, (status) => getStatusColor(status));
   const handleSliceClick = useDonutSliceNavigate((status) => `/dashboard/equipment?status=${status}`);
@@ -74,6 +73,9 @@ const EquipmentByStatusWidget: React.FC = () => {
     totalCount,
     (count, percentage) => `${count} equipment (${percentage}%)`,
   );
+
+  if (isPaused) return <p role="status">Reconnect to load equipment status.</p>;
+  if (isError) return <LoadError label="equipment by status" retry={refetch} />;
 
   return (
     <Card className="h-full">

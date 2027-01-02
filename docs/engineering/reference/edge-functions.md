@@ -27,8 +27,8 @@ The following functions export work order and report data:
 | `export-work-orders-excel` | Off | Generates an Excel workbook with several worksheets for work orders and their related data. |
 | `export-work-orders-docx-download` | Off | Builds the internal packet in a temporary Google Doc, exports the packet as DOCX, deletes the temporary file, and returns the download. |
 | `export-work-orders-to-google-docs` | Off | Creates an editable Google Doc for one work order packet. |
-| `export-work-orders-to-google-sheets` | Default | Creates a Google Sheets spreadsheet with work order data for an organization with a connected Google Workspace. |
-| `upload-to-google-drive` | Default | Uploads a file, typically a work order PDF, to Google Drive. |
+| `export-work-orders-to-google-sheets` | Required | Creates a Google Sheets spreadsheet with work order data for an organization with a connected Google Workspace. |
+| `upload-to-google-drive` | Required | Uploads a file, typically a work order PDF, to Google Drive. |
 | `process-export-job` | Required | Processes one message from the `exports` queue. The `queue-worker` function invokes this function. |
 
 ## Google Workspace and Google Maps
@@ -57,7 +57,7 @@ The following functions integrate with QuickBooks Online:
 | `quickbooks-oauth-callback` | Off | Receives the browser redirect from Intuit at the end of the OAuth flow. |
 | `quickbooks-refresh-tokens` | Required | Refreshes the stored QuickBooks tokens on a schedule. |
 | `quickbooks-search-customers` | Required | Searches the QuickBooks customers for the team mapping picker. |
-| `quickbooks-export-invoice` | Required | Creates or updates a draft invoice from a completed work order. |
+| `quickbooks-export-invoice` | Required | Creates or updates an unsent invoice from a completed work order. |
 | `quickbooks-sync-invoice-status` | Required | Syncs the status of exported invoices from QuickBooks. |
 | `quickbooks-webhook-receiver` | Off | Receives Intuit webhook events and records invoice status events. |
 
@@ -80,7 +80,7 @@ The following functions handle privacy requests, account deletion, and consent r
 | `manage-dsr-request` | Off | Serves the organization-scoped DSR admin workflow: lifecycle actions, queue reads, notices, and evidence exports. |
 | `delete-account` | Off | Runs self-service account deletion, including the read-only eligibility preview. |
 | `record-terms-acceptance` | Required | Records the acceptance of the terms and the privacy policy at signup, with IP address and user agent evidence. |
-| `verify-hcaptcha` | Off | Verifies a hCaptcha token. |
+| `verify-hcaptcha` | Off | Retired. Returns HTTP 410. Each public form verifies its own Turnstile response. |
 
 ## Support, provisioning, and tickets
 
@@ -99,8 +99,8 @@ The following functions run background work:
 
 | Function | Gateway JWT | Purpose |
 | --- | --- | --- |
-| `queue-worker` | Required | Drains the message queues and invokes the matching function for each message, for example `send-push-notification` for the `notifications` queue. |
-| `send-push-notification` | Off | Sends Web Push notifications to a person's registered devices. |
+| `queue-worker` | Required | Drains exports, notifications and pending file removals with a service credential. With a gateway credential and a single-use cleanup challenge, it processes only queued file removals. |
+| `send-push-notification` | Required | Only the service role can send Web Push notifications to a person's registered devices. |
 | `send-invitation-email` | Required | Sends an organization invitation email. |
 | `healthcheck` | Off | Reports backend and database health to the uptime monitor. |
 

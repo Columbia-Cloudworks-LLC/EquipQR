@@ -4,13 +4,7 @@
 
 ## Overview
 
-Better Stack provides two uptime monitors and a public status page for EquipQR:
-
-| Component | Purpose |
-|---|---|
-| **Web Availability Monitor** | Proves the production SPA at `https://equipqr.app/` responds with HTTP 200 |
-| **Deep Health Monitor** | Proves the Supabase backend and database are reachable via the healthcheck edge function |
-| **Public Status Page** | Customer-facing uptime dashboard at `https://status.equipqr.app` |
+Better Stack checks the website, API and sign-in page. Only the web and API checks appear on the [public status page](https://status.equipqr.app/). The private sign-in check verifies the page every five minutes without signing in.
 
 ## Monitors
 
@@ -34,7 +28,7 @@ The deep health monitor uses the following settings:
 | Field | Value |
 |---|---|
 | Monitor name | `EquipQR API Health` |
-| Target URL | `https://ymxkzronkhwxzcdcbnwq.supabase.co/functions/v1/healthcheck` |
+| Target URL | `https://supabase.equipqr.app/functions/v1/healthcheck` |
 | Check type | HTTP(S) keyword |
 | Expected status | 200 |
 | Expected keyword | `"ok":true` |
@@ -53,12 +47,46 @@ The healthcheck endpoint returns JSON with the following contract:
     "db": {
       "ok": true,
       "latency_ms": 12
+    },
+    "queues": {
+      "ok": true,
+      "status": "healthy"
     }
   }
 }
 ```
 
 When the database check fails or times out, the endpoint returns HTTP 503 with `"ok": false` and an `error_code` field in `checks.db`.
+
+### Check queue delays separately
+
+Keep the public API monitor on the default endpoint. Queue delays appear in the response body without changing the public HTTP status. To alert on delays, use a separate private check for `GET /functions/v1/healthcheck?check=queues` and require HTTP 200. Test this on an isolated stack first. Leave the persistent preview scheduler and its backlog alone.
+
+The private check returns HTTP 200 for `healthy` when the database responds and neither queue has visible work older than 15 minutes. Empty queues count as healthy. If a visible message exceeds that age, the check returns HTTP 503 with `delayed`. Missing or incomplete metrics produce HTTP 503 with `unknown`.
+
+Inspect `select * from public.monitoring_queue_health()` in the SQL editor with an authorized operator account. The function reports each queue's oldest visible age in seconds and its archive count for the past 24 hours. An empty queue has a null age. Delayed messages and messages under a delivery lease stay out of this check until visible. Keep these details out of the public response.
+
+### Connect the two job heartbeats
+
+The two private email checks in [#1871](https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/1871) stay pending until their first successful ping. The code skips a missing URL.
+
+At the approved production release, save the private URLs as GitHub **production** environment secrets. Keep them out of preview, browser variables, logs and tickets. Let the production readiness workflow sync the secrets and deploy the functions.
+
+**Notifications and exports** use `BETTER_STACK_QUEUE_HEARTBEAT_URL`. The worker must read both queues and process messages without failures. Expect one ping per minute with three minutes of grace.
+
+**QuickBooks token refresh** uses `BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL`. The scan and every due refresh must succeed. Expect one ping every 15 minutes with five minutes of grace.
+
+Check that the first scheduled runs leave Pending. A manual ping can hide a missed run. Match each success against the job logs. Rehearse a missed run and recovery using a separate test monitor.
+
+An idle scan can succeed. A partial job can return HTTP 200 without sending a heartbeat. A failed ping never retries the business operation. To roll back, pause the affected heartbeat before reverting its sender. Remove retired secrets from both GitHub and Supabase.
+
+### Investigate missed work
+
+Compare the last heartbeat with Cron history, Postgres scheduling warnings and HTTP failures. A scheduler can skip dispatch and still record success. Check both sides of the request in the [key inventory](../reference/supabase-key-inventory.md).
+
+Check worker logs for `queue-read-error`, `message-expired`, `message-invalid-age` and `message-expiry-deferred`. The worker archives notifications older than one hour and exports older than 24 hours before dispatch. A message exactly at its limit remains eligible.
+
+Confirm that an expired pending export shows “Export expired. Run it again.” A processing job keeps its message. Investigate repeated deferrals against the current job lease. If expiry behaves incorrectly, pause the affected consumer before rollback. Preserve archives and never replay them automatically.
 
 ## Public status page
 

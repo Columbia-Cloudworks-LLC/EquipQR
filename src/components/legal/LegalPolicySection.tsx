@@ -12,7 +12,7 @@ interface LegalPolicySectionProps {
 export const LegalPolicySection = ({ title, id, className, children }: LegalPolicySectionProps) => (
   <Card id={id} className={className}>
     <CardHeader>
-      <CardTitle>{title}</CardTitle>
+      <CardTitle as="h2">{title}</CardTitle>
     </CardHeader>
     <CardContent className="prose prose-sm max-w-none [overflow-wrap:anywhere] dark:prose-invert">{children}</CardContent>
   </Card>

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useOrganizationMembersQuery } from '@/features/organization/hooks/useOrganizationMembers';
 import { useIncomingWorkspaceMergeRequests } from '@/features/organization/hooks/useIncomingWorkspaceMergeRequests';
@@ -6,12 +7,12 @@ import { OrganizationHubPage } from '@/features/organization/components/Organiza
 import UnifiedMembersList from '@/features/organization/components/UnifiedMembersList';
 import { PendingProvisionedStaffCard } from '@/features/onboarding/components/PendingProvisionedStaffCard';
 import { AccessRequests } from '@/features/equipment/passport/AccessRequests';
-import { Users } from 'lucide-react';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 
 const OrganizationMembers = () => {
   const { currentOrganization, isLoading } = useOrganization();
-  const { data: members = [], isLoading: membersLoading } = useOrganizationMembersQuery(
-    currentOrganization?.id || '',
+  const { data: members = [], isLoading: membersLoading, isError, refetch } = useOrganizationMembersQuery(
+    isShopAdmin(currentOrganization) ? currentOrganization?.id || '' : '',
   );
   const permissions = usePagePermissions(currentOrganization);
   const incomingMergeRequests = useIncomingWorkspaceMergeRequests(currentOrganization?.id);
@@ -22,10 +23,9 @@ const OrganizationMembers = () => {
     <OrganizationHubPage
       organization={currentOrganization}
       isLoading={isLoading}
-      title="Members"
-      icon={Users}
+      title="People & access"
       description={(name) => `Invite teammates and import users from Google Workspace for ${name}.`}
-      hasAccess={currentUserRole !== 'member'}
+      hasAccess={isShopAdmin(currentOrganization)}
       incomingMergeRequests={incomingMergeRequests}
     >
       {(organization) => (
@@ -33,13 +33,16 @@ const OrganizationMembers = () => {
           {currentUserRole !== 'member' && !organization.isSupportAccess && (
             <AccessRequests key={organization.id} org={organization.id} />
           )}
-          <UnifiedMembersList
-            members={members}
-            organizationId={organization.id}
-            currentUserRole={currentUserRole}
-            isLoading={membersLoading}
-            canInviteMembers={!!permissions?.canInviteMembers}
-          />
+          {isError ? <LoadError label="the team roster" retry={refetch} /> : (
+            <UnifiedMembersList
+              key={organization.id}
+              members={members}
+              organizationId={organization.id}
+              currentUserRole={currentUserRole}
+              isLoading={membersLoading}
+              canInviteMembers={!!permissions?.canInviteMembers}
+            />
+          )}
 
           <PendingProvisionedStaffCard
             organizationId={organization.id}

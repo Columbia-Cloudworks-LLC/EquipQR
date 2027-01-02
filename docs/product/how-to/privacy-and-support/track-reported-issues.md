@@ -16,6 +16,8 @@ You track tickets on the signed-in [EquipQR support page](https://equipqr.app/da
 
 The **My Reported Issues** list shows every ticket that you sent, with its status and the team's replies. The list updates live, so you do not need to refresh the page.
 
+<GuidePlayer guide="how-track-reported-issues" />
+
 ## Follow a ticket
 
 To follow a ticket, complete the following steps:

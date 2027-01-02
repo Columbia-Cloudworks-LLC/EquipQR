@@ -1,5 +1,6 @@
+import { SettingsProvider } from '@/contexts/SettingsContext';
 import { Suspense } from 'react';
-import { Routes } from 'react-router-dom';
+import { Routes, useLocation } from 'react-router-dom';
 import { TeamProvider } from '@/contexts/TeamContext';
 import { SelectedTeamProvider } from '@/contexts/SelectedTeamContext';
 import { SimpleOrganizationProvider } from '@/contexts/SimpleOrganizationProvider';
@@ -10,19 +11,24 @@ import WorkspaceOnboardingGuard from '@/components/auth/WorkspaceOnboardingGuard
 import ProductOnboardingGuard from '@/components/auth/ProductOnboardingGuard';
 import MFAEnforcementGuard from '@/components/auth/MFAEnforcementGuard';
 import IdleSessionTimeoutGuard from '@/components/auth/IdleSessionTimeoutGuard';
-import { GoogleReviewPrompt } from '@/features/reviews/components/GoogleReviewPrompt';
 import { BugReportProvider } from '@/features/tickets/context/BugReportContext';
 import { PendingSyncBanner } from '@/features/offline-queue/components/PendingSyncBanner';
 import { OfflineEquipmentDownload } from '@/features/offline-queue/components/OfflineEquipmentDownload';
 import { SupportAccessBanner } from '@/features/organization/components/SupportAccessBanner';
-import { OFFLINE_QUEUE_ENABLED } from '@/lib/flags';
+import { DEVICE_NAVIGATION_ENABLED, OFFLINE_QUEUE_ENABLED } from '@/lib/flags';
 import LegalFooter from '@/components/layout/LegalFooter';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AppSidebar, TopBar, BottomNav } from '@/routes/lazyDashboardPages';
 import { OptionalOfflineQueueProvider } from '@/routes/OptionalOfflineQueueProvider';
+import { PageGuidance } from '@/components/support/PageGuidance';
 import { dashboardRouteElements } from '@/routes/DashboardRoutes';
 import GlobalWorkOrderLauncher from '@/features/work-orders/launcher/GlobalWorkOrderLauncher';
 
+import { lazyWithRetry } from '@/routes/lazyWithRetry';
+import { isSettingsPath } from '@/components/settings/settingsRoutes';
+
+const NavigationShell = lazyWithRetry(() => import('@/components/navigation/NavigationShell'), 'NavigationShell');
+const SettingsFrame = lazyWithRetry(() => import('@/components/settings/SettingsFrame'), 'SettingsFrame');
 const BrandedTopBar = () => <TopBar />;
 
 const authLoadingFallback = (
@@ -53,8 +59,79 @@ const onboardingLoadingFallback = (
   />
 );
 
+function DashboardNotices() {
+  return (
+    <>
+      {OFFLINE_QUEUE_ENABLED && <PendingSyncBanner />}
+      <SupportAccessBanner />
+    </>
+  );
+}
+
+function DashboardContent() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <PageGuidance />
+      <Routes>{dashboardRouteElements}</Routes>
+    </Suspense>
+  );
+}
+
+function DashboardMain() {
+  return (
+    <>
+      <DashboardNotices />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 overflow-auto min-w-0 pb-[var(--mobile-bottom-nav-height)] scroll-pb-[var(--mobile-bottom-nav-height)] md:pb-0 md:scroll-pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <DashboardContent />
+      </main>
+      <LegalFooter />
+    </>
+  );
+}
+
+function DashboardChrome() {
+  const { pathname } = useLocation();
+  if (isSettingsPath(pathname)) {
+    return (
+      <Suspense fallback={<DashboardLoadingShell statusLabel="Loading settings" message="Opening settings." />}>
+        <SettingsFrame><DashboardMain /></SettingsFrame>
+      </Suspense>
+    );
+  }
+  return (
+    <>
+      <Suspense
+        fallback={
+          <div className="hidden w-64 border-r bg-sidebar md:block">
+            <div className="animate-pulse h-full bg-sidebar-accent/20" />
+          </div>
+        }
+      >
+        <AppSidebar />
+      </Suspense>
+      <SidebarInset className="flex-1 min-w-0">
+        <Suspense
+          fallback={
+            <div className="h-14 sm:h-16 border-b">
+              <div className="animate-pulse h-full bg-muted/20" />
+            </div>
+          }
+        >
+          <BrandedTopBar />
+        </Suspense>
+        <DashboardMain />
+      </SidebarInset>
+    </>
+  );
+}
+
 export const DashboardRouteLayout = () => (
   <ProtectedRoute loadingFallback={authLoadingFallback}>
+    <SettingsProvider>
     <SimpleOrganizationProvider>
       <MFAEnforcementGuard loadingFallback={securityLoadingFallback}>
         <WorkspaceOnboardingGuard loadingFallback={workspaceLoadingFallback}>
@@ -62,48 +139,22 @@ export const DashboardRouteLayout = () => (
           <OptionalOfflineQueueProvider>
             <TeamProvider>
               <SelectedTeamProvider>
-                <SidebarProvider>
+                <SidebarProvider mobileBreakpoint={DEVICE_NAVIGATION_ENABLED ? 768 : 1024}>
                   <BugReportProvider>
                     <div className="flex min-h-screen w-full">
                       <IdleSessionTimeoutGuard />
-                      <GoogleReviewPrompt />
-                      <Suspense
-                        fallback={
-                          <div className="w-64 border-r bg-sidebar">
-                            <div className="animate-pulse h-full bg-sidebar-accent/20" />
-                          </div>
-                        }
-                      >
-                        <AppSidebar />
-                      </Suspense>
-                      <SidebarInset className="flex-1 min-w-0">
-                        <Suspense
-                          fallback={
-                            <div className="h-14 sm:h-16 border-b">
-                              <div className="animate-pulse h-full bg-muted/20" />
-                            </div>
-                          }
-                        >
-                          <BrandedTopBar />
+                      {DEVICE_NAVIGATION_ENABLED ? (
+                        <Suspense fallback={<DashboardLoadingShell statusLabel="Loading navigation" message="Opening your workspace." />}>
+                          <NavigationShell notices={<DashboardNotices />}>
+                            <DashboardContent />
+                          </NavigationShell>
                         </Suspense>
-                        {OFFLINE_QUEUE_ENABLED && <PendingSyncBanner />}
-                        <SupportAccessBanner />
-                        <main
-                          id="main-content"
-                          tabIndex={-1}
-                          className="flex-1 overflow-auto min-w-0 pb-16 md:pb-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                          <Suspense fallback={<PageSkeleton />}>
-                            <Routes>
-                              {dashboardRouteElements}
-                            </Routes>
-                          </Suspense>
-                        </main>
-                        <LegalFooter />
-                      </SidebarInset>
-                      <Suspense fallback={null}>
-                        <BottomNav />
-                      </Suspense>
+                      ) : (
+                        <>
+                          <DashboardChrome />
+                          <Suspense fallback={null}><BottomNav /></Suspense>
+                        </>
+                      )}
                       <GlobalWorkOrderLauncher />
                       {OFFLINE_QUEUE_ENABLED && <OfflineEquipmentDownload />}
                     </div>
@@ -116,5 +167,6 @@ export const DashboardRouteLayout = () => (
         </WorkspaceOnboardingGuard>
       </MFAEnforcementGuard>
     </SimpleOrganizationProvider>
+    </SettingsProvider>
   </ProtectedRoute>
 );

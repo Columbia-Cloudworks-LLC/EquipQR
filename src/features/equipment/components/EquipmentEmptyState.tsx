@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Plus, Forklift, SearchX } from 'lucide-react';
 
 export interface EquipmentEmptyStateProps {
+  hasLocalFilters?: boolean;
+  teamScoped?: boolean;
   searchQuery: string;
   statusFilter: string;
   organizationName: string;
@@ -18,13 +20,16 @@ export interface EquipmentEmptyStateProps {
  */
 const EquipmentEmptyState: React.FC<EquipmentEmptyStateProps> = ({
   searchQuery,
+  hasLocalFilters,
+  teamScoped,
   statusFilter,
   organizationName,
   canCreate,
   onAddEquipment,
   onClearFilters,
 }) => {
-  const hasFilters = !!(searchQuery || statusFilter !== 'all');
+  const searchOnly = !!searchQuery && !hasLocalFilters && statusFilter === 'all';
+  const hasFilters = !!(hasLocalFilters || searchQuery || statusFilter !== 'all');
 
   return (
     <Card>
@@ -35,16 +40,18 @@ const EquipmentEmptyState: React.FC<EquipmentEmptyStateProps> = ({
           <Forklift className="h-12 w-12 text-muted-foreground/60 mb-4" />
         )}
         <h3 className="text-base font-semibold mb-1">
-          {hasFilters ? 'No equipment matches your filters' : 'No equipment yet'}
+          {searchOnly ? 'No equipment matches your search' : hasFilters ? 'No equipment matches your filters' : teamScoped ? 'No equipment for this team' : 'No equipment yet'}
         </h3>
         <p className="text-sm text-muted-foreground mb-6 max-w-xs">
-          {hasFilters
+          {searchOnly ? 'Try a different name, model or serial number.' : hasFilters
             ? 'Try adjusting or clearing your search and filter criteria to see more results.'
+            : teamScoped ? 'Select another team or All teams at the top of the page.'
+            : !canCreate ? 'Ask your team manager about equipment access.'
             : `Get started by adding your first piece of equipment to ${organizationName}.`}
         </p>
         {hasFilters && onClearFilters && (
           <Button onClick={onClearFilters} className="min-h-11">
-            Clear Filters
+            {searchOnly ? 'Clear search' : 'Clear Filters'}
           </Button>
         )}
         {!hasFilters && canCreate && (

@@ -11,6 +11,7 @@ To manage your own EquipQR account, follow the guides in this category.
 
 This category contains the following guides:
 
+- [Reset your EquipQR password](./reset-password)
 - [Accept an invitation](./accept-an-invitation.md): join an organization from the invitation email.
 - [Change your personal settings](./change-personal-settings.md): set your display name, time zone, date format, and privacy options.
 - [Manage notifications](./manage-notifications.md): choose which work order changes notify you, and read your notification history.

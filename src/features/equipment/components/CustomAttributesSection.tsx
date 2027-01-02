@@ -11,11 +11,13 @@ interface CustomAttributesSectionProps {
   initialAttributes?: CustomAttribute[] | Record<string, string | number | boolean | null>;
   onChange: (attributes: CustomAttribute[]) => void;
   hasError?: boolean;
+  embedded?: boolean;
 }
 
 const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
   initialAttributes = [],
   onChange,
+  embedded = false,
   hasError = false
 }) => {
   // Convert initialAttributes to the expected format if it's an object
@@ -54,9 +56,8 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
     onChange(unit ? [...extra, { id: unitId, key: 'unit_number', value: unit }] : extra);
   }, [attributes, onChange, getCleanAttributes, unitId, unitNumber]);
 
-  return (
-    <Card>
-      <CardContent className="pt-4 space-y-4">
+  const contents = (
+      <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor={unitId}>Unit number or asset ID</Label>
           <Input id={unitId} placeholder="EX-014" autoCapitalize="none" autoCorrect="off" spellCheck={false}
@@ -64,9 +65,11 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
           <p className="text-sm text-muted-foreground">Search by the number on your existing tag. Use an EquipQR label to scan.</p>
         </div>
         <div className="flex items-center justify-between">
-          <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-            Custom Attributes
-          </h3>
+          {!embedded && (
+            <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+              Custom Attributes
+            </h3>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -86,10 +89,10 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
 
         <div className="space-y-3">
           {attributes.map((attribute) => (
-            <div key={attribute.id} className="flex gap-2 items-start">
-              <div className="flex-1">
-                <Label htmlFor={`attr-key-${attribute.id}`} className="sr-only">
-                  Attribute Name
+            <div key={attribute.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:flex">
+              <div className="min-w-0 flex-1">
+                <Label htmlFor={`attr-key-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Name
                 </Label>
                 <Input
                   id={`attr-key-${attribute.id}`}
@@ -98,9 +101,9 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                   onChange={(e) => updateAttribute(attribute.id, 'key', e.target.value)}
                 />
               </div>
-              <div className="flex-1">
-                <Label htmlFor={`attr-value-${attribute.id}`} className="sr-only">
-                  Attribute Value
+              <div className="min-w-0 flex-1">
+                <Label htmlFor={`attr-value-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Value
                 </Label>
                 <Input
                   id={`attr-value-${attribute.id}`}
@@ -113,6 +116,7 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                 type="button"
                 variant="outline"
                 size="icon"
+                className="col-start-2 row-start-1 row-span-2 self-center"
                 onClick={() => removeAttribute(attribute.id)}
                 disabled={attributes.length === 1}
                 aria-label={`Delete attribute ${attribute.key || 'unnamed'}`}
@@ -122,7 +126,12 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
             </div>
           ))}
         </div>
-      </CardContent>
+      </div>
+  );
+
+  return embedded ? contents : (
+    <Card>
+      <CardContent className="pt-4">{contents}</CardContent>
     </Card>
   );
 };

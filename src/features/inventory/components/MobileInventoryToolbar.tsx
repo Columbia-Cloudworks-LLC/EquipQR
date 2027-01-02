@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Filter, AlertTriangle } from 'lucide-react';
+import { Search, Filter, AlertTriangle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +37,8 @@ export interface MobileInventoryToolbarProps {
   onFilterChange: (patch: Partial<InventoryFilters>) => void;
   onClearFilters: () => void;
   uniqueLocations: string[];
+  activeFilterCount?: number;
+  quickFilterChips?: React.ReactNode;
 }
 
 const DEFAULT_SORT_BY: NonNullable<InventoryFilters['sortBy']> = 'name';
@@ -47,14 +49,17 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
   onFilterChange,
   onClearFilters,
   uniqueLocations,
+  activeFilterCount,
+  quickFilterChips,
 }) => {
   const [isPersonalizationOpen, setIsPersonalizationOpen] = React.useState(false);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = React.useState(false);
 
+  const searchInput = React.useRef<HTMLInputElement>(null);
   const sortBy = filters.sortBy ?? DEFAULT_SORT_BY;
   const sortOrder = filters.sortOrder ?? DEFAULT_SORT_ORDER;
   const hasNonDefaultSort = sortBy !== DEFAULT_SORT_BY || sortOrder !== DEFAULT_SORT_ORDER;
-  const sheetFilterCount = (filters.lowStockOnly ? 1 : 0) + (filters.location ? 1 : 0);
+  const sheetFilterCount = activeFilterCount ?? (Number(!!filters.lowStockOnly) + Number(!!filters.location));
 
   const toggleSortOrder = () => {
     onFilterChange({
@@ -70,7 +75,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
     });
   };
 
-  const canClearFilters = !!filters.location || filters.lowStockOnly;
+  const canClearFilters = sheetFilterCount > 0;
 
   return (
     <div className="space-y-3">
@@ -78,12 +83,28 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search by name, SKU, or ID…"
+            ref={searchInput}
+            placeholder="Name, SKU or ID"
             value={filters.search || ''}
             onChange={(e) => onFilterChange({ search: e.target.value })}
-            className="h-11 pl-9"
+            className="h-11 pl-9 pr-11"
             aria-label="Search inventory by name, SKU, or ID"
           />
+          {filters.search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute right-0 top-0 size-11"
+              aria-label="Clear search"
+              onClick={() => {
+                onFilterChange({ search: '' });
+                searchInput.current?.focus();
+              }}
+            >
+              <X className="size-4" aria-hidden />
+            </Button>
+          )}
         </div>
 
         <MobileListPersonalizationSheet
@@ -134,7 +155,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
             <SheetHeader className="pb-2 text-left">
               <SheetTitle>Filter inventory</SheetTitle>
               <SheetDescription>
-                Narrow the list by location name or stock level.
+                Narrow the list by location, stock level or part details.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-6 pb-8 pt-2">
@@ -160,7 +181,7 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
                 <div className="flex min-w-0 items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
                   <Label htmlFor="low-stock-mobile-sheet" className="text-base font-medium">
-                    Low stock only
+                    Low stock including zero and negative
                   </Label>
                 </div>
                 <Switch
@@ -170,6 +191,12 @@ const MobileInventoryToolbar: React.FC<MobileInventoryToolbarProps> = ({
                 />
               </div>
 
+              {quickFilterChips && (
+                <section className="space-y-2">
+                  <h3 className="font-medium">Quick filters</h3>
+                  {quickFilterChips}
+                </section>
+              )}
               <Button
                 variant="outline"
                 className="h-12 w-full touch-manipulation"

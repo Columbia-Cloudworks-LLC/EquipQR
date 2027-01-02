@@ -14,8 +14,11 @@ const backend = vi.hoisted(() => ({
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    rpc: (fn: string, args: Record<string, unknown>) => {
       backend.rpcCalls.push({ fn, args });
+      if (fn === 'revoke_support_access') return {
+        setHeader: () => Promise.resolve({ data: !backend.rpcError, error: backend.rpcError }),
+      };
       if (backend.rpcError) return { data: null, error: backend.rpcError };
       return { data: fn === 'get_support_access_status' ? backend.statusRows : null, error: null };
     },
@@ -62,9 +65,9 @@ describe('useSupportAccess', () => {
     backend.invokeResult = { data: grantRow, error: null };
   });
 
-  it('offers 24h, 72h and 7-day grants, defaulting to 72 hours', () => {
+  it('offers 24h, 72h and 7-day grants, defaulting to 24 hours', () => {
     expect(SUPPORT_ACCESS_DURATIONS.map((d) => d.label)).toEqual(['24 hours', '72 hours', '7 days']);
-    expect(DEFAULT_SUPPORT_ACCESS_HOURS).toBe(72);
+    expect(DEFAULT_SUPPORT_ACCESS_HOURS).toBe(24);
   });
 
   describe('useSupportAccessStatus', () => {
@@ -116,11 +119,11 @@ describe('useSupportAccess', () => {
   });
 
   describe('grantSupportAccess', () => {
-    const input = { organizationId: 'org-1', durationHours: 24 as const, source: 'bug_report' as const, ticketRef: 'T-9' };
+    const input = { organizationId: 'org-1', durationHours: 24 as const, source: 'bug_report' as const, ticketRef: 'T-9', expectedOperators: ['ops@example.test'] };
 
     it('returns the validated grant', async () => {
       await expect(grantSupportAccess(input)).resolves.toEqual(grantRow);
-      expect(backend.invokeCalls).toEqual([{ name: 'support-access', body: input }]);
+      expect(backend.invokeCalls).toEqual([{ name: 'support-access', body: { ...input, requestId: expect.any(String), expectedVersion: 'none' } }]);
     });
 
     it('rejects an unexpected response shape', async () => {
@@ -166,9 +169,9 @@ describe('useSupportAccess', () => {
       const result = await statusAndMutation('org-1', useGrantSupportAccess);
       backend.statusRows = [{ expires_at: 'new' }];
 
-      await act(() => result.current.mutation.mutateAsync(168));
+      await act(() => result.current.mutation.mutateAsync({ durationHours: 168, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }));
 
-      expect(backend.invokeCalls[0]?.body).toEqual({ organizationId: 'org-1', durationHours: 168, source: 'settings' });
+      expect(backend.invokeCalls[0]?.body).toEqual({ requestId: expect.any(String), expectedVersion: 'none', organizationId: 'org-1', durationHours: 168, reason: 'Ticket 42', expectedOperators: ['ops@example.test'], source: 'settings' });
       await waitFor(() => expect(result.current.status.data).toEqual({ expires_at: 'new' }));
     });
 
@@ -177,7 +180,7 @@ describe('useSupportAccess', () => {
       const result = await statusAndMutation('org-1', useRevokeSupportAccess);
       backend.statusRows = [];
 
-      await act(() => result.current.mutation.mutateAsync());
+      await act(() => result.current.mutation.mutateAsync('2026-12-01T00:00:00Z'));
 
       expect(backend.rpcCalls.filter((c) => c.fn === 'revoke_support_access')).toEqual([
         { fn: 'revoke_support_access', args: { p_organization_id: 'org-1' } },
@@ -189,16 +192,16 @@ describe('useSupportAccess', () => {
       const result = await statusAndMutation('org-1', useRevokeSupportAccess);
       backend.rpcError = new Error('not owner');
 
-      await expect(act(() => result.current.mutation.mutateAsync())).rejects.toThrow('not owner');
+      await expect(act(() => result.current.mutation.mutateAsync('2026-12-01T00:00:00Z'))).rejects.toThrow('not owner');
     });
 
     it('sends an empty organization id when none is selected', async () => {
       const grant = await statusAndMutation(undefined, useGrantSupportAccess);
-      await act(() => grant.current.mutation.mutateAsync(24));
+      await act(() => grant.current.mutation.mutateAsync({ durationHours: 24, reason: 'Ticket 42', expectedOperators: ['ops@example.test'] }));
       expect(backend.invokeCalls[0]?.body).toMatchObject({ organizationId: '' });
 
       const revoke = await statusAndMutation(undefined, useRevokeSupportAccess);
-      await act(() => revoke.current.mutation.mutateAsync());
+      await act(() => revoke.current.mutation.mutateAsync('2026-12-01T00:00:00Z'));
       expect(backend.rpcCalls).toEqual([{ fn: 'revoke_support_access', args: { p_organization_id: '' } }]);
     });
   });

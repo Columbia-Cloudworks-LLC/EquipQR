@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Package, History, Link2, Plus, QrCode } from 'lucide-react';
@@ -45,8 +46,16 @@ import { InventoryItemDetailDialogs } from '@/features/inventory/pages/component
 
 const InventoryItemDetail = () => {
   const { itemId } = useParams<{ itemId: string }>();
+  const { currentOrganization } = useOrganization();
+  return <InventoryItemContent key={`${currentOrganization?.id}:${itemId}`} />;
+};
+
+const InventoryItemContent = () => {
+  const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const results = searchParams.get('results');
+  const inventoryLink = results ? '/dashboard/inventory?' + new URLSearchParams(results).toString() : '/dashboard/inventory';
   const { currentOrganization } = useOrganization();
   const { canManageInventory } = usePermissions();
   const isMobile = useIsMobile();
@@ -59,7 +68,7 @@ const InventoryItemDetail = () => {
     currentOrganization?.userRole === 'owner' || currentOrganization?.userRole === 'admin';
 
   const [activeTab, setActiveTab] = useState('overview');
-  const [showEditForm, setShowEditForm] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const [showQRCode, setShowQRCode] = useState(false);
@@ -74,44 +83,46 @@ const InventoryItemDetail = () => {
     }
   }, [searchParams, canEdit]);
 
-  const { data: item, isLoading: itemLoading } = useInventoryItem(
+  const { data: item, isLoading: itemLoading, isError, refetch } = useInventoryItem(
     currentOrganization?.id,
     itemId
   );
   
+  // Only request related records once the item is visible in this organization.
+  const itemOrgId = item ? currentOrganization?.id : undefined;
   // Fetch uploaded images for this item
   const { data: itemImages = [], refetch: refetchImages } = useQuery({
-    queryKey: inventoryQueryKeys.itemImages(currentOrganization?.id ?? '', itemId ?? ''),
-    queryFn: () => getInventoryItemImages(itemId!, currentOrganization!.id),
-    enabled: !!itemId && !!currentOrganization?.id,
+    queryKey: inventoryQueryKeys.itemImages(itemOrgId ?? '', itemId ?? ''),
+    queryFn: () => getInventoryItemImages(itemId!, itemOrgId!),
+    enabled: !!itemId && !!itemOrgId,
   });
 
-  const { data: transactionsData } = useInventoryTransactions(
-    currentOrganization?.id,
-    itemId
-  );
-  const transactions = transactionsData?.transactions ?? [];
+  const history = useInventoryTransactions(itemOrgId, itemId, {
+    pagination: { page: historyPage },
+  });
+  const historyFailed = history.isError || (history.isPaused && !history.data);
+  const transactionCount = historyFailed || history.isFetching ? undefined : history.data?.totalCount;
 
-  const { data: compatibleEquipment = [] } = useCompatibleEquipmentForItem(
-    currentOrganization?.id,
+  const { data: compatibleEquipment = [], isLoading: linksLoading, isPaused: linksPaused, isError: linksError, refetch: retryLinks } = useCompatibleEquipmentForItem(
+    itemOrgId,
     itemId
   );
-  const { data: compatibilityRules = [], isLoading: rulesLoading } = useCompatibilityRulesForItem(
-    currentOrganization?.id,
+  const { data: compatibilityRules = [], isLoading: rulesLoading, isPaused: rulesPaused, isError: rulesError, refetch: retryRules } = useCompatibilityRulesForItem(
+    itemOrgId,
     itemId
   );
   
   // Query for equipment that matches this item's compatibility rules
-  const { data: equipmentMatchedByRules = [], isLoading: matchedEquipmentLoading } = useEquipmentMatchingItemRules(
-    currentOrganization?.id,
+  const { data: equipmentMatchedByRules = [], isLoading: matchedEquipmentLoading, isError: matchesError, refetch: retryMatches } = useEquipmentMatchingItemRules(
+    itemOrgId,
     itemId
   );
   
   // Query for alternate parts (part-number based interchangeability)
-  const { data: alternates = [], isLoading: alternatesLoading, refetch: refetchAlternates } = useQuery({
-    queryKey: inventoryQueryKeys.itemAlternates(currentOrganization?.id ?? '', itemId ?? ''),
-    queryFn: () => getAlternatesForInventoryItem(currentOrganization!.id, itemId!),
-    enabled: !!currentOrganization?.id && !!itemId
+  const { data: alternates = [], isLoading: alternatesLoading, isError: alternatesError, refetch: refetchAlternates } = useQuery({
+    queryKey: inventoryQueryKeys.itemAlternates(itemOrgId ?? '', itemId ?? ''),
+    queryFn: () => getAlternatesForInventoryItem(itemOrgId!, itemId!),
+    enabled: !!itemOrgId && !!itemId
   });
   
   // Group alternates by group for display
@@ -133,13 +144,14 @@ const InventoryItemDetail = () => {
     organizationId: currentOrganization?.id,
     itemId,
     adjustMutation,
+    initial: searchParams.get('adjust'),
   });
 
-  const { data: allEquipment = [] } = useEquipmentSummaries(currentOrganization?.id, {
+  const { data: allEquipment = [], isPending: equipmentPending, isError: equipmentError, refetch: retryEquipment } = useEquipmentSummaries(currentOrganization?.id, {
     enabled: showAddEquipmentDialog,
   });
 
-  const { data: allGroups = [] } = useAlternateGroups(currentOrganization?.id, {
+  const { data: allGroups = [], isPending: groupsPending, isError: groupsError, refetch: retryGroups } = useAlternateGroups(currentOrganization?.id, {
     enabled: showAddToGroupDialog,
   });
 
@@ -165,7 +177,7 @@ const InventoryItemDetail = () => {
   });
 
   const handleDelete = async () => {
-    if (!currentOrganization || !itemId) return;
+    if (!currentOrganization || !itemId || transactionCount == null || deleteMutation.isPending) return;
     try {
       await deleteMutation.mutateAsync({
         organizationId: currentOrganization.id,
@@ -214,6 +226,7 @@ const InventoryItemDetail = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId: itemId,
+      version: item?.updated_at,
       formData: { [field]: value }
     });
   };
@@ -233,6 +246,7 @@ const InventoryItemDetail = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId,
+      version: item?.updated_at,
       formData: result.formData,
     });
   };
@@ -244,6 +258,7 @@ const InventoryItemDetail = () => {
     await updateMutation.mutateAsync({
       organizationId: currentOrganization.id,
       itemId,
+      version: item?.updated_at,
       formData: location,
     });
   };
@@ -252,6 +267,15 @@ const InventoryItemDetail = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader title="Inventory Item" description="Please select an organization." />
+      </Page>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Inventory Item" className="mb-4" />
+        <LoadError label="this inventory item" retry={refetch} />
       </Page>
     );
   }
@@ -293,7 +317,7 @@ const InventoryItemDetail = () => {
         <PageHeader
           density="compact"
           title={item.name}
-          backLink={isMobile ? { label: 'Inventory', href: '/dashboard/inventory' } : undefined}
+          backLink={isMobile ? { label: results ? 'Return to results' : 'Inventory', href: inventoryLink } : undefined}
           meta={
             <Badge
               variant="outline"
@@ -305,7 +329,7 @@ const InventoryItemDetail = () => {
           breadcrumbs={isMobile
             ? undefined
             : [
-                { label: 'Inventory', href: '/dashboard/inventory' },
+                { label: results ? 'Return to results' : 'Inventory', href: inventoryLink },
                 { label: item.name },
               ]}
           actions={
@@ -355,16 +379,13 @@ const InventoryItemDetail = () => {
           {isMobile ? (
             <HorizontalChipRow ariaLabel="Item detail sections" className="w-full" gap="gap-1">
               <TabsList className="flex h-auto w-max min-w-0 shrink-0 justify-start gap-1 rounded-md bg-muted p-1">
-                <TabsTrigger value="overview" className="shrink-0">
-                  <Package className="h-4 w-4 mr-2" />
+                <TabsTrigger value="overview" className="min-h-11 shrink-0 px-2">
                   Overview
                 </TabsTrigger>
-                <TabsTrigger value="transactions" className="shrink-0">
-                  <History className="h-4 w-4 mr-2" />
-                  Transaction History
+                <TabsTrigger value="transactions" className="min-h-11 shrink-0 px-2" aria-label="Transaction history">
+                  History
                 </TabsTrigger>
-                <TabsTrigger value="compatibility" className="shrink-0">
-                  <Link2 className="h-4 w-4 mr-2" />
+                <TabsTrigger value="compatibility" className="min-h-11 shrink-0 px-2">
                   Compatibility
                 </TabsTrigger>
               </TabsList>
@@ -412,7 +433,7 @@ const InventoryItemDetail = () => {
                 await uploadInventoryItemImages(itemId, currentOrganization.id, files);
                 refetchImages();
               }}
-              onDeleteItemRequest={() => setShowDeleteConfirmation(true)}
+              onDeleteItemRequest={isOrgAdmin ? () => setShowDeleteConfirmation(true) : undefined}
             />
           </TabsContent>
 
@@ -420,7 +441,26 @@ const InventoryItemDetail = () => {
             value="transactions"
             className="space-y-4 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:duration-150 motion-reduce:data-[state=active]:animate-none"
           >
-            <InventoryItemTransactionsTab transactions={transactions} />
+            {historyFailed ? (
+              <LoadError label="transaction history" retry={history.refetch} />
+            ) : !history.data ? (
+              <p role="status">Loading transactions…</p>
+            ) : (
+              <>
+                <InventoryItemTransactionsTab transactions={history.data.transactions} />
+                {(historyPage > 1 || history.data.hasMore) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button variant="outline" disabled={historyPage <= 1} onClick={() => setHistoryPage(historyPage - 1)}>
+                      Previous
+                    </Button>
+                    <span role="status">Page {historyPage} · {history.data.totalCount} transactions</span>
+                    <Button variant="outline" disabled={!history.data.hasMore} onClick={() => setHistoryPage(historyPage + 1)}>
+                      Next
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
           </TabsContent>
 
           <TabsContent
@@ -432,13 +472,17 @@ const InventoryItemDetail = () => {
               canEdit={canEdit}
               compatibilityRules={compatibilityRules}
               rulesLoading={rulesLoading}
+              retryRules={rulesError || rulesPaused ? retryRules : undefined}
+              linksLoading={linksLoading}
+              retryLinks={linksError || linksPaused ? retryLinks : undefined}
+              retryMatches={matchesError ? retryMatches : undefined}
+              alternatesError={alternatesError}
               equipmentMatchedByRules={equipmentMatchedByRules}
               matchedEquipmentLoading={matchedEquipmentLoading}
               compatibleEquipment={compatibleEquipment}
               unlinkEquipmentPending={unlinkEquipmentMutation.isPending}
               groupedAlternates={groupedAlternates}
               alternatesLoading={alternatesLoading}
-              availableGroupsCount={alternateGroups.availableGroups.length}
               onEditRules={() => {
                 setEditingRules(
                   compatibilityRules.map((r) => ({
@@ -494,10 +538,14 @@ const InventoryItemDetail = () => {
           <InventoryItemDetailDialogs
             item={item}
             itemId={itemId}
-            transactionCount={transactions.length}
+            transactionCount={transactionCount}
+            retryHistory={historyFailed ? history.refetch : undefined}
+            deleting={deleteMutation.isPending}
             isMobile={isMobile}
-            showEditForm={showEditForm}
-            setShowEditForm={setShowEditForm}
+            equipmentPending={equipmentPending}
+            retryEquipment={equipmentError ? retryEquipment : undefined}
+            groupsPending={groupsPending || alternatesLoading}
+            retryGroups={groupsError ? retryGroups : alternatesError ? refetchAlternates : undefined}
             showDeleteConfirmation={showDeleteConfirmation}
             setShowDeleteConfirmation={setShowDeleteConfirmation}
             showDeleteDialog={showDeleteDialog}
@@ -526,5 +574,3 @@ const InventoryItemDetail = () => {
 };
 
 export default InventoryItemDetail;
-
-

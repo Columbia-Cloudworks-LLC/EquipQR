@@ -1,3 +1,6 @@
+import type { PickSource } from '@/features/inventory/receiving/model';
+import { refreshStockViews } from '@/features/inventory/utils/refreshPartViews';
+import { beginSubmission } from '@/utils/replayKey';
 import { useLaborEntry } from './useLaborEntry';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { downloadInventoryForOffline } from '@/features/offline-queue/services/offlineWorkDataDownload';
@@ -25,6 +28,7 @@ import type {
 type CostValidationPhase = 'pristine' | 'dirty';
 
 type UseInlineWorkOrderCostActionsParams = {
+  hidePrices?: boolean;
   workOrderId: string;
   costs: WorkOrderCost[];
   isEditing: boolean;
@@ -44,6 +48,7 @@ type UseInlineWorkOrderCostActionsParams = {
 };
 
 export function useInlineWorkOrderCostActions({
+  hidePrices = false,
   workOrderId,
   costs,
   isEditing,
@@ -77,7 +82,7 @@ export function useInlineWorkOrderCostActions({
       setCostValidationPhase('dirty');
       addFilledCost(line);
     }
-  });
+  }, hidePrices);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [costToDelete, setCostToDelete] = useState<{
     id: string;
@@ -105,6 +110,7 @@ export function useInlineWorkOrderCostActions({
       const newCosts = getNewCosts();
       for (const cost of newCosts) {
         await createCostMutation.mutateAsync({
+          id: cost.id,
           work_order_id: workOrderId,
           description: cost.description,
           quantity: cost.quantity,
@@ -123,6 +129,7 @@ export function useInlineWorkOrderCostActions({
         ) {
           await updateCostWithInventoryMutation.mutateAsync({
             costId: cost.id,
+            expectedUpdatedAt: originalCost.updated_at,
             updateData: {
               description: cost.description,
               quantity: cost.quantity,
@@ -137,6 +144,7 @@ export function useInlineWorkOrderCostActions({
       for (const cost of deletedCosts) {
         await deleteCostWithInventoryMutation.mutateAsync({
           costId: cost.id,
+          expectedUpdatedAt: costs.find((entry) => entry.id === cost.id)?.updated_at,
           organizationId: currentOrganization.id,
         });
       }
@@ -170,9 +178,10 @@ export function useInlineWorkOrderCostActions({
   }, [costs, resetCosts, setCostValidationPhase, setIsEditing]);
 
   const handleAddFromInventory = useCallback(
-    async (itemId: string, quantity: number, unitCost: number) => {
+    async (itemId: string, quantity: number, unitCost: number, substitution?: string, sources?: PickSource[]) => {
       if (!currentOrganization || !user) return;
 
+      const submission = beginSubmission(['part', currentOrganization.id, user.id, workOrderId, itemId, quantity, unitCost, substitution, sources]);
       const service = new OfflineAwareWorkOrderService(currentOrganization.id, user.id);
       try {
         const queued = service.shouldQueue(workOrderId);
@@ -187,18 +196,17 @@ export function useInlineWorkOrderCostActions({
         if (queued && part.quantity_on_hand < quantity) {
           throw new Error(`Insufficient stock: requested ${quantity} units, but only ${part.quantity_on_hand} available`);
         }
-        const costId = crypto.randomUUID();
+        const costId = submission.requestId;
         const unitPriceCents = Math.round(unitCost * 100);
-        const description = part.name;
-        const result = await service.saveCharge({ costId, workOrderId, itemId, description, quantity, unitPriceCents });
+        const description = substitution ? part.name + ' · ' + substitution : part.name;
+        const result = await service.saveCharge({ costId, workOrderId, itemId, description, quantity, unitPriceCents, ...(sources && { sources }) });
+        submission.acknowledge();
         if (result.queuedOffline) {
           offlineCtx?.refresh();
         } else {
           void queryClient.invalidateQueries({ queryKey: ['work-order-costs', workOrderId] });
           void queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
-          for (const key of ['inventory', 'inventory-item', 'inventory-transactions']) {
-            void queryClient.invalidateQueries({ queryKey: [key, currentOrganization.id] });
-          }
+          refreshStockViews(queryClient, currentOrganization.id);
           // The saved inventory query is disabled and will not refetch on invalidation.
           void downloadInventoryForOffline(queryClient, currentOrganization.id, user.id, {
             isOrgAdmin: isOrgAdminRole(currentOrganization.userRole),

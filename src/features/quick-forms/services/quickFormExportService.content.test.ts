@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { inspectWorkbook } from '@vitest-harness/utils/workbook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readPdfBlobPages } from '@vitest-harness/utils/pdf-text';
 import type { QuickFormSubmission } from '@/features/quick-forms/services/quickFormSubmissionsService';
@@ -80,17 +82,16 @@ describe('quick form export content', () => {
   it('Excel summarizes each submission with timezone and GPS, and lists field values', async () => {
     await downloadQuickFormSubmissionsExcel([located, legacy]);
 
-    const XLSX = await import('xlsx');
     const { blob, filename } = captured.blobs[0]!;
     expect(filename).toBe('quick-form-submissions-2026-09-22.xlsx');
-    const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array' });
-    const rows = (name: string) => XLSX.utils.sheet_to_json<string[]>(workbook.Sheets[name]!, { header: 1, defval: '' });
+    const { rows } = await inspectWorkbook(blob);
     expect(rows('Submissions')).toEqual([
       ['Form', 'Submitted at', 'Timezone', 'GPS', 'Submission ID'],
       ['Time sheet', '2026-09-21T15:04:05.000Z', 'America/Chicago', '41.88, -87.63', 'sub-1'],
       ['Quick form', '2026-09-21T15:04:05.000Z', '', '', 'sub-2'],
     ]);
     expect(rows('Field Values')).toHaveLength(4);
+    expect(rows('Field Values')[1][3]).toBe(`'=HYPERLINK("x")`);
   });
 
   it('PDF writes a block per submission with optional timezone and location lines', async () => {

@@ -79,7 +79,7 @@ export function buildCsvFromShapedRows(
     return { csvContent: "No data found", rowCount: 0 };
   }
 
-  const validColumns = columns.filter((col) => col in labels || col === "custom_attributes");
+  const validColumns = columns.filter((col) => Object.hasOwn(labels, col) || col === "custom_attributes");
   if (validColumns.length === 0) {
     return { csvContent: "No data found", rowCount: 0 };
   }
@@ -99,7 +99,7 @@ export function buildCsvFromShapedRows(
     if (col === "custom_attributes") {
       customKeys.forEach((k) => headers.push(escapeCSVValue(k)));
     } else {
-      headers.push(labels[col] || col);
+      headers.push(escapeCSVValue(labels[col] || col));
     }
   }
 
@@ -110,12 +110,12 @@ export function buildCsvFromShapedRows(
     for (const col of validColumns) {
       if (col === "custom_attributes") {
         const attrs = (row.custom_attributes as Record<string, unknown> | null) ?? {};
-        customKeys.forEach((k) => values.push(escapeCSVValue(attrs[k] ?? "")));
+        customKeys.forEach((k) => values.push(escapeCSVValue(Object.hasOwn(attrs, k) ? attrs[k] : "")));
       } else if (options?.urlColumn && col === options.urlColumn.columnKey) {
         const id = String(row[options.urlColumn.idField] ?? "");
         values.push(escapeCSVValue(options.urlColumn.buildUrl(id)));
       } else {
-        values.push(formatCell(col, row[col]));
+        values.push(formatCell(col, Object.hasOwn(row, col) ? row[col] : ""));
       }
     }
     lines.push(values.join(","));

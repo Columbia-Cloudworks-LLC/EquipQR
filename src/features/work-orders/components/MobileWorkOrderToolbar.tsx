@@ -118,13 +118,13 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
             <SheetHeader className="pb-2 text-left">
               <SheetTitle>Filter work orders</SheetTitle>
               <SheetDescription>
-                Narrow the list by status, assignee, priority, due date, or invoice. Team scope is
-                set from the breadcrumb at the top of the screen.
+                Filter by status, assignee, priority{hideDueDateFilter ? '' : ', due date'}, or invoice.
+                Close filters, tap the workspace name at the top, then choose a team under Team filter.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-6 pb-8 pt-2">
               <MobileQuickFilterChips
-                presets={WORK_ORDER_QUICK_FILTER_PRESETS}
+                presets={WORK_ORDER_QUICK_FILTER_PRESETS.filter(preset => !hideDueDateFilter || preset.value !== 'overdue')}
                 isActive={(value) => activePresets.has(value)}
                 onSelect={onQuickFilter}
               />
@@ -142,8 +142,8 @@ const MobileWorkOrderToolbar: React.FC<WorkOrderFiltersToolbarProps> = ({
                     value={filters.statusFilter}
                     onValueChange={(value) => onFilterChange('statusFilter', value)}
                     triggerId={mobileStatusFilterId}
-                    placeholder="All Status"
-                    allLabel="All Status"
+                    placeholder="All statuses"
+                    allLabel="All statuses"
                   />
                 </div>
 

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { GoogleReviewPrompt } from './GoogleReviewPrompt';
 import { GBP_REVIEW_PROMPT_STORAGE_KEY } from '@/features/reviews/lib/googleReviewPrompt';
 
 const REVIEW_URL = 'https://g.page/r/Cf8iRdYNXzu1EBM/review';
 
-const toastMock = vi.hoisted(() => vi.fn());
-vi.mock('sonner', () => ({ toast: toastMock }));
+const consent = vi.hoisted(() => ({ needsConsent: false }));
+vi.mock('@/contexts/CookieConsentContext', () => ({ useCookieConsent: () => consent }));
 
 const orgState = vi.hoisted(() => ({
   currentOrganization: {
@@ -37,7 +37,7 @@ vi.mock('@/features/reviews/hooks/useReviewMilestone', () => ({
 describe('GoogleReviewPrompt', () => {
   beforeEach(() => {
     localStorage.clear();
-    toastMock.mockClear();
+    consent.needsConsent = false;
     milestone.reached = true;
     milestone.calls = [];
     orgState.currentOrganization = { id: 'org-1', userRole: 'owner', userStatus: 'active' };
@@ -51,24 +51,19 @@ describe('GoogleReviewPrompt', () => {
   it('prompts an owner once the milestone is reached and records it immediately', () => {
     render(<GoogleReviewPrompt />);
 
-    expect(toastMock).toHaveBeenCalledTimes(1);
-    expect(toastMock.mock.calls[0][1]).toMatchObject({
-      duration: Infinity,
-      action: { label: 'Leave a review' },
-      cancel: { label: 'Not now' },
-    });
+    expect(screen.getByRole('complementary', { name: 'Share feedback' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Leave a review' })).toHaveAttribute('href', REVIEW_URL);
+    expect(screen.getByRole('link')).toHaveAttribute('target', '_blank');
     expect(localStorage.getItem(GBP_REVIEW_PROMPT_STORAGE_KEY)).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
-  it('opens the review link in a new tab from the action', () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  it('waits for the first-visit choice before asking for feedback', () => {
+    consent.needsConsent = true;
     render(<GoogleReviewPrompt />);
-
-    const options = toastMock.mock.calls[0][1] as { action: { onClick: () => void } };
-    options.action.onClick();
-
-    expect(open).toHaveBeenCalledWith(REVIEW_URL, '_blank', 'noopener,noreferrer');
-    open.mockRestore();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(localStorage.getItem(GBP_REVIEW_PROMPT_STORAGE_KEY)).toBeNull();
   });
 
   it('never prompts again after it was shown', () => {
@@ -76,13 +71,13 @@ describe('GoogleReviewPrompt', () => {
     first.unmount();
     render(<GoogleReviewPrompt />);
 
-    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('prompts admins too', () => {
     orgState.currentOrganization = { id: 'org-1', userRole: 'admin', userStatus: 'active' };
     render(<GoogleReviewPrompt />);
-    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('complementary')).toBeVisible();
   });
 
   it('does not query or prompt for members', () => {
@@ -90,14 +85,14 @@ describe('GoogleReviewPrompt', () => {
     render(<GoogleReviewPrompt />);
 
     expect(milestone.calls.every((call) => !call.enabled)).toBe(true);
-    expect(toastMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('does not prompt before the milestone', () => {
     milestone.reached = false;
     render(<GoogleReviewPrompt />);
 
-    expect(toastMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(localStorage.getItem(GBP_REVIEW_PROMPT_STORAGE_KEY)).toBeNull();
   });
 
@@ -106,6 +101,6 @@ describe('GoogleReviewPrompt', () => {
     render(<GoogleReviewPrompt />);
 
     expect(milestone.calls.every((call) => !call.enabled)).toBe(true);
-    expect(toastMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 });

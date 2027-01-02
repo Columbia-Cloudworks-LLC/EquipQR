@@ -19,7 +19,6 @@ interface TeamCreateFieldsProps {
   onChange: (value: TeamCreateFieldsValue) => void;
   nameError?: string;
   teamExample?: string;
-  savedCustomer?: { id: string; name: string };
   showCustomerAccount?: boolean;
   showLocation?: boolean;
   idPrefix?: string;
@@ -31,7 +30,6 @@ export const TeamCreateFields: React.FC<TeamCreateFieldsProps> = ({
   onChange,
   nameError,
   teamExample,
-  savedCustomer,
   showCustomerAccount = true,
   showLocation = true,
   idPrefix = 'team-create',
@@ -90,12 +88,6 @@ export const TeamCreateFields: React.FC<TeamCreateFieldsProps> = ({
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-customer-account`}>Customer Account</Label>
           <p className="text-sm text-muted-foreground">For your own fleet, leave this blank. For customer equipment, choose or create the account that receives the bill.</p>
-          {savedCustomer && (
-            <p role="status" className="text-sm break-words">
-              Customer “{savedCustomer.name}” is saved.
-              {value.selectedCustomerId === savedCustomer.id ? ' Retry to create just the team.' : ' Select that account to reuse it.'}
-            </p>
-          )}
           {value.showNewAccount ? (
             <div className="space-y-2">
               <Input
@@ -129,9 +121,6 @@ export const TeamCreateFields: React.FC<TeamCreateFieldsProps> = ({
                 onChange={(e) => patch({ selectedCustomerId: e.target.value || null })}
               >
                 <option value="">None (no account)</option>
-                {savedCustomer && !orgCustomers?.some(c => c.id === savedCustomer.id) && (
-                  <option value={savedCustomer.id}>{savedCustomer.name}</option>
-                )}
                 {(orgCustomers ?? []).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

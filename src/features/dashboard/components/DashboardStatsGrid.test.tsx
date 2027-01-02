@@ -273,10 +273,9 @@ describe('DashboardStatsGrid', () => {
         </MemoryRouter>
       );
 
-      // Positive and negative deltas both render as "N% this week" (absolute value).
-      expect(screen.getByText('50% this week')).toBeInTheDocument();
-      expect(screen.getByText('60% this week')).toBeInTheDocument();
-      expect(screen.getByText('20% this week')).toBeInTheDocument();
+      expect(screen.getByText(/New records up 50% over 7 days vs prior 7/)).toBeInTheDocument();
+      expect(screen.getByText(/New records up 20% over 7 days vs prior 7/)).toBeInTheDocument();
+      expect(screen.queryByText(/60%|trend for Overdue Work|trend for Needs attention/)).not.toBeInTheDocument();
     });
 
     it('renders no trend chip for a card whose delta is null', () => {
@@ -286,14 +285,12 @@ describe('DashboardStatsGrid', () => {
             stats={mockStats}
             activeWorkOrdersCount={15}
             needsAttentionCount={7}
-            trends={trendsFixture}
+            trends={{ ...trendsFixture, totalEquipment: { ...trendsFixture.totalEquipment, delta: null } }}
           />
         </MemoryRouter>
       );
 
-      // needsAttention has delta=null, so only the other three cards get a chip.
-      expect(screen.getAllByText(/% this week$/)).toHaveLength(3);
-      expect(screen.queryByText('0% this week')).not.toBeInTheDocument();
+      expect(screen.getAllByText(/New records/)).toHaveLength(1);
     });
 
     it('renders without trends prop (backward compatibility)', () => {
@@ -309,7 +306,7 @@ describe('DashboardStatsGrid', () => {
 
       expect(screen.getByText('Total Equipment')).toBeInTheDocument();
       // No trend copy should exist when no trends are passed.
-      expect(screen.queryByText(/% this week$/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/New records/)).not.toBeInTheDocument();
     });
 
     it('suppresses sparkline when series has fewer than 2 points', () => {
@@ -328,8 +325,8 @@ describe('DashboardStatsGrid', () => {
       );
 
       // Each rendered sparkline carries a screen-reader description of its series.
-      expect(screen.queryByText(/trend for Total Equipment:/)).not.toBeInTheDocument();
-      expect(screen.getByText(/trend for Total Work Orders:/)).toBeInTheDocument();
+      expect(screen.queryByText(/trend for Total Equipment,/)).not.toBeInTheDocument();
+      expect(screen.getByText(/trend for Total Work Orders,/)).toBeInTheDocument();
     });
   });
 });

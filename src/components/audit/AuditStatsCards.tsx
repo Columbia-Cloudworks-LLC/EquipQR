@@ -4,30 +4,32 @@
  * dashboard grid as a collapsible widget (#1166).
  */
 
-import React from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useAuditStats } from '@/hooks/useAuditLog';
+import type { AuditLogTimelineRow } from '@/types/audit';
 
-export function AuditStatsCards({ organizationId }: { organizationId: string }) {
-  const { data: stats, isLoading } = useAuditStats(organizationId);
+interface Props {
+  totalCount: number;
+  timeline?: AuditLogTimelineRow[];
+}
 
-  if (isLoading) return <Skeleton className="h-16 w-full" />;
-
-  if (!stats) return null;
-
-  const counts = [
-    { label: 'Total Entries', count: stats.totalEntries },
-    { label: 'Records Created', count: stats.byAction?.INSERT ?? 0 },
-    { label: 'Records Updated', count: stats.byAction?.UPDATE ?? 0 },
-    { label: 'Records Deleted', count: stats.byAction?.DELETE ?? 0 },
-  ];
+export function AuditStatsCards({ totalCount, timeline }: Props) {
+  const counts = [{ label: 'Total Entries', count: totalCount }];
+  if (timeline) {
+    const countFor = (action: string) => timeline.reduce(
+      (total, row) => total + (row.action === action ? Number(row.count) : 0), 0,
+    );
+    counts.push(
+      { label: 'Create events', count: countFor('INSERT') },
+      { label: 'Update events', count: countFor('UPDATE') },
+      { label: 'Delete events', count: countFor('DELETE') },
+    );
+  }
 
   return (
-    <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-b pb-4" data-testid="audit-stats-cards">
+    <dl className="@container grid h-full grid-cols-[repeat(auto-fit,minmax(min(100%,114px),1fr))] items-center gap-x-3 gap-y-2" data-testid="audit-stats-cards">
       {counts.map(({ label, count }, index) => (
-        <div key={label} className="flex items-baseline gap-2">
-          <dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className={index === 0 ? 'text-2xl font-bold' : 'font-semibold'}>{count.toLocaleString()}</dd>
+        <div key={label} className="flex min-w-0 flex-col gap-1 @2xl:pl-3">
+          <dt className="text-xs text-muted-foreground @2xl:text-sm">{label}</dt>
+          <dd className={index === 0 ? 'text-xl font-bold tabular-nums @2xl:text-2xl' : 'text-lg font-semibold tabular-nums @2xl:text-xl'}>{count.toLocaleString()}</dd>
         </div>
       ))}
     </dl>

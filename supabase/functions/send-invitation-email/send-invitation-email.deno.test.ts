@@ -165,12 +165,13 @@ Deno.test({
           email: "invitee@example.com",
           organizationName: "Test Org",
           emailHtml: "<p>Hello</p>",
-          invitationId: "inv-1",
+          invitationId: "inv-1", deliveryId: "d-1", correlationId: "c-1",
         },
-        async () => ({
-          data: { id: "email-abc" },
-          error: null,
-        }),
+        async input => {
+          assertEquals(input.idempotencyKey, "invitation/d-1");
+          assertEquals(input.to, ["invitee@example.com"]);
+          return { data: { id: "email-abc" }, error: null };
+        },
       );
 
       assertEquals(res.status, 200);
@@ -179,6 +180,8 @@ Deno.test({
     });
 
     assert(lines.some((line) => line.includes("Email sent successfully")));
+    assert(!lines.join("").includes("invitee@example.com"));
+    assert(!lines.join("").includes("email-abc"));
   },
 });
 
@@ -193,7 +196,7 @@ Deno.test({
           email: "invitee@example.com",
           organizationName: "Test Org",
           emailHtml: "<p>Hello</p>",
-          invitationId: "inv-1",
+          invitationId: "inv-1", deliveryId: "d-1", correlationId: "c-1",
         },
         async () => ({
           data: null,
@@ -213,8 +216,8 @@ Deno.test({
       line.includes("Resend API rejected send")
     );
     assert(rejectionLog !== undefined);
-    assert(rejectionLog!.includes("validation_error"));
-    assert(rejectionLog!.includes("Invalid recipient"));
+    assert(!rejectionLog!.includes("validation_error"));
+    assert(!rejectionLog!.includes("Invalid recipient"));
   },
 });
 
@@ -228,4 +231,15 @@ Deno.test({
     assertMatch(source, /sendResendEmail/);
     assertEquals(source.includes("npm:resend"), false);
   },
+});
+
+Deno.test("legacy delivery fields cannot override a stored destination or role", async () => {
+  const { requestSchema, deliverySchema } = await import("./index.ts");
+  const id = crypto.randomUUID();
+  assertEquals(requestSchema.parse({ invitationId: id, email: "other@example.test", role: "admin" }),
+    { invitationId: id });
+  const stored = { state: "claimed", email: "stored@example.test", role: "member",
+    inviterName: "Test", organizationName: "Example", token: id, deliveryId: id };
+  assertEquals(deliverySchema.parse(stored).email, "stored@example.test");
+  assertEquals(deliverySchema.safeParse({ ...stored, message: "x".repeat(2001) }).success, false);
 });

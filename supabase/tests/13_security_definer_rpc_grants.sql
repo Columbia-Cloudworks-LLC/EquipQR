@@ -29,8 +29,8 @@ SELECT is(
       AND p.prokind = 'f'
       AND p.prosecdef
       AND has_function_privilege('anon', p.oid, 'EXECUTE')),
-  3,
-  'exactly three public SECURITY DEFINER functions are executable by anon'
+  0,
+  'no public SECURITY DEFINER function is executable by anon'
 );
 
 SELECT is(
@@ -178,7 +178,7 @@ SELECT is(
   'anon cannot execute submit_operator_checkin_public (edge service_role only)'
 );
 
--- 2b. Allowlisted DEFINER overloads all keep authenticated EXECUTE
+-- 2b. Both public invoker overloads retain authenticated EXECUTE
 --     (create_historical_work_order_with_pm has legacy + timeline signatures).
 SELECT is(
   (SELECT count(*)::integer
@@ -186,7 +186,7 @@ SELECT is(
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
-      AND p.prosecdef
+      AND NOT p.prosecdef
       AND p.proname = 'create_historical_work_order_with_pm'
       AND has_function_privilege('authenticated', p.oid, 'EXECUTE')),
   2,
@@ -199,10 +199,10 @@ SELECT is(
      JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.prokind = 'f'
-      AND p.prosecdef
+      AND NOT p.prosecdef
       AND p.proname = 'create_historical_work_order_with_pm'),
   2,
-  'create_historical_work_order_with_pm has exactly two SECURITY DEFINER overloads'
+  'create_historical_work_order_with_pm has exactly two SECURITY INVOKER overloads'
 );
 
 -- 3. Dashboard RPC is authenticated-only.
@@ -215,12 +215,12 @@ SELECT is(
   'anon cannot execute get_dashboard_trends'
 );
 
--- 4. Every authenticated-executable public SECURITY DEFINER is allowlisted.
+-- 4. Every authenticated-executable private SECURITY DEFINER is allowlisted.
 SELECT is(
   (SELECT count(*)::integer
      FROM pg_proc p
      JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
+    WHERE n.nspname = 'rpc_private'
       AND p.prokind = 'f'
       AND p.prosecdef
       AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -237,6 +237,7 @@ SELECT is(
           'can_access_work_order_costs',
           'can_manage_invitation_atomic',
           'can_manage_manual_external_customer_contact',
+          'adjust_inventory_quantity_once',
           'can_user_manage_quickbooks',
           'cancel_ownership_transfer',
           'check_admin_permission_safe',
@@ -248,6 +249,8 @@ SELECT is(
           'count_equipment_matching_rules',
           'create_google_workspace_oauth_session',
           'create_historical_work_order_with_pm',
+          'create_historical_work_order_with_pm_legacy',
+          'create_inventory_item_once',
           'create_invitation_atomic',
           'create_manual_external_customer_contact',
           'create_operator_checkin_assignment',
@@ -259,6 +262,7 @@ SELECT is(
           'delete_manual_external_customer_contact',
           'delete_operator_checklist_template',
           'delete_organization',
+          'delete_equipment_atomic',
           'delete_work_order_cascade',
           'delete_work_order_note',
           'delete_work_order_note_image_audited',
@@ -334,12 +338,11 @@ SELECT is(
           'update_member_quickbooks_permission',
           'update_work_order_note',
           'user_is_org_admin',
-          'user_is_org_member',
-          'validate_quickbooks_oauth_session'
+          'user_is_org_member'
         ])
       )),
   0,
-  'no unexpected authenticated EXECUTE on public SECURITY DEFINER functions'
+  'no unexpected authenticated EXECUTE on private SECURITY DEFINER functions'
 );
 
 -- 5. RBAC helper: anon blocked, authenticated allowed for policy evaluation.

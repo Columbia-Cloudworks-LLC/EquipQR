@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { APIProvider, Map, AdvancedMarker } from '@vis.gl/react-google-maps';
+import { LocationMiniMap } from '@/components/location/LocationMiniMap';
 import { Check, Edit2, MapPin, Navigation, X } from 'lucide-react';
 import ClickableAddress from '@/components/ui/ClickableAddress';
 import GooglePlacesAutocomplete, { type PlaceLocationData } from '@/components/ui/GooglePlacesAutocomplete';
@@ -64,46 +64,6 @@ function buildAddressString(parts: {
   return [parts.street, parts.city, parts.state, parts.country]
     .filter(Boolean)
     .join(', ');
-}
-
-function MiniMapMarker({ position }: { position: { lat: number; lng: number } }) {
-  return (
-    <AdvancedMarker position={position}>
-      <div className="flex h-3 w-3 items-center justify-center rounded-full border-2 border-white bg-primary shadow-md" />
-    </AdvancedMarker>
-  );
-}
-
-function MiniMapCanvas({
-  center,
-  mapId,
-  isDark,
-  mapHeight,
-}: {
-  center: { lat: number; lng: number };
-  mapId: string | null;
-  isDark: boolean;
-  mapHeight: string;
-}) {
-  return (
-    <div className="rounded-lg overflow-hidden border" style={{ height: mapHeight }}>
-      <Map
-        mapId={mapId ?? undefined}
-        defaultCenter={center}
-        defaultZoom={14}
-        gestureHandling="cooperative"
-        disableDefaultUI
-        zoomControl={false}
-        streetViewControl={false}
-        mapTypeControl={false}
-        fullscreenControl={false}
-        colorScheme={isDark ? 'DARK' : 'LIGHT'}
-        style={{ width: '100%', height: '100%' }}
-      >
-        {mapId ? <MiniMapMarker position={center} /> : null}
-      </Map>
-    </div>
-  );
 }
 
 export function EquipmentLocationMapPanel({
@@ -200,6 +160,14 @@ export function EquipmentLocationMapPanel({
     state: equipment.assigned_location_state,
     country: equipment.assigned_location_country,
   });
+
+  const teamAddress = buildAddressString({
+    street: assignedTeam?.location_address,
+    city: assignedTeam?.location_city,
+    state: assignedTeam?.location_state,
+    country: assignedTeam?.location_country,
+  });
+  const unmappedAddress = selectedMode === 'team' ? teamAddress : equipmentAddress;
 
   const hasCoords = resolved?.lat != null && resolved?.lng != null;
   const center = hasCoords && resolved ? { lat: resolved.lat, lng: resolved.lng } : null;
@@ -299,21 +267,6 @@ export function EquipmentLocationMapPanel({
   );
 
   const renderMapArea = () => {
-    if (isKeyLoading) {
-      return (
-        <div
-          className="rounded-lg bg-muted/50 border flex items-center justify-center"
-          style={{ height: mapHeight }}
-        >
-          <p className="text-xs text-muted-foreground">Loading map...</p>
-        </div>
-      );
-    }
-
-    if (keyError || !googleMapsKey) {
-      return <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retryMapsKey} />;
-    }
-
     if (!center) {
       return (
         <div
@@ -333,10 +286,29 @@ export function EquipmentLocationMapPanel({
       );
     }
 
+    if (isKeyLoading) {
+      return (
+        <div
+          className="rounded-lg bg-muted/50 border flex items-center justify-center"
+          style={{ height: mapHeight }}
+        >
+          <p className="text-xs text-muted-foreground">Loading map...</p>
+        </div>
+      );
+    }
+
+    if (keyError || !googleMapsKey) {
+      return <MapsUnavailableRetryPanel mapHeight={mapHeight} onRetry={retryMapsKey} />;
+    }
+
     return (
-      <APIProvider apiKey={googleMapsKey} libraries={['places', 'marker']}>
-        <MiniMapCanvas center={center} mapId={mapId} isDark={isDark} mapHeight={mapHeight} />
-      </APIProvider>
+      <LocationMiniMap
+        apiKey={googleMapsKey}
+        center={center}
+        mapId={mapId}
+        isDark={isDark}
+        mapHeight={mapHeight}
+      />
     );
   };
 
@@ -357,7 +329,11 @@ export function EquipmentLocationMapPanel({
 
       {!center && showInlineLocationActions
         ? renderAddressRow(
-            <span className="text-xs text-muted-foreground">No location set</span>,
+            <span className="text-xs text-muted-foreground">
+              {unmappedAddress || (equipment.location?.trim()
+                ? `Recorded location · ${equipment.location.trim()}`
+                : 'No mapped address')}
+            </span>,
           )
         : null}
 

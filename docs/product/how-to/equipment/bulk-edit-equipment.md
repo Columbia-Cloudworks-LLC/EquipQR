@@ -17,6 +17,8 @@ Must be Organization Owner or Admin.
 
 The bulk equipment grid changes many existing records in one pass. The grid edits existing rows only. To add a new machine, see [Add a piece of equipment](./add-equipment).
 
+<GuidePlayer guide="how-bulk-edit-equipment" />
+
 ## Edit records in the grid
 
 To change several equipment records at once, complete the following steps:

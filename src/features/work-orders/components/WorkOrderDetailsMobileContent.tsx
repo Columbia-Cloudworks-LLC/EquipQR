@@ -41,7 +41,7 @@ import type {
   PreventativeMaintenance,
   UpdatePMData,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import type { PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
+import { getPMActionLabel, type PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
 import type {
   AssigneeNameSummary,
   MobileAssigneeSummary,
@@ -345,6 +345,7 @@ export function WorkOrderDetailsMobileContent({
           id: workOrder.id,
           status: workOrder.status,
           priority: workOrder.priority,
+          completed_date: workOrder.completed_date,
           due_date: workOrder.due_date ?? undefined,
           due_date_has_time: workOrder.due_date_has_time ?? false,
           assignee_id: workOrder.assignee_id,
@@ -352,10 +353,10 @@ export function WorkOrderDetailsMobileContent({
           equipment_id: workOrder.equipment_id,
           organization_id: workOrder.organization_id,
           equipmentTeamId: equipment?.team_id,
-          invoice_status: (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null,
-          quickbooks_invoice_number: workOrder.quickbooks_invoice_number,
-          invoice_balance_cents: workOrder.invoice_balance_cents,
-          invoice_paid_at: workOrder.invoice_paid_at,
+          invoice_status: canViewWorkOrderCosts ? (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null : null,
+          quickbooks_invoice_number: canViewWorkOrderCosts ? workOrder.quickbooks_invoice_number : null,
+          invoice_balance_cents: canViewWorkOrderCosts ? workOrder.invoice_balance_cents : null,
+          invoice_paid_at: canViewWorkOrderCosts ? workOrder.invoice_paid_at : null,
         }}
         assignee={assigneeNameSummary}
         organizationId={currentOrganization.id}
@@ -369,7 +370,17 @@ export function WorkOrderDetailsMobileContent({
         open={showStatusSheet}
         onOpenChange={setShowStatusSheet}
         currentStatus={workOrder.status}
-        actions={statusActions}
+        actions={statusActions.map(action =>
+          action.label === 'Complete' && action.disabled && workOrder.has_pm && pmData?.status !== 'completed'
+            ? {
+                ...action,
+                label: getPMActionLabel(pmChecklist),
+                disabled: false,
+                description: 'Complete the checklist before finishing this work order.',
+                action: onContinueChecklist,
+              }
+            : action,
+        )}
         isPending={updateStatusMutation.isPending || acceptanceMutation.isPending}
       />
 
@@ -396,6 +407,7 @@ export function WorkOrderDetailsMobileContent({
 
       <WorkOrderDetailsStatusLockWarning
         workOrder={workOrder}
+        pmStatus={pmData?.status}
         isWorkOrderLocked={isWorkOrderLocked}
         baseCanAddNotes={baseCanAddNotes}
         isAdmin={permissionLevels.isManager}
@@ -448,7 +460,7 @@ export function WorkOrderDetailsMobileContent({
               <PMChecklistComponent
                 pm={pmData}
                 onUpdate={onPMUpdate ?? (() => undefined)}
-                readOnly={isWorkOrderLocked || (!permissionLevels.isManager && !permissionLevels.isTechnician)}
+                readOnly={isWorkOrderLocked || !canManagePM}
                 isAdmin={permissionLevels.isManager}
                 workOrder={workOrder}
                 equipment={equipment}
@@ -476,11 +488,13 @@ export function WorkOrderDetailsMobileContent({
         <div ref={notesSectionRef} className="scroll-mt-20">
           <WorkOrderNotesSection
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
             canAddNotes={canAddNotes}
+            readOnly={isWorkOrderLocked}
             composerLockMessage={noteComposerLockMessage}
             showPrivateNotes={canUsePrivateNotes}
-            showLaborHours={canViewWorkOrderCosts}
+            showLaborHours
             isHistorical={Boolean(workOrder.is_historical)}
             canEditNoteTimestamps={permissionLevels.isManager}
             hideInlineAddButton={hideInlineNoteAddButton}
@@ -491,17 +505,17 @@ export function WorkOrderDetailsMobileContent({
         </div>
       </div>
 
-      {canViewWorkOrderCosts && (
         <div {...stagger(5)} ref={costsSectionRef} className="scroll-mt-20">
           <WorkOrderCostsSection
+            hidePrices={!canViewWorkOrderCosts}
             workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
             canAddCosts={canAddCosts && !isWorkOrderLocked}
             canEditCosts={canEditCosts && !isWorkOrderLocked}
             primaryEquipmentId={workOrder.equipment_id}
             variant="mobileField"
           />
         </div>
-      )}
 
       <div {...stagger(6)}>
         <section className="border-t pt-2">

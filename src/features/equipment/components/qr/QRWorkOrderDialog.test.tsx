@@ -119,15 +119,68 @@ describe('QRWorkOrderDialog', () => {
   });
 
   afterEach(() => {
-    const proto = Element.prototype as unknown as Record<string, unknown>;
     for (const key of POINTER_CAPTURE_KEYS) {
       const descriptor = originalPointerCaptureDescriptors[key];
       if (descriptor) {
         Object.defineProperty(Element.prototype, key, descriptor);
       } else {
-        delete proto[key];
+        Reflect.deleteProperty(Element.prototype, key);
       }
     }
+  });
+
+  it.each([true, false])('marks requested maintenance without starting a checklist (PM %s)', async (pm) => {
+    const user = userEvent.setup({ delay: null });
+    const onCreated = vi.fn();
+    mockCreateWorkOrder.mockResolvedValue({ workOrder: null, queuedOffline: true, creationPhotosAttached: false });
+    render(
+      <QRWorkOrderDialog
+        open
+        intent="request"
+        onOpenChange={vi.fn()}
+        equipment={{ ...equipment, defaultPmTemplateId: 'pm-option-1' }}
+        permissionContext={{ ...permissionContext, teamMemberships: [{ teamId: 'team-1', role: 'requestor' }] }}
+        onCreated={onCreated}
+      />,
+    );
+    expect(screen.queryByRole('combobox', { name: /pm template/i })).toBeNull();
+    if (pm) await user.click(screen.getByRole('checkbox', { name: /request preventive maintenance/i }));
+    await user.type(screen.getByLabelText('Description'), 'Meter at 500 hours');
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+    const title = (pm ? '[PM request] ' : '') + 'Service request for Forklift 17';
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(null, title));
+    expect(mockCreateWorkOrder).toHaveBeenCalledWith(expect.objectContaining({
+      title, attachPM: false, pmTemplateId: undefined,
+    }));
+  });
+
+  it('checks the PM label before queuing a request and allows exactly 100 characters', async () => {
+    const user = userEvent.setup({ delay: null });
+    mockCreateWorkOrder.mockResolvedValue({ workOrder: null, queuedOffline: true, creationPhotosAttached: false });
+    render(
+      <QRWorkOrderDialog
+        open
+        intent="request"
+        onOpenChange={vi.fn()}
+        equipment={equipment}
+        permissionContext={{ ...permissionContext, teamMemberships: [{ teamId: 'team-1', role: 'requestor' }] }}
+        onCreated={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('checkbox', { name: /request preventive maintenance/i }));
+    await user.type(screen.getByLabelText('Description'), 'Meter at 500 hours');
+    const title = screen.getByLabelText('Title');
+    const submit = screen.getByRole('button', { name: 'Submit request' });
+    const valid = '🔧' + 'X'.repeat(86);
+    await user.clear(title);
+    await user.paste(valid + '!');
+    await user.click(submit);
+    expect(screen.getByText(/shorten the title by 1 character/i)).toBeVisible();
+    expect(mockCreateWorkOrder).not.toHaveBeenCalled();
+    await user.clear(title);
+    await user.paste(valid);
+    await user.click(submit);
+    expect(mockCreateWorkOrder).toHaveBeenCalledWith(expect.objectContaining({ title: '[PM request] ' + valid }));
   });
 
   it('selects a PM template through the real Radix Select and creates the work order', async () => {
@@ -217,5 +270,22 @@ describe('QRWorkOrderDialog', () => {
         expect.objectContaining({ attachPM: true, pmTemplateId: 'pm-option-1' }),
       );
     });
+  });
+
+  it('offers service and maintenance tutorials without sharing the scanned machine', () => {
+    render(
+      <QRWorkOrderDialog
+        open
+        intent="request"
+        onOpenChange={vi.fn()}
+        equipment={equipment}
+        permissionContext={permissionContext}
+        onCreated={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('link', { name: /service request video/i }))
+      .toHaveAttribute('href', '/support?guide=work-orders%2Fsubmit-request-as-requestor');
+    expect(screen.getByRole('link', { name: /maintenance request video/i }))
+      .toHaveAttribute('href', '/support?guide=work-orders%2Frequest-preventive-maintenance');
   });
 });

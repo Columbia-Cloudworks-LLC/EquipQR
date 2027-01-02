@@ -1,3 +1,4 @@
+import { arrayToCsv, downloadCsv } from './exportUtils';
 import { FIELD_SYNONYMS, type ColumnMapping } from '@/types/csvImport';
 
 /**
@@ -115,26 +116,20 @@ export const downloadErrorsCSV = (
 ): void => {
   if (errors.length === 0) return;
   
-  const errorRows = errors.map(error => ({
-    ...originalData[error.row - 1], // Convert to 0-based index
-    __ERROR__: error.reason
-  }));
-  
-  const headers = Object.keys(errorRows[0]);
-  const csvContent = [
-    headers.join(','),
-    ...errorRows.map(row => 
-      headers.map(header => `"${(row as Record<string, string>)[header] || ''}"`).join(',')
-    )
-  ].join('\n');
-  
-  const blob = new Blob([csvContent], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `import_errors_${new Date().toISOString().split('T')[0]}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  const csv = errorReportCsv(errors, originalData);
+  downloadCsv(csv, "import_errors_" + new Date().toISOString().split('T')[0] + ".csv");
 };
+
+export function errorReportCsv(
+  errors: Array<{ row: number; reason: string }>,
+  originalData: Record<string, string>[],
+): string {
+  const keys = Object.keys(originalData[0] ?? {});
+  let reason = '__ERROR__';
+  while (keys.includes(reason)) reason += '_';
+  const rows = errors.map(error => {
+    const source = originalData[error.row - 1] ?? {};
+    return [...keys.map(key => Object.hasOwn(source, key) ? source[key] : ''), error.reason];
+  });
+  return arrayToCsv([...keys, reason], rows);
+}

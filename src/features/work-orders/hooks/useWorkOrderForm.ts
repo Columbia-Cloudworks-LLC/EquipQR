@@ -159,7 +159,7 @@ export const useWorkOrderForm = ({
     const currentErrors: Record<string, string> = {};
     const fieldNames: (keyof WorkOrderFormData)[] = [
       'title', 'description', 'equipmentId', 'priority', 'dueDate', 'dueDateHasTime',
-      'estimatedHours', 'hasPM', 'pmTemplateId', 'assigneeId', 
+      'estimatedHours', 'hasPM', 'pmTemplateId', 'assigneeId', 'performerMode', 'performerName',
       'isHistorical', 'status', 'historicalStartDate', 'historicalNotes', 'completedDate',
       'equipmentWorkingHours', 'quickBooksSyncReady'
     ];
@@ -254,7 +254,7 @@ export const useWorkOrderForm = ({
           priority: initialValues.priority || 'medium',
           dueDate: initialValues.dueDate || undefined,
           dueDateHasTime: initialValues.dueDateHasTime ?? false,
-          estimatedHours: initialValues.estimatedHours || undefined,
+          estimatedHours: initialValues.estimatedHours ?? undefined,
           equipmentWorkingHours: undefined,
           quickBooksSyncReady: false,
           hasPM: initialValues.hasPM || false,

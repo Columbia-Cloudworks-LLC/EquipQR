@@ -1,19 +1,19 @@
 export const questions = [
   {
-    question: 'Why shouldn’t I just use AI to build a tool like this myself?',
+    question: 'What should I test before switching from our own system?',
     answer: 'A shop needs a phone camera that reads tags, permissions that separate crews and a way to finish a job when the signal drops. Try a job on your own phone. Add a part, reconnect and compare the ticket with your stock count. You can also check the release log or email the engineer who supports EquipQR.',
   },
   {
-    question: 'Are you going to jack up the price once my whole fleet is in here?',
-    answer: 'The self-serve plan is $0 a month with unlimited seats. For paid subscriptions, our terms require 30 days’ notice of price changes, effective at the next renewal. You can download your equipment CSV and work order spreadsheets and cancel before then without an exit fee.',
+    question: 'What does it cost to add more machines or people?',
+    answer: 'The self-serve plan is $0 a month with unlimited seats. For paid subscriptions, our terms require 30 days’ notice of price changes, effective at the next renewal. An owner can export your shop records before cancellation. There is no exit fee.',
   },
   {
     question: 'Do I have to connect this to QuickBooks or my existing business software?',
-    answer: 'No. Start with a CSV or add machines one at a time. Download job summaries as spreadsheets. Only connect QuickBooks Online if you want EquipQR to create draft invoices there. You decide when to send them.',
+    answer: 'No. Start with a CSV or add machines one at a time. Download job summaries as spreadsheets. Only connect QuickBooks Online if you want EquipQR to create unsent invoices there. You decide when to send them.',
   },
   {
     question: 'What happens to my data if I cancel or if something happens to your company?',
-    answer: 'You own your records. Export equipment as CSV and work orders, labor and parts as Excel files while you have access. Keep copies of photos and audit logs separately. Our terms normally allow 30 days after termination to export. Regular downloads give you a copy even if the service becomes unavailable.',
+    answer: 'You own your records. Use the owner export in Data & privacy to download a ZIP of CSV files or a JSON file while you have access. Save uploads and logs separately. Our terms normally allow 30 days after termination to export. Regular downloads give you a copy even if the service becomes unavailable.',
   },
   {
     question: 'Do you train AI on my shop’s work orders or sell fleet data to manufacturers or dealers?',
@@ -25,6 +25,6 @@ export const questions = [
   },
   {
     question: 'Will my mechanics actually use this, or is it just more office paperwork?',
-    answer: 'A scan brings up the machine, so the tech skips retyping its serial number. Open the job, log the time and parts and attach a photo right there. At 3-A Equipment in Giddings, every technician on the team uses EquipQR daily. Try the sample work order before changing your routine.',
+    answer: 'A scan brings up the machine, so the tech skips retyping its serial number. Open the job, log the time and parts and attach a photo right there. Try the sample work order before changing your routine.',
   },
 ];

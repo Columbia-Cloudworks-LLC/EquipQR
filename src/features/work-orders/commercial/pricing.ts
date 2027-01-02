@@ -26,14 +26,14 @@ export function parseTiers(rows: PriceDraft[]): Tier[] | null {
   return tiers;
 }
 
-export type LineDraft = { description: string; quantity: string; price: string };
+export type LineDraft = { sourceId?: string; description: string; quantity: string; price: string };
 
 export function quoteLine(row: LineDraft) {
   const description = row.description.trim();
   const units = hundredths(row.quantity);
   const cents = hundredths(row.price);
   if (!description || description.length > 300 || units < 1 || units > 9999999 || cents < 0 || cents > 99999999) return null;
-  return { description, quantity: units / 100, cents };
+  return { description, quantity: units / 100, cents, ...(row.sourceId ? { sourceId: row.sourceId } : {}) };
 }
 
 export function lineTotal(line: { cents: number; quantity: number }) {

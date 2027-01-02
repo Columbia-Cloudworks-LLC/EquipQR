@@ -12,6 +12,8 @@ personas: ["technician","manager"]
 
 A work order's status tells everyone what is happening in the shop. EquipQR shows action buttons only for the valid next statuses, so you cannot skip a status by accident.
 
+<GuidePlayer guide="how-update-work-order-status-complete" />
+
 ## Before you begin
 
 Your role decides which statuses you can set:
@@ -36,9 +38,15 @@ Confirm that the status shows **Completed**. You must reopen a completed job to 
 
 <GuidePlayer guide="close" />
 
+Owners and admins can [review completed work and invoices](../work-orders/review-completed-work) after you finish. Completing a job leaves billing to the office.
+
 ::: tip Waiting on parts
 When you wait on parts, select **Put On Hold** to show why the job has paused.
 :::
+
+## When work spans multiple shifts
+
+After 24 hours in **In Progress**, the office can [check with the technician](../work-orders/review-progress). Work stays open until someone changes the status. Add a note about what remains so the next shift can pick up the job.
 
 ## Related pages
 

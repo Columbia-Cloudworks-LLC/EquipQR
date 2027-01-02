@@ -14,7 +14,7 @@ type Equipment = Tables<'equipment'>;
 
 interface MobileEquipmentHeaderProps {
   equipment: Equipment;
-  onShowQRCode: () => void;
+  onShowQRCode?: () => void;
   canDelete?: boolean;
   onDelete?: () => void;
   onShowWorkingHours?: () => void;
@@ -57,7 +57,7 @@ const MobileEquipmentHeader: React.FC<MobileEquipmentHeaderProps> = ({
               <CopyPlus className="h-4 w-4" />
             </Button>
           )}
-          <Button size="sm" variant="outline" className="min-h-[44px] px-3" onClick={onShowQRCode} aria-label="Show QR code">
+          <Button size="sm" variant="outline" className="min-h-[44px] px-3" disabled={!onShowQRCode} onClick={onShowQRCode} aria-label="Show QR code">
             <QrCode className="h-4 w-4" />
           </Button>
           {canDelete && onDelete && (

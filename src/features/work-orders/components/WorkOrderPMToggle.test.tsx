@@ -97,14 +97,14 @@ describe('WorkOrderPMToggle', () => {
     expect(screen.queryByRole('combobox', { name: 'PM template' })).not.toBeInTheDocument();
   });
 
-  it('turns on with the standard checklist when the equipment has no template', () => {
+  it('requires a deliberate choice when the equipment has no template', () => {
     render(<Harness initialEquipment={EQUIPMENT_WITHOUT_DEFAULT} />);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Include PM' }));
 
     expect(screen.getByRole('switch', { name: 'Include PM' })).toBeChecked();
     expect(screen.getByTestId('template')).toHaveTextContent('none');
-    expect(screen.getByRole('combobox', { name: 'PM template' })).toHaveTextContent('Standard forklift checklist');
+    expect(screen.getByRole('combobox', { name: 'PM template' })).toHaveTextContent('Select a PM template');
   });
 
   it("defaults to the equipment's assigned template", () => {
@@ -120,8 +120,13 @@ describe('WorkOrderPMToggle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'PM chip' }));
     expect(screen.getByRole('switch', { name: 'Include PM' })).toBeChecked();
 
+    expect(screen.getByRole('combobox', { name: 'PM template' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick forklift' }));
+    expect(screen.getByTestId('template')).toHaveTextContent('tmpl-forklift');
+
     // Equipment without a default template must not silently switch PM back off.
     fireEvent.click(screen.getByRole('button', { name: 'Pick light tower' }));
+    expect(screen.getByTestId('template')).toHaveTextContent('none');
 
     expect(screen.getByRole('switch', { name: 'Include PM' })).toBeChecked();
   });

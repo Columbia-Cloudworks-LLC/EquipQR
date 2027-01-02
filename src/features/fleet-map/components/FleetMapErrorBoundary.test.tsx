@@ -157,7 +157,11 @@ describe('FleetMapErrorBoundary', () => {
       );
 
       expect(screen.getByText('Fleet Map Error')).toBeInTheDocument();
-      expect(screen.getByText('Edge function exploded')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Equipment list' })).toHaveAttribute('href', '/dashboard/equipment');
+      const details = screen.getByText('Technical details');
+      expect(details.closest('details')).not.toHaveAttribute('open');
+      fireEvent.click(details);
+      expect(screen.getByText('Edge function exploded')).toBeVisible();
       expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
     });
 

@@ -57,7 +57,7 @@ export const EquipmentMobilePMStatusBanner: React.FC<EquipmentMobilePMStatusBann
         <Timer className="h-3 w-3" />
         Every {pmStatus.interval_value} {pmStatus.interval_type === 'hours' ? 'hrs' : 'days'}
       </span>
-      {pmStatus.interval_type === 'hours' && equipment.working_hours != null && (
+      {pmCompliance !== 'overdue' && pmStatus.interval_type === 'hours' && equipment.working_hours != null && (
         <span>
           Next due at ~
           {Math.round(

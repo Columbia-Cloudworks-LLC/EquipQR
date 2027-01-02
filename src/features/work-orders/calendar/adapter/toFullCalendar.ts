@@ -1,4 +1,4 @@
-import { calendarDayToIso, type CalendarDay } from '@/features/work-orders/calendar/dueDate';
+import { calendarDayToIso, todayLocal, type CalendarDay } from '@/features/work-orders/calendar/dueDate';
 import type { CalendarItem } from '@/features/work-orders/calendar/placement';
 import type { CalendarRange } from '@/features/work-orders/calendar/url';
 import { getWorkOrderStatusColor } from '@/features/work-orders/utils/workOrderHelpers';
@@ -23,15 +23,22 @@ function nextCivilDay(day: CalendarDay): CalendarDay {
 
 function eventClassNames(item: CalendarItem): string[] {
   const classes = ['eq-cal-event', ...getWorkOrderStatusColor(item.status).split(/\s+/).filter(Boolean)];
-  if (item.placement.kind === 'unscheduled') classes.push('eq-cal-unscheduled', 'opacity-60');
-  if (item.status === 'cancelled') classes.push('eq-cal-cancelled', 'opacity-60');
+  // Preserve the status colors' contrast. The title marks unscheduled work.
+  if (item.placement.kind === 'unscheduled') classes.push('eq-cal-unscheduled');
+  if (item.status === 'cancelled') classes.push('eq-cal-cancelled');
   if (item.overdue) classes.push('eq-cal-overdue');
-  if (item.editability.kind !== 'editable') classes.push('eq-cal-readonly', 'cursor-not-allowed');
+  if (item.placement.kind !== 'plan' && item.editability.kind !== 'editable') classes.push('eq-cal-readonly', 'cursor-not-allowed');
   return classes;
 }
 
 function displayTitle(item: CalendarItem): string {
-  return item.placement.kind === 'unscheduled' ? `${item.title} · Unscheduled` : item.title;
+  const p = item.placement;
+  if (p.kind === 'unscheduled') return `${item.title} · No deadline`;
+  if (p.kind === 'plan') {
+    const label = p.plan.kind === 'scheduled' ? 'Visit' : 'In-shop plan posted';
+    return [label, p.noStart && 'No start recorded', item.title].filter(Boolean).join(' · ');
+  }
+  return 'Due · ' + item.title;
 }
 
 export function toFullCalendarEvent(item: CalendarItem): PrivateCalendarEvent {
@@ -40,6 +47,22 @@ export function toFullCalendarEvent(item: CalendarItem): PrivateCalendarEvent {
   const title = displayTitle(item);
 
   switch (item.placement.kind) {
+    case 'plan': {
+      const { plan } = item.placement;
+      const at = Date.parse(plan.at);
+      const day = todayLocal(at);
+      const allDay = plan.kind === 'in_shop';
+      return {
+        id: 'plan-' + item.workOrderId,
+        title,
+        allDay,
+        start: allDay ? calendarDayToIso(day) : new Date(at).toISOString(),
+        end: allDay ? calendarDayToIso(nextCivilDay(day)) : new Date(at + POINT_DURATION_MS).toISOString(),
+        editable: false,
+        classNames,
+        placementKind: 'plan',
+      };
+    }
     case 'unscheduled':
       return {
         id: item.workOrderId,

@@ -202,7 +202,7 @@ test.describe('Work order calendar @pr-evidence', () => {
     await evidenceScreenshot(page, '13-calendar-create-cancel-clears-ghost', { target: calendar });
   });
 
-  test('hovering a long work-order title expands the chip from the center', async ({
+  test('hover and focus show a long work-order title without widening its chip', async ({
     gotoDashboard,
     assertHealthyShell,
     page,
@@ -220,7 +220,7 @@ test.describe('Work order calendar @pr-evidence', () => {
     });
     await fillWorkOrderBasics(dialog, {
       title: longTitle,
-      description: 'Long title used to prove calendar chips expand on hover.',
+      description: 'Long title used to verify the calendar tooltip.',
     });
     await selectWorkOrderEquipment(
       page,
@@ -245,13 +245,14 @@ test.describe('Work order calendar @pr-evidence', () => {
     await expect(longTitleChip).toBeVisible();
     const restBox = await longTitleChip.boundingBox();
     await longTitleChip.hover();
-    await expect(longTitleChip).toHaveClass(/is-expanded/);
-    const hoverBox = await longTitleChip.boundingBox();
-    expect(hoverBox?.width ?? 0).toBeGreaterThan(restBox?.width ?? 0);
-    await expect(longTitleChip).toContainText(longTitle);
-    await evidencePause(page, 500);
-    await longTitleChip.hover();
-    await expect(longTitleChip).toHaveClass(/is-expanded/);
+    const tooltip = page.getByRole('tooltip').filter({ hasText: longTitle });
+    await expect(tooltip).toBeVisible();
+    expect(await longTitleChip.boundingBox()).toMatchObject({ x: restBox?.x, width: restBox?.width });
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toBeHidden();
+    await longTitleChip.focus();
+    await expect(tooltip).toBeVisible();
+    expect(await longTitleChip.boundingBox()).toMatchObject({ x: restBox?.x, width: restBox?.width });
     await evidenceScreenshot(page, '14-calendar-chip-title-expand');
   });
 

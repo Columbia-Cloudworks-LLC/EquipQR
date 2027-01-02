@@ -16,7 +16,7 @@ const readyState = {
   isExporting: false,
   isLoading: false,
   hasLinkedInvoice: false,
-  tooltipMessage: 'Export work order as a draft invoice in QuickBooks',
+  tooltipMessage: 'Export work order as an unsent invoice in QuickBooks',
   showSetupState: false,
   setupDisabled: false,
   updateLabel: 'Update Invoice',
@@ -50,7 +50,7 @@ describe('WorkOrderQuickBooksShortcutButton', () => {
     render(<WorkOrderQuickBooksShortcutButton {...props} />);
 
     expect(screen.getByRole('button', { name: 'Update Invoice #1042' })).toBeEnabled();
-    expect(screen.queryByText(/draft invoice #/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unsent invoice #/i)).not.toBeInTheDocument();
   });
 
   it('stays hidden until QuickBooks setup is complete', () => {

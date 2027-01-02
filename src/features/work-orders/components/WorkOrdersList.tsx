@@ -11,15 +11,11 @@ import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrde
 interface WorkOrdersListProps {
   workOrders: WorkOrder[];
   showCards?: boolean;
-  onAcceptClick: (workOrder: WorkOrder) => void;
-  onStatusUpdate: (workOrderId: string, newStatus: string) => void;
-  isUpdating: boolean;
-  isAccepting: boolean;
   hasActiveFilters: boolean;
+  searchOnly?: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick: () => void;
-  onAssignClick?: () => void;
-  onReopenClick?: () => void;
+  onClearFilters?: () => void;
+  canCreate?: boolean;
   onShowQR?: (workOrder: WorkOrder) => void;
   canDelete?: boolean;
   onDeleteClick?: (workOrder: WorkOrder) => void;
@@ -28,15 +24,11 @@ interface WorkOrdersListProps {
 export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
   workOrders,
   showCards = false,
-  onAcceptClick,
-  onStatusUpdate,
-  isUpdating,
-  isAccepting,
   hasActiveFilters,
+  searchOnly,
   activePresets,
-  onCreateClick,
-  onAssignClick,
-  onReopenClick,
+  onClearFilters,
+  canCreate,
   onShowQR,
   canDelete = false,
   onDeleteClick,
@@ -52,8 +44,10 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
     return (
       <WorkOrdersEmptyState 
         hasActiveFilters={hasActiveFilters}
+        searchOnly={searchOnly}
         activePresets={activePresets}
-        onCreateClick={onCreateClick}
+        onClearFilters={onClearFilters}
+        canCreate={canCreate}
       />
     );
   }
@@ -86,12 +80,6 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
             workOrder={order}
             variant={isMobile ? 'mobile' : 'desktop'}
             onNavigate={handleNavigate}
-            onAcceptClick={onAcceptClick}
-            onStatusUpdate={onStatusUpdate}
-            isUpdating={isUpdating}
-            isAccepting={isAccepting}
-            onAssignClick={onAssignClick}
-            onReopenClick={onReopenClick}
             onShowQR={isMobile ? onShowQR : undefined}
             canDelete={canDelete}
             onDeleteClick={onDeleteClick}

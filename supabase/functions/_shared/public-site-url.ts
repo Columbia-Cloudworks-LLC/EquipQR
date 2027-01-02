@@ -5,6 +5,11 @@
  * fallback for existing deployed secrets until they are migrated.
  */
 
+export function isStablePreview(site: string, project = Deno.env.get("SUPABASE_URL")): boolean {
+  return site.replace(/\/+$/, "") === "https://preview.equipqr.app" ||
+    project?.replace(/\/+$/, "") === "https://uzvtxxvgjzstndbyrwxg.supabase.co";
+}
+
 export const DEFAULT_PUBLIC_SITE_URL = "https://equipqr.app";
 
 const RETIRED_PUBLIC_SITE_URLS: Record<string, string> = {

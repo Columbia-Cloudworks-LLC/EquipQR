@@ -9,6 +9,7 @@ import { AlternateGroupResponsiveDialog } from '@/features/inventory/components/
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 
 type AlternateGroupAddItemDialogProps = {
+  groupName: string;
   isMobile: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -122,7 +123,7 @@ export function AlternateGroupAddItemDialog(props: AlternateGroupAddItemDialogPr
       open={open}
       onOpenChange={onOpenChange}
       title="Add Inventory Item"
-      description="Select an inventory item to add to this alternate group."
+      description={'Choose a part to add to ' + props.groupName + '.'}
     >
       <AddItemDialogBody {...props} />
     </AlternateGroupResponsiveDialog>

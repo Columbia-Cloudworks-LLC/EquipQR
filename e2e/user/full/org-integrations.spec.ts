@@ -17,7 +17,7 @@ test.describe('organization and integrations @full', () => {
   test('organization settings page loads', async ({ gotoDashboard, page, assertHealthyShell }) => {
     await gotoDashboard('/organization');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { name: /organization settings/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /shop defaults/i })).toBeVisible({
       timeout: 60_000,
     });
   });
@@ -29,24 +29,28 @@ test.describe('organization and integrations @full', () => {
   }) => {
     await gotoOrganizationSettingsDirectRoute(gotoDashboard, page);
     await assertHealthyShell();
-    const organizationSubnav = page.getByRole('navigation', { name: 'Organization sections' });
+    const organizationSubnav = page.getByRole('group', { name: 'Organization sections' });
 
     await expect(page).toHaveURL(/\/dashboard\/organization\/settings$/i, {
       timeout: 60_000,
     });
-    await expect(page.getByRole('heading', { name: /organization settings/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /shop defaults/i })).toBeVisible({
       timeout: 60_000,
     });
-    await expect(organizationSubnav.getByRole('link', { name: /^members$/i })).toBeVisible();
-    await expect(organizationSubnav.getByRole('link', { name: /^settings$/i })).toBeVisible();
+    const menu = page.getByRole('button', { name: 'Open settings menu' });
+    if (await menu.isVisible()) await menu.click();
+    await expect(organizationSubnav.getByRole('link', { name: /^people & access$/i })).toBeVisible();
+    await expect(organizationSubnav.getByRole('link', { name: /^overview$/i })).toBeVisible();
     await expect(organizationSubnav.getByRole('link', { name: /^integrations$/i })).toBeVisible();
+    await organizationSubnav.getByRole('link', { name: /^overview$/i }).click();
+    await page.getByRole('link', { name: 'Edit profile' }).click();
     await expect(page.getByLabel(/organization name/i)).toBeVisible();
   });
 
   test('organization members page loads', async ({ gotoDashboard, page, assertHealthyShell }) => {
     await gotoDashboard('/organization/members');
     await assertHealthyShell();
-    await expect(page.getByRole('heading', { name: /^members$/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /^people & access$/i })).toBeVisible({
       timeout: 60_000,
     });
     await expect(page.getByRole('button', { name: /invite member/i })).toBeVisible();

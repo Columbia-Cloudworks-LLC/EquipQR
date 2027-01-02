@@ -1,3 +1,8 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
+import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
+import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -31,6 +36,7 @@ import { WorkOrderScheduling } from './WorkOrderScheduling';
 import { WorkOrderAssignment } from './WorkOrderAssignment';
 import { WorkOrderEquipmentSelector } from './WorkOrderEquipmentSelector';
 import { WorkOrderPMChecklist } from './WorkOrderPMChecklist';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { WorkOrderPMToggle } from './WorkOrderPMToggle';
 import { WorkOrderPriorityPills } from './WorkOrderPriorityPills';
 import { WorkOrderPinToggle } from './WorkOrderPinToggle';
@@ -131,15 +137,19 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 }) => {
   const { currentOrganization } = useOrganization();
   const { getUserTeamIds } = useSession();
-  const { equipment: equipmentPerms } = useUnifiedPermissions();
+  const { equipment: equipmentPerms, workOrders: orderPerms, context } = useUnifiedPermissions();
+  const solo = isSingleUserShop(currentOrganization) && !!context?.userId && context.organizationId === currentOrganization?.id;
   const { canManageOrganization } = usePermissions();
   // Logging completed work writes historical records, which the database limits to admins.
+  const canViewLabor = useCanViewWorkOrderCostsForWorkOrder(workOrder);
   const canLogCompleted = canManageOrganization();
 
   const [creationImages, setCreationImages] = useState<File[]>([]);
   const [createAnother, setCreateAnother] = useState<boolean>(readCreateAnotherPreference);
   const [pinned, setPinned] = useState<PinnedFields>(NO_PINS);
   const [selectedPmTemplate, setSelectedPmTemplate] = useState<PMTemplateSummary | null>(null);
+  const isMobile = useIsMobile();
+  const [standardFor, setStandardFor] = useState<string | null>(null);
   const [pmTurnOnSignal, setPmTurnOnSignal] = useState(0);
   // Text being typed into Machine Hours at Service. Kept as typed so "123." is
   // not re-rendered as "123" (which turned 123.5 into 1235); null when not editing.
@@ -151,7 +161,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   // Get user's teams and filter to those they can create equipment for
   const userTeamIds = getUserTeamIds();
   const canCreateEquipment = useMemo(() => {
-    return userTeamIds.some(teamId => equipmentPerms.canCreateForTeam(teamId));
+    return equipmentPerms.canCreateAny || userTeamIds.some(teamId => equipmentPerms.canCreateForTeam(teamId));
   }, [userTeamIds, equipmentPerms]);
 
   const { form, isEditMode, checkForUnsavedChanges, resetForNext } = useWorkOrderForm({
@@ -238,6 +248,10 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
     if (submitted.isHistorical) {
       const nextServiceDate =
         pinned.completedDate && submitted.completedDate ? submitted.completedDate : todayServiceDate();
+      if (pinned.assignee) {
+        carryOver.performerMode = submitted.performerMode;
+        carryOver.performerName = submitted.performerName;
+      }
       carryOver.isHistorical = true;
       carryOver.status = 'completed';
       carryOver.completedDate = nextServiceDate;
@@ -265,10 +279,26 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   const isSubmitting = isLoading || isUpdating;
   // A logged PM is saved as completed with this checklist, so hold the save
   // (button and Ctrl/Cmd+Enter) until the selected template's items are in hand.
+  const isOnline = useBrowserOnline();
+  const previousMember = !isEditMode && solo && !!form.values.assigneeId && form.values.assigneeId !== context?.userId;
+  const missingPerformer = isLogMode && (form.values.performerMode === 'named'
+    ? !form.values.performerName?.trim()
+    : form.values.performerMode !== 'unknown' && !form.values.assigneeId);
   const isChecklistPending = isLogMode && Boolean(form.values.hasPM) && !logChecklist.isReady;
 
+  const chosenMachine = preSelectedEquipment?.id === form.values.equipmentId
+    ? preSelectedEquipment : allEquipment.find(machine => machine.id === form.values.equipmentId);
+  const cannotCreate = !isEditMode && (!orderPerms.canCreateAny ||
+    (!!form.values.equipmentId && !orderPerms.canCreateForTeam(chosenMachine?.team_id)));
+  const standardSelected = !isLogMode && !!standardFor && standardFor === form.values.equipmentId;
+  const missingChecklist = !isEditMode && form.values.hasPM && !form.values.pmTemplateId && !standardSelected;
+  const missingStep = !form.values.title?.trim() ? 'Enter a title.'
+    : !form.values.equipmentId ? 'Choose equipment.'
+    : missingChecklist ? 'Choose a PM template or turn off Include PM.' : null;
+  const saveDisabled = previousMember || missingChecklist || cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
+
   const handleSubmit = async () => {
-    if (isSubmitting || isChecklistPending) return;
+    if (saveDisabled) return;
     await form.handleSubmit(async (values) => {
       lastSubmittedRef.current = values;
       await submitForm(values);
@@ -276,7 +306,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   };
 
   const handleClose = () => {
-    if (checkForUnsavedChanges()) {
+    if (creationImages.length > 0 || checkForUnsavedChanges()) {
       const confirmClose = window.confirm('You have unsaved changes. Are you sure you want to close?');
       if (!confirmClose) return;
     }
@@ -300,6 +330,9 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
       form.setValue('completedDate', undefined);
       form.setValue('historicalStartDate', undefined);
     }
+    form.setValue('performerMode', undefined);
+    form.setValue('performerName', undefined);
+    form.setValue('assigneeId', null);
     // Both modes reuse this field for different things; never carry a reading across.
     form.setValue('equipmentWorkingHours', undefined);
     form.setValue('quickBooksSyncReady', false);
@@ -396,6 +429,58 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
       ? isSubmitting ? 'Saving...' : 'Log Completed Work Order'
       : isSubmitting ? 'Creating...' : 'Create Work Order';
 
+  const machineFields = (
+    <>
+      {cannotCreate && (
+        <p className="text-sm text-destructive" role="alert">
+          You need permission to create work orders for this machine. Select an eligible machine or ask your team manager.
+        </p>
+      )}
+      <WorkOrderEquipmentSelector
+        values={form.values}
+        errors={form.errors}
+        setValue={form.setValue}
+        preSelectedEquipment={
+          preSelectedEquipment
+            ? toEquipmentSelectorItem(preSelectedEquipment)
+            : undefined
+        }
+        allEquipment={isEditMode ? allEquipment : allEquipment.filter(machine =>
+          orderPerms.canCreateForTeam(machine.team_id))}
+        isEditMode={isEditMode}
+        isEquipmentPreSelected={isEquipmentPreSelected}
+        canCreateEquipment={canCreateEquipment}
+        canCreateEquipmentForTeam={equipmentPerms.canCreateForTeam}
+        onEquipmentCreated={(newEquipmentId) => {
+          form.setValue('equipmentId', newEquipmentId);
+        }}
+        hideWorkingHours={isLogMode}
+        labelAction={
+          isRapidEntry ? (
+            <WorkOrderPinToggle
+              field="Equipment"
+              pinned={pinned.equipment}
+              onPinnedChange={(value) => setPinned((prev) => ({ ...prev, equipment: value }))}
+            />
+          ) : undefined
+        }
+      />
+      {!isEditMode && (
+        <WorkOrderPMToggle
+          values={pmValues}
+          setValue={setPmValue}
+          selectedEquipment={selectedEquipment}
+          disabled={isSubmitting}
+          onSelectedTemplateChange={setSelectedPmTemplate}
+          allowStandard={!isLogMode}
+          standardSelected={standardSelected}
+          onStandardChange={setStandardFor}
+          turnOnSignal={pmTurnOnSignal}
+        />
+      )}
+    </>
+  );
+
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
@@ -434,11 +519,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   ref={titleInputRef}
                   id={titleFieldId}
                   autoComplete="off"
-                  placeholder={
-                    preSelectedEquipment
-                      ? `Maintenance for ${preSelectedEquipment.name}`
-                      : 'Brief description of the work'
-                  }
+                  placeholder="Brief description of the work"
                   value={form.values.title || ''}
                   onChange={(e) => form.setValue('title', e.target.value)}
                 />
@@ -451,6 +532,19 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                   <p className="text-sm text-destructive">{form.errors.title}</p>
                 )}
               </div>
+
+              {!isEditMode && isOnline && (
+                isLogMode ? (
+                  <VideoGuideLink article="work-orders/log-finished-paperwork">Watch how to enter a finished visit</VideoGuideLink>
+                ) : (
+                  <div className="flex flex-wrap gap-x-4">
+                    <VideoGuideLink article="field-work/create-work-order-from-equipment">Start a job</VideoGuideLink>
+                    <VideoGuideLink article="work-orders/take-a-service-call">Take a service call</VideoGuideLink>
+                  </div>
+                )
+              )}
+
+              {isMobile && machineFields}
 
               <div className="space-y-2">
                 <Label htmlFor={descriptionFieldId}>Description</Label>
@@ -488,7 +582,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 />
               )}
 
-              {!isEditMode && form.values.hasPM ? (
+              {!isEditMode && form.values.hasPM && (isLogMode || !missingChecklist) ? (
                 isLogMode ? (
                   <LogCompletedPMChecklist
                     items={logChecklist.items}
@@ -505,8 +599,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                       <span className="font-medium">PM Checklist Preview</span>
                       <span className="text-xs text-muted-foreground">
                         {selectedPmTemplate
-                          ? `${selectedPmTemplate.name} (${selectedPmTemplate.itemCount} items)`
-                          : 'Standard forklift checklist'}
+                          ? `${selectedPmTemplate.name} (${formatItemCount(selectedPmTemplate.itemCount)})`
+                          : standardSelected ? 'Standard forklift checklist' : 'Loading template…'}
                       </span>
                     </div>
                     {selectedPmTemplate && selectedPmTemplate.sections.length > 0 ? (
@@ -532,34 +626,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 
             {/* Right column: which machine, who, when */}
             <div className="space-y-4 border-t bg-muted/30 px-4 py-4 md:border-l md:border-t-0">
-              <WorkOrderEquipmentSelector
-                values={form.values}
-                errors={form.errors}
-                setValue={form.setValue}
-                preSelectedEquipment={
-                  preSelectedEquipment
-                    ? toEquipmentSelectorItem(preSelectedEquipment)
-                    : undefined
-                }
-                allEquipment={allEquipment}
-                isEditMode={isEditMode}
-                isEquipmentPreSelected={isEquipmentPreSelected}
-                canCreateEquipment={canCreateEquipment}
-                canCreateEquipmentForTeam={equipmentPerms.canCreateForTeam}
-                onEquipmentCreated={(newEquipmentId) => {
-                  form.setValue('equipmentId', newEquipmentId);
-                }}
-                hideWorkingHours={isLogMode}
-                labelAction={
-                  isRapidEntry ? (
-                    <WorkOrderPinToggle
-                      field="Equipment"
-                      pinned={pinned.equipment}
-                      onPinnedChange={(value) => setPinned((prev) => ({ ...prev, equipment: value }))}
-                    />
-                  ) : undefined
-                }
-              />
+              {!isMobile && machineFields}
 
               <div className="space-y-2">
                 <Label id="work-order-priority-label">Priority</Label>
@@ -572,29 +639,75 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 )}
               </div>
 
-              {(
-                <WorkOrderAssignment
-                  values={{ assigneeId: form.values.assigneeId }}
-                  errors={{ assigneeId: form.errors.assigneeId }}
-                  setValue={form.setValue}
-                  organizationId={currentOrganization?.id || ''}
-                  equipmentId={form.values.equipmentId || undefined}
-                  label={isLogMode ? 'Performed by' : 'Assignee'}
-                  hint={
-                    isLogMode && !form.values.assigneeId
-                      ? 'Left unassigned, the record is filed under your name.'
-                      : undefined
-                  }
-                  labelAction={
-                    isRapidEntry ? (
-                      <WorkOrderPinToggle
-                        field={isLogMode ? 'Performed by' : 'Assignee'}
-                        pinned={pinned.assignee}
-                        onPinnedChange={(value) => setPinned((prev) => ({ ...prev, assignee: value }))}
-                      />
-                    ) : undefined
-                  }
-                />
+              {!isEditMode && !isLogMode && solo && !form.values.assigneeId ? (
+                <p className="text-sm">Assigned to you. You can plan a visit or mark this as in-shop work after saving.</p>
+              ) : isLogMode && ((solo && !previousMember) || form.values.performerMode) ? (
+                <fieldset className="space-y-2">
+                  <legend className="flex items-center gap-2 text-sm font-medium">
+                    Performed by
+                    {isRapidEntry && (
+                      <WorkOrderPinToggle field="Performed by" pinned={pinned.assignee}
+                        onPinnedChange={value => setPinned(prev => ({ ...prev, assignee: value }))} />
+                    )}
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant={form.values.assigneeId ? 'default' : 'outline'}
+                      aria-pressed={!!form.values.assigneeId} onClick={() => {
+                        form.setValue('performerMode', undefined);
+                        form.setValue('assigneeId', solo ? context?.userId : null);
+                      }}>{solo ? 'I did the work' : 'Choose a member'}</Button>
+                    {(['named', 'unknown'] as const).map(choice => (
+                      <Button key={choice} type="button" variant={form.values.performerMode === choice ? 'default' : 'outline'}
+                        aria-pressed={form.values.performerMode === choice} onClick={() => {
+                          form.setValue('assigneeId', null);
+                          form.setValue('performerMode', choice);
+                        }}>{choice === 'named' ? 'Enter a name' : 'Unknown'}</Button>
+                    ))}
+                  </div>
+                  {form.values.performerMode === 'named' && (
+                    <Input aria-label="Name on the service record" placeholder="Name on the service record"
+                      maxLength={100} value={form.values.performerName ?? ''}
+                      onChange={event => form.setValue('performerName', event.target.value)} />
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Choose who did the work. The signed-in account is recorded separately.
+                    {solo && ' “I did the work” credits the shop owner.'}
+                  </p>
+                </fieldset>
+              ) : (
+                <div className="space-y-1">
+                  <WorkOrderAssignment
+                    values={{ assigneeId: form.values.assigneeId }}
+                    errors={{ assigneeId: form.errors.assigneeId }}
+                    setValue={form.setValue}
+                    organizationId={currentOrganization?.id || ''}
+                    equipmentId={form.values.equipmentId || undefined}
+                    label={isLogMode ? 'Performed by' : 'Assignee'}
+                    hint={
+                      previousMember ? 'That person is no longer active. Choose a new assignment.'
+                        : isLogMode && !form.values.assigneeId
+                        ? 'Choose who did the work or record a name from the service sheet.'
+                        : !isEditMode && !isLogMode
+                          ? 'Taking a call? Confirm the machine, job site and problem. Assign the person heading out and have them open the job before you hang up.'
+                          : undefined
+                    }
+                    labelAction={
+                      isRapidEntry ? (
+                        <WorkOrderPinToggle
+                          field={isLogMode ? 'Performed by' : 'Assignee'}
+                          pinned={pinned.assignee}
+                          onPinnedChange={(value) => setPinned((prev) => ({ ...prev, assignee: value }))}
+                        />
+                      ) : undefined
+                    }
+                  />
+                  {isLogMode && (
+                    <Button type="button" variant="link" className="px-0" onClick={() => {
+                      form.setValue('assigneeId', null);
+                      form.setValue('performerMode', 'named');
+                    }}>Record a name or unknown performer</Button>
+                  )}
+                </div>
               )}
 
               {isLogMode ? (
@@ -693,6 +806,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 </>
               ) : (
                 <WorkOrderScheduling
+                  hideEstimate={!!workOrder && !canViewLabor}
                   values={{
                     dueDate: form.values.dueDate,
                     dueDateHasTime: form.values.dueDateHasTime ?? false,
@@ -703,17 +817,6 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                     estimatedHours: form.errors.estimatedHours
                   }}
                   setValue={form.setValue}
-                />
-              )}
-
-              {!isEditMode && (
-                <WorkOrderPMToggle
-                  values={pmValues}
-                  setValue={setPmValue}
-                  selectedEquipment={selectedEquipment}
-                  disabled={isSubmitting}
-                  onSelectedTemplateChange={setSelectedPmTemplate}
-                  turnOnSignal={pmTurnOnSignal}
                 />
               )}
 
@@ -742,6 +845,9 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
         </div>
 
         <div className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
+          {!isEditMode && missingStep && (
+            <p role="status" className="w-full text-sm font-medium">{missingStep}</p>
+          )}
           {!isEditMode ? (
             <div className="flex items-center gap-2">
               <Switch
@@ -767,7 +873,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
               type="button"
               onClick={() => void handleSubmit()}
               data-testid="submit-button"
-              disabled={isSubmitting || isChecklistPending || !form.isValid}
+              disabled={saveDisabled || !form.isValid}
             >
               {submitLabel}
             </Button>

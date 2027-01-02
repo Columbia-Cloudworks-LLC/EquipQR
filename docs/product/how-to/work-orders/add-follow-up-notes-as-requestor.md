@@ -1,23 +1,25 @@
 ---
 title: "Add follow-up notes to a work order as a Requestor"
 description: "Attach evidence, such as a purchase order number or more context, to a work order that you created or requested."
-lastReviewed: 2026-07-03
+lastReviewed: 2026-12-31
 personas: ["requestor"]
 ---
 
 # Add follow-up notes to a work order as a Requestor
 
 **For:** Requestor  
-**Last reviewed:** 2026-07-03
+**Last reviewed:** 2026-12-31
 
-To attach documentation after you submit a work order, add a public note. You can also add a public note after the team completes the work order, so you can record billing or approval evidence later.
+Add a public note to an open work order to share a purchase order number, approval, or other documentation with the team.
+
+<GuidePlayer guide="how-add-follow-up-notes-as-requestor" />
 
 ## Before you begin
 
 The following limits apply to Requestor notes:
 
 - Requestors add **public** notes only. EquipQR reserves private notes for managers and technicians.
-- You cannot add a note to a **Cancelled** work order.
+- **Completed** and **Cancelled** work orders are read-only. To add a note, ask an organization Owner or Admin to reopen the work order.
 
 ## Add a public note
 

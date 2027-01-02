@@ -2,6 +2,8 @@
 /** Emoji icon for notification types (bell dropdown and notifications page). */
 export function getNotificationEmoji(type: string): string {
   switch (type) {
+    case 'work_order_request':
+      return '\u{1F527}';
     case 'work_order_submitted':
       return '📝';
     case 'work_order_accepted':
@@ -51,6 +53,8 @@ export function getNotificationEmoji(type: string): string {
 /** Human-readable label for notification filter badges on the notifications page. */
 export function getNotificationTypeLabel(type: string): string {
   switch (type) {
+    case 'work_order_request':
+      return 'Shop updates';
     case 'work_order_submitted':
       return 'Submitted';
     case 'work_order_accepted':

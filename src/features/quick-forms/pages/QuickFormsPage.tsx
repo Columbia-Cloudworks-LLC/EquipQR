@@ -42,6 +42,11 @@ const emptyForms: QuickForm[] = [];
 
 export default function QuickFormsPage() {
   const { currentOrganization } = useOrganization();
+  return <OrganizationForms key={currentOrganization?.id} />;
+}
+
+function OrganizationForms() {
+  const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
   const isAdmin = hasRole(['owner', 'admin']);
   const orgId = currentOrganization?.id;
@@ -56,14 +61,11 @@ export default function QuickFormsPage() {
   const rotateMutation = useRotateQuickFormToken(orgId);
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingFormId, setEditingFormId] = useState<string | null>(null);
+  // A refresh must never replace an open draft or turn an edit into a new form.
+  const [editingForm, setEditingForm] = useState<QuickForm | null>(null);
   const [qrFormId, setQrFormId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<QuickForm | null>(null);
 
-  const editingForm = useMemo(
-    () => forms.find((form) => form.id === editingFormId) ?? null,
-    [forms, editingFormId],
-  );
   const qrForm = useMemo(
     () => forms.find((form) => form.id === qrFormId) ?? null,
     [forms, qrFormId],
@@ -79,8 +81,9 @@ export default function QuickFormsPage() {
 
   if (!isAdmin) {
     return (
-      <Page maxWidth="7xl" padding="responsive">
-        <Alert variant="destructive">
+      <Page maxWidth="2xl" className="space-y-4">
+        <PageHeader title="Quick Forms" backLink={{ label: 'Back to dashboard', href: '/dashboard' }} />
+        <Alert>
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>Access Denied</AlertTitle>
           <AlertDescription>
@@ -99,23 +102,25 @@ export default function QuickFormsPage() {
   }) => {
     try {
       if (editingForm) {
-        await updateMutation.mutateAsync({ formId: editingForm.id, ...input });
+        await updateMutation.mutateAsync({ formId: editingForm.id, expectedUpdatedAt: editingForm.updated_at, ...input });
         toast.success('Quick form updated');
       } else {
         await createMutation.mutateAsync(input);
         toast.success('Quick form created. Open its QR link to share it.');
       }
       setDialogOpen(false);
-      setEditingFormId(null);
+      setEditingForm(null);
     } catch (error) {
       logger.error('Failed to save quick form', error);
-      toast.error('Unable to save the quick form.');
+      toast.error(editingForm
+        ? 'Changes weren’t saved. Copy your edits, then reopen the latest form and try again.'
+        : 'Unable to save the quick form.');
     }
   };
 
   const handleToggleActive = async (form: QuickForm, isActive: boolean) => {
     try {
-      await updateMutation.mutateAsync({ formId: form.id, isActive });
+      await updateMutation.mutateAsync({ formId: form.id, expectedUpdatedAt: form.updated_at, isActive });
       toast.success(isActive ? 'Form activated' : 'Form deactivated — the QR link stops accepting submissions');
     } catch (error) {
       logger.error('Failed to toggle quick form', error);
@@ -141,11 +146,11 @@ export default function QuickFormsPage() {
       <div className="space-y-5">
         <PageHeader
           title="Quick Forms"
-          description="Standalone QR-code forms for job sites: time sheets, secure-area checks, assembly-line checklists, and other quick data capture. Submissions are visible to owners and admins only."
+          description="Collect occasional site updates by QR code. Each form allows five submissions per hour across all users, at least 10 minutes apart. Only owners and admins can view responses."
           actions={
             <Button
               onClick={() => {
-                setEditingFormId(null);
+                setEditingForm(null);
                 setDialogOpen(true);
               }}
             >
@@ -207,18 +212,21 @@ export default function QuickFormsPage() {
                           </Badge>
                         </div>
                         {form.description && (
-                          <p className="text-sm text-muted-foreground">{form.description}</p>
+                          <p className="text-sm text-muted-foreground wrap-anywhere">{form.description}</p>
                         )}
                       </CardHeader>
                       <CardContent className="space-y-3">
                         <p className="text-xs text-muted-foreground">
                           {parsed.fields.length} field{parsed.fields.length === 1 ? '' : 's'}
-                          {parsed.collectLocation ? ', asks for GPS location' : ''}
+                          {parsed.collectLocation && (currentOrganization.scanLocationCollectionEnabled
+                            ? ', asks for GPS location' : ', GPS requests off in organization settings')}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={!form.is_active}
+                            title={form.is_active ? undefined : 'Activate this form to share a QR link'}
                             onClick={() => setQrFormId(form.id)}
                           >
                             <QrCode className="h-4 w-4 mr-2" />
@@ -228,7 +236,7 @@ export default function QuickFormsPage() {
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              setEditingFormId(form.id);
+                              setEditingForm(form);
                               setDialogOpen(true);
                             }}
                           >
@@ -247,7 +255,8 @@ export default function QuickFormsPage() {
                           <div className="ml-auto flex items-center gap-2">
                             <Switch
                               id={`quick-form-active-${form.id}`}
-                              checked={form.is_active}
+                              disabled={updateMutation.isPending || deleteMutation.isPending}
+                            checked={form.is_active}
                               onCheckedChange={(checked) => void handleToggleActive(form, checked)}
                               aria-label={`Toggle ${form.name} active`}
                             />
@@ -273,7 +282,7 @@ export default function QuickFormsPage() {
         open={dialogOpen}
         onOpenChange={(open) => {
           setDialogOpen(open);
-          if (!open) setEditingFormId(null);
+          if (!open) setEditingForm(null);
         }}
         editingForm={editingForm}
         onSubmit={handleDialogSubmit}
@@ -281,7 +290,8 @@ export default function QuickFormsPage() {
       />
 
       <QuickFormQrDialog
-        open={qrFormId !== null}
+        key={qrFormId}
+        open={!!qrForm?.is_active}
         onOpenChange={(open) => !open && setQrFormId(null)}
         form={qrForm}
         onRotateToken={(formId) => rotateMutation.mutateAsync(formId)}

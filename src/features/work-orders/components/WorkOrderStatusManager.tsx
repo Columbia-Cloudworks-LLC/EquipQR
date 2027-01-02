@@ -211,7 +211,7 @@ const WorkOrderStatusManager: React.FC<WorkOrderStatusManagerProps> = ({
             </div>
           )}
 
-          {workOrder.teamName && (
+          {workOrder.teamName && workOrder.teamName !== contextData?.team?.name && (
             <div className="flex items-center gap-2 text-sm">
               <Users className="h-4 w-4 text-muted-foreground" />
               <span>Team: {workOrder.teamName}</span>

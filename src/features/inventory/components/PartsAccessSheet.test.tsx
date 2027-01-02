@@ -294,8 +294,9 @@ describe('PartsAccessSheet', () => {
     renderSheet();
 
     expect(screen.getByText('About Permissions')).toBeInTheDocument();
-    expect(screen.getByText(/can always view and manage inventory/)).toBeInTheDocument();
-    expect(screen.getAllByText(/can create, edit, and delete/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/can view, create, edit, and delete inventory items/)).toHaveTextContent('Owners & Admins');
+    expect(screen.getByText(/can create and edit items/)).toHaveTextContent('Parts Managers');
+    expect(screen.getByText(/only owners and admins can delete them/i)).toBeInTheDocument();
     expect(screen.getAllByText(/can view inventory and use part lookup/).length).toBeGreaterThan(0);
     expect(screen.getByText(/cannot access inventory at all/)).toBeInTheDocument();
   });

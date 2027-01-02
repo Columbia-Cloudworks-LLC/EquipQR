@@ -11,18 +11,10 @@ import {
 import { SUPPORT_DOCS_URL } from '@/lib/documentationUrl';
 import { APP_VERSION } from '@/lib/version';
 import { useSimpleOrganizationSafe } from '@/hooks/useSimpleOrganization';
+import { legalLinks } from './legalLinks';
 
 const linkClassName =
   'whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors no-underline hover:underline';
-
-const legalLinks = [
-  { to: '/releases', label: 'Releases' },
-  { to: '/terms-of-service', label: 'Terms of Service' },
-  { to: '/security', label: 'Security' },
-  { to: '/right-to-repair', label: 'Right to Repair' },
-  { to: '/privacy-policy', label: 'Privacy Policy' },
-  { to: '/do-not-sell-or-share', label: 'Do Not Sell or Share' },
-] as const;
 
 type LegalFooterProps = {
   contextAware?: boolean;
@@ -44,7 +36,7 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
             <Link
               to="/releases"
               className={`${linkClassName} font-medium`}
-              aria-label={`View release notes for EquipQR version ${APP_VERSION}`}
+              aria-label={`View release notes for EquipQR version v${APP_VERSION}`}
             >
               v{APP_VERSION}
             </Link>
@@ -112,7 +104,7 @@ function LegalFooterView({ canManageDsr }: LegalFooterViewProps): JSX.Element {
 function ContextAwareLegalFooter(): JSX.Element {
   const organization = useSimpleOrganizationSafe();
   const role = organization?.currentOrganization?.userRole;
-  const canManageDsr = role === 'owner' || role === 'admin';
+  const canManageDsr = !organization?.currentOrganization?.isSupportAccess && (role === 'owner' || role === 'admin');
 
   return <LegalFooterView canManageDsr={canManageDsr} />;
 }

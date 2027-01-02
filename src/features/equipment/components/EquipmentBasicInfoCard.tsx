@@ -46,6 +46,7 @@ function EquipmentDescriptionField({
 }
 
 export type EquipmentBasicInfoCardProps = {
+  identityLocked?: boolean;
   equipment: Equipment;
   canEdit: boolean;
   canAssignTeams: boolean;
@@ -69,6 +70,7 @@ export type EquipmentBasicInfoCardProps = {
 };
 
 export function EquipmentBasicInfoCard({
+  identityLocked,
   equipment,
   canEdit,
   canAssignTeams,
@@ -195,7 +197,7 @@ export function EquipmentBasicInfoCard({
 
           <EquipmentIdentityFields
             equipment={equipment}
-            canEdit={canEdit}
+            canEdit={canEdit && !identityLocked}
             manufacturerFieldId={manufacturerFieldId}
             modelFieldId={modelFieldId}
             serialNumberFieldId={serialNumberFieldId}

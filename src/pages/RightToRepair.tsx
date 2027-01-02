@@ -28,7 +28,7 @@ export function RightToRepair(): JSX.Element {
         description={RIGHT_TO_REPAIR_SEO.description}
         path={RIGHT_TO_REPAIR_SEO.path}
       />
-      <div className="flex min-h-screen flex-col bg-background">
+      <div className="shop-info flex min-h-screen flex-col bg-background">
         <LandingHeader />
         <main
           id="main-content"

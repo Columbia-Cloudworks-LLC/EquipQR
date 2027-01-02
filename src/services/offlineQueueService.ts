@@ -1,3 +1,4 @@
+import type { PickSource } from '@/features/inventory/receiving/model';
 /**
  * Offline Queue Service
  *
@@ -11,6 +12,7 @@
  */
 
 import { isSealed, openText, sealText } from '@/lib/offlineCipher';
+import { decodeOfflineQueue } from './offlineQueueDecoder';
 import { logger } from '@/utils/logger';
 import { toast } from 'sonner';
 import type { CreateWorkOrderData } from '@/features/work-orders/hooks/useWorkOrderCreation';
@@ -22,7 +24,7 @@ import type {
   EquipmentUpdateData,
 } from '@/features/equipment/services/EquipmentService';
 import type { UpdateWorkingHoursData } from '@/features/equipment/services/equipmentWorkingHoursService';
-import type { PMChecklistItem } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import type { PMChecklistItem, ReviewedInspection } from '@/features/pm-templates/services/preventativeMaintenanceService';
 import type { TeamInsert } from '@/features/teams/types/team';
 import type { InventoryItemFormData } from '@/features/inventory/schemas/inventorySchema';
 import type { InventoryQuantityAdjustment } from '@/features/inventory/types/inventory';
@@ -108,6 +110,8 @@ interface OfflineQueueItemBase {
  * the note again or re-uploading photos that already made it.
  */
 export type OfflineQueuePhotoSyncProgress = {
+  noteRequestId?: string;
+  photoIds?: string[];
   /** Server id of the note the photos attach to, once it has been created. */
   syncedNoteId?: string;
   /** `blobKey`s of photos confirmed uploaded. */
@@ -142,6 +146,16 @@ export interface WorkOrderServerSnapshot {
   has_pm?: boolean | null;
 }
 
+export interface InspectionChange {
+  action: 'replace' | 'remove' | 'create';
+  id?: string;
+  status?: string;
+  version?: string;
+  equipmentId?: string;
+  templateId?: string;
+  items?: PMChecklistItem[];
+}
+
 export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
   type: 'work_order_update';
   payload: {
@@ -157,6 +171,8 @@ export interface OfflineQueueUpdateItem extends OfflineQueueItemBase {
      * differs from serverSnapshot[field], the server changed it while we were offline.
      */
     serverSnapshot?: WorkOrderServerSnapshot;
+    inspection?: InspectionChange;
+    requestId?: string;
   };
 }
 
@@ -170,6 +186,7 @@ export interface OfflineQueueStatusItem extends OfflineQueueItemBase {
      * the assignee unchanged; `null` unassigns.
      */
     assigneeId?: string | null;
+    acceptance?: { expectedAssigneeId: string | null };
     /** Snapshot of the work order's updated_at when the status change was made. */
     serverUpdatedAt?: string;
   };
@@ -189,12 +206,12 @@ export interface OfflineQueueWorkOrderNoteItem extends OfflineQueueItemBase {
 
 export interface OfflineQueueEquipmentCreateItem extends OfflineQueueItemBase {
   type: 'equipment_create';
-  payload: QuickEquipmentCreateData;
+  payload: QuickEquipmentCreateData & { requestId?: string };
 }
 
 export interface OfflineQueueEquipmentCreateFullItem extends OfflineQueueItemBase {
   type: 'equipment_create_full';
-  payload: EquipmentCreateData;
+  payload: EquipmentCreateData & { requestId?: string };
 }
 
 export interface OfflineQueueEquipmentUpdateItem extends OfflineQueueItemBase {
@@ -238,6 +255,7 @@ export interface OfflineQueueEquipmentNoteItem extends OfflineQueueItemBase {
 export interface OfflineQueuePMInitItem extends OfflineQueueItemBase {
   type: 'pm_init';
   payload: {
+    requestId?: string;
     workOrderId: string;
     equipmentId: string;
     /** Optional template id to seed checklist data from. */
@@ -256,9 +274,9 @@ export interface OfflineQueuePMInitItem extends OfflineQueueItemBase {
 
 /**
  * Update a PM record offline. Carries the full latest checklist + notes the
- * user has so the processor can replay the change once online. Conflict
- * resolution: server-wins on `status` transitions; field-level last-write-
- * wins on the checklist payload via `serverUpdatedAt`.
+ * user has so the processor can replay the change once online. A replacement
+ * and its dependent edits must be replayed in order against the reviewed
+ * revision, then the revision returned by each acknowledged write.
  *
  * `pmId` may be `offline-<queue-item-id>` if the PM was queued for
  * initialisation in the same offline session — the processor resolves the
@@ -293,6 +311,7 @@ export interface OfflineQueuePMUpdateItem extends OfflineQueueItemBase {
 export interface OfflineQueuePMDeleteItem extends OfflineQueueItemBase {
   type: 'pm_delete';
   payload: {
+    reviewed?: ReviewedInspection;
     pmId: string;
   };
 }
@@ -363,6 +382,8 @@ export interface OfflineQueueInventoryDeleteItem extends OfflineQueueItemBase {
 export interface OfflineQueueInventoryUpdateItem extends OfflineQueueItemBase {
   type: 'inventory_update';
   payload: {
+    version?: string;
+    requestId?: string;
     itemId: string;
     /** Only the fields the user changed. */
     formData: Partial<InventoryItemFormData>;
@@ -392,6 +413,7 @@ export interface OfflineQueuePartUseItem extends OfflineQueueItemBase {
     /** May be an `offline-…` placeholder for a work order created offline. */
     workOrderId: string;
     itemId: string;
+    sources?: PickSource[];
     /** The part's name, used as the cost line's description. */
     description: string;
     quantity: number;
@@ -598,22 +620,26 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
       state.compacted.push(item);
       break;
     case 'work_order_update':
-      compactWorkOrderUpdate(state.updateMap, item);
+      if (item.payload.inspection) state.compacted.push(item);
+      else compactWorkOrderUpdate(state.updateMap, item);
       break;
     case 'work_order_status':
-      compactWorkOrderStatus(state, item);
+      if (item.payload.acceptance) state.compacted.push(item);
+      else compactWorkOrderStatus(state, item);
       break;
     case 'equipment_update':
       compactEquipmentUpdate(state.equipmentUpdateMap, item);
       break;
     case 'equipment_hours':
-      state.equipmentHoursMap.set(item.payload.equipmentId, item);
+      if (item.payload.requestId) state.compacted.push(item);
+      else state.equipmentHoursMap.set(item.payload.equipmentId, item);
       break;
     case 'pm_update':
       compactPmUpdate(state.pmUpdateMap, item);
       break;
     case 'inventory_update':
-      compactInventoryUpdate(state.inventoryUpdateMap, item);
+      if (item.payload.requestId) state.compacted.push(item);
+      else compactInventoryUpdate(state.inventoryUpdateMap, item);
       break;
     default:
       state.compacted.push(item);
@@ -642,55 +668,69 @@ function queueSizeBytes(queue: OfflineQueueItem[]): number {
 }
 
 function compactItems(queue: OfflineQueueItem[]): OfflineQueueItem[] {
-  const state = createCompactionState();
-  queue.forEach(item => compactQueueItem(item, state));
-  return buildCompactedQueue(state);
+  let state = createCompactionState();
+  const result: OfflineQueueItem[] = [];
+  for (const item of queue) {
+    // A replacement must clear both sign-off fields before any later edit or
+    // completion. Folding them together changes the meaning of the reset.
+    const replacement = item.type === 'pm_update' && item.payload.templateId && item.payload.status === 'pending';
+    if (item.status === 'pending' && !replacement) {
+      compactQueueItem(item, state);
+    } else {
+      // An in-flight or failed write owns its payload and retry history.
+      // Never fold later edits into it or move them ahead of it.
+      result.push(...buildCompactedQueue(state), item);
+      state = createCompactionState();
+    }
+  }
+  return result.concat(buildCompactedQueue(state));
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
 
+/** Only the last status for a job can be discarded. An earlier assignment may still have a dependent Start. */
+export function reviewableStatus(items: readonly OfflineQueueItem[]): OfflineQueueStatusItem | undefined {
+  const seen = new Set<string>();
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.type !== 'work_order_status' || seen.has(item.payload.workOrderId)) continue;
+    if (item.status === 'failed') return item;
+    seen.add(item.payload.workOrderId);
+  }
+}
+
 export class OfflineQueueService {
   private storageKey: string;
 
-  private readonly userId: string;
-  private readFailed = false;
+  private unreadable = false;
+  private quarantined: unknown[] = [];
 
-  constructor(userId: string, orgId: string) {
-    this.userId = userId;
+  constructor(readonly userId: string, readonly orgId: string) {
     this.storageKey = `${STORAGE_KEY_PREFIX}_${userId}_${orgId}`;
   }
 
   // ── Read operations ──────────────────────────────────────────────────────
 
+  get recoveryRequired(): boolean {
+    return this.unreadable || this.quarantined.length > 0;
+  }
+
   /** Return all queue items (any status). */
   getAll(): OfflineQueueItem[] {
     try {
       const raw = localStorage.getItem(this.storageKey);
-      if (raw === null) {
-        this.readFailed = false;
-        return [];
+      const sealed = raw !== null && isSealed(raw);
+      const plain = raw !== null && sealed ? openText(this.userId, this.storageKey, raw) : raw;
+      const decoded = decodeOfflineQueue(plain, this.userId, this.orgId, MAX_ITEM_SIZE_BYTES, MAX_QUEUE_SIZE_BYTES);
+      if (plain !== null && !sealed) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, plain));
       }
-      const protectedValue = isSealed(raw);
-      const parsed: OfflineQueueItem[] = JSON.parse(
-        protectedValue ? openText(this.userId, this.storageKey, raw) : raw,
-      );
-      if (!Array.isArray(parsed) || parsed.some(item =>
-        `${STORAGE_KEY_PREFIX}_${item.userId}_${item.organizationId}` !== this.storageKey,
-      )) throw new Error('Invalid offline queue');
-      // Upgrade a pre-encryption queue in place. If it cannot fit, preserve
-      // the original and block new writes until the problem is resolved.
-      if (!protectedValue) localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, raw));
-      this.readFailed = false;
-      return parsed;
+      this.unreadable = false;
+      this.quarantined = decoded.quarantined;
+      return decoded.items;
     } catch {
-      if (!this.readFailed) {
-        toast.error('Cannot open saved changes', {
-          id: 'offline-read-error',
-          description: 'Keep this browser’s data. Reconnect and sign in to the same account to retry.',
-        });
-      }
-      this.readFailed = true;
-      logger.error('Failed to read offline queue from localStorage');
+      this.unreadable = true;
+      logger.error('Offline changes cannot be read. Original data retained.');
       return [];
     }
   }
@@ -757,7 +797,8 @@ export class OfflineQueueService {
         qi =>
           qi.type === input.type &&
           (qi.status === 'pending' || qi.status === 'processing') &&
-          JSON.stringify(qi.payload) === serialized,
+          JSON.stringify({ ...qi.payload, requestId: undefined }) ===
+            JSON.stringify({ ...input.payload, requestId: undefined }),
       );
       if (existingDuplicate) {
         logger.info('Skipping duplicate offline equipment create enqueue', {
@@ -803,9 +844,39 @@ export class OfflineQueueService {
     return fullItem;
   }
 
+  /** Another tab may have retried the change while the confirmation was open. */
+  discardFailedStatus(id: string): void {
+    const queue = this.getAll();
+    const current = reviewableStatus(queue);
+    if (current?.id !== id) return;
+    this.persist(queue.filter(item => item !== current));
+  }
+
   /** Remove a single item by id. */
   remove(id: string): void {
     const queue = this.getAll().filter(i => i.id !== id);
+    this.persist(queue);
+  }
+
+  /** Persist the acknowledgement and the new baseline together, even across a restart. */
+  acknowledgeRevision(item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem, revision: string): void {
+    const queue = this.getAll();
+    const index = queue.findIndex(entry => entry.id === item.id);
+    if (index < 0) return;
+    queue.splice(index, 1);
+    for (const entry of queue.slice(index)) {
+      if (entry.status !== 'pending') continue;
+      if (entry.type === 'pm_update') {
+        if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) continue;
+      } else if (entry.type === 'work_order_status') {
+        // A second explicit acceptance must still prove the originally reviewed state.
+        if (item.type !== 'work_order_status' || entry.payload.acceptance ||
+            entry.payload.workOrderId !== item.payload.workOrderId) continue;
+      } else continue;
+      if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
+      entry.payload.serverUpdatedAt = revision;
+      entry.payloadSizeBytes = payloadSizeBytes(entry);
+    }
     this.persist(queue);
   }
 
@@ -997,10 +1068,25 @@ export class OfflineQueueService {
    * Rewrite placeholder ids in all pending/processing/failed queue items after
    * a parent create syncs. Persists immediately so remaps survive tab close.
    */
-  applyPlaceholderRemap(remap: PlaceholderRemap): void {
+  applyPlaceholderRemap(remap: PlaceholderRemap, createdRevision?: string): void {
     const queue = this.getAll();
     if (queue.length === 0) return;
     const rewritten = rewriteQueueItemsPlaceholders(queue, remap);
+    if (createdRevision) {
+      for (const [index, entry] of rewritten.entries()) {
+        const original = queue[index];
+        if ((entry.type === 'pm_update' && original.type === 'pm_update' && original.payload.pmId !== entry.payload.pmId) ||
+            (entry.type === 'equipment_update' && original.type === 'equipment_update' &&
+              original.payload.equipmentId !== entry.payload.equipmentId) ||
+            ((entry.type === 'work_order_update' || entry.type === 'work_order_status') &&
+              (original.type === 'work_order_update' || original.type === 'work_order_status') &&
+              original.payload.workOrderId !== entry.payload.workOrderId)) {
+          // Device timestamps on placeholders are never server revisions.
+          entry.payload.serverUpdatedAt = createdRevision;
+          entry.payloadSizeBytes = payloadSizeBytes(entry);
+        }
+      }
+    }
     this.persist(rewritten);
   }
 
@@ -1024,9 +1110,10 @@ export class OfflineQueueService {
 
   private persist(queue: OfflineQueueItem[]): void {
     try {
-      if (this.readFailed) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
-      if (queue.length) {
-        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, JSON.stringify(queue)));
+      if (this.unreadable) throw new OfflineQueuePayloadError('Cannot overwrite unreadable changes');
+      const encoded = JSON.stringify({ version: 1, items: queue, quarantined: this.quarantined });
+      if (queue.length || this.quarantined.length) {
+        localStorage.setItem(this.storageKey, sealText(this.userId, this.storageKey, encoded));
       } else {
         localStorage.removeItem(this.storageKey);
       }

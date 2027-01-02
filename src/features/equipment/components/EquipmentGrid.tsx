@@ -1,4 +1,5 @@
 import React from 'react';
+import { useUnifiedPermissions } from '@/hooks/useUnifiedPermissions';
 import EquipmentCard from './EquipmentCard';
 import EquipmentEmptyState from './EquipmentEmptyState';
 import EquipmentTable from './EquipmentTable';
@@ -17,11 +18,14 @@ interface Equipment {
   location: string;
   last_maintenance?: string | null;
   image_url?: string | null;
+  team_id?: string | null;
   team_name?: string;
 }
 
 interface EquipmentGridProps {
   equipment: Equipment[];
+  hasLocalFilters?: boolean;
+  teamScoped?: boolean;
   searchQuery: string;
   statusFilter: string;
   organizationName: string;
@@ -40,6 +44,8 @@ interface EquipmentGridProps {
 const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   equipment,
   searchQuery,
+  hasLocalFilters,
+  teamScoped,
   statusFilter,
   organizationName,
   canCreate,
@@ -52,9 +58,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   onSortChange,
   visibleColumns,
 }) => {
+  const { workOrders } = useUnifiedPermissions();
   if (equipment.length === 0) {
     return (
       <EquipmentEmptyState
+        hasLocalFilters={hasLocalFilters}
+        teamScoped={teamScoped}
         searchQuery={searchQuery}
         statusFilter={statusFilter}
         organizationName={organizationName}
@@ -69,6 +78,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
     return (
       <EquipmentTable
         equipment={equipment}
+        canCreateWorkOrder={workOrders.canCreateForTeam}
         onShowQRCode={onShowQRCode}
         pmStatuses={pmStatuses}
         sortConfig={sortConfig}
@@ -79,11 +89,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({
   }
 
   return (
-    <div className="flex min-w-0 w-full flex-col gap-2 md:grid md:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] md:gap-4">
+    <div className="flex min-w-0 w-full flex-col gap-2 md:grid md:grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] md:gap-4">
       {equipment.map((item, index) => (
         <div key={item.id} className="min-w-0 md:cv-auto-lg md:h-full">
           <EquipmentCard
             equipment={item}
+            canCreateWorkOrder={workOrders.canCreateForTeam(item.team_id)}
             onShowQRCode={onShowQRCode}
             viewMode="grid"
             pmStatus={pmStatuses?.get(item.id)}

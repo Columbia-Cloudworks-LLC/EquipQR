@@ -104,11 +104,11 @@ describe('exportUtils', () => {
     });
 
     it('downloadJson saves pretty-printed JSON', async () => {
-      downloadJson({ id: 1, tags: ['x'] }, 'data.json');
+      downloadJson([{ id: 1, name: 'x' }], 'data.json');
 
       expect(clicks[0]?.download).toBe('data.json');
       expect(createdUrls[0]?.type).toBe('application/json;charset=utf-8;');
-      expect(await createdUrls[0]?.text()).toBe('{\n  "id": 1,\n  "tags": [\n    "x"\n  ]\n}');
+      expect(await createdUrls[0]?.text()).toBe(JSON.stringify([{ id: 1, name: 'x' }], null, 2));
     });
   });
 

@@ -3,6 +3,10 @@ import { render, screen, fireEvent } from "@vitest-harness/utils/test-utils";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import Support, { DashboardSupport } from "./Support";
 
+vi.mock("@/components/support/WorkflowVideos", () => ({
+  default: () => <h2>Workflow videos</h2>,
+}));
+
 const mockOpenBugReport = vi.fn();
 vi.mock("@/features/tickets/context/BugReportContext", () => ({
   useBugReport: () => ({ openBugReport: mockOpenBugReport }),
@@ -27,6 +31,13 @@ vi.mock("@/lib/documentationUrl", () => ({
 describe("Support Page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([["public", Support], ["dashboard", DashboardSupport]] as const)("offers videos and a contact shortcut on %s support", async (_, Page) => {
+    render(<Page />);
+    expect(screen.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "#support-contact");
+    expect(document.getElementById("support-contact")).toHaveTextContent("Get Help");
+    expect(await screen.findByRole("heading", { name: "Workflow videos" }, { timeout: 5000 })).toBeVisible();
   });
 
   describe("DashboardSupport", () => {

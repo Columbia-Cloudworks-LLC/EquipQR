@@ -47,6 +47,8 @@ const buildWorkOrder = (overrides: Partial<WorkOrder> = {}): WorkOrder => ({
   equipment_working_hours_at_creation: null,
   invoice_balance_cents: null,
   invoice_due_date: null,
+  invoice_last_attempt_at: null,
+  invoice_last_checked_at: null,
   invoice_last_synced_at: null,
   invoice_paid_at: null,
   invoice_sent_at: null,
@@ -112,6 +114,48 @@ describe('WorkOrderTimeline', () => {
     expect(screen.getByText('2024-01-05T16:00:00Z').closest('div')?.parentElement).not.toHaveClass('pr-12');
   });
 
+  it('uses the completion date when there is no status history and no known actor', () => {
+    mockUseWorkOrderTimeline.mockReturnValue({ data: [], isLoading: false });
+    const completed = '2026-12-18T14:00:00Z';
+    render(<WorkOrderTimeline workOrder={buildWorkOrder({
+      status: 'completed',
+      completed_date: completed,
+      updated_at: '2026-12-28T12:00:00Z',
+    })} />);
+    expect(screen.getByText('Work completed')).toBeInTheDocument();
+    expect(screen.getByText(completed)).toBeInTheDocument();
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.queryByText('2026-12-28T12:00:00Z')).not.toBeInTheDocument();
+  });
+
+  it('shows the service date when a backfilled job starts with a completion event', () => {
+    mockUseWorkOrderTimeline.mockReturnValue({
+      data: [{
+        id: 'paperwork',
+        metadata: { reported_performer: 'Lee' },
+        profiles: { name: 'Alex' },
+        old_status: null,
+        new_status: 'completed',
+        is_historical_creation: true,
+        changed_at: '2026-11-25T12:00:00Z',
+      }],
+      isLoading: false,
+    });
+
+    render(<WorkOrderTimeline workOrder={buildWorkOrder({
+      status: 'completed',
+      is_historical: true,
+      created_date: '2026-12-27T12:00:00Z',
+    })} />);
+
+    expect(screen.getByText('Service date')).toBeInTheDocument();
+    expect(screen.getByText('Recorded by')).toBeInTheDocument();
+    expect(screen.getByText(/Reported performer · Lee/)).toBeVisible();
+    expect(screen.getByText('Alex')).toBeVisible();
+    expect(screen.getByText('2026-11-25T12:00:00Z')).toBeInTheDocument();
+    expect(screen.queryByText(/created|was submitted/i)).not.toBeInTheDocument();
+  });
+
   it('shows one consolidated creation event for a fresh assigned work order', () => {
     mockUseWorkOrderTimeline.mockReturnValue({
       data: [],
@@ -134,7 +178,7 @@ describe('WorkOrderTimeline', () => {
     );
 
     expect(screen.getByText('Created & Assigned')).toBeInTheDocument();
-    expect(screen.getByText('Nicholas King')).toBeInTheDocument();
+    expect(screen.getAllByText(/Nicholas King/)).toHaveLength(1);
     expect(
       screen.getByText('Submitted by Nicholas King • Assigned to Nicholas King'),
     ).toBeInTheDocument();

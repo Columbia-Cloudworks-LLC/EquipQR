@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@1";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
   getIntuitTid,
   QBO_API_BASE_PRODUCTION,
@@ -33,6 +33,17 @@ Deno.test("resolveQboApiBase honors QBO_API_BASE override", () => {
     assertEquals(resolveQboApiBase(), "https://custom.example.com");
   } finally {
     Deno.env.delete("QBO_API_BASE");
+  }
+});
+
+Deno.test("resolveQboApiBase rejects a live API override in sandbox mode", () => {
+  clearQboEnv();
+  Deno.env.set("QBO_USE_SANDBOX", "true");
+  Deno.env.set("QBO_API_BASE", QBO_API_BASE_PRODUCTION);
+  try {
+    assertThrows(() => resolveQboApiBase(), Error, "QBO_API_BASE conflicts with QBO_USE_SANDBOX");
+  } finally {
+    clearQboEnv();
   }
 });
 

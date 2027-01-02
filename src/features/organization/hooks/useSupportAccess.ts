@@ -1,3 +1,4 @@
+import { beginSubmission } from '@/utils/replayKey';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,7 +17,22 @@ export const SUPPORT_ACCESS_DURATIONS: ReadonlyArray<{ hours: SupportAccessHours
   { hours: 168, label: '7 days' },
 ];
 
-export const DEFAULT_SUPPORT_ACCESS_HOURS: SupportAccessHours = 72;
+export const DEFAULT_SUPPORT_ACCESS_HOURS: SupportAccessHours = 24;
+
+export function useSupportOperators(organizationId?: string) {
+  return useQuery({
+    queryKey: ['support-operators', organizationId],
+    enabled: Boolean(organizationId),
+    gcTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke('support-access', {
+        body: { organizationId, action: 'operators' },
+      });
+      if (error) throw error;
+      return z.object({ operators: z.array(z.string().email()).min(1) }).parse(data).operators;
+    },
+  });
+}
 
 const supportAccessKey = (organizationId: string | undefined) => ['support-access', organizationId] as const;
 
@@ -45,8 +61,14 @@ export async function grantSupportAccess(input: {
   durationHours: SupportAccessHours;
   source: 'settings' | 'bug_report';
   ticketRef?: string;
+  expectedOperators: string[];
+  reason?: string;
+  expectedVersion?: string;
 }) {
-  const { data, error } = await supabase.functions.invoke('support-access', { body: input });
+  const submission = beginSubmission(['support', input]);
+  const { data, error } = await supabase.functions.invoke('support-access', {
+    body: { ...input, requestId: submission.requestId, expectedVersion: input.expectedVersion ?? 'none' },
+  });
   if (error) {
     const body: unknown =
       error.context instanceof Response ? await error.context.clone().json().catch(() => null) : null;
@@ -55,14 +77,15 @@ export async function grantSupportAccess(input: {
   }
   const parsed = grantResponseSchema.safeParse(data);
   if (!parsed.success) throw new Error('Could not grant support access');
+  submission.acknowledge();
   return parsed.data;
 }
 
 export function useGrantSupportAccess(organizationId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (durationHours: SupportAccessHours) =>
-      grantSupportAccess({ organizationId: organizationId ?? '', durationHours, source: 'settings' }),
+    mutationFn: (details: { durationHours: SupportAccessHours; reason: string; expectedOperators: string[]; expectedVersion?: string }) =>
+      grantSupportAccess({ organizationId: organizationId ?? '', ...details, source: 'settings' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: supportAccessKey(organizationId) }),
   });
 }
@@ -70,8 +93,10 @@ export function useGrantSupportAccess(organizationId: string | undefined) {
 export function useRevokeSupportAccess(organizationId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc('revoke_support_access', { p_organization_id: organizationId ?? '' });
+    mutationFn: async (version: string) => {
+      const { data, error } = await supabase.rpc('revoke_support_access', { p_organization_id: organizationId ?? '' })
+        .setHeader('x-expected-version', version);
+      if (!error && !data) throw new Error('Support access changed. Refresh and try again.');
       if (error) throw error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: supportAccessKey(organizationId) }),

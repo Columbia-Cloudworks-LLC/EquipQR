@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { CreateFirstTeamStep } from './components/steps/CreateFirstTeamStep';
 import CreateTeamDialog from '@/features/teams/components/CreateTeamDialog';
 
-const { create, createTeam, toast } = vi.hoisted(() => ({ create: vi.fn(), createTeam: vi.fn(), toast: vi.fn() }));
+const { createTeam, toast } = vi.hoisted(() => ({ createTeam: vi.fn(), toast: vi.fn() }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrganization: { id: 'shop' } }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+vi.mock('@/components/support/VideoGuideLink', () => ({ VideoGuideLink: () => null }));
 vi.mock('@/hooks/useGoogleMapsLoader', () => ({ useGoogleMapsLoader: () => ({ isLoaded: false }) }));
 vi.mock('@/features/teams/components/TeamLocationFormFields', () => ({ TeamLocationFormFields: () => null }));
 vi.mock('@/features/teams/hooks/useTeamManagement', () => ({
@@ -15,7 +16,6 @@ vi.mock('@/features/teams/hooks/useTeamManagement', () => ({
 }));
 vi.mock('@/features/teams/hooks/useCustomerAccount', () => ({
   useCustomersByOrg: () => ({ data: [] }),
-  useCustomerMutations: () => ({ create: { mutateAsync: create } }),
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 
@@ -23,7 +23,6 @@ describe('Team setup', () => {
   afterEach(cleanup);
   beforeEach(() => {
     vi.clearAllMocks();
-    create.mockResolvedValue({ id: 'customer' });
     createTeam.mockResolvedValue({ id: 'team', name: 'River Road' });
   });
 
@@ -39,14 +38,13 @@ describe('Team setup', () => {
     await user.click(screen.getByLabelText('Our own fleet'));
     expect(screen.getByText(/Leave Customer Account blank/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Create Team' }));
-    expect(create).not.toHaveBeenCalled();
     expect(createTeam).toHaveBeenCalledWith({
       creatorId: 'owner', teamData: expect.objectContaining({ name: 'Yard crew', organization_id: 'shop', customer_id: null }),
     });
     await waitFor(() => expect(done).toHaveBeenCalledWith('team'));
   });
 
-  it.each(['first team', 'team dialog'])('names the customer and reuses it on retry in %s', async surface => {
+  it.each(['first team', 'team dialog'])('keeps the customer name and retries the combined save in %s', async surface => {
     const user = userEvent.setup();
     const done = vi.fn();
     createTeam.mockRejectedValueOnce(new Error('Team save failed'));
@@ -61,15 +59,17 @@ describe('Team setup', () => {
     await user.type(name, 'River Road LLC');
     expect(screen.getByText(/This will create a customer record/)).toHaveTextContent('River Road LLC');
     await user.click(screen.getByRole('button', { name: 'Create team and customer' }));
-    expect(await screen.findByText(/River Road LLC.*is saved/)).toBeVisible();
-    expect(screen.getByLabelText('Customer Account')).toHaveValue('customer');
+    expect(screen.getByLabelText('Customer Account')).toHaveValue('River Road LLC');
     expect(done).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Create Team' }));
+    await user.click(screen.getByRole('button', { name: 'Create team and customer' }));
     await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
-    expect(create).toHaveBeenCalledTimes(1);
     expect(createTeam).toHaveBeenCalledTimes(2);
-    expect(createTeam).toHaveBeenLastCalledWith({
-      creatorId: 'owner', teamData: expect.objectContaining({ organization_id: 'shop', customer_id: 'customer' }),
-    });
+    for (const [input] of createTeam.mock.calls) {
+      expect(input).toEqual({
+        creatorId: 'owner',
+        newCustomerName: 'River Road LLC',
+        teamData: expect.objectContaining({ name: 'River Road', organization_id: 'shop', customer_id: null }),
+      });
+    }
   });
 });

@@ -64,6 +64,7 @@ export const exportFiltersSchema = z.object({
 /** export-report request body. */
 export const exportReportRequestSchema = z.object({
   reportType: reportTypeSchema,
+  requestId: z.string().uuid().optional(),
   organizationId: organizationIdSchema,
   filters: exportFiltersSchema,
   columns: z.array(z.string().min(1)).min(1),

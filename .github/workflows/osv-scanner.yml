@@ -16,30 +16,20 @@ permissions:
   security-events: write # Required for uploading SARIF results to GitHub Code Scanning
 
 jobs:
+  # Compare both revisions with the same advisory database. The pinned
+  # workflow fails on missing scan outputs and uploads SARIF even on failure.
+  changes:
+    name: OSV dependency changes
+    if: github.event_name == 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      upload-sarif: true
+      fail-on-vuln: true
+
   scan:
     name: OSV Scanner
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Run OSV-Scanner
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-        continue-on-error: true
-        with:
-          # Automatically detects lockfiles (package-lock.json, pnpm-lock.yaml, etc.)
-          scan-args: |-
-            scan
-            source
-            --recursive
-            --output-file=results.sarif
-            --format=sarif
-            ./
-
-      - name: Upload SARIF report to GitHub Advanced Security
-        if: always()
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: results.sarif
-          category: osv-scanner
+    if: github.event_name != 'pull_request'
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      upload-sarif: true
+      fail-on-vuln: true

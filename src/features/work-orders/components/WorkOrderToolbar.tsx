@@ -31,13 +31,11 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   rangeToggle,
   viewToggle,
 }) => {
-  const hasActiveFilters = activeFilterCount > 0 || filters.searchQuery.length > 0;
-
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
       <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
-        {showSearchAndSort ? (
+        {showSearchAndSort || filters.searchQuery ? (
           <>
             <div className="relative min-w-48 flex-1 max-w-96">
               <WorkOrderSearchInput
@@ -46,15 +44,6 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
                 onSubmit={onSearchSubmit}
                 updating={isSearchUpdating}
               />
-              {filters.searchQuery && (
-                <button
-                  onClick={() => onFilterChange('searchQuery', '')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
             </div>
 
             <Separator orientation="vertical" className="h-5" />
@@ -109,7 +98,7 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
       )}
 
       {/* Active filter badges row */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

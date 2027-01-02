@@ -56,18 +56,25 @@ export function getGaMeasurementId(): string | null {
   return trimmed ? trimmed : null;
 }
 
-/** True when a route path carries a bearer token segment that must never reach session replay. */
+/** Exclude bearer links, account callbacks and sensitive forms from session replay. */
 export function isTokenBearingPath(pathname: string): boolean {
-  return TOKEN_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  return tokenPrefix(pathname) !== undefined || /^\/(auth|estimate|privacy-request)(\/|$)/i.test(normalizePath(pathname));
+}
+
+function tokenPrefix(pathname: string) {
+  const normalized = normalizePath(pathname);
+  return TOKEN_ROUTE_PREFIXES.find(prefix => normalized.startsWith(prefix));
+}
+
+function normalizePath(pathname: string) {
+  return pathname.replace(/%[0-9a-f]{2}/gi, part =>
+    String.fromCharCode(Number.parseInt(part.slice(1), 16))).toLowerCase().replace(/\/+/g, '/');
 }
 
 /** Replace ids and tokens in a pathname so page paths are aggregate and secret-free. */
 export function sanitizeAnalyticsPath(pathname: string): string {
-  for (const prefix of TOKEN_ROUTE_PREFIXES) {
-    if (pathname.startsWith(prefix)) {
-      return `${prefix}:token`;
-    }
-  }
+  const prefix = tokenPrefix(pathname);
+  if (prefix) return prefix + ':token';
   return pathname
     .split('/')
     .map((segment) => {

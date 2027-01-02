@@ -6,8 +6,9 @@ import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { cn } from '@/lib/utils';
 import { formatDueDisplay, parseDue } from '../calendar';
 import type { WorkOrder } from '../types/workOrder';
+import { isPmRequest } from '../utils/pmRequest';
 import { resolveWorkOrderAssignment } from '../utils/resolveWorkOrderAssignment';
-import { formatStatus, isOverdue } from '../utils/workOrderHelpers';
+import { formatStatus, getWorkOrderStatusColor, isOverdue } from '../utils/workOrderHelpers';
 import WorkOrderCard, { type WorkOrderCardProps } from './WorkOrderCard';
 
 type QueueProps = Pick<WorkOrderCardProps, 'onNavigate' | 'canDelete' | 'onDeleteClick'> & {
@@ -21,7 +22,7 @@ function OrderRow({ order, selected, onSelect }: {
 }) {
   const { formatDate, formatDateTime } = useFormatTimestamp();
   const due = formatDueDisplay(parseDue(order), { formatDay: formatDate, formatTimed: formatDateTime });
-  const late = isOverdue(order.due_date, order.status);
+  const late = isOverdue(order.due_date, order.status, order.due_date_has_time);
   const assignment = resolveWorkOrderAssignment(order);
   const pending = '_isPendingSync' in order && Boolean(order._isPendingSync);
 
@@ -36,17 +37,17 @@ function OrderRow({ order, selected, onSelect }: {
         aria-pressed={selected}
         className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(7rem,42%)] gap-x-3 gap-y-1 px-3 py-3 text-left text-sm"
       >
-        <span className="truncate font-semibold" title={order.title}>{order.title}</span>
-        <span className={cn(
-          'text-right text-xs font-semibold',
-          order.status === 'in_progress' && 'text-success',
-          (order.status === 'on_hold' || order.status === 'assigned') && 'text-warning',
-          (order.status === 'completed' || order.status === 'cancelled') && 'text-muted-foreground',
-        )}>{formatStatus(order.status)}</span>
+        <span className="truncate font-semibold" title={order.title}>
+          {order.status === 'submitted' && order.has_pm && !isPmRequest(order.title) && 'PM · '}
+          {order.title}
+        </span>
+        <span className={cn('justify-self-end rounded-full border px-2 py-0.5 text-xs font-semibold', getWorkOrderStatusColor(order.status))}>
+          {formatStatus(order.status)}
+        </span>
         <span className="truncate text-xs text-muted-foreground" title={order.equipmentName ?? undefined}>
           {order.equipmentName || 'No equipment'}
         </span>
-        <span className="flex min-w-0 flex-wrap justify-end gap-x-1 text-right text-xs text-muted-foreground">
+        <span className="flex min-w-0 flex-col gap-y-1 text-right text-xs text-muted-foreground">
           <span className="truncate">{assignment.id ? assignment.name || 'Assigned' : 'Unassigned'}</span>
           {due && <span className={cn(late && 'font-medium text-destructive')}>{late ? 'Overdue' : 'Due'} {due}</span>}
         </span>
@@ -78,7 +79,7 @@ export function WorkOrderQueue({ workOrders, ...actions }: QueueProps) {
       <section aria-label="Work queue" className="min-w-0 divide-y rounded-lg border bg-card">
         <div className="flex justify-between gap-2 bg-muted/40 px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           <span>Order / Equipment</span>
-          <span>Status / Due</span>
+          <span>Status / Assignee</span>
         </div>
         {workOrders.map(order => (
           <OrderRow key={order.id} order={order} selected={selected.id === order.id} onSelect={() => setSelectedId(order.id)} />

@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useCookieConsent } from '@/contexts/CookieConsentContext';
 import {
   captureLandingUtm,
+  consumeLandingUtm,
   getGaMeasurementId,
   loadGoogleAnalytics,
   stopGoogleAnalytics,
@@ -18,7 +19,7 @@ const PRIVATE_TITLE_PATHS = /^\/(dashboard|qr|invitation|debug)(\/|-|$)/;
  * Renders nothing.
  */
 export function GoogleAnalyticsTelemetry() {
-  const { canUseTelemetry } = useCookieConsent();
+  const { canUseTelemetry, telemetryDecision, needsConsent } = useCookieConsent();
   const { pathname, search } = useLocation();
   const startedRef = useRef(false);
   // Read the query on path changes only; filter/tab query edits are not page views.
@@ -26,8 +27,12 @@ export function GoogleAnalyticsTelemetry() {
   searchRef.current = search;
 
   useEffect(() => {
-    captureLandingUtm(search);
-  }, [search]);
+    if (telemetryDecision === 'rejected' || (!canUseTelemetry && !needsConsent)) {
+      consumeLandingUtm();
+    } else if (getGaMeasurementId()) {
+      captureLandingUtm(search);
+    }
+  }, [search, telemetryDecision, canUseTelemetry, needsConsent]);
 
   useEffect(() => {
     const measurementId = getGaMeasurementId();

@@ -76,10 +76,10 @@ describe('EquipmentTable', () => {
     expect(screen.getByText('SN67890')).toBeInTheDocument();
   });
 
-  it('renders compact DotStatus with labels only for assistive tech', () => {
+  it('renders text next to the status dot', () => {
     render(<EquipmentTable equipment={mockEquipment} onShowQRCode={onShowQRCode} />);
-    expect(screen.getByText('Active')).toHaveClass('sr-only');
-    expect(screen.getByText('Under Maintenance')).toHaveClass('sr-only');
+    expect(screen.getByText('Active')).not.toHaveClass('sr-only');
+    expect(screen.getByText('Under Maintenance')).not.toHaveClass('sr-only');
   });
 
   it('renders the Status column first with a slim sortable header', () => {

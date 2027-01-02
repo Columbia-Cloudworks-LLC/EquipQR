@@ -38,12 +38,11 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
               </li>
             ))}
           </ol>
-          {!full && <Link className="shop-link" to="/how-it-works">See setup and offline use</Link>}
         </div>
-        <div className="shop-ticket" id="sample-ticket">
+        <div className="shop-ticket" id="sample-ticket" role="group" aria-label="Sample repair ticket">
           <div className="shop-ticket-bar">
             <span>Sample work order</span>
-            <span>Step {step + 1} of {steps.length}</span>
+            <span role="status">Step {step + 1} of {steps.length}</span>
           </div>
           <div aria-live="polite" aria-atomic="true">
             <h3>{step === 2 ? 'Ready for review' : 'EX-014 (Cat 336F)'}</h3>
@@ -93,6 +92,7 @@ export function ShopWorkflow({ full = false }: { full?: boolean }) {
             </button>
           </div>
         </div>
+        {!full && <Link className="shop-link" to="/how-it-works">See setup and offline use</Link>}
       </div>
     </section>
   );

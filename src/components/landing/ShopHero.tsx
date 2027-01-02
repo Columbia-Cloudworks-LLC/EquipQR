@@ -1,14 +1,14 @@
-import { CirclePlay, MonitorSmartphone } from 'lucide-react';
+import { CirclePlay, Download, Mail, MonitorSmartphone, ScanLine, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { landingImage, sampleTag, scanPhoto } from '@/lib/landingImage';
 import { StartFree } from './ShopSections';
 
 const shopLinks = [
-  { title: 'Scan a machine', path: '/how-it-works' },
-  { title: 'Work offline', path: '/how-it-works#offline' },
-  { title: 'Export shop records', path: '/security-and-data#export' },
-  { title: 'Talk to the founder', path: '/field-proof#founder' },
+  { title: 'Scan a machine', icon: ScanLine, path: '/how-it-works#how-it-works' },
+  { title: 'Work offline', icon: WifiOff, path: '/how-it-works#offline' },
+  { title: 'Export shop records', icon: Download, path: '/security-and-data#export' },
+  { title: 'Talk to the founder', icon: Mail, path: '/field-proof#founder' },
 ];
 
 export function ScannedRecord() {
@@ -62,14 +62,14 @@ export default function ShopHero() {
                 <CirclePlay size={20} aria-hidden /> Try a sample repair
               </Link>
             </div>
-            <p className="shop-terms">$0 per month. No card or contract required.</p>
+            <p className="shop-terms">$0 per month. No credit card required.</p>
           </div>
         </div>
       </section>
       <nav className="shop-strip" aria-label="Shop resources">
         <div className="shop-wrap">
-          {shopLinks.map(({ title, path }) => (
-            <Link key={path} to={path}>{title}</Link>
+          {shopLinks.map(({ title, path, icon: Icon }) => (
+            <Link key={path} to={path}><Icon size={19} aria-hidden />{title}</Link>
           ))}
         </div>
       </nav>

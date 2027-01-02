@@ -140,7 +140,7 @@ async function handleIssueEvent(
   const { data, error } = await adminClient
     .from("tickets")
     .update(updatePayload)
-    .eq("github_issue_number", issueNumber)
+    .eq("github_issue_url", `https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/${issueNumber}`)
     .select("id")
     .maybeSingle();
 
@@ -188,7 +188,7 @@ async function handleIssueCommentEvent(
   const { data: ticket, error: ticketError } = await adminClient
     .from("tickets")
     .select("id")
-    .eq("github_issue_number", issueNumber)
+    .eq("github_issue_url", `https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/${issueNumber}`)
     .maybeSingle();
 
   if (ticketError || !ticket) {

@@ -17,6 +17,8 @@ Organization Owner or Admin. Managers and Technicians do not see the **Daily Che
 
 A Daily Operator Check-In lets an operator scan a public QR code and submit a checklist without an EquipQR account. For background on how check-ins work, see [Daily Operator Check-Ins](../../concepts/operator-daily-check-ins).
 
+<GuidePlayer guide="how-set-up-operator-daily-check-ins-complete" />
+
 ## Choose or build a template
 
 To create the checklist template, complete the following steps:
@@ -83,8 +85,6 @@ To review and export submissions, complete the following steps:
 2. Select the **Daily Ledger** tab.
 3. Filter by date range, equipment, and template. The template filter marks a retired template with **(deleted)**.
 4. To export the filtered view, choose **Export**, then **PDF** or **Excel**.
-
-<GuidePlayer guide="ledger-desktop" mobile="ledger-mobile" />
 
 ## Example: service truck mileage log
 

@@ -7,6 +7,7 @@
 
 export type ResendSendEmailInput = {
   apiKey: string;
+  idempotencyKey?: string;
   from: string;
   to: string[];
   subject: string;
@@ -42,6 +43,7 @@ export async function sendResendEmail(
       headers: {
         Authorization: `Bearer ${input.apiKey}`,
         "Content-Type": "application/json",
+        ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from: input.from,

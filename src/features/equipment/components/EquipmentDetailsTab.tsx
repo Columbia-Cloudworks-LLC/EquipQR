@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Settings } from "lucide-react";
 import { Tables } from "@/integrations/supabase/types";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import InlineEditCustomAttributes from "./InlineEditCustomAttributes";
 import { useUpdateEquipment } from "@/features/equipment/hooks/useEquipment";
 import { useUnifiedPermissions } from "@/hooks/useUnifiedPermissions";
@@ -13,6 +13,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useEquipmentPMStatus, getPMComplianceLevel } from "@/features/equipment/hooks/useEquipmentPMStatus";
 import { logger } from '@/utils/logger';
 import { EquipmentMobilePMStatusBanner } from "./EquipmentMobilePMStatusBanner";
+import type { TagStatus } from '../passport/servicePassport';
+import { ClassificationHistory } from './ClassificationHistory';
 import { EquipmentBasicInfoCard } from "./EquipmentBasicInfoCard";
 import { EquipmentLifecycleCard } from "./EquipmentLifecycleCard";
 import { EquipmentMaintenanceNotesCard } from "./EquipmentMaintenanceNotesCard";
@@ -36,6 +38,8 @@ const WorkingHoursTimelineModal = lazy(() =>
 );
 
 interface EquipmentDetailsTabProps {
+  trade?: TagStatus['trade'];
+  custodyLocked?: boolean;
   equipment: Equipment;
   assignedTeam?: EquipmentTeamSummary | null;
 }
@@ -43,7 +47,10 @@ interface EquipmentDetailsTabProps {
 const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
   equipment,
   assignedTeam,
+  trade,
+  custodyLocked = false,
 }) => {
+  const purchased = trade === 'stock' || trade === 'selling' || trade === 'sold' || trade === 'released';
   const [showWorkingHoursModal, setShowWorkingHoursModal] = useState(false);
   const [showAllBasicInfo, setShowAllBasicInfo] = useState(false);
   const [mediaExplorerOpen, setMediaExplorerOpen] = useState(false);
@@ -62,7 +69,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
   const equipmentPermissions = permissions.equipment.getPermissions(equipment.team_id || undefined);
   const organizationId = currentOrganization?.id;
   const canEdit = equipmentPermissions.canEdit && Boolean(organizationId);
-  const updateEquipmentMutation = useUpdateEquipment(organizationId);
+  const updateEquipmentMutation = useUpdateEquipment(organizationId, equipment.updated_at);
   const isMobile = useIsMobile();
   const { data: pmStatus } = useEquipmentPMStatus(equipment.id);
   const pmCompliance = getPMComplianceLevel(pmStatus);
@@ -119,7 +126,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
     : null;
 
   const lastMaintenanceDisplay = equipment.last_maintenance
-    ? format(new Date(equipment.last_maintenance), 'PPP')
+    ? format(parseISO(equipment.last_maintenance), 'PPP')
     : '—';
 
   if (import.meta.env.DEV) {
@@ -167,6 +174,7 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
 
       <div className={isMobile ? 'space-y-6' : 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'}>
         <EquipmentBasicInfoCard
+          identityLocked={purchased || custodyLocked}
           equipment={equipment}
           canEdit={canEdit}
           canAssignTeams={canAssignTeams}
@@ -200,6 +208,16 @@ const EquipmentDetailsTab: React.FC<EquipmentDetailsTabProps> = ({
           onFieldUpdate={handleFieldUpdate}
         />
       </div>
+
+      <ClassificationHistory
+        key={equipment.id}
+        machine={equipment}
+        org={organizationId}
+        purchased={purchased}
+        save={canEdit && !custodyLocked && organizationId === equipment.organization_id && !equipment.service_released_at && trade !== 'sold'
+          ? data => updateEquipmentMutation.mutateAsync({ id: equipment.id, data })
+          : undefined}
+      />
 
       <Card>
         <CardHeader>

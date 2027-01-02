@@ -185,7 +185,7 @@ describe('partsManagersService', () => {
       ).rejects.toThrow('Failed to fetch');
     });
 
-    it('returns false on database error', async () => {
+    it('distinguishes database errors from a missing grant', async () => {
       const mockChain = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
@@ -197,12 +197,10 @@ describe('partsManagersService', () => {
 
       vi.mocked(supabase.from).mockReturnValue(mockChain as never);
 
-      const result = await isUserPartsManager(
+      await expect(isUserPartsManager(
         organizations.acme.id,
         personas.technician.id
-      );
-
-      expect(result).toBe(false);
+      )).rejects.toThrow('Query failed');
     });
   });
 

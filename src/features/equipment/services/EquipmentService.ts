@@ -1,3 +1,4 @@
+import { readPages } from '@/features/dashboard/utils/readPages';
 import { ApiResponse, PaginationParams, FilterParams } from '@/services/base/BaseService';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables, TablesInsert } from '@/integrations/supabase/types';
@@ -15,8 +16,6 @@ import {
 } from '@/services/batchMutationResultHelpers';
 import { queryOrgScopedEquipmentScans } from '@/services/equipmentOrgScopedQueries';
 import { flattenAndResolveEquipmentImages } from '@/features/equipment/utils/equipmentTeamFlatten';
-import { applySelectedTeamFilter } from '@/features/dashboard/utils/dashboardTeamScope';
-import type { SelectedTeamId } from '@/contexts/selected-team-context';
 
 // Use Supabase types for Equipment
 export type Equipment = Tables<'equipment'>;
@@ -90,12 +89,6 @@ function teamScopedIds(options: { userTeamIds?: string[]; isOrgAdmin?: boolean }
   return options.userTeamIds !== undefined && !options.isOrgAdmin ? options.userTeamIds : undefined;
 }
 
-/** Columns `EquipmentService.getExportDetails` adds to summary rows for export. */
-export type EquipmentExportDetails = Pick<
-  Tables<'equipment'>,
-  'id' | 'warranty_expiration' | 'installation_date' | 'created_at' | 'updated_at'
->;
-
 export interface EquipmentServiceFilters extends FilterParams {
   status?: Equipment['status'];
   location?: string;
@@ -113,7 +106,7 @@ export interface EquipmentServiceFilters extends FilterParams {
  * filtering work that used to happen in the browser.
  */
 export interface EquipmentListFilters {
-  /** Free-text search across name, manufacturer, model, serial, location. */
+  /** Free-text search across name, manufacturer, model, serial, unit number and location. */
   search?: string;
   /**
    * One of `'active'`, `'maintenance'`, `'inactive'`, the sentinel
@@ -162,6 +155,9 @@ export type EquipmentListRow = Pick<
   | 'installation_date'
   | 'warranty_expiration'
   | 'custom_attributes'
+  | 'ownership_type'
+  | 'asset_classification'
+  | 'equipment_kind'
   | 'created_at'
   | 'updated_at'
 > & {
@@ -459,14 +455,8 @@ export class EquipmentService {
         query = query.in('team_id', teamIds);
       }
 
-      const { data, error } = await query;
-
-      if (error) {
-        logger.error('Error fetching equipment summaries:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      const flattened: EquipmentSummary[] = (data || []).map(row => ({
+      const data = await readPages(query.order('id'));
+      const flattened: EquipmentSummary[] = data.map(row => ({
         id: row.id,
         organization_id: row.organization_id,
         name: row.name,
@@ -494,41 +484,33 @@ export class EquipmentService {
     }
   }
 
-  /**
-   * Record-level columns the equipment export needs but `getSummaries` omits
-   * (it stays narrow for Slow 4G). Fetched only when the user exports, with the
-   * same organization and team-scoped RBAC filters as `getSummaries`.
-   */
+  /** Use the list predicates on every page, including the released archive. */
   static async getExportDetails(
     organizationId: string,
-    options: { userTeamIds?: string[]; isOrgAdmin?: boolean } = {}
-  ): Promise<ApiResponse<EquipmentExportDetails[]>> {
-    try {
-      const teamIds = teamScopedIds(options);
-      if (teamIds?.length === 0) {
-        return createServiceSuccessResponse([]);
+    filters: EquipmentListFilters,
+  ): Promise<ApiResponse<EquipmentListRow[]>> {
+    const rows: EquipmentListRow[] = [];
+    const ids = new Set<string>();
+    let page = 1;
+    let expected: number | undefined;
+    do {
+      const result = await EquipmentService.getFilteredList(organizationId, filters, {
+        page, pageSize: MAX_LIST_PAGE_SIZE, sortField: 'id', sortDirection: 'asc',
+      }, false);
+      if (!result.success || !result.data) {
+        return createServiceErrorResponse(new Error('Could not load equipment for export'), 'EquipmentService error');
       }
-
-      let query = supabase
-        .from('equipment')
-        .select('id, warranty_expiration, installation_date, created_at, updated_at')
-        .eq('organization_id', organizationId);
-
-      if (teamIds) {
-        query = query.in('team_id', teamIds);
+      const batch = result.data;
+      expected ??= batch.count;
+      for (const row of batch.data) ids.add(row.id);
+      rows.push(...batch.data);
+      if (batch.count !== expected || ids.size !== rows.length ||
+        (rows.length < expected && batch.data.length < MAX_LIST_PAGE_SIZE)) {
+        return createServiceErrorResponse(new Error('Equipment changed during export'), 'EquipmentService error');
       }
-
-      const { data, error } = await query;
-
-      if (error) {
-        logger.error('Error fetching equipment export details:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      return createServiceSuccessResponse(data ?? []);
-    } catch (error) {
-      return createServiceErrorResponse(error, 'EquipmentService error');
-    }
+      page++;
+    } while (rows.length < expected);
+    return createServiceSuccessResponse(rows);
   }
 
   /**
@@ -545,7 +527,8 @@ export class EquipmentService {
   static async getFilteredList(
     organizationId: string,
     filters: EquipmentListFilters = {},
-    pagination: EquipmentListPagination = {}
+    pagination: EquipmentListPagination = {},
+    resolveImages = true,
   ): Promise<ApiResponse<EquipmentListResult>> {
     try {
       const { page, pageSize } = normalizeEquipmentListPagination(pagination);
@@ -553,7 +536,7 @@ export class EquipmentService {
       let query = supabase
         .from('equipment')
         .select(
-          'id, organization_id, name, manufacturer, model, serial_number, status, service_released_at, team_id, location, image_url, working_hours, last_maintenance, installation_date, warranty_expiration, custom_attributes, created_at, updated_at, team:team_id(id, name)',
+          'id, organization_id, name, manufacturer, model, serial_number, status, service_released_at, team_id, location, image_url, working_hours, last_maintenance, installation_date, warranty_expiration, custom_attributes, ownership_type, asset_classification, equipment_kind, created_at, updated_at, team:team_id(id, name)',
           { count: 'exact' },
         )
         .eq('organization_id', organizationId);
@@ -603,7 +586,9 @@ export class EquipmentService {
       query = applyWarrantyExpiringFilter(query, filters);
 
       const { sortField, sortDirection } = getEquipmentListSort(pagination);
-      query = query.order(sortField, { ascending: sortDirection !== 'desc' });
+      query = query.order(sortField === 'team_name' ? 'team(name)' : sortField, {
+        ascending: sortDirection !== 'desc', nullsFirst: false,
+      }).order('id');
 
       const { from, to } = getEquipmentListRange(page, pageSize);
       query = query.range(from, to);
@@ -615,7 +600,9 @@ export class EquipmentService {
         return createServiceErrorResponse(error, 'EquipmentService error');
       }
 
-      const resolved = await flattenAndResolveEquipmentImages(data || []);
+      const resolved = resolveImages
+        ? await flattenAndResolveEquipmentImages(data || [])
+        : (data ?? []).map(row => ({ ...row, team_name: row.team?.name }));
       return createServiceSuccessResponse({ data: resolved, count: count ?? resolved.length });
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');
@@ -659,7 +646,7 @@ export class EquipmentService {
         query = query.in('team_id', options.userTeamIds);
       }
 
-      const { data, error } = await query.single();
+      const { data, error } = await query.maybeSingle();
 
       if (error) {
         logger.error('Error fetching equipment by ID:', error);
@@ -755,7 +742,8 @@ export class EquipmentService {
    */
   static async create(
     organizationId: string,
-    data: EquipmentCreateData
+    data: EquipmentCreateData,
+    requestedId?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
       // Validate required fields
@@ -766,12 +754,27 @@ export class EquipmentService {
       const { data: newEquipment, error } = await supabase
         .from('equipment')
         .insert({
+          ...data,
           organization_id: organizationId,
-          ...data
+          ...(requestedId ? { id: requestedId } : {}),
         })
         .select()
         .single();
 
+      if (requestedId && error?.code === '23505') {
+        // The first response may have been lost. Recover only this exact shop and ID.
+        const existing = await supabase.from('equipment').select('*')
+          .eq('organization_id', organizationId).eq('id', requestedId).single();
+        if (existing.data && !existing.error) {
+          const saved = existing.data;
+          if (saved.serial_number === data.serial_number && saved.name === data.name &&
+              saved.manufacturer === data.manufacturer && saved.model === data.model &&
+              (saved.team_id ?? null) === (data.team_id ?? null)) {
+            return createServiceSuccessResponse(saved);
+          }
+          return createServiceErrorResponse(new Error('Equipment request already used for a different unit. Review before saving.'), 'EquipmentService error');
+        }
+      }
       if (error) {
         logger.error('Error creating equipment:', error);
         return createServiceErrorResponse(error, 'EquipmentService error');
@@ -787,10 +790,9 @@ export class EquipmentService {
    * Look up an existing equipment record by exact serial number within an org.
    *
    * Serial numbers are NOT enforced unique (see migration
-   * `20260623210000_equipment_serial_drop_unique.sql`). This lookup powers the
-   * non-blocking "possible duplicate" warning in the create form and the
-   * idempotent offline-create replay. Returns the oldest matching record, or
-   * `null` when the serial is blank or unused.
+   * non-blocking "possible duplicate" warning in the create form. Replay
+   * recovery uses the request ID, so two machines can share a serial.
+   * Returns the oldest match, or null for a blank or unused serial.
    */
   static async findBySerial(
     organizationId: string,
@@ -842,7 +844,8 @@ export class EquipmentService {
    */
   static async createQuick(
     organizationId: string,
-    data: QuickEquipmentCreateData
+    data: QuickEquipmentCreateData,
+    requestedId?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
       // Validate required fields
@@ -853,30 +856,12 @@ export class EquipmentService {
       // Auto-generate description
       const notes = `${data.manufacturer} ${data.model} - S/N: ${data.serial_number}\nCreated via quick entry during work order creation`;
 
-      const { data: newEquipment, error } = await supabase
-        .from('equipment')
-        .insert({
-          organization_id: organizationId,
-          name: data.name,
-          manufacturer: data.manufacturer,
-          model: data.model,
-          serial_number: data.serial_number,
-          working_hours: data.working_hours ?? null,
-          team_id: data.team_id,
-          status: 'active',
-          location: '', // Optional for quick creation - can be updated later
-          notes: notes,
-          installation_date: new Date().toISOString().split('T')[0], // Default to today for quick creation
-        })
-        .select()
-        .single();
-
-      if (error) {
-        logger.error('Error creating equipment (quick):', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      return createServiceSuccessResponse(newEquipment);
+      return EquipmentService.create(organizationId, {
+        name: data.name, manufacturer: data.manufacturer, model: data.model,
+        serial_number: data.serial_number, working_hours: data.working_hours ?? null,
+        team_id: data.team_id, status: 'active', location: '', notes,
+        installation_date: new Date().toISOString().split('T')[0],
+      }, requestedId);
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');
     }
@@ -888,16 +873,14 @@ export class EquipmentService {
   static async update(
     organizationId: string,
     id: string,
-    data: EquipmentUpdateData
+    data: EquipmentUpdateData,
+    version?: string,
   ): Promise<ApiResponse<Equipment>> {
     try {
-      const { data: updated, error } = await supabase
-        .from('equipment')
-        .update(data)
-        .eq('id', id)
-        .eq('organization_id', organizationId)
-        .select()
-        .single();
+      const write = supabase.from('equipment').update(data)
+        .eq('id', id).eq('organization_id', organizationId);
+      if (version) write.eq('updated_at', version);
+      const { data: updated, error } = await write.select().maybeSingle();
 
       if (error) {
         logger.error('Error updating equipment:', error);
@@ -905,7 +888,7 @@ export class EquipmentService {
       }
 
       if (!updated) {
-        return createServiceErrorResponse(new Error('Equipment not found'), 'EquipmentService error');
+        return createServiceErrorResponse(new Error('Equipment changed or unavailable. Review before saving.'), 'EquipmentService error');
       }
 
       return createServiceSuccessResponse(updated);
@@ -920,8 +903,8 @@ export class EquipmentService {
    * separate `succeeded` and `failed` lists so the caller can surface partial-
    * success UX (e.g., a sonner warning toast with row counts).
    *
-   * Single-row update path is identical to `update()` — same RLS policy, same
-   * audit-log behavior, no new triggers. Used by the bulk-edit grid (#627).
+   * Each write matches the row version captured at the first edit. An update
+   * by another user must be reviewed before this user submits a new draft.
    *
    * Concurrency is capped at `BATCH_UPDATE_CONCURRENCY` to avoid network
    * saturation and per-tenant rate limiting on large bulk saves; chunks run
@@ -930,32 +913,35 @@ export class EquipmentService {
    */
   static async batchUpdate(
     organizationId: string,
-    updates: Array<{ id: string; data: EquipmentUpdateData }>
-  ): Promise<ApiResponse<{ succeeded: string[]; failed: Array<{ id: string; error: string }> }>> {
+    updates: Array<{ id: string; data: EquipmentUpdateData; version: string }>
+  ): Promise<ApiResponse<{ succeeded: string[]; failed: Array<{ id: string; error: string }>; versions?: Record<string, string> }>> {
     try {
       if (updates.length === 0) {
         return createServiceSuccessResponse({ succeeded: [], failed: [] });
       }
 
       const succeeded: string[] = [];
+      const versions: Record<string, string> = {};
       const failed: Array<{ id: string; error: string }> = [];
 
       for (let chunkStart = 0; chunkStart < updates.length; chunkStart += BATCH_UPDATE_CONCURRENCY) {
         const chunk = updates.slice(chunkStart, chunkStart + BATCH_UPDATE_CONCURRENCY);
         const results = await Promise.allSettled(
-          chunk.map(async ({ id, data }) => {
+          chunk.map(async ({ id, data, version }) => {
             const { data: rows, error } = await supabase
               .from('equipment')
               .update(data)
               .eq('id', id)
               .eq('organization_id', organizationId)
-              .select('id');
+              .eq('updated_at', version)
+              .select('id, updated_at');
+            if (!error && rows?.[0]?.updated_at) versions[id] = rows[0].updated_at;
 
             return batchUpdateRowResult(
               id,
               error,
               rows,
-              'Equipment not found or access denied',
+              'Machine changed or is no longer available. Discard this edit and review the latest record.',
             );
           })
         );
@@ -965,7 +951,7 @@ export class EquipmentService {
         failed.push(...chunkResults.failed);
       }
 
-      return createServiceSuccessResponse({ succeeded, failed });
+      return createServiceSuccessResponse({ succeeded, failed, versions });
     } catch (error) {
       // Outer catch handles unexpected runtime errors (e.g. `supabase.from()`
       // throwing synchronously, malformed inputs that escape Promise.allSettled)
@@ -1043,77 +1029,6 @@ export class EquipmentService {
     } catch (error) {
       return createServiceErrorResponse(error, 'EquipmentService error');
     }
-  }
-
-  /**
-   * Get team-accessible equipment (for RBAC)
-   */
-  static async getTeamAccessibleEquipment(
-    organizationId: string,
-    userTeamIds: string[],
-    isOrgAdmin: boolean = false,
-    selectedTeamId?: SelectedTeamId,
-  ): Promise<ApiResponse<Equipment[]>> {
-    try {
-      let query = supabase
-        .from('equipment')
-        .select(`
-          *,
-          teams:team_id (
-            id,
-            name
-          )
-        `)
-        .eq('organization_id', organizationId);
-
-      // Organization admins can see all equipment
-      if (!isOrgAdmin) {
-        // Regular users can only see equipment assigned to their teams
-        if (userTeamIds.length > 0) {
-          query = query.in('team_id', userTeamIds);
-        } else {
-          // Users with no team memberships see no equipment
-          return createServiceSuccessResponse([]);
-        }
-      }
-
-      if (selectedTeamId !== undefined) {
-        query = applySelectedTeamFilter(query, selectedTeamId);
-      }
-
-      const { data, error } = await query.order('name', { ascending: true });
-
-      if (error) {
-        logger.error('Error fetching team-accessible equipment:', error);
-        return createServiceErrorResponse(error, 'EquipmentService error');
-      }
-
-      // Note: this query aliases the join as `teams` (not `team`); flatten
-      // the same way so the convenience field is consistent.
-      const flattened = (data || []).map(row => ({
-        ...row,
-        team_name: (row.teams as { name?: string } | null | undefined)?.name ?? undefined,
-      }));
-
-      return createServiceSuccessResponse(flattened);
-    } catch (error) {
-      return createServiceErrorResponse(error, 'EquipmentService error');
-    }
-  }
-
-  /**
-   * Get accessible equipment IDs (helper for work order filtering)
-   */
-  static async getAccessibleEquipmentIds(
-    organizationId: string,
-    userTeamIds: string[],
-    isOrgAdmin: boolean = false
-  ): Promise<ApiResponse<string[]>> {
-    const result = await EquipmentService.getTeamAccessibleEquipment(organizationId, userTeamIds, isOrgAdmin);
-    if (result.success && result.data) {
-      return createServiceSuccessResponse(result.data.map(eq => eq.id));
-    }
-    return createServiceSuccessResponse([]);
   }
 
   /**

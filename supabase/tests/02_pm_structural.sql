@@ -48,8 +48,8 @@ SELECT has_column('public', 'pm_status_history', 'changed_by', 'pm_status_histor
 
 -- Foreign keys
 SELECT fk_ok('public', 'pm_status_history', 'pm_id', 'public', 'preventative_maintenance', 'id', 'pm_status_history.pm_id FK');
-SELECT fk_ok('public', 'preventative_maintenance', 'work_order_id', 'public', 'work_orders', 'id', 'preventative_maintenance.work_order_id FK');
-SELECT fk_ok('public', 'preventative_maintenance', 'equipment_id', 'public', 'equipment', 'id', 'preventative_maintenance.equipment_id FK');
+SELECT fk_ok('public', 'preventative_maintenance', ARRAY['work_order_id', 'organization_id']::name[], 'public', 'work_orders', ARRAY['id', 'organization_id']::name[], 'PM work_order_id and tenant FK');
+SELECT fk_ok('public', 'preventative_maintenance', ARRAY['equipment_id', 'organization_id']::name[], 'public', 'equipment', ARRAY['id', 'organization_id']::name[], 'PM equipment_id and tenant FK');
 SELECT fk_ok('public', 'preventative_maintenance', 'organization_id', 'public', 'organizations', 'id', 'preventative_maintenance.organization_id FK');
 SELECT fk_ok('public', 'preventative_maintenance', 'template_id', 'public', 'pm_checklist_templates', 'id', 'preventative_maintenance.template_id FK');
 SELECT fk_ok('public', 'pm_checklist_templates', 'organization_id', 'public', 'organizations', 'id', 'pm_checklist_templates.organization_id FK');

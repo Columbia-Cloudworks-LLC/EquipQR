@@ -151,11 +151,10 @@ Deno.test({
       productionUrl: "https://equipqr.app",
       originUrl: "https://preview.equipqr.app",
       redirectUrl: "/dashboard/organization/integrations",
-      realmId: "realm-preview-1",
     });
     assertEquals(
       url,
-      "https://preview.equipqr.app/dashboard/organization/integrations?qb_connected=true&realm_id=realm-preview-1",
+      "https://preview.equipqr.app/dashboard/organization/integrations?qb_review=true",
     );
   });
 });
@@ -169,11 +168,10 @@ Deno.test({
       productionUrl: "https://equipqr.app",
       originUrl: null,
       redirectUrl: "https://evil.example.com/path",
-      realmId: "realm-1",
     });
     assertEquals(
       url,
-      "https://equipqr.app/dashboard/organization?qb_connected=true&realm_id=realm-1",
+      "https://equipqr.app/dashboard/organization/integrations?qb_review=true",
     );
   });
 });
@@ -186,7 +184,7 @@ Deno.test("buildAccessDeniedRedirectUrl encodes error parameters", () => {
   );
   assertEquals(
     url,
-    "https://equipqr.app/dashboard/organization?qb_error=access_denied&qb_error_description=User%20denied%20consent",
+    "https://equipqr.app/dashboard/organization/integrations?qb_error=access_denied&qb_error_description=User%20denied%20consent",
   );
 });
 
@@ -194,6 +192,6 @@ Deno.test("buildOAuthErrorRedirectUrl encodes oauth failure message", () => {
   const url = buildOAuthErrorRedirectUrl("https://equipqr.app", "Token exchange failed");
   assertEquals(
     url,
-    "https://equipqr.app/dashboard/organization?qb_error=oauth_failed&qb_error_description=Token%20exchange%20failed",
+    "https://equipqr.app/dashboard/organization/integrations?qb_error=oauth_failed&qb_error_description=Token%20exchange%20failed",
   );
 });

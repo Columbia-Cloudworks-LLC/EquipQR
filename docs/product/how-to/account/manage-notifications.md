@@ -1,6 +1,6 @@
 ---
 title: "Manage notifications"
-description: "Choose which work order status changes notify you for each team, and read your notification history."
+description: "Choose team alerts and find updates in your notification history."
 personas: ["all"]
 ---
 
@@ -8,37 +8,20 @@ personas: ["all"]
 
 **For:** Everyone
 
-EquipQR notifies you when a work order changes status. You choose the teams and the status changes that matter to you. EquipQR sends notifications only for the teams that you turn on.
+The bell shows in-app alerts. An online request enters the shop queue when the server saves the work order, even at 2 AM. Offline entries must sync first. Call the shop for urgent work.
 
-## Choose your notifications
+<GuidePlayer guide="how-manage-notifications" />
 
-To choose which changes notify you, complete the following steps:
+## Choose alerts for a team
 
-1. Select your avatar at the top right, and select **Settings**.
-2. Select the **Notifications** section. The section lists each team that you belong to.
-3. Turn on notifications for a team.
-4. Under **Notify me when work orders are**, select the statuses that you want: **Submitted**, **Accepted**, **Assigned**, **In Progress**, **On Hold**, **Completed**, or **Cancelled**.
-5. Repeat the selection for each team.
+**1.** Open **Settings** and select **Notifications**. Owners and admins can choose alerts for each team in the shop.
 
-An organization Owner or Admin sees every team in the list and can set preferences for each one.
+**2.** Check the team. Standard alerts cover your own requests, direct assignments and new requests for owners, admins and team managers. EquipQR skips alerts for your own actions.
 
-When the section shows no teams, you do not belong to a team yet. Ask a manager to add you to a team.
+**3.** To choose team events, select **Customize alerts**. Staff can select changes across the team. Requestors receive updates only on their own jobs.
 
-<GuidePlayer guide="settings-desktop" mobile="settings-mobile" />
+**4.** Keep **Submitted** on for new requests. Choose **Shop updates on my requests** for shop views, visits and parts. Existing choices take priority over standard alerts.
 
-## Read your notification history
+**5.** To [check the latest update](../work-orders/track-a-service-request), open the bell or **Notifications** and select the work order.
 
-To read past notifications, complete the following steps:
-
-1. Open the **Notifications** page.
-2. Review the **Notification History** list.
-3. To clear the unread markers, select **Mark All Read**.
-
-Notifications appear as the changes take place. EquipQR keeps each notification for 30 days.
-
-## Related pages
-
-The following pages explain the statuses and the team membership behind your notifications:
-
-- [Work order lifecycle](../../concepts/work-order-lifecycle.md): what each status means.
-- [Add or remove team members](../teams/add-team-member.md): how a manager adds you to a team.
+If your team turns off alerts, check **Work Orders** and filter by **Submitted** at each shift change. A bell alert does not guarantee an email, text, phone alert or immediate response.

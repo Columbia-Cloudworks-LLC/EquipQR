@@ -16,14 +16,14 @@ export function PrivacyDataCategoryTable({ rows }: PrivacyDataCategoryTableProps
       <table>
         <thead>
           <tr>
-            <th className="whitespace-nowrap">Category</th>
+            <th scope="col">Category</th>
             <th>Data Points Collected</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.category}>
-              <td className="whitespace-nowrap font-medium">{row.category}</td>
+              <th scope="row" className="font-medium">{row.category}</th>
               <td>{row.dataPoints}</td>
             </tr>
           ))}

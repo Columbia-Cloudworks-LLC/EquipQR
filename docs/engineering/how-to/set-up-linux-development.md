@@ -63,7 +63,11 @@ Docker volumes. `reset` is the only command that deliberately clears it.
 
 The core stack does not require production credentials, hosted Supabase branches,
 or any password manager. Google sign-in is disabled in the generated configuration
-when its development OAuth credentials are absent; test email/password login works.
+when its development OAuth credentials are absent. Seeded accounts can sign in
+immediately. New signups must confirm their email through the local inbox at
+<http://localhost:54324>. If your stack predates this setting, run
+`bash dev/linux/dev.sh stop` and then `bash dev/linux/dev.sh start` once to
+reload the local Auth configuration without resetting the database.
 Optional app configuration comes from `.env`, `.env.local`, and the process
 environment. In local mode, the launcher overrides the browser's Supabase URL/key to use
 the local stack. Edge integration settings may be supplied through

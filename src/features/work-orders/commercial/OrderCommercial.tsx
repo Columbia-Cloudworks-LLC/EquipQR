@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import { useRepairs, type Change } from './api';
+import { ApprovalCheck } from './ApprovalCheck';
 import { money } from './pricing';
 import { QuoteDetails, QuoteStatus } from './QuoteDetails';
 import { EstimateDraft, ShareEstimate } from './EstimateDraft';
@@ -13,6 +14,7 @@ import type { WorkOrderCost } from '../types/workOrderCosts';
 
 interface OrderProps {
   ticket: string;
+  title?: string;
   costs: WorkOrderCost[];
 }
 
@@ -22,8 +24,9 @@ export function OrderCommercial(props: OrderProps) {
   return <OrderTools key={org.id + props.ticket} org={org.id} {...props} />;
 }
 
-function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
-  const { query, mutation } = useRepairs(org, ticket);
+function OrderTools({ org, ticket, title, costs }: OrderProps & { org: string }) {
+  const costVersion = costs.map(row => row.id + '/' + row.updated_at).sort().join(',');
+  const { query, mutation } = useRepairs(org, ticket, costVersion);
   const [dialog, setDialog] = useState<'estimate' | 'core' | 'share'>();
   const [confirm, setConfirm] = useState<number>();
   const close = () => { setDialog(undefined); mutation.reset(); };
@@ -33,9 +36,9 @@ function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
       <Button variant="link" onClick={() => void query.refetch()}>Retry estimates and core charges</Button>
     ) : null;
   }
-  const { estimates, cores, locked } = data;
+  const { estimates, cores, locked, approval } = data;
   const latest = estimates[0];
-  const approved = estimates.find(item => item.state === 'approved');
+  const approved = estimates.find(estimate => estimate.state === 'approved');
   const busy = mutation.isPending;
   const change = (input: Change) => mutation.mutate(input, {
     onError: () => toast.error('Could not save. Check your connection and the latest work order details.'),
@@ -44,7 +47,8 @@ function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
       if (result.token) setDialog('share');
       else {
         close();
-        toast.success(input.action === 'core' ? 'Core updated' : 'Estimate withdrawn');
+        toast.success(input.action === 'resolve_scope' ? 'Approval evidence saved'
+          : input.action === 'core' ? 'Core updated' : 'Estimate withdrawn');
       }
     },
   });
@@ -63,11 +67,16 @@ function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
           </Button>
         </div>
       </div>
-      {approved && (
+      {approved && !approval && (
         <p className="rounded-md bg-muted p-3 text-sm">
-          Approved scope · Revision {approved.revision} · <strong>{money(approved.total)}</strong>
-          {' '}· {approved.signer}
+          Approved scope · Revision {approved.revision} · <strong>{money(approved.total)}</strong> · {approved.signer}
         </p>
+      )}
+      {approval && (
+        <ApprovalCheck key={approval.key} approval={approval} signer={approved?.signer} busy={busy || query.isFetching}
+          canRevise={!locked && latest?.state !== 'pending'}
+          charges={costs.map(row => ({ description: row.description, quantity: row.quantity, cents: row.unit_price_cents }))}
+          onResolve={evidence => change({ action: 'resolve_scope', params: { key: approval.key, evidence } })} />
       )}
       {estimates.map(estimate => (
         <details key={estimate.revision} className="rounded-md border p-3">
@@ -94,7 +103,7 @@ function OrderTools({ org, ticket, costs }: OrderProps & { org: string }) {
       {dialog === 'estimate' && <EstimateDraft costs={costs} previous={latest} busy={busy} onClose={close}
         onIssue={params => change({ action: 'issue', params })} />}
       {dialog === 'share' && mutation.data?.token && <ShareEstimate token={mutation.data.token} close={close} />}
-      {dialog === 'core' && <AddCore parts={costs.filter(c => c.inventory_item_id).map(c => c.description)}
+      {dialog === 'core' && <AddCore title={title} parts={costs.filter(c => c.inventory_item_id).map(c => c.description)}
         busy={busy} onSave={change} onClose={close} />}
     </section>
   );

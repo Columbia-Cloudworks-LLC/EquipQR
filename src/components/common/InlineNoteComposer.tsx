@@ -355,15 +355,13 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
           {showPrivateToggle && (
             <button
               type="button"
-              role="switch"
               id="private-note"
-              aria-checked={isPrivate}
-              aria-label="Private"
+              aria-label={isPrivate ? 'Private. Make shared' : 'Shared. Make private'}
               title="Private notes are only visible to your team"
               onClick={() => setIsPrivate((prev) => !prev)}
               disabled={isBusy}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors max-md:h-11',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
                 isPrivate
                   ? 'bg-warning/15 text-warning'
@@ -371,7 +369,8 @@ const InlineNoteComposer: React.FC<InlineNoteComposerProps> = ({
               )}
             >
               {isPrivate ? <Lock className="h-3.5 w-3.5" aria-hidden /> : <LockOpen className="h-3.5 w-3.5" aria-hidden />}
-              Private
+              <span className="font-semibold">{isPrivate ? 'Private' : 'Shared'}</span>
+              <span className="underline underline-offset-2">{isPrivate ? 'Make shared' : 'Make private'}</span>
             </button>
           )}
 

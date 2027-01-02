@@ -16,6 +16,7 @@ import {
 } from "./qbo-invoice-payload.ts";
 
 export interface WorkOrderExportContext {
+  approvalKey?: string;
   costs: WorkOrderCost[];
   notes: WorkOrderNote[];
   statusHistory: WorkOrderStatusEvent[];
@@ -27,43 +28,15 @@ export async function loadWorkOrderExportContext(
   workOrderId: string,
   organizationId: string,
 ): Promise<WorkOrderExportContext> {
-  const { data: costs } = await supabaseClient
-    .from('work_order_costs')
-    .select('id, description, quantity, unit_price_cents, total_price_cents, inventory_item_id, work_orders!inner(organization_id)')
-    .eq('work_order_id', workOrderId)
-    .eq('work_orders.organization_id', organizationId);
-
-  const { data: notes } = await supabaseClient
-    .from('work_order_notes')
-    .select('id, content, is_private, author_name, created_at, hours_worked, machine_hours, work_orders!inner(organization_id)')
-    .eq('work_order_id', workOrderId)
-    .eq('work_orders.organization_id', organizationId)
-    .order('created_at', { ascending: true });
-
-  const { data: statusHistory } = await supabaseClient
-    .from('work_order_status_history')
-    .select('id, old_status, new_status, changed_at, reason, work_orders!inner(organization_id)')
-    .eq('work_order_id', workOrderId)
-    .eq('work_orders.organization_id', organizationId)
-    .order('changed_at', { ascending: true });
-
-  const { data: pmRow } = await supabaseClient
-    .from('preventative_maintenance')
-    .select(
-      'id, checklist_data, notes, completed_by_name, pm_checklist_templates(name)',
-    )
-    .eq('work_order_id', workOrderId)
-    .eq('organization_id', organizationId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  return {
-    costs: (costs || []) as WorkOrderCost[],
-    notes: (notes || []) as WorkOrderNote[],
-    statusHistory: (statusHistory || []) as WorkOrderStatusEvent[],
-    pmRow: (pmRow ?? null) as PreventativeMaintenanceInvoiceRow | null,
-  };
+  const { data, error } = await supabaseClient.rpc("invoice_snapshot", {
+    p_org: organizationId, p_job: workOrderId,
+  });
+  if (error) throw error;
+  if (!data || !Array.isArray(data.costs) || !Array.isArray(data.notes) ||
+      !Array.isArray(data.statusHistory) || !("pmRow" in data)) {
+    throw new Error("Incomplete work order invoice data");
+  }
+  return data;
 }
 
 export interface PreparedInvoiceArtifacts {
@@ -95,6 +68,7 @@ export async function buildPreparedInvoiceArtifacts(
     {
       workOrder,
       pm: context.pmRow,
+      useSavedLabor: !!context.approvalKey,
       publicNotesText,
       serviceDates,
     },

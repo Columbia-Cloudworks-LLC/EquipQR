@@ -17,6 +17,8 @@ Must be Owner, Admin, or an assigned Parts Manager.
 
 An inventory item records one part: its identity, its stock level, and its cost. To change many existing parts at once, see [Bulk edit inventory](./bulk-edit-inventory).
 
+<GuidePlayer guide="how-add-inventory-item" />
+
 ## Create the item
 
 To add a part to inventory, complete the following steps:

@@ -9,12 +9,12 @@ import { LaborCostDialog } from './LaborCostDialog';
 import { useLaborEntry } from '../hooks/useLaborEntry';
 import type { useWorkTimer } from '../hooks/useWorkTimer';
 
-type Props = { timer: ReturnType<typeof useWorkTimer>; workOrderId: string; editable: boolean };
+type Props = { timer: ReturnType<typeof useWorkTimer>; workOrderId: string; editable: boolean; hidePrices?: boolean };
 
-export function LaborTimer({ timer, workOrderId, editable }: Props) {
+export function LaborTimer({ timer, workOrderId, editable, hidePrices = false }: Props) {
   const [failedRecovery, setFailedRecovery] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const entry = useLaborEntry(workOrderId, timer.reset);
+  const entry = useLaborEntry(workOrderId, timer.reset, hidePrices);
   const { entryId, isRunning, pause } = timer;
 
   useEffect(() => {
@@ -88,10 +88,11 @@ export function LaborTimer({ timer, workOrderId, editable }: Props) {
         Could not recover the timer. Check browser storage and try again.
       </p>}
       {entryId && <p className="mt-2 text-xs text-muted-foreground">
-        {editable ? 'Review hours and rate before closing this ticket.' : 'This ticket is locked. Keep this time for your records or discard it.'}
+        {editable ? (hidePrices ? 'Review hours before closing this ticket.' : 'Review hours and rate before closing this ticket.') : 'This ticket is locked. Keep this time for your records or discard it.'}
         {timer.inMemory && ' This timer is only in this tab. Save before reloading.'}
       </p>}
       <LaborCostDialog
+        hidePrices={hidePrices}
         open={editable && !!entryId && entry.laborDialogOpen}
         onOpenChange={open => {
           if (entry.savingLabor) return;

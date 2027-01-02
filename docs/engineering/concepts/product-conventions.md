@@ -69,7 +69,7 @@ Public check-in links store a hash; the raw token is kept so QR links
 print from any device. Legacy assignments created before token
 persistence show a missing-token notice; owners and admins mint a link
 with **Generate QR link**. Public load uses the assignment token; submit
-uses the service role only after hCaptcha when configured. The Daily
+uses the service role only after Turnstile verification. The Daily
 Ledger is template-scoped with equipment multi-select; PDF and Excel
 exports use that scope.
 

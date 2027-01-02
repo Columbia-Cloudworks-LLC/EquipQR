@@ -8,6 +8,7 @@ interface InventoryQRCodeDisplayProps {
   onClose: () => void;
   itemId: string;
   itemName?: string;
+  sku?: string | null;
 }
 
 const INVENTORY_QR_INSTRUCTIONS = [
@@ -22,6 +23,7 @@ const InventoryQRCodeDisplay: React.FC<InventoryQRCodeDisplayProps> = ({
   onClose,
   itemId,
   itemName,
+  sku,
 }) => {
   const qrCodeUrl = qrFullUrl(inventoryQRPath(itemId));
 
@@ -31,6 +33,7 @@ const InventoryQRCodeDisplay: React.FC<InventoryQRCodeDisplayProps> = ({
       onClose={onClose}
       entityId={itemId}
       entityName={itemName}
+      identifier={sku ? 'SKU ' + sku : undefined}
       title="Inventory Item QR Code"
       resourceLabel="inventory item"
       qrCodeUrl={qrCodeUrl}

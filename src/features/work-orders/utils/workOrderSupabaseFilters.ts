@@ -22,6 +22,12 @@ type WorkOrderFilterQuery<T> = {
   in: (column: string, values: readonly string[]) => WorkOrderFilterQuery<T> & T;
 };
 
+/** Timed work is late after the deadline. All-day work is late after its local day. */
+export function overdueDatePredicate(now: Date): string {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return `due_date.lt.${midnight.toISOString()},and(due_date_has_time.eq.true,due_date.lt.${now.toISOString()})`;
+}
+
 export type WorkOrderSupabaseFilterOptions = {
   /** When true, overdue filter excludes completed and cancelled statuses (dashboard list). */
   overdueExcludeTerminalStatuses?: boolean;
@@ -65,7 +71,7 @@ export function applyWorkOrderSupabaseFilters<T>(
 
     switch (filters.dueDateFilter) {
       case 'overdue': {
-        next = next.lt('due_date', today.toISOString());
+        next = next.or(overdueDatePredicate(now));
         if (overdueExcludeTerminalStatuses) {
           next = next
             .not('status', 'eq', 'completed')
@@ -142,7 +148,9 @@ export function applyWorkOrderListContract<T>(
   next = applyWorkOrderListAccess(next, contract.access) as T & WorkOrderFilterQuery<T>;
   next = applyEffectiveTeamFilter(next, contract.team) as T & WorkOrderFilterQuery<T>;
 
-  if (contract.status) {
+  if (contract.status === 'active') {
+    next = next.not('status', 'in', '(completed,cancelled)');
+  } else if (contract.status) {
     next = next.eq('status', contract.status);
   }
 
@@ -159,8 +167,6 @@ export function applyWorkOrderListContract<T>(
       break;
     case 'unassigned':
       next = next.is('assignee_id', null);
-      next = applyEffectiveTeamFilter(next, { kind: 'unassigned' }) as T &
-        WorkOrderFilterQuery<T>;
       break;
     default: {
       const _exhaustive: never = contract.assignee;
@@ -170,7 +176,7 @@ export function applyWorkOrderListContract<T>(
 
   const bounds = dueDateBounds(contract.dueDate, now);
   if (contract.dueDate.kind === 'overdue' && bounds.endIso) {
-    next = next.lt('due_date', bounds.endIso);
+    next = next.or(overdueDatePredicate(now));
   } else if (contract.dueDate.kind === 'today' && bounds.startIso && bounds.endIso) {
     next = next.gte('due_date', bounds.startIso).lt('due_date', bounds.endIso);
   } else if (contract.dueDate.kind === 'this_week' && bounds.startIso && bounds.endIso) {

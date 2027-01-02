@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { ShieldX, Building2 } from 'lucide-react';
@@ -18,7 +19,7 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Fleet Export Console"
+          title="Reports"
         />
 
         <Card>
@@ -35,8 +36,11 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
               <p className="mt-2 text-sm text-muted-foreground">
                 {isNoOrg
                   ? 'Choose an organization from the header to view available export modules and record counts.'
-                  : 'Only organization owners and admins can export reports. Contact your administrator for access.'}
+                  : 'Fleet exports require an organization owner or admin. Team exports require a requestor or viewer role. Ask your admin for the report you need.'}
               </p>
+              <Link className="mt-4 inline-flex min-h-11 items-center text-primary underline" to="/dashboard">
+                Back to Home
+              </Link>
             </div>
           </CardContent>
         </Card>

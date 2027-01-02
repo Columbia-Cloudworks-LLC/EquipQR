@@ -48,6 +48,28 @@ beforeEach(() => {
 });
 
 describe('useEquipmentFiltering (server-paginated)', () => {
+  it('starts bulk editing with the source list filters, current team and sort', () => {
+    const { result: list } = renderHook(() => useEquipmentFiltering('org-1'), { wrapper });
+    act(() => list.current.updateFilter('search', 'lift'));
+    act(() => list.current.updateFilter('status', 'maintenance'));
+    act(() => list.current.updateSort('created_at', 'desc'));
+    const { result } = renderHook(() => useEquipmentFiltering('org-1', 'table', 'team-1', list.current), { wrapper });
+    expect(result.current.serverFilters).toMatchObject({ search: 'lift', status: 'maintenance', team: 'team-1' });
+    expect(result.current.sortConfig).toEqual({ field: 'created_at', direction: 'desc' });
+  });
+
+  it('preserves the global team after presets, toggling off and clearing local filters', () => {
+    const { result } = renderHook(() => useEquipmentFiltering('org-1'), { wrapper });
+    act(() => result.current.updateFilter('team', 'team-1'));
+    act(() => result.current.applyQuickFilter('active-only'));
+    expect(result.current.serverFilters).toMatchObject({ team: 'team-1', status: 'active' });
+    act(() => result.current.applyQuickFilter('active-only'));
+    expect(result.current.serverFilters.team).toBe('team-1');
+    act(() => result.current.clearFilters());
+    expect(result.current.serverFilters.team).toBe('team-1');
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
   it('passes status filter to server-side useEquipmentList', () => {
     const { result } = renderHook(() => useEquipmentFiltering('org-1'), { wrapper });
     act(() => result.current.updateFilter('status', 'active'));

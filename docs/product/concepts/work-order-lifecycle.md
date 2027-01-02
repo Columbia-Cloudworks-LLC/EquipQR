@@ -49,7 +49,7 @@ When a work order links to equipment, the detail page shows the location source 
 
 On a phone, expand **Equipment Details**. To check the source on the machine itself, follow the equipment link and expand **Location & map**.
 
-<GuidePlayer guide="location-desktop" mobile="location-mobile" />
+<GuidePlayer guide="how-use-fleet-map-complete" />
 
 ## Related pages
 

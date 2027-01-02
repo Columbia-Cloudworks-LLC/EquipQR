@@ -1,13 +1,11 @@
+import { partActivity } from './partActivity';
+import { beginSubmission } from '@/utils/replayKey';
+import { filterValidCompatibilityRules, mapCompatibilityRulesToJsonb } from '@/services/compatibilityRulesJsonb';
 import { logger } from '@/utils/logger';
-import {
-  batchUpdateRowResult,
-  collectBatchMutationResults,
-} from '@/services/batchMutationResultHelpers';
 import { supabase } from '@/integrations/supabase/client';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import type {
   InventoryItem,
-  InventoryItemRow,
   InventoryItemImage,
   InventoryTransaction,
   InventoryQuantityAdjustment,
@@ -37,7 +35,7 @@ function structuredLocationFromFormData(
     location_lng: formData.location_lng ?? null,
   };
 }
-import { bulkSetCompatibilityRules } from '@/features/inventory/services/inventoryCompatibilityRulesService';
+
 import {
   uploadImageToStorage,
   compressImageFile,
@@ -50,6 +48,7 @@ import {
   displayUrlForStoredPrivateImage,
   batchResolveInventoryItemImageDisplayUrls,
 } from '@/services/imageUploadService';
+import { inventorySearch } from '../utils/inventorySearch';
 import { validateStorageQuota } from '@/utils/storageQuota';
 
 // ============================================
@@ -58,98 +57,54 @@ import { validateStorageQuota } from '@/utils/storageQuota';
 
 export const INVENTORY_LIST_BATCH_SIZE = 500;
 
-const INVENTORY_DB_SORT_FIELDS = [
-  'name',
-  'sku',
-  'external_id',
-  'quantity_on_hand',
-  'low_stock_threshold',
-  'location',
-  'default_unit_cost',
-  'created_at',
-  'updated_at',
-] as const;
-
-const selectInventoryItems = () => supabase.from('inventory_items').select('*');
-
-type InventoryListQuery = ReturnType<typeof selectInventoryItems>;
-
-function sanitizeInventorySearchTerm(search: string): string {
-  return search.trim().replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim();
+export interface InventoryWindow {
+  priced?: number;
+  knownCost?: number;
+  rows: Array<InventoryItem & { groups: number; adjusted: string | null }>;
+  counts: Record<string, number>;
+  total: number;
+}
+export async function inventoryWindow(org: string, filters: InventoryFilters & { itemId?: string; itemIds?: string[] },
+  page: { index: number; size: number; quick: string[] }, previous?: InventoryItem) {
+  const seek = previous && (filters.sortBy ?? 'name') === 'name' && filters.sortOrder !== 'desc';
+  const { data, error } = await supabase.rpc('inventory_window', {
+    p_org: org,
+    p_filters: { ...filters, quick: page.quick, ...(seek ? { afterName: previous.name, afterId: previous.id } : {}) },
+    p_skip: seek ? 0 : (page.index - 1) * page.size,
+    p_take: page.size,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows) ||
+    typeof data.total !== 'number' || !data.counts) throw new Error('Incomplete inventory response');
+  const result: InventoryWindow = { rows: JSON.parse(JSON.stringify(data.rows)), total: data.total,
+    priced: typeof data.priced === 'number' ? data.priced : undefined,
+    knownCost: typeof data.knownCost === 'number' ? data.knownCost : undefined,
+    counts: JSON.parse(JSON.stringify(data.counts)) };
+  return result;
 }
 
-function applyInventoryListFilters(
-  query: InventoryListQuery,
-  organizationId: string,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  let nextQuery = query.eq('organization_id', organizationId);
-
-  if (filters.search) {
-    const searchTerm = sanitizeInventorySearchTerm(filters.search);
-    if (searchTerm) {
-      nextQuery = nextQuery.or(
-        `name.ilike.%${searchTerm}%,sku.ilike.%${searchTerm}%,external_id.ilike.%${searchTerm}%`,
-      );
-    }
+// Resolve a page of lookup results in one read, using the same organization,
+// stock holds, bin balances and cross-references as the Parts register.
+export async function partFacts(org: string, ids: (string | null)[]) {
+  const unique = [...new Set(ids.filter((id): id is string => !!id))];
+  const facts = new Map<string, InventoryItem>();
+  for (let i = 0; i < unique.length; i += 500) {
+    const { rows } = await inventoryWindow(org, { itemIds: unique.slice(i, i + 500) }, { index: 1, size: 500, quick: [] });
+    for (const item of rows) facts.set(item.id, item);
   }
-
-  if (filters.location) {
-    nextQuery = nextQuery.ilike('location', `%${filters.location}%`);
-  }
-
-  return nextQuery;
+  return facts;
 }
 
-function applyInventoryListSort(
-  query: InventoryListQuery,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  const sortBy = filters.sortBy ?? 'name';
-  const ascending = (filters.sortOrder ?? 'asc') === 'asc';
-
-  if (INVENTORY_DB_SORT_FIELDS.includes(sortBy as (typeof INVENTORY_DB_SORT_FIELDS)[number])) {
-    return query.order(sortBy, { ascending }).order('id', { ascending });
+// Use the same bin-aware data for the register, catalog and offline snapshots.
+async function fetchInventoryItemRowsInBatches(organizationId: string, filters: InventoryFilters) {
+  const items: InventoryItem[] = [];
+  for (let index = 1; ; index++) {
+    const { rows, total } = await inventoryWindow(organizationId, filters, {
+      index, size: INVENTORY_LIST_BATCH_SIZE, quick: [],
+    });
+    items.push(...rows);
+    if (!rows.length || items.length >= total) return items;
   }
-
-  return query.order('name', { ascending: true }).order('id', { ascending: true });
-}
-
-function createInventoryListQuery(
-  organizationId: string,
-  filters: InventoryFilters,
-): InventoryListQuery {
-  const baseQuery = selectInventoryItems();
-  const filteredQuery = applyInventoryListFilters(baseQuery, organizationId, filters);
-  return applyInventoryListSort(filteredQuery, filters);
-}
-
-async function fetchInventoryItemRowsInBatches(
-  organizationId: string,
-  filters: InventoryFilters,
-): Promise<InventoryItemRow[]> {
-  const rows: InventoryItemRow[] = [];
-  let offset = 0;
-
-  while (true) {
-    const query = createInventoryListQuery(organizationId, filters);
-    const from = offset;
-    const to = offset + INVENTORY_LIST_BATCH_SIZE - 1;
-    const { data, error } = await query.range(from, to);
-
-    if (error) throw error;
-
-    const batch = data ?? [];
-    rows.push(...batch);
-
-    if (batch.length < INVENTORY_LIST_BATCH_SIZE) {
-      break;
-    }
-
-    offset += INVENTORY_LIST_BATCH_SIZE;
-  }
-
-  return rows;
 }
 
 export const getInventoryItems = async (
@@ -160,9 +115,9 @@ export const getInventoryItems = async (
     const data = await fetchInventoryItemRowsInBatches(organizationId, filters);
 
     // Calculate low stock status and apply low stock filter if needed
-    let items = data.map(item => ({
+    let items = data.filter(inventorySearch(filters.search)).map(item => ({
       ...item,
-      isLowStock: item.quantity_on_hand <= item.low_stock_threshold
+      isLowStock: item.low_stock_threshold > 0 && item.quantity_on_hand <= item.low_stock_threshold
     }));
 
     // Apply low stock filter client-side
@@ -219,22 +174,7 @@ export const getRecentlyAdjustedInventoryItemIds = async (
     since.setDate(since.getDate() - days);
     const sinceIso = since.toISOString();
 
-    const { data, error } = await supabase
-      .from('inventory_transactions')
-      .select('inventory_item_id, created_at')
-      .eq('organization_id', organizationId)
-      .gte('created_at', sinceIso)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    const byItemId: Record<string, string> = {};
-    for (const row of data ?? []) {
-      if (!byItemId[row.inventory_item_id]) {
-        byItemId[row.inventory_item_id] = row.created_at;
-      }
-    }
-    return byItemId;
+    return (await partActivity(organizationId, sinceIso)).adjusted;
   } catch (error) {
     logger.error('Error fetching recently adjusted inventory items:', error);
     throw error;
@@ -246,24 +186,9 @@ export const getInventoryItemById = async (
   itemId: string
 ): Promise<InventoryItem | null> => {
   try {
-    const { data, error } = await supabase
-      .from('inventory_items')
-      .select('*')
-      .eq('id', itemId)
-      .eq('organization_id', organizationId)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') return null; // Not found
-      throw error;
-    }
-
-    if (!data) return null;
-
-    return {
-      ...data,
-      isLowStock: data.quantity_on_hand <= data.low_stock_threshold
-    };
+    if (!itemId) return null;
+    const data = await inventoryWindow(organizationId, { itemId }, {index: 1, size: 1, quick: []});
+    return data.rows[0] ?? null;
   } catch (error) {
     logger.error('Error fetching inventory item:', error);
     throw error;
@@ -282,12 +207,12 @@ export const createInventoryItem = async (
   itemId?: string
 ): Promise<InventoryItem> => {
   try {
-    // Create the inventory item
-    const { data: itemData, error: itemError } = await supabase
-      .from('inventory_items')
-      .insert({
-        ...(itemId ? { id: itemId } : {}),
-        organization_id: organizationId,
+    const submission = beginSubmission(['inventory', userId, organizationId, itemId, formData]);
+    const rules = filterValidCompatibilityRules(formData.compatibilityRules ?? []);
+    const { data: itemData, error: itemError } = await supabase.rpc('create_inventory_item_once', {
+      p_organization_id: organizationId,
+      p_item_id: itemId ?? submission.requestId,
+      p_item: {
         name: formData.name,
         description: formData.description || null,
         sku: formData.sku || null,
@@ -296,50 +221,19 @@ export const createInventoryItem = async (
         low_stock_threshold: formData.low_stock_threshold,
         location: formData.location || null,
         ...structuredLocationFromFormData(formData),
-        default_unit_cost: formData.default_unit_cost || null,
-        created_by: userId
-      })
-      .select()
-      .single();
-
+        default_unit_cost: formData.default_unit_cost ?? null,
+      },
+      p_equipment_ids: formData.compatibleEquipmentIds ?? [],
+      p_rules: mapCompatibilityRulesToJsonb(rules.map((rule) => ({
+        manufacturer: rule.manufacturer, model: rule.model, match_type: rule.match_type || 'exact',
+        status: rule.status || 'unverified', notes: rule.notes ?? null,
+      }))),
+    });
     if (itemError) throw itemError;
-
-    // Create initial transaction if quantity > 0
-    if (formData.quantity_on_hand > 0) {
-      await supabase
-        .from('inventory_transactions')
-        .insert({
-          inventory_item_id: itemData.id,
-          organization_id: organizationId,
-          user_id: userId,
-          previous_quantity: 0,
-          new_quantity: formData.quantity_on_hand,
-          change_amount: formData.quantity_on_hand,
-          transaction_type: 'initial',
-          notes: 'Initial stock'
-        });
-    }
-
-    // Link compatible equipment
-    if (formData.compatibleEquipmentIds && formData.compatibleEquipmentIds.length > 0) {
-      await supabase
-        .from('equipment_part_compatibility')
-        .insert(
-          formData.compatibleEquipmentIds.map(equipmentId => ({
-            equipment_id: equipmentId,
-            inventory_item_id: itemData.id
-          }))
-        );
-    }
-
-    // Save compatibility rules (manufacturer/model patterns)
-    if (formData.compatibilityRules && formData.compatibilityRules.length > 0) {
-      await bulkSetCompatibilityRules(organizationId, itemData.id, formData.compatibilityRules);
-    }
-
+    submission.acknowledge();
     return {
       ...itemData,
-      isLowStock: itemData.quantity_on_hand <= itemData.low_stock_threshold
+      isLowStock: itemData.low_stock_threshold > 0 && itemData.quantity_on_hand <= itemData.low_stock_threshold
     };
   } catch (error) {
     logger.error('Error creating inventory item:', error);
@@ -371,57 +265,36 @@ export function toInventoryItemUpdate(
   }
   if (formData.location_lat !== undefined) updateData.location_lat = formData.location_lat ?? null;
   if (formData.location_lng !== undefined) updateData.location_lng = formData.location_lng ?? null;
-  if (formData.default_unit_cost !== undefined) updateData.default_unit_cost = formData.default_unit_cost || null;
+  if (formData.default_unit_cost !== undefined) updateData.default_unit_cost = formData.default_unit_cost ?? null;
   return updateData;
 }
 
 export const updateInventoryItem = async (
   organizationId: string,
   itemId: string,
-  formData: Partial<InventoryItemFormData>
+  formData: Partial<InventoryItemFormData>,
+  version?: string,
+  requestId?: string,
 ): Promise<InventoryItem> => {
   try {
-    const updateData = toInventoryItemUpdate(formData);
-
-    const { data, error } = await supabase
-      .from('inventory_items')
-      .update(updateData)
-      .eq('id', itemId)
-      .eq('organization_id', organizationId)
-      .select()
-      .single();
-
+    if (!version) throw new Error('Review the current item before editing.');
+    const submission = beginSubmission(['edit-part', organizationId, itemId, version, formData]);
+    const rules = formData.compatibilityRules?.map(rule => ({
+      manufacturer: rule.manufacturer, model: rule.model, match_type: rule.match_type || 'exact',
+      status: rule.status || 'unverified', notes: rule.notes ?? null,
+    }));
+    const { data, error } = await supabase.rpc('edit_inventory_item', {
+      p_org: organizationId, p_key: requestId ?? submission.requestId,
+      p_body: {
+        item: itemId, version, patch: toInventoryItemUpdate(formData), links: formData.compatibleEquipmentIds,
+        rules: rules && mapCompatibilityRulesToJsonb(rules),
+      },
+    });
     if (error) throw error;
-
-    // Update compatible equipment if provided
-    if (formData.compatibleEquipmentIds !== undefined) {
-      // Delete existing links
-      await supabase
-        .from('equipment_part_compatibility')
-        .delete()
-        .eq('inventory_item_id', itemId);
-
-      // Insert new links
-      if (formData.compatibleEquipmentIds.length > 0) {
-        await supabase
-          .from('equipment_part_compatibility')
-          .insert(
-            formData.compatibleEquipmentIds.map(equipmentId => ({
-              equipment_id: equipmentId,
-              inventory_item_id: itemId
-            }))
-          );
-      }
-    }
-
-    // Update compatibility rules if provided
-    if (formData.compatibilityRules !== undefined) {
-      await bulkSetCompatibilityRules(organizationId, itemId, formData.compatibilityRules);
-    }
-
+    submission.acknowledge();
     return {
       ...data,
-      isLowStock: data.quantity_on_hand <= data.low_stock_threshold
+      isLowStock: data.low_stock_threshold > 0 && data.quantity_on_hand <= data.low_stock_threshold
     };
   } catch (error) {
     logger.error('Error updating inventory item:', error);
@@ -434,7 +307,7 @@ export const deleteInventoryItem = async (
   itemId: string
 ): Promise<void> => {
   try {
-    // Clean up storage files for images before deleting the item
+    // Capture storage paths before the database cascades the image metadata.
     // (DB rows are deleted via ON DELETE CASCADE, but storage files need manual cleanup)
     const { data: images, error: imagesError } = await supabase
       .from('inventory_item_images')
@@ -449,7 +322,18 @@ export const deleteInventoryItem = async (
         itemId,
       });
       // Continue with DB delete even if image metadata fetch fails
-    } else if (images && images.length > 0) {
+    }
+
+    const { error, count } = await supabase
+      .from('inventory_items')
+      .delete({ count: 'exact' })
+      .eq('id', itemId)
+      .eq('organization_id', organizationId);
+
+    if (error) throw error;
+    if (count !== 1) throw new Error('Could not confirm that this item was deleted.');
+
+    if (!imagesError && images && images.length > 0) {
       const urls = images.map(img => img.file_url);
       try {
         await deleteImagesFromStorage('inventory-item-images', urls);
@@ -459,17 +343,8 @@ export const deleteInventoryItem = async (
           organizationId,
           itemId,
         });
-        // Best-effort cleanup: log and continue to delete DB row
       }
     }
-
-    const { error } = await supabase
-      .from('inventory_items')
-      .delete()
-      .eq('id', itemId)
-      .eq('organization_id', organizationId);
-
-    if (error) throw error;
   } catch (error) {
     logger.error('Error deleting inventory item:', error);
     throw error;
@@ -535,6 +410,7 @@ export const getInventoryTransactions = async (
       `, { count: 'exact' })
       .eq('organization_id', organizationId)
       .order('created_at', { ascending: false })
+      .order('id')
       .range(startIndex, startIndex + limit - 1);
 
     if (itemId) {
@@ -635,10 +511,12 @@ export const getCompatibleInventoryItems = async (
     //   2. Within each group, sorted by default_unit_cost ascending (cheapest first)
     //   3. Null costs are sorted last within their group
     // Map to PartialInventoryItem type while preserving this order
+    const facts = await partFacts(organizationId, (data ?? []).map(row => row.inventory_item_id));
     const itemMap = new Map<string, PartialInventoryItem>();
     
     for (const row of (data || [])) {
-      if (!itemMap.has(row.inventory_item_id)) {
+      const stock = facts.get(row.inventory_item_id);
+      if (stock && !itemMap.has(row.inventory_item_id)) {
         itemMap.set(row.inventory_item_id, {
           id: row.inventory_item_id,
           organization_id: organizationId,
@@ -646,12 +524,19 @@ export const getCompatibleInventoryItems = async (
           description: null, // Not returned by RPC for performance
           sku: row.sku,
           external_id: row.external_id,
-          quantity_on_hand: row.quantity_on_hand,
+          quantity_on_hand: stock.quantity_on_hand,
+          shopBins: stock.shopBins,
+          pickableBins: stock.pickableBins,
+          availableUnits: stock.availableUnits,
+          reservedUnits: stock.reservedUnits,
+          pendingLabelUnits: stock.pendingLabelUnits,
+          part_identifiers: stock.part_identifiers,
+          crossReferences: stock.crossReferences,
           low_stock_threshold: row.low_stock_threshold,
           image_url: row.image_url,
-          location: row.location,
+          location: stock.location,
           default_unit_cost: row.default_unit_cost,
-          isLowStock: row.quantity_on_hand <= row.low_stock_threshold,
+          isLowStock: row.low_stock_threshold > 0 && row.quantity_on_hand <= row.low_stock_threshold,
           hasAlternates: row.has_alternates ?? false
         });
       }
@@ -873,78 +758,3 @@ export const deleteInventoryItemImage = async (
     });
   }
 };
-
-// ============================================
-// Bulk Update (metadata only — no quantity_on_hand)
-// ============================================
-
-/**
- * Editable metadata fields for the bulk inventory grid.
- * Excludes `quantity_on_hand` — quantity changes must go through the
- * `adjustInventoryQuantity` RPC to preserve `inventory_transactions`.
- */
-export type InventoryBulkUpdateData = {
-  name?: string;
-  sku?: string | null;
-  external_id?: string | null;
-  location?: string | null;
-  low_stock_threshold?: number;
-  default_unit_cost?: number | null;
-};
-
-const BULK_UPDATE_CONCURRENCY = 10;
-
-/**
- * Update metadata for multiple inventory items in a single batched call.
- *
- * Uses the same partial-success semantics as `EquipmentService.batchUpdate`:
- * each row is attempted independently. Returns `succeeded` and `failed` ID
- * lists so the caller can display accurate partial-success feedback and keep
- * failed rows dirty in the grid.
- *
- * Every update is scoped by both `id` and `organization_id` for multi-tenant
- * isolation. RLS enforcement means a missing row (wrong ID or wrong org)
- * returns 0 rows updated and is surfaced as a failure, not silently skipped.
- */
-export const batchUpdateInventoryItems = async (
-  organizationId: string,
-  updates: Array<{ id: string; data: InventoryBulkUpdateData }>
-): Promise<{ succeeded: string[]; failed: Array<{ id: string; error: string }> }> => {
-  if (updates.length === 0) {
-    return { succeeded: [], failed: [] };
-  }
-
-  const succeeded: string[] = [];
-  const failed: Array<{ id: string; error: string }> = [];
-
-  for (let start = 0; start < updates.length; start += BULK_UPDATE_CONCURRENCY) {
-    const chunk = updates.slice(start, start + BULK_UPDATE_CONCURRENCY);
-    const results = await Promise.allSettled(
-      chunk.map(async ({ id, data }) => {
-        const { data: rows, error } = await supabase
-          .from('inventory_items')
-          .update(data)
-          .eq('id', id)
-          .eq('organization_id', organizationId)
-          .select('id');
-
-        return batchUpdateRowResult(
-          id,
-          error,
-          rows,
-          'Inventory item not found or access denied',
-        );
-      })
-    );
-
-    const chunkResults = collectBatchMutationResults(results, chunk);
-    succeeded.push(...chunkResults.succeeded);
-    failed.push(...chunkResults.failed);
-  }
-
-  return { succeeded, failed };
-};
-
-// Note: Per-item inventory managers have been deprecated.
-// Use organization-level parts managers instead (see partsManagersService.ts).
-

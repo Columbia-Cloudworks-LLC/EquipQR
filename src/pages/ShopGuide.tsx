@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { ArrowDown, ArrowRight, Plus } from 'lucide-react';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { buildFaqPageSchema } from '@/lib/structuredData';
@@ -11,11 +11,11 @@ import { ShopWorkflow } from '@/components/landing/ShopWorkflow';
 import { questions } from '@/components/landing/shopQuestions';
 
 const workflow = [
-  ['Load your fleet', 'Add one excavator or save your Excel list as CSV. Choose Import CSV in Equipment, match the columns and check the preview.'],
+  ['Load your fleet', 'Add one machine or ask an owner or admin to import your fleet. In Data & privacy, choose Equipment under Import CSV, then Import equipment. Match the columns and check the preview.'],
   ['Tag the machine', 'Print the EquipQR code on a durable label. Keep your existing asset ID as the machine’s unit number. Stick it where a tech can reach it. Give separately tracked attachments their own tags.'],
   ['Scan in the yard', 'Point a phone camera at the tag. Sign in to open that machine’s record and look up the last service before starting another job.'],
   ['Write up the job', 'Open a work order, log labor and parts, add photos and run the inspection checklist. Use meter readings and PM schedules to plan the next service.'],
-  ['Review the bill', 'Check completed work and export the summary to Excel. If you choose to connect QuickBooks Online, send the job over as a draft invoice and review it there.'],
+  ['Review the bill', 'Check completed work and export the summary to Excel. If you choose to connect QuickBooks Online, send the job over as an unsent invoice and review it there.'],
 ];
 
 const paperwork = [
@@ -126,13 +126,13 @@ function SecurityAndData() {
         <div className="shop-wrap shop-split">
           <div>
             <h2>Export your records before cancellation</h2>
-            <p>No local agent, open firewall ports or access to your ERP required. Save an Excel fleet list as CSV to import. Download records yourself without a support ticket or export fee.</p>
+            <p>Finish syncing each phone before downloading. The Equipment list can omit archived machines and large fleets can exceed its row limit. Use the owner export for your shop records.</p>
           </div>
           <div className="shop-copy">
-            <h3>1. Download the fleet</h3>
-            <p>As an owner, clear filters in Equipment and choose Download equipment, then CSV. Open the file in Excel and check the unit count.</p>
+            <h3>1. Download the shop records</h3>
+            <p>As an owner, open Data &amp; privacy in your shop settings. Under Shop data, choose a CSV ZIP archive or a single JSON file, then Export shop data. Check the record counts in the manifest against your fleet, including released machines. Keep the download private.</p>
             <h3>2. Save the service history</h3>
-            <p>In Reports, include all teams, statuses and dates you need. Export the Excel workbook with Labor Detail, Materials &amp; Costs, PM Checklists and Timeline. Export the Audit Log separately as CSV or JSON. Save original photos separately.</p>
+            <p>The archive excludes uploads, private notes, scan logs and credentials. Save the files you need separately. For an Excel report, select the teams, statuses and dates in Reports. Export the Audit Log separately.</p>
             <h3>3. Check your files before leaving</h3>
             <p>The free plan has no renewal charge. If you have a subscription, cancel before renewal. Access ends at the end of the term. The <Link to="/terms-of-service">terms</Link> allow 30 days after termination to export, except for unlawful activity or significant security risk.</p>
           </div>
@@ -146,7 +146,7 @@ function Pricing() {
   return (
     <>
       <ShopPlan full />
-      <section className="shop-block">
+      <section id="terms" className="shop-block">
         <div className="shop-wrap shop-split">
           <div className="shop-copy">
             <h2>What makes the bill change?</h2>
@@ -190,7 +190,7 @@ function FieldGuide() {
 
 function Questions() {
   return (
-    <section className="shop-block">
+    <section id="questions" className="shop-block">
       <JsonLd id="shop-faq" data={buildFaqPageSchema(questions)} />
       <div className="shop-wrap shop-faq">
         {questions.map(({ question, answer }) => (
@@ -208,6 +208,14 @@ function Questions() {
   );
 }
 
+const guideLinks: Record<ShopPage['path'], [string, string][]> = {
+  '/how-it-works': [['Try the sample ticket', '#how-it-works'], ['Working offline', '#offline']],
+  '/pricing': [['What’s included', '#pricing'], ['Pricing terms', '#terms']],
+  '/security-and-data': [['Export instructions', '#export'], ['Privacy controls', '#privacy']],
+  '/field-proof': [['Read the shop’s story', '#customers'], ['Meet the founder', '#founder']],
+  '/faq': [['Browse questions', '#questions'], ['Contact support', '/support']],
+};
+
 const guides = {
   '/how-it-works': HowItWorks,
   '/security-and-data': SecurityAndData,
@@ -221,9 +229,18 @@ export default function ShopGuide({ page }: { page: ShopPage }) {
   return (
     <ShopLayout>
       <PageSEO title={page.title} description={page.description} path={page.path} />
-      <section className="shop-mast">
+      <section className="shop-mast" data-guide={page.path}>
         <div className="shop-wrap">
+          <div className="shop-eyebrow">{page.navLabel}</div>
           <h1 data-route-heading="true" tabIndex={-1}>{page.heading}</h1>
+          <nav className="guide-links" aria-label="Guide shortcuts">
+            {guideLinks[page.path].map(([label, path]) => (
+              <Link to={path} key={path}>
+                {path.startsWith('#') ? <ArrowDown aria-hidden /> : <ArrowRight aria-hidden />}
+                {label}
+              </Link>
+            ))}
+          </nav>
         </div>
       </section>
       <Content />

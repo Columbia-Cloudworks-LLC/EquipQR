@@ -1,3 +1,6 @@
+import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
+import { LoadError } from '@/components/common/LoadError';
+import { useUnsavedChanges, confirmSettingsNavigation } from '@/components/settings/useSettingsDraft';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { usePMTemplate, useClonePMTemplate } from '@/features/pm-templates/hooks/usePMTemplates';
@@ -23,7 +26,7 @@ import {
   usePMTemplateCompatibilityRules, 
   useBulkSetPMTemplateRules 
 } from '@/features/pm-templates/hooks/usePMTemplateCompatibility';
-import type { PMTemplateCompatibilityRuleFormData } from '@/features/pm-templates/types/pmTemplateCompatibility';
+import { usePMRuleDraft } from '@/features/pm-templates/hooks/usePMRuleDraft';
 
 const groupBySection = (items: PMChecklistItem[]) => {
   const groups = groupChecklistItemsBySection(items);
@@ -36,12 +39,23 @@ const groupBySection = (items: PMChecklistItem[]) => {
 };
 
 const PMTemplateView: React.FC = () => {
-  const { templateId = '' } = useParams();
-  const navigate = useNavigate();
-  const { data: template, isLoading } = usePMTemplate(templateId);
-  const cloneTemplate = useClonePMTemplate();
+  const { templateId } = useParams();
   const { currentOrganization } = useOrganization();
   const { hasRole } = usePermissions();
+  if (!currentOrganization || !hasRole(['owner', 'admin'])) {
+    return <div className="space-y-4 p-content">
+      <PageHeader title="PM Templates" />
+      <p>{currentOrganization ? 'Only owners and administrators can manage templates.' : 'Please select an organization.'}</p>
+    </div>;
+  }
+  return <TemplateDetails key={currentOrganization.id + '/' + templateId} />;
+};
+
+const TemplateDetails: React.FC = () => {
+  const { templateId = '' } = useParams();
+  const navigate = useNavigate();
+  const { data: template, isLoading, isError, refetch } = usePMTemplate(templateId);
+  const cloneTemplate = useClonePMTemplate();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
 
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -51,31 +65,14 @@ const PMTemplateView: React.FC = () => {
   const invalidLines = includeHandwriting && (!Number.isInteger(linesPerItem) || linesPerItem < 1 || linesPerItem > 10);
 
   // Compatibility rules state
-  const { data: savedRules = [], isLoading: isLoadingRules } = usePMTemplateCompatibilityRules(templateId);
+  const { data: savedRules, isLoading: isLoadingRules, isError: rulesError, refetch: retryRules } = usePMTemplateCompatibilityRules(template?.id);
   const bulkSetRules = useBulkSetPMTemplateRules();
-  const [editedRules, setEditedRules] = useState<PMTemplateCompatibilityRuleFormData[]>([]);
-  const [hasRulesChanges, setHasRulesChanges] = useState(false);
-
-  // Initialize edited rules from saved rules
-  useEffect(() => {
-    if (savedRules.length > 0) {
-      setEditedRules(savedRules.map(r => ({ manufacturer: r.manufacturer, model: r.model })));
-      setHasRulesChanges(false);
-    } else {
-      setEditedRules([]);
-      setHasRulesChanges(false);
-    }
-  }, [savedRules]);
-
-  const handleRulesChange = (newRules: PMTemplateCompatibilityRuleFormData[]) => {
-    setEditedRules(newRules);
-    setHasRulesChanges(true);
-  };
-
-  const handleSaveRules = async () => {
-    if (!templateId) return;
-    await bulkSetRules.mutateAsync({ templateId, rules: editedRules });
-    setHasRulesChanges(false);
+  const { draft, setDraft, editedRules } = usePMRuleDraft(savedRules);
+  const hasRulesChanges = draft !== null;
+  useUnsavedChanges(hasRulesChanges);
+  const handleSaveRules = () => {
+    if (!templateId || rulesError || !draft) return;
+    bulkSetRules.mutate({ templateId, rules: draft }, { onSuccess: () => setDraft(null) });
   };
 
   const sections = useMemo(() => {
@@ -85,14 +82,16 @@ const PMTemplateView: React.FC = () => {
 
   const totalItems = useMemo(() => template?.template_data?.length || 0, [template]);
 
-  const handleBack = () => navigate('/dashboard/pm-templates');
-  const handleClone = async () => {
+  const handleBack = () => {
+    if (confirmSettingsNavigation()) navigate('/dashboard/pm-templates');
+  };
+  const handleClone = () => {
     if (!template?.id) return;
-    await cloneTemplate.mutateAsync({ sourceId: template.id, newName: `${template.name} (Copy)` });
+    cloneTemplate.mutate({ sourceId: template.id, newName: `${template.name} (Copy)` });
   };
   const handleEdit = () => {
     if (!template?.id) return;
-    navigate(`/dashboard/pm-templates/${template.id}/edit`);
+    if (confirmSettingsNavigation()) navigate(`/dashboard/pm-templates/${template.id}/edit`);
   };
 
   const handleTocSectionClick = (sectionName: string) => {
@@ -100,9 +99,8 @@ const PMTemplateView: React.FC = () => {
   };
 
   const isOrgTemplate = !!template?.organization_id;
-  const isAdmin = hasRole(['owner', 'admin']);
   const canCreateCustomTemplates = restrictions.canCreateCustomPMTemplates;
-  const canEdit = isOrgTemplate && !template?.is_protected && isAdmin && canCreateCustomTemplates;
+  const canEdit = isOrgTemplate && !template?.is_protected && canCreateCustomTemplates;
 
   const expandAll = () => setExpanded(sections.map((s) => s.name));
   const collapseAll = () => setExpanded([]);
@@ -128,23 +126,6 @@ const PMTemplateView: React.FC = () => {
 
   return (
     <div className="space-y-6 p-content">
-      {!currentOrganization && (
-        <Card className="p-6">
-          <div className="space-y-2">
-            <h1 className="text-2xl font-semibold">PM Templates</h1>
-            <p className="text-muted-foreground">Please select an organization to manage PM templates.</p>
-          </div>
-        </Card>
-      )}
-      {currentOrganization && !isAdmin && (
-        <Card className="p-6">
-          <div className="space-y-2">
-            <h1 className="text-2xl font-semibold">PM Templates</h1>
-            <p className="text-muted-foreground">You need administrator permissions to access this page.</p>
-          </div>
-        </Card>
-      )}
-      {(!currentOrganization || !isAdmin) && null}
       <PageHeader
         density="compact"
         title={template?.name || 'PM Template'}
@@ -155,7 +136,7 @@ const PMTemplateView: React.FC = () => {
           { label: template?.name || 'View' }
         ]}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={handleBack}>Back to Templates</Button>
             {canEdit && (
               <Button
@@ -171,6 +152,7 @@ const PMTemplateView: React.FC = () => {
         }
       />
 
+      {isError && <LoadError label="this template" retry={refetch} />}
       {isLoading && (
         <Card className="p-6">
           <div className="animate-pulse h-6 w-1/3 bg-muted rounded mb-4" />
@@ -179,7 +161,7 @@ const PMTemplateView: React.FC = () => {
         </Card>
       )}
 
-      {!isLoading && template === null && (
+      {!isError && !isLoading && template === null && (
         <Card className="p-6">
           <div className="space-y-2">
             <h2 className="text-xl font-semibold">Template not found</h2>
@@ -265,12 +247,12 @@ const PMTemplateView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex gap-2 sm:ml-auto">
+                  <div className="flex flex-wrap gap-2 sm:ml-auto">
                     <PMTemplateEquipmentAssignmentMenu
                       templateId={template.id}
                       templateName={template.name}
                     />
-                    <Button variant="outline" onClick={handleClone} disabled={!canCreateCustomTemplates} title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}>
+                    <Button variant="outline" onClick={handleClone} disabled={!canCreateCustomTemplates || cloneTemplate.isPending} title={!canCreateCustomTemplates ? 'Custom PM templates are unavailable for this account' : ''}>
                       <Copy className="mr-2 h-4 w-4" />
                       Clone Template
                     </Button>
@@ -285,11 +267,12 @@ const PMTemplateView: React.FC = () => {
 
             {/* Equipment Compatibility Rules - available for admins on all templates */}
             {/* Rules are organization-scoped, so each org can set their own rules for any template */}
-            {isAdmin && !isLoadingRules && (
+            {rulesError && <LoadError label="compatibility rules" retry={retryRules} />}
+            {!rulesError && !isLoadingRules && (
               <div className="space-y-3">
                 <PMTemplateCompatibilityRulesEditor
                   rules={editedRules}
-                  onChange={handleRulesChange}
+                  onChange={setDraft}
                   disabled={bulkSetRules.isPending}
                 />
                 {hasRulesChanges && (
@@ -316,7 +299,7 @@ const PMTemplateView: React.FC = () => {
                   <AccordionTrigger>
                     <div className="flex items-center justify-between w-full">
                       <div className="font-medium">{section.name}</div>
-                      <div className="text-sm text-muted-foreground">{section.items.length} items</div>
+                      <div className="text-sm text-muted-foreground">{formatItemCount(section.items.length)}</div>
                     </div>
                   </AccordionTrigger>
                   <AccordionContent>

@@ -1,12 +1,14 @@
+import { mirrorClient } from "../_shared/invoice-mirror-test-client.ts";
 /**
  * Deno unit tests for QuickBooks invoice line builders (summarized Labor/Parts, PM copy).
  */
 import { assertEquals, assertMatch, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.45.0";
 import { QBO_INVOICE_ITEM_NAMES } from "../_shared/quickbooks-config.ts";
-import { __testables } from "./qbo-invoice-lines.ts";
+import { __testables, getInvoiceServiceDescriptors } from "./qbo-invoice-lines.ts";
+import { invoiceSourceFingerprint } from "./qbo-invoice-review.ts";
 import { __payloadTestables, type QuickBooksInvoice } from "./qbo-invoice-payload.ts";
-import { updateWorkOrderInvoiceMirror } from "./work-order-invoice-mirror.ts";
+import { updateMirroredWorkOrders as updateWorkOrderInvoiceMirror } from "../quickbooks-sync-invoice-status/mirror-work-orders.ts";
 import { loadWorkOrderForExport } from "./qbo-work-order-gate.ts";
 import { __qboInvoiceApiTestables } from "./qbo-invoice-api.ts";
 
@@ -744,6 +746,33 @@ Deno.test("buildInvoiceLines Labor Amount matches aggregated labor cost even whe
   }
 });
 
+Deno.test("B1/B4 direct review, provider lines and repeat fingerprints agree on all charges", async () => {
+  const previous = Deno.env.get("QBO_DEFAULT_LABOR_RATE_CENTS");
+  const fetch = installQuickBooksItemFetchMock({ mode: "compact" });
+  try {
+    Deno.env.set("QBO_DEFAULT_LABOR_RATE_CENTS", "10000");
+    const ctx = { workOrder: minimalWorkOrder, pm: null, publicNotesText: "" };
+    const labor = { hours_worked: 2, is_private: false, content: "", author_name: null, created_at: "" };
+    const part = (cents: number) => ({
+      description: "Valve", quantity: 1, unit_price_cents: cents, total_price_cents: cents,
+    });
+    for (const { costs, notes, expected } of [
+      { costs: [part(2500)], notes: [labor], expected: 22500 },
+      { costs: Array.from({ length: 1001 }, () => part(100)), notes: [], expected: 100100 },
+    ]) {
+      const review = () => getInvoiceServiceDescriptors(costs, notes, ctx);
+      const exported = await buildInvoiceLines("tok", REALM, costs, notes, ctx);
+      assertEquals(review().reduce((sum, line) => sum + Math.round(line.amount * 100), 0), expected);
+      assertEquals(exported.reduce((sum, line) => sum + Math.round(line.Amount * 100), 0), expected);
+      assertEquals(await invoiceSourceFingerprint(review()), await invoiceSourceFingerprint(review()));
+    }
+  } finally {
+    restoreFetch(fetch);
+    if (previous === undefined) Deno.env.delete("QBO_DEFAULT_LABOR_RATE_CENTS");
+    else Deno.env.set("QBO_DEFAULT_LABOR_RATE_CENTS", previous);
+  }
+});
+
 Deno.test("buildInvoiceLines bills labor from default rate when hours exist but no labor costs", async () => {
   const prevRate = Deno.env.get("QBO_DEFAULT_LABOR_RATE_CENTS");
   try {
@@ -1171,147 +1200,36 @@ Deno.test("buildInvoiceLines final line Description stays within QBO field limit
 // Invoice mirror timestamps (PR #968)
 // ────────────────────────────────────────────────────────────────
 
-type MirrorUpdateCapture = {
-  payload: Record<string, unknown>;
-  hasSentNullGuard: boolean;
-  hasPaidNullGuard: boolean;
-};
-
-function createExportMirrorMock() {
-  const updates: MirrorUpdateCapture[] = [];
-  function from(_table: string) {
-    let payload: Record<string, unknown> = {};
-    let sentGuard = false;
-    let paidGuard = false;
-    let recorded = false;
-    const capture = () => {
-      if (recorded) return;
-      recorded = true;
-      updates.push({
-        payload: { ...payload },
-        hasSentNullGuard: sentGuard,
-        hasPaidNullGuard: paidGuard,
-      });
-    };
-    const builder: any = {
-      update(p: Record<string, unknown>) {
-        payload = { ...p };
-        recorded = false;
-        sentGuard = false;
-        paidGuard = false;
-        return builder;
-      },
-      eq(_c: string, _v: unknown) {
-        return builder;
-      },
-      is(col: string, val: unknown) {
-        if (col === "invoice_sent_at" && val === null) sentGuard = true;
-        if (col === "invoice_paid_at" && val === null) paidGuard = true;
-        return builder;
-      },
-    };
-    builder.then = (resolve: (v: unknown) => unknown) => {
-      capture();
-      return Promise.resolve({ error: null }).then(resolve);
-    };
-    return builder;
-  }
-  return { from, updates };
+for (const [label, balance, email, operation, paid, sent] of [
+  ["paid", 0, "NotSet", "Update", true, false],
+  ["sent", 50, "EmailSent", "Update", false, true],
+  ["emailed and paid", 0, "EmailSent", "Update", true, true],
+  ["voided", 50, "EmailSent", "Void", false, false],
+] as const) {
+  Deno.test(`updateWorkOrderInvoiceMirror submits one versioned snapshot for ${label}`, async () => {
+    const {client,calls} = mirrorClient();
+    await updateWorkOrderInvoiceMirror(client, {
+      organizationId:"org-1", realmId:"realm-1", operation, workOrderId:"wo-1",
+      invoice:{Id:"inv-1",SyncToken:"5",Balance:balance,TotalAmt:100,EmailStatus:email} as QuickBooksInvoice,
+    });
+    assertEquals(calls.length,1);
+    assertEquals(calls[0].p_org,"org-1");
+    assertEquals(calls[0].p_realm,"realm-1");
+    assertEquals(calls[0].p_invoice,"inv-1");
+    assertEquals(calls[0].p_order,"wo-1");
+    assertEquals(calls[0].p_data.revision,"5");
+    assertEquals(Boolean(calls[0].p_data.paid),paid);
+    assertEquals(Boolean(calls[0].p_data.sent),sent);
+  });
 }
 
-Deno.test("updateWorkOrderInvoiceMirror omits timestamps from main payload and null-guards paid_at", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-1",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-1",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  assertEquals(updates.length >= 2, true);
-  assertEquals("invoice_paid_at" in updates[0]!.payload, false);
-  assertEquals("invoice_sent_at" in updates[0]!.payload, false);
-  const paidFollowUp = updates.find((u) => "invoice_paid_at" in u.payload);
-  assertEquals(paidFollowUp !== undefined, true);
-  assertEquals(paidFollowUp!.hasPaidNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror null-guards invoice_sent_at for sent invoices", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-2",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-2",
-      Balance: 50,
-      TotalAmt: 50,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true);
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror first-writes invoice_sent_at for emailed paid invoices", async () => {
-  const { from, updates } = createExportMirrorMock();
-  await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-    workOrderId: "wo-3",
-    organizationId: "org-1",
-    realmId: "realm-1",
-    invoice: {
-      Id: "inv-3",
-      Balance: 0,
-      TotalAmt: 100,
-      EmailStatus: "EmailSent",
-    } as QuickBooksInvoice,
-  });
-
-  const sentFollowUp = updates.find((u) => "invoice_sent_at" in u.payload);
-  assertEquals(sentFollowUp !== undefined, true, "invoice_sent_at should be first-written for emailed paid invoices");
-  assertEquals(sentFollowUp!.hasSentNullGuard, true);
-});
-
-Deno.test("updateWorkOrderInvoiceMirror resolves without throwing when the main work_orders update fails", async () => {
-  function from(_table: string) {
-    const builder: any = {
-      update(_p: Record<string, unknown>) { return builder; },
-      eq(_c: string, _v: unknown) { return builder; },
-      is(_c: string, _v: unknown) { return builder; },
-    };
-    builder.then = (resolve: (v: unknown) => unknown) =>
-      Promise.resolve({ error: { message: "simulated DB error" } }).then(resolve);
-    return builder;
-  }
-
-  let threw = false;
-  try {
-    await updateWorkOrderInvoiceMirror({ from } as unknown as SupabaseClient, {
-      workOrderId: "wo-fail",
-      organizationId: "org-1",
-      realmId: "realm-1",
-      invoice: {
-        Id: "inv-fail",
-        Balance: 50,
-        TotalAmt: 100,
-        EmailStatus: "NotSent",
-      } as QuickBooksInvoice,
-    });
-  } catch {
-    threw = true;
-  }
-  assertEquals(
-    threw,
-    false,
-    "mirror failures are secondary side effects — export outcome must not propagate them as failures",
-  );
+Deno.test("B3 failed invoice reflection surfaces a retryable failure",async()=>{
+  const {client,calls} = mirrorClient(true);
+  await assertRejects(() => updateWorkOrderInvoiceMirror(client,{
+    organizationId:"org-1",realmId:"realm-1",workOrderId:"wo-1",
+    invoice:{Id:"inv-1",Balance:50,TotalAmt:100,EmailStatus:"NotSent"} as QuickBooksInvoice,
+  }));
+  assertEquals(calls.length,1);
 });
 
 // ────────────────────────────────────────────────────────────────

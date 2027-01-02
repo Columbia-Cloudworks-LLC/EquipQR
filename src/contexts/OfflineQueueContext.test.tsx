@@ -30,11 +30,13 @@ import {
   useOfflineQueue,
 } from './OfflineQueueContext';
 import { OfflineQueueService } from '@/services/offlineQueueService';
+import { OfflineQueueProcessor } from '@/services/offlineQueueProcessor';
+import { toast } from 'sonner';
 import { SessionContext } from '@/contexts/SessionContext';
 
 function PendingCount() {
-  const { pendingCount } = useOfflineQueue();
-  return <p>pending: {pendingCount}</p>;
+  const { pendingCount, syncNow } = useOfflineQueue();
+  return <><p>pending: {pendingCount}</p><button onClick={() => void syncNow()}>Sync now</button></>;
 }
 
 function renderForOrganization(organizationId: string | null) {
@@ -63,6 +65,22 @@ describe('OfflineQueueProviderForOrganization', () => {
     renderForOrganization('org-1');
 
     expect(screen.getByText('pending: 1')).toBeInTheDocument();
+  });
+
+  it('reports conflicts as needing review when other items synced', async () => {
+    const result = vi.spyOn(OfflineQueueProcessor.prototype, 'processAll').mockResolvedValueOnce({
+      succeeded: 1, remaining: 0, failed: 1, interrupted: false,
+      conflicts: [{ type: 'status_conflict', workOrderId: 'wo', details: 'Work order changed.' }],
+    });
+    const warning = vi.spyOn(toast, 'warning');
+    const success = vi.spyOn(toast, 'success');
+    renderForOrganization('org-1');
+    await act(async () => screen.getByText('Sync now').click());
+    expect(success).toHaveBeenCalledWith('Synced 1 offline item');
+    expect(warning).toHaveBeenCalledWith('Sync conflict needs review', { description: 'Work order changed.' });
+    result.mockRestore();
+    warning.mockRestore();
+    success.mockRestore();
   });
 
   it('notices changes saved through another service instance (the scan page actions)', async () => {

@@ -68,6 +68,45 @@ describe('RouteAnnouncer', () => {
     });
   });
 
+  it('waits for the lazy destination before reading its title and focusing it', async () => {
+    document.title = 'Page A | EquipQR';
+    const route = (loaded: boolean) => (
+      <MemoryRouter initialEntries={['/a']}>
+        <RouteAnnouncer />
+        <Routes>
+          <Route path="/a" element={<PageA />} />
+          <Route path="/b" element={loaded ? <PageB /> : <div data-route-loading>Loading</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const view = render(route(false));
+    fireEvent.click(screen.getByRole('link', { name: /go b/i }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    document.title = 'Page B | EquipQR';
+    view.rerender(route(true));
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus());
+    expect(screen.getByRole('status')).toHaveTextContent('Navigated to Page B');
+  });
+
+  it('waits through successive authentication and page loading shells', async () => {
+    const renderRoute = (stage: number) => (
+      <MemoryRouter initialEntries={['/a']}>
+        <RouteAnnouncer />
+        <Routes>
+          <Route path="/a" element={<PageA />} />
+          <Route path="/b" element={stage === 2 ? <PageB /> : <div key={stage} data-route-loading>Loading</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const view = render(renderRoute(0));
+    fireEvent.click(screen.getByRole('link', { name: /go b/i }));
+    view.rerender(renderRoute(1));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    view.rerender(renderRoute(2));
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus());
+  });
+
   it('does not announce or move focus when only the query string changes', async () => {
     document.title = 'List | EquipQR';
 

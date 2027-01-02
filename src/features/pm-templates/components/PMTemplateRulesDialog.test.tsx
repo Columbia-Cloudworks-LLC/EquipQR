@@ -227,7 +227,8 @@ describe('PMTemplateRulesDialog', () => {
       expect(mockOnClose).toHaveBeenCalled();
     });
 
-    it('closes dialog even with unsaved changes', async () => {
+    it('checks before closing with unsaved changes', () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
       renderRulesDialog();
 
       // Make changes
@@ -237,8 +238,10 @@ describe('PMTemplateRulesDialog', () => {
       // Click cancel
       const cancelButton = screen.getByRole('button', { name: /cancel/i });
       fireEvent.click(cancelButton);
-
+      expect(mockOnClose).not.toHaveBeenCalled();
+      fireEvent.click(cancelButton);
       expect(mockOnClose).toHaveBeenCalled();
+      confirm.mockRestore();
     });
   });
 

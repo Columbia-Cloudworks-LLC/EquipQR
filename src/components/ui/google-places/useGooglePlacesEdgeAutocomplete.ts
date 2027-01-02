@@ -28,21 +28,26 @@ export function useGooglePlacesEdgeAutocomplete({
   const [highlightIndex, setHighlightIndex] = useState(-1);
   const [fetchingDetails, setFetchingDetails] = useState(false);
 
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    };
+  const revision = useRef(0);
+  const invalidate = useCallback(() => {
+    revision.current++;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = null;
   }, []);
 
-  const fetchPredictions = useCallback((input: string) => {
-    if (!input.trim() || input.trim().length < 2) {
-      setPredictions([]);
-      setShowDropdown(false);
-      return;
-    }
+  useEffect(() => invalidate, [invalidate]);
 
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+  const beginInput = useCallback(() => {
+    invalidate();
+    setFetchingDetails(false);
+    setPredictions([]);
+    setHighlightIndex(-1);
+    setShowDropdown(false);
+    return revision.current;
+  }, [invalidate]);
 
+  const fetchPredictions = useCallback((input: string, request: number) => {
+    if (input.trim().length < 2) return;
     debounceTimerRef.current = setTimeout(async () => {
       try {
         const results = await fetchPredictionsFromEdge(
@@ -50,6 +55,7 @@ export function useGooglePlacesEdgeAutocomplete({
           sessionTokenRef.current,
         );
 
+        if (revision.current !== request) return;
         if (results.length > 0) {
           setPredictions(results);
           setShowDropdown(true);
@@ -59,6 +65,7 @@ export function useGooglePlacesEdgeAutocomplete({
           setShowDropdown(false);
         }
       } catch {
+        if (revision.current !== request) return;
         setPredictions([]);
         setShowDropdown(false);
       }
@@ -67,45 +74,29 @@ export function useGooglePlacesEdgeAutocomplete({
 
   const handleSelectPrediction = useCallback(
     async (prediction: Prediction, setInputValue: (value: string) => void) => {
+      const request = beginInput();
+      const token = sessionTokenRef.current;
+      sessionTokenRef.current = crypto.randomUUID();
       setInputValue(prediction.description);
-      setShowDropdown(false);
-      setPredictions([]);
       setFetchingDetails(true);
 
-      try {
-        const data = await fetchPlaceDetailsFromEdge(
-          prediction.place_id,
-          sessionTokenRef.current,
-        );
-
-        if (data) {
-          setInputValue(data.formatted_address);
-          onPlaceSelectRef.current(data);
-        } else {
-          onPlaceSelectRef.current(createManualPlaceData(prediction.description));
-        }
-      } catch {
-        onPlaceSelectRef.current(createManualPlaceData(prediction.description));
-      } finally {
-        setFetchingDetails(false);
-        sessionTokenRef.current = crypto.randomUUID();
-      }
+      const data = await fetchPlaceDetailsFromEdge(prediction.place_id, token).catch(() => null);
+      if (revision.current !== request) return;
+      setFetchingDetails(false);
+      if (data) setInputValue(data.formatted_address);
+      onPlaceSelectRef.current(data ?? createManualPlaceData(prediction.description));
     },
-    [],
+    [beginInput],
   );
 
   const handleInputChange = useCallback(
     (value: string, setInputValue: (value: string) => void) => {
+      const request = beginInput();
       setInputValue(value);
-      if (value === '') {
-        setPredictions([]);
-        setShowDropdown(false);
-        if (onClear) onClear();
-      } else {
-        fetchPredictions(value);
-      }
+      if (value === '') onClear?.();
+      else fetchPredictions(value, request);
     },
-    [onClear, fetchPredictions],
+    [beginInput, onClear, fetchPredictions],
   );
 
   const handleKeyDown = useCallback(
@@ -117,6 +108,7 @@ export function useGooglePlacesEdgeAutocomplete({
       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (!showDropdown || predictions.length === 0) {
         if (e.key === 'Enter' && inputValue.trim()) {
+          beginInput();
           onPlaceSelectRef.current(createManualPlaceData(inputValue.trim()));
         }
         return;
@@ -147,7 +139,7 @@ export function useGooglePlacesEdgeAutocomplete({
           break;
       }
     },
-    [showDropdown, predictions, highlightIndex, handleSelectPrediction],
+    [showDropdown, predictions, highlightIndex, handleSelectPrediction, beginInput],
   );
 
   const closeDropdown = useCallback(() => {

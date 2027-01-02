@@ -1,5 +1,5 @@
+import { authorizeOrgOperation } from "../_shared/org-authority.ts";
 import {
-  createAdminSupabaseClient,
   createErrorResponse,
   createJsonResponse,
   handleCorsPreflightIfNeeded,
@@ -8,7 +8,6 @@ import {
 import {
   manageGoogleDriveFolderRequestSchema,
   parseRequestJson,
-  requireOrgAdminAccess,
 } from "../_shared/org-scoped-queries.ts";
 import {
   GoogleWorkspaceTokenError,
@@ -35,7 +34,6 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
   try {
     const auth = await requireUserPost(req);
     if (auth instanceof Response) return auth;
-    const { supabase } = auth;
 
     const parsedBody = await parseRequestJson(req, manageGoogleDriveFolderRequestSchema);
     if (!parsedBody.success) {
@@ -45,17 +43,11 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     const { organizationId, action } = parsedBody.data;
     const body = parsedBody.data;
 
-    const adminAccess = await requireOrgAdminAccess(
-      supabase,
-      auth.user.id,
-      organizationId,
-      "Forbidden: Only owners and admins can manage Google Drive folders",
-    );
-    if ("error" in adminAccess) {
-      return createErrorResponse(adminAccess.error, adminAccess.status, { req });
+    const access = await authorizeOrgOperation(auth, organizationId, "manage-drive");
+    if (!access) {
+      return createErrorResponse("Forbidden: Only owners and admins can manage Google Drive folders", 403, { req });
     }
-
-    const adminClient = createAdminSupabaseClient();
+    const { adminClient } = access;
     const tokenResult = await getGoogleAccessTokenOrError(adminClient, organizationId);
     if (tokenResult instanceof GoogleWorkspaceTokenError) {
       return googleTokenErrorJsonResponse(tokenResult, req);

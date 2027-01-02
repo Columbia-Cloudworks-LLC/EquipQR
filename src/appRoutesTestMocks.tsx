@@ -140,7 +140,6 @@ vi.mock('@/contexts/OfflineQueueContext', () => ({
     enqueue: vi.fn(),
     syncNow: vi.fn(),
     removeItem: vi.fn(),
-    clearQueue: vi.fn(),
     retryFailed: vi.fn(),
   }),
 }));
@@ -184,6 +183,7 @@ vi.mock('@/features/work-orders/launcher/GlobalWorkOrderLauncher', () => ({
 vi.mock('@/routes/lazyPublicPages', () => ({
   AnimationTest: null,
   Auth: () => <div data-testid="auth-page">Auth</div>,
+  PasswordRecovery: () => <div>Password recovery</div>,
   DebugAuth: null,
   DebugScanFeedback: null,
   ReviewEstimate: () => <div>Review estimate</div>,
@@ -202,7 +202,6 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   EquipmentQRScan: () => <div data-testid="equipment-qr-scan-page">Equipment QR Scan</div>,
   InventoryQRRedirect: () => null,
   WorkOrderQRRedirect: () => null,
-  LegacyEquipmentQRRedirect: () => null,
   Support: () => <div data-testid="support-page">Support</div>,
   InvitationAccept: () => null,
   TermsOfService: () => <div data-testid="terms-page">Terms</div>,
@@ -218,6 +217,10 @@ vi.mock('@/routes/lazyPublicPages', () => ({
   QuickFormPublicPage: () => null,
 }));
 
+vi.mock('@/components/settings/SettingsFrame', () => ({
+  default: ({ children }: { children: React.ReactNode }) => <div data-testid="settings-frame">{children}</div>,
+}));
+
 vi.mock('@/routes/lazyDashboardPages', () => ({
   AppSidebar: () => <div data-testid="app-sidebar">Sidebar</div>,
   TopBar: () => <div data-testid="top-bar">TopBar</div>,
@@ -228,6 +231,12 @@ vi.mock('@/routes/lazyDashboardPages', () => ({
   EquipmentDetails: () => <div data-testid="equipment-details-page">Equipment Details</div>,
   EquipmentScanner: () => <div data-testid="equipment-scanner-page">Equipment Scanner</div>,
   WorkOrders: () => <div data-testid="work-orders-page">Work Orders</div>,
+  Acquisitions: () => <div>Acquisitions and sales</div>,
+  Rentals: () => <div>Rentals and returns</div>,
+  Transport: () => <div>Delivery and transport</div>,
+  Financing: () => <div>Financing and liens</div>,
+  PrivateEvidence: () => <div>Private documents</div>,
+  FinishedPaperwork: () => <div data-testid="finished-paperwork-page">Finished paperwork</div>,
   WorkOrderDetails: () => <div data-testid="work-order-details-page">Work Order Details</div>,
   Teams: () => <div data-testid="teams-page">Teams</div>,
   TeamDetails: () => null,
@@ -245,6 +254,7 @@ vi.mock('@/routes/lazyDashboardPages', () => ({
   WorkspaceOnboarding: () => null,
   GettingStartedOnboarding: () => null,
   InventoryList: () => null,
+  Receiving: () => null,
   BulkInventory: () => null,
   InventoryItemDetail: () => null,
   PartLookup: () => null,

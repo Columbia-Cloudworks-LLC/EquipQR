@@ -1,3 +1,4 @@
+import { googleCreate } from "../_shared/google-create.ts";
 /**
  * Export Work Orders DOCX Download Edge Function
  *
@@ -127,13 +128,14 @@ Deno.serve(withCorrelationId((req, _ctx) => handleAuthenticatedExportPost(
     }
 
     const dateStr = new Date().toISOString().split("T")[0];
-    const doc = await createInternalPacketDoc(
+    const doc = await googleCreate(adminClient, organizationId, user.id,
+        ["download",workOrderId,targetParentId], () => createInternalPacketDoc(
       tokenResult.accessToken,
       packetData,
       targetParentId,
       dateStr,
       " (download)",
-    );
+    ), file => file.id);
     try {
       const packet = buildExecutivePacketRequests(packetData);
 
