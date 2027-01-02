@@ -893,57 +893,54 @@ export class OfflineQueueService {
     this.persist(queue);
   }
 
-  /** Advance only dependent reads of the exact values locked by this meter operation. */
-  acknowledgeMeter(item: OfflineQueueEquipmentHoursItem, receipt: MeterReceipt): void {
+  /** Remove one completed write and advance its dependents in the same storage update. */
+  private acknowledge(id: string, advance: (entry: OfflineQueueItem) => boolean): void {
     const queue = this.getAll();
-    const index = queue.findIndex(entry => entry.id === item.id);
+    const index = queue.findIndex(entry => entry.id === id);
     if (index < 0) return;
     queue.splice(index, 1);
     for (const entry of queue.slice(index)) {
-      if (entry.status !== 'pending' ||
-          (entry.type !== 'equipment_update' && entry.type !== 'equipment_hours') ||
-          entry.payload.equipmentId !== item.payload.equipmentId) continue;
-      if (entry.type === 'equipment_update' && entry.payload.serverUpdatedAt === receipt.previousRevision) {
-        entry.payload.serverUpdatedAt = receipt.savedRevision;
-      } else if (entry.type === 'equipment_hours' && entry.payload.expectedHours === receipt.previousHours) {
-        entry.payload.expectedHours = receipt.savedHours;
-      } else continue;
-      entry.payloadSizeBytes = payloadSizeBytes(entry);
+      if (entry.status === 'pending' && advance(entry)) entry.payloadSizeBytes = payloadSizeBytes(entry);
     }
     this.persist(queue);
   }
 
-  /** Persist the acknowledgement and the new baseline together, even across a restart. */
+  /** Advance only dependent reads of the exact values locked by this meter operation. */
+  acknowledgeMeter(item: OfflineQueueEquipmentHoursItem, receipt: MeterReceipt): void {
+    this.acknowledge(item.id, entry => {
+      if ((entry.type !== 'equipment_update' && entry.type !== 'equipment_hours') ||
+          entry.payload.equipmentId !== item.payload.equipmentId) return false;
+      if (entry.type === 'equipment_update' && entry.payload.serverUpdatedAt === receipt.previousRevision) {
+        entry.payload.serverUpdatedAt = receipt.savedRevision;
+      } else if (entry.type === 'equipment_hours' && entry.payload.expectedHours === receipt.previousHours) {
+        entry.payload.expectedHours = receipt.savedHours;
+      } else return false;
+      return true;
+    });
+  }
+
   acknowledgeRevision(
     item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem | OfflineQueueInventoryUpdateItem,
     revision: string,
   ): void {
-    const queue = this.getAll();
-    const index = queue.findIndex(entry => entry.id === item.id);
-    if (index < 0) return;
-    queue.splice(index, 1);
-    for (const entry of queue.slice(index)) {
-      if (entry.status !== 'pending') continue;
+    this.acknowledge(item.id, entry => {
       if (item.type === 'inventory_update') {
-        if (entry.type === 'inventory_update' && item.payload.version &&
-            entry.payload.itemId === item.payload.itemId && entry.payload.version === item.payload.version) {
-          entry.payload.version = revision;
-          entry.payloadSizeBytes = payloadSizeBytes(entry);
-        }
-        continue;
+        if (entry.type !== 'inventory_update' || !item.payload.version ||
+            entry.payload.itemId !== item.payload.itemId || entry.payload.version !== item.payload.version) return false;
+        entry.payload.version = revision;
+        return true;
       }
       if (entry.type === 'pm_update') {
-        if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) continue;
+        if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) return false;
       } else if (entry.type === 'work_order_status') {
         // Explicit acceptance must still prove the originally reviewed state.
         if (item.type === 'pm_update' || entry.payload.acceptance ||
-            entry.payload.workOrderId !== item.payload.workOrderId) continue;
-      } else continue;
-      if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
+            entry.payload.workOrderId !== item.payload.workOrderId) return false;
+      } else return false;
+      if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) return false;
       entry.payload.serverUpdatedAt = revision;
-      entry.payloadSizeBytes = payloadSizeBytes(entry);
-    }
-    this.persist(queue);
+      return true;
+    });
   }
 
   /**
