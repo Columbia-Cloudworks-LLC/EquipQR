@@ -3,6 +3,7 @@ import { hashKey, useQuery, useMutation, useQueryClient, UseQueryResult } from '
 import {
   EquipmentService,
   EquipmentServiceFilters,
+  EquipmentWorkOrder,
   EquipmentUpdateData,
   EquipmentSummary,
   EquipmentListFilters,
@@ -23,6 +24,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { parseOfflineEquipPlaceholder } from '@/services/offlineQueuePlaceholders';
+import { useApplyQueuedWorkOrderChanges } from '@/features/offline-queue/hooks/useQueuedWorkOrderChanges';
 import { useQueuedItems, useQueuedTeamLookup } from '@/features/offline-queue/hooks/useQueuedLookups';
 import {
   applyQueuedEquipmentUpdates,
@@ -307,8 +309,13 @@ export const useEquipmentWorkOrders = (
 ) => {
   const staleTime = options?.staleTime ?? 3 * 60 * 1000; // 3 minutes for work orders
 
+  const applyQueued = useApplyQueuedWorkOrderChanges();
+  // Keep the server revision in the cache for replay and conflict detection.
+  const select = useCallback((rows: EquipmentWorkOrder[]) => rows.map(applyQueued), [applyQueued]);
+
   return useQuery({
     queryKey: ['equipment-work-orders', organizationId, equipmentId],
+    select,
     queryFn: async () => {
       if (!organizationId || !equipmentId) return [];
       const result = await EquipmentService.getWorkOrdersByEquipmentId(organizationId, equipmentId);

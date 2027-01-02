@@ -53,6 +53,7 @@ export function invalidateOfflineSyncQueries(queryClient: QueryClient, items: Of
       queryClient.invalidateQueries({ queryKey: ['workOrders', orgId] });
       queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', orgId] });
       queryClient.invalidateQueries({ queryKey: ['team-based-work-orders', orgId] });
+      queryClient.invalidateQueries({ queryKey: ['equipment-work-orders', orgId] });
       queryClient.invalidateQueries({ queryKey: ['work-order-notes-with-images'] });
       queryClient.invalidateQueries({ queryKey: ['work-order-images'] });
     }

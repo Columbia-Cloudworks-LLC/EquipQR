@@ -37,26 +37,29 @@ test.describe('Full offline field flow @pr-evidence', () => {
 
     const noteText = `Offline field note ${Date.now()}`;
 
-    await page.getByRole('button', { name: /^note$/i }).first().click();
-    await page.getByRole('textbox', { name: /note content/i }).fill(noteText);
-    await page.getByRole('button', { name: /save note|post note|add note/i }).first().click();
+    await page.getByRole('button', { name: /^add note$/i }).first().click();
+    const editor = page.getByRole('textbox', { name: /note content/i });
+    await editor.fill(noteText);
+    await page.locator('form').filter({ has: editor }).getByRole('button', { name: /^add note$/i }).click();
 
-    await expect(page.getByText(noteText).first()).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByText(/pending sync|saved locally/i).first(),
-    ).toBeVisible({ timeout: 15_000 });
+    // A draft in the editor is not evidence of a queued or synced note.
+    const note = page.getByText(noteText, { exact: true }).and(page.locator(':not(textarea)'));
+    const pending = page.getByText(/1 item saved locally/i);
+    await expect(pending).toBeVisible({ timeout: 15_000 });
+    await expect(note).toBeVisible({ timeout: 15_000 });
 
     await evidencePause(page, 600);
     await evidenceScreenshot(page, '02-offline-note-queued');
 
     await setOffline(context, page, false);
 
-    await expect
-      .poll(async () => (await page.getByText(/items? pending sync/i).count()) === 0, {
-        timeout: 90_000,
-      })
-      .toBe(true);
-    await expect(page.getByText(noteText).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/^synced 1 offline item$/i)).toBeVisible({ timeout: 90_000 });
+    await expect(pending).toHaveCount(0);
+    await expect(page.getByText(/items? failed to sync/i)).toHaveCount(0);
+    await page.reload();
+    await expect(note).toBeVisible({ timeout: 30_000 });
+    await expect(note).toHaveCount(1);
+    await note.scrollIntoViewIfNeeded();
 
     await evidencePause(page, 1200);
     await evidenceScreenshot(page, '03-online-after-reconnect-sync');

@@ -7,20 +7,13 @@ import { evidencePause, evidenceScreenshot } from './shared/evidence-helpers';
  * #1729: a manager of the equipment's team (who is not an org owner/admin)
  * gets the assign control on the equipment's Work Orders tab.
  *
- * The seed has no member-role team manager, so before capture, make Tom
- * Technician (org member) a manager of Heavy Equipment Team on the LOCAL db,
- * and restore it afterwards:
- *
- *   update team_members set role = 'manager'
- *    where id = 'dd0e8400-e29b-41d4-a716-446655440002';
- *   -- after capture:
- *   update team_members set role = 'technician'
- *    where id = 'dd0e8400-e29b-41d4-a716-446655440002';
+ * Irene is an organization member at Apex and manages Heavy Equipment.
+ * The local seed keeps Tom as a technician so both roles can run together.
  */
 const EQUIPMENT_ID = 'aa0e8400-e29b-41d4-a716-446655440001'; // John Deere 850L Dozer, Heavy Equipment Team
 
 test.describe('Equipment Work Orders tab, team manager @pr-evidence', () => {
-  test.use({ storageState: authStatePath('technician') });
+  test.use({ storageState: authStatePath('industrialOwner') });
 
   test('team manager gets the assign control on the equipment tab', async ({ page, gotoDashboard }) => {
     await pinContextToApex(page.context());
@@ -39,5 +32,20 @@ test.describe('Equipment Work Orders tab, team manager @pr-evidence', () => {
     await expect(assignTrigger).toHaveAttribute('aria-haspopup', 'dialog');
     await evidencePause(page, 800);
     await evidenceScreenshot(page, '01-team-manager-assign-control', { target: card });
+
+    // Prepare the choices while connected, then lose signal before the edit.
+    await assignTrigger.click();
+    await page.getByRole('combobox').filter({ hasText: /select assignee/i }).click();
+    const technician = page.getByRole('option').filter({ hasText: /Tom Technician/ });
+    await expect(technician).toBeVisible();
+    await page.context().setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
+    await technician.click();
+    await expect(page.getByText(/1 item saved locally/i)).toBeVisible();
+    await expect(card.getByText('Tom Technician', { exact: true })).toBeVisible();
+    await expect(card.getByText('Assigned', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await evidenceScreenshot(page, '02-assignment-saved-offline', { target: card });
+    // The isolated browser closes offline so this test never changes the seed.
   });
 });

@@ -64,7 +64,7 @@ After running `npx supabase db reset`, you can login as any test user with passw
 | `owner@metro.test` | password123 | Metro Equipment | Industrial (admin) |
 | `tech@metro.test` | password123 | Mike's Repair Shop | Metro (member) |
 | `owner@valley.test` | password123 | Valley Landscaping | - |
-| `owner@industrial.test` | password123 | Industrial Rentals | Apex (member) |
+| `owner@industrial.test` | password123 | Industrial Rentals | Apex (member, Heavy Equipment Team manager) |
 | `multi@equipqr.test` | password123 | Multi Org Consulting | All 4 business orgs |
 
 ## Organizations

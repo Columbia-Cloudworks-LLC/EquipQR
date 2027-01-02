@@ -515,6 +515,61 @@ describe('OfflineQueueProcessor', () => {
     }
   });
 
+  it.each(['closed tab', 'lost connection', 'another edit', 'first attempt'] as const)(
+    'checks the exact saved assignment only after an interrupted write (%s)', async scenario => {
+      const item = createPendingItem({
+        type: 'work_order_status', status: scenario === 'first attempt' ? 'pending' : 'processing',
+        payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'assigned', assigneeId: USER_ID },
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+      if (scenario === 'lost connection') queueService.releaseToPending(item.id);
+
+      const matched = scenario === 'closed tab' || scenario === 'lost connection';
+      const write = {
+        update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null }),
+      };
+      const read = {
+        select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: matched ? { id: 'wo-123' } : null }),
+      };
+      mockSupabaseFrom.mockReturnValueOnce(write).mockReturnValue(read);
+      const result = await processor.processAll();
+      expect(write.update).toHaveBeenCalledTimes(1);
+      expect(write.eq).toHaveBeenCalledWith('updated_at', 'v1');
+      expect(result.succeeded).toBe(Number(matched));
+      expect(result.conflicts).toHaveLength(matched ? 0 : 1);
+      expect(queueService.getCount()).toBe(matched ? 0 : 1);
+      if (scenario === 'first attempt') {
+        expect(read.select).not.toHaveBeenCalled();
+      } else {
+        expect(read.select).toHaveBeenCalledWith('id');
+        expect(read.eq).toHaveBeenCalledWith('id', 'wo-123');
+        expect(read.eq).toHaveBeenCalledWith('organization_id', ORG_ID);
+        expect(read.eq).toHaveBeenCalledWith('status', 'assigned');
+        expect(read.eq).toHaveBeenCalledWith('assignee_id', USER_ID);
+        expect(read.eq).toHaveBeenCalledWith('acceptance_date', new Date(item.timestamp).toISOString());
+        expect(read.is).toHaveBeenCalledWith('completed_date', null);
+      }
+    },
+  );
+
+  it('keeps a stale status without an event time for review after a crash', async () => {
+    const item = createPendingItem({
+      type: 'work_order_status', status: 'processing',
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'on_hold' },
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    mockSupabaseFrom.mockReturnValueOnce({
+      update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null }),
+    });
+    const result = await processor.processAll();
+    expect(result.conflicts).toHaveLength(1);
+    expect(mockSupabaseFrom).toHaveBeenCalledTimes(1);
+    expect(queueService.getAll()[0].status).toBe('failed');
+  });
+
   describe('offline accept and start', () => {
     function queueBoth() {
       const base = { type: 'work_order_status' as const, organizationId: ORG_ID, userId: USER_ID };

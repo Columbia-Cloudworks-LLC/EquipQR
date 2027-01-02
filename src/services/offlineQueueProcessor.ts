@@ -479,10 +479,11 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         details: 'Work order status or assignment changed. Review before retrying.' },
     };
     if (!serverUpdatedAt || serverUpdatedAt === 'unknown') return conflict;
+    const fields = buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
+      queuedAt: item.timestamp, acceptingRequest: !!acceptance,
+    });
     const update = supabase.from('work_orders')
-      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
-        queuedAt: item.timestamp, acceptingRequest: !!acceptance,
-      }))
+      .update(fields)
       .eq('id', id).eq('organization_id', item.organizationId).eq('updated_at', serverUpdatedAt);
     if (acceptance) {
       update.eq('status', 'submitted');
@@ -491,7 +492,24 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     }
     const { data: changed, error } = await update.select('id, updated_at').maybeSingle();
     if (error) throw error;
-    return changed ? { success: true, revision: changed.updated_at } : conflict;
+    if (changed) return { success: true, revision: changed.updated_at };
+
+    // The first PATCH may have committed just before the tab closed. Confirm
+    // its exact event time and every intended field, never just the status.
+    // Do not pass a revision from this read to later edits. Someone else
+    // may have changed the record since the interrupted write.
+    if (item.interruptedWrite && (fields.acceptance_date || fields.completed_date)) {
+      let check = supabase.from('work_orders').select('id')
+        .eq('id', id).eq('organization_id', item.organizationId).eq('status', newStatus);
+      for (const key of ['assignee_id', 'acceptance_date', 'completed_date'] as const) {
+        const value = fields[key];
+        if (value !== undefined) check = value === null ? check.is(key, null) : check.eq(key, value);
+      }
+      const { data: saved, error: readError } = await check.maybeSingle();
+      if (readError) throw readError;
+      if (saved) return { success: true };
+    }
+    return conflict;
   }) as QueueItemHandler<never>,
 
   work_order_note: (async (item: OfflineQueueWorkOrderNoteItem, replay, queueService) => {
