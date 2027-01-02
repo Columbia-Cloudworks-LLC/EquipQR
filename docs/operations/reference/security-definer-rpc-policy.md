@@ -19,6 +19,15 @@ pin the exact overloads and grants for public calls backed by `rpc_private`.
 The [inventory](./security-definer-rpc-inventory.md) lists privileged functions
 that remain in `public`, including triggers and backend jobs.
 
+Six migrations from December 28 and 29, 2026 already ran on preview
+without inline grant review markers. The `appliedAuthenticatedGrants` records
+in the grant allowlists bind each filename to its SHA-256 digest and the
+ordered list of schema-qualified signatures. The [database test](../../../supabase/tests/86_applied_function_grants.sql)
+checks the 11 original signatures and the replacement rental handler.
+The original rental handler must remain unavailable to clients.
+New migrations still need inline
+review markers. Keep applied SQL unchanged.
+
 ## Implementation rules
 
 Keep `rpc_private` out of Data API schemas and extra search paths. Grant
@@ -48,8 +57,14 @@ grants match and that the exposed schemas have no client-callable definers.
 Expect zero client grants. With multiple local stacks, set
 `EQUIPQR_DB_CONTAINER` to the target database container name.
 
-`node dev/ci/check-advisors.mjs` requires zero findings in both hosted
-reports, including informational items. The hosted check uses the selected environment's `SUPABASE_PROJECT_REF` and
+`node dev/ci/check-advisors.mjs` requires zero outstanding findings,
+including informational items. Production has no exceptions. Until January 16,
+2027 at 00:00 UTC, preview has a [reviewed list of unused indexes](../../../dev/ci/reviewed-unused-indexes.json).
+Each entry identifies one schema, table and index and records why it remains.
+Only complete performance reports qualify for this exception. All security
+findings, new indexes, other notices and missing reports still block release.
+
+The hosted check uses the selected environment's `SUPABASE_PROJECT_REF` and
 `SUPABASE_ACCESS_TOKEN`. The manual preview configuration check and production
 readiness dry run read the current state of their respective projects. A dry run
 does not simulate pending migrations or certify a future deployment.

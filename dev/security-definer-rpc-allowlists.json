@@ -1,4 +1,47 @@
 {
+  "appliedAuthenticatedGrants": {
+    "20261228154400_team_customer_consistency.sql": {
+      "sha256": "e7ea86e21b48e377cf5992854bd541288ad0b3b456d5698833fd2075477b3c88",
+      "signatures": [
+        "public.create_team_with_customer(jsonb,text)"
+      ]
+    },
+    "20261228203023_private_evidence_tracking.sql": {
+      "sha256": "130f1ae94a6d1f13ece1a6f3d4f958a30d6257f8123bb43836599329f1688fba",
+      "signatures": [
+        "private_evidence.manage(uuid,text,jsonb)",
+        "public.private_evidence(uuid,text,jsonb)"
+      ]
+    },
+    "20261229010909_equipment_acquisition_resale.sql": {
+      "sha256": "0f68ac88a4a2a29eab80b3402c74dd220e2511b6a5ec7eee1ebb78f217f5adf2",
+      "signatures": [
+        "public.equipment_trade(uuid,text,jsonb)",
+        "equipment_trade.manage(uuid,text,jsonb)"
+      ]
+    },
+    "20261229021400_equipment_rentals.sql": {
+      "sha256": "6d113bdf814d4b03984ae5ce8a4dabeb117cf7c41847dc043aa99bf3ec4bfe55",
+      "signatures": [
+        "equipment_rental.manage(uuid,text,jsonb)",
+        "public.equipment_rental(uuid,text,jsonb)"
+      ]
+    },
+    "20261229064800_equipment_transport.sql": {
+      "sha256": "4ed322c8c700c19fde020da3b02a022d3f7b83c591d4fecf8810044c0ca7fc01",
+      "signatures": [
+        "equipment_transport.manage(uuid,text,jsonb)",
+        "public.equipment_transport(uuid,text,jsonb)"
+      ]
+    },
+    "20261229073300_equipment_financing.sql": {
+      "sha256": "713a1a9bf0fbcd86753e895dcf2668878e89f0064bf743545400c640f773e6dc",
+      "signatures": [
+        "equipment_finance.manage(uuid,text,jsonb)",
+        "public.equipment_financing(uuid,text,jsonb)"
+      ]
+    }
+  },
   "anonPublicRpc": [
     "get_invitation_by_token_secure",
     "resolve_operator_checkin_by_token",

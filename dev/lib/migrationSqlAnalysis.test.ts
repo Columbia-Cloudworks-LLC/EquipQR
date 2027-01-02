@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { appliedAuthenticatedGrants } from '../security-definer-rpc-allowlists.json';
 import {
   escapeRegExp,
   stripSqlCommentsPreserveLength,
@@ -237,5 +239,33 @@ describe('hasBulkLockdownGrantMarker', () => {
     expect(hasBulkLockdownGrantMarker('-- rpc-anon-grant-allowed: get_invitation_by_token_secure (bulk lockdown)')).toBe(
       true,
     );
+  });
+});
+
+describe('applied function grant reviews', () => {
+  const entries = Object.entries(appliedAuthenticatedGrants);
+  const check = (fileName: string, content: string, registry = appliedAuthenticatedGrants) =>
+    collectRpcGrantSecurityErrors({
+      fileName, content, analysisContent: stripSqlCommentsPreserveLength(content),
+      rpcAnonAllowlist: [], rpcAuthenticatedAllowlist: [], appliedAuthenticatedGrants: registry,
+    });
+
+  it.each(entries)('pins the complete file and exact signatures for %s', (fileName, review) => {
+    const sql = readFileSync('supabase/migrations/' + fileName, 'utf8');
+    expect(check(fileName, sql)).toEqual([]);
+    expect(check(fileName, sql + '\n-- changed')).not.toEqual([]);
+    expect(check('new_migration.sql', sql)).not.toEqual([]);
+    expect(check(fileName, sql, {
+      ...appliedAuthenticatedGrants,
+      [fileName]: { ...review, signatures: ['other.manage(uuid,text,jsonb)'] },
+    })).not.toEqual([]);
+  });
+
+  it('keeps anonymous and unrelated authenticated grants under the normal marker rules', () => {
+    const [fileName] = entries[0];
+    const sql = readFileSync('supabase/migrations/' + fileName, 'utf8');
+    const extra = '\ngrant execute on function public.manage(uuid,text,jsonb) to anon;';
+    expect(check(fileName, sql + extra).join(' ')).toContain('role anon');
+    expect(check('other.sql', extra.replace('anon', 'authenticated'))).not.toEqual([]);
   });
 });
