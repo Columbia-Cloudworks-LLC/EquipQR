@@ -32,8 +32,10 @@ const NAMING_REGEX = /^\d{14}_[a-z0-9_]+\.sql$/;
 const RPC_ALLOWLIST_PATH = path.join('dev', 'security-definer-rpc-allowlists.json');
 let rpcAnonAllowlist = null;
 let rpcAuthenticatedAllowlist = null;
+let appliedAuthenticatedGrants = {};
 try {
   const rpcAllowlists = JSON.parse(fs.readFileSync(RPC_ALLOWLIST_PATH, 'utf8'));
+  appliedAuthenticatedGrants = rpcAllowlists.appliedAuthenticatedGrants ?? {};
   rpcAnonAllowlist = rpcAllowlists.anonPublicRpc ?? [];
   rpcAuthenticatedAllowlist = [
     ...(rpcAllowlists.authenticatedPublicRpc ?? []),
@@ -224,6 +226,7 @@ for (const filePath of changedFiles) {
     analysisContent,
     rpcAnonAllowlist,
     rpcAuthenticatedAllowlist,
+    appliedAuthenticatedGrants,
   });
   if (rpcGrantErrors.length > 0) {
     errors.push(...rpcGrantErrors);
@@ -234,7 +237,7 @@ for (const filePath of changedFiles) {
       console.log('  ✅ Anon function grant markers validated against allowlist OK');
     }
     if (grantFunctionToAuthenticatedRegexLocal.test(analysisContent)) {
-      console.log('  ✅ Authenticated function grant markers validated against allowlist OK');
+      console.log('  ✅ Authenticated function grants validated against allowlist OK');
     }
   }
 

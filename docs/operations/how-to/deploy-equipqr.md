@@ -652,9 +652,15 @@ the percentage from the project's connection budget and peak Auth demand.
 For preview, run **Sync deployment configuration** with **preview** and **check**.
 For production, run **Production Release Readiness** in **dry-run** mode.
 These checks report the current state of each environment. Require zero
-security and performance findings, including informational items.
-Check the reports again after the migrations run. A missing report leaves
-the result unverified.
+outstanding security and performance findings, including informational items.
+The [preview index review](../../../dev/ci/reviewed-unused-indexes.json)
+covers 59 named unused indexes until January 16, 2027 at 00:00 UTC.
+Check the reported total and the reviewed count separately. Every other
+finding blocks release. Production has no exceptions.
+
+Before the review expires, compare usage with representative traffic
+and confirm foreign key coverage again. Check both reports after the
+migrations run. A missing report leaves the result unverified.
 
 Review unused indexes against representative traffic and foreign key
 coverage before removing them. A new index can appear unused until a
