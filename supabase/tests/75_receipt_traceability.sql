@@ -33,6 +33,8 @@ set local role authenticated;
 select pg_temp.receive('create','{"title":"Twin","containers":["C1","C2"]}');
 select pg_temp.receive('bin','{"bin":"A-02"}');
 select pg_temp.receive('bin','{"bin":"B-01"}');
+select is(pg_temp.receive('find','{"trace":"ABC-0099","numbers":["CAT-1R-0749"]}'),
+  '[]'::jsonb,'a shop with no receipt lots returns an empty list');
 -- Verify a shop destination independently from the hold on this same lot.
 select pg_temp.receive('receive',jsonb_build_object('version',0,'source','C1','tag','SPLIT','unit','ea','qty',10,
  'bin','A-02','item',:'part','data','{"sku":"CAT-1R-0749","condition":"sealed","quantity":"10"}'::jsonb));

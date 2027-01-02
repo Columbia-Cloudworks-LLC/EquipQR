@@ -2,9 +2,16 @@
 -- item, trace and array lookups made the generic plan visit every lot in a shop.
 -- Keep the existing invoker, search path and execution grants.
 CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "text"[], "part" "uuid", "trace" "text") RETURNS "jsonb"
-    LANGUAGE "sql" STABLE
+    LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $$
+begin
+ -- Empty shops need no catalog work. PL/pgSQL can reuse the search plan
+ -- across repeated lookups on the same connection.
+ if not exists (select from warehouse.lots l where l.organization_id=org) then
+   return '[]'::jsonb;
+ end if;
+ return (
  -- Only trace searches show the context of a matching alternate group.
  -- Group membership is never a direct identity or an opening-stock claim.
  with members as (
@@ -69,4 +76,6 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
    left join warehouse.reservations r on r.lot=l.id
    cross join related
  ) hit
+ );
+end;
 $$;
