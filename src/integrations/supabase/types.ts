@@ -6128,6 +6128,10 @@ export type Database = {
         Args: { p_transfer_id: string }
         Returns: Json
       }
+      change_order_status_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
       check_admin_bypass_fixed: {
         Args: { org_id: string; user_uuid: string }
         Returns: boolean

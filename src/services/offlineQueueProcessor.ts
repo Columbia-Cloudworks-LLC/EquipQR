@@ -17,7 +17,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { addInventoryItemToGroup } from '@/features/inventory/services/partAlternatesService';
 import { WorkOrderService } from '@/features/work-orders/services/workOrderService';
-import { editOrderInspection, syncWorkOrderOfflineUpdate } from './offlineQueueWorkOrderUpdate';
+import { editOrderInspection, syncWorkOrderOfflineUpdate, writeOrderStatus } from './offlineQueueWorkOrderUpdate';
 import { logger } from '@/utils/logger';
 import { getErrorMessage } from '@/utils/errorHandling';
 import { invalidateOfflineSyncQueries } from './offlineQueueInvalidation';
@@ -485,25 +485,17 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     };
     if (!serverUpdatedAt || serverUpdatedAt === 'unknown') return conflict;
     const fields = buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
-      queuedAt: item.timestamp, acceptingRequest: !!acceptance,
+      queuedAt: item.payload.occurredAt ?? item.timestamp, acceptingRequest: !!acceptance,
     });
-    const update = supabase.from('work_orders')
-      .update(fields)
-      .eq('id', id).eq('organization_id', item.organizationId).eq('updated_at', serverUpdatedAt);
-    if (acceptance) {
-      update.eq('status', 'submitted');
-      if (acceptance.expectedAssigneeId) update.eq('assignee_id', acceptance.expectedAssigneeId);
-      else update.is('assignee_id', null);
-    }
-    const { data: changed, error } = await update.select('id, updated_at').maybeSingle();
-    if (error) throw error;
+    const changed = await writeOrderStatus(item.organizationId, id, serverUpdatedAt,
+      item.payload.requestId ?? item.id, fields, acceptance);
     if (changed) return { success: true, revision: changed.updated_at };
 
-    // The first PATCH may have committed just before the tab closed. Confirm
+    // An older, pre-receipt PATCH may have committed before an upgrade. Confirm
     // its exact event time and every intended field, never just the status.
     // Do not pass a revision from this read to later edits. Someone else
     // may have changed the record since the interrupted write.
-    if (item.interruptedWrite && (fields.acceptance_date || fields.completed_date)) {
+    if (!item.payload.requestId && item.interruptedWrite && (fields.acceptance_date || fields.completed_date)) {
       let check = supabase.from('work_orders').select('id')
         .eq('id', id).eq('organization_id', item.organizationId).eq('status', newStatus);
       for (const key of ['assignee_id', 'acceptance_date', 'completed_date'] as const) {

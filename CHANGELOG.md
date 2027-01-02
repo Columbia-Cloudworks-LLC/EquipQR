@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline status changes** — Accept a job and start work offline without a false conflict if your connection drops during sync.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

@@ -45,15 +45,13 @@ describe('accepting a submitted order', () => {
   });
 
   it('rejects a stale acceptance without announcing success', async () => {
-    mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mocks.queueStatus.mockRejectedValueOnce(new Error('Work order already changed'));
     const result = renderMutation();
     await act(async () => {
       await expect(result.current.mutateAsync(input)).rejects.toThrow(/already changed/);
     });
-    expect(mocks.eq).toHaveBeenCalledWith('status', 'submitted');
-    expect(mocks.eq).toHaveBeenCalledWith('organization_id', 'shop');
-    expect(mocks.eq).toHaveBeenCalledWith('updated_at', 'seen');
-    expect(mocks.is).toHaveBeenCalledWith('assignee_id', null);
+    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'in_progress', 'seen', 'me', { expectedAssigneeId: null });
+    expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
     expect(mocks.error).toHaveBeenCalledOnce();
   });
@@ -65,21 +63,22 @@ describe('accepting a submitted order', () => {
       await expect(result.current.mutateAsync(input)).rejects.toThrow('offline');
     });
     expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.queueStatus).not.toHaveBeenCalled();
   });
 
   it('leaves an accepted assignment unstarted when a new member has joined', async () => {
     mocks.single.mockResolvedValue({ data: { member_count: 2 } });
-    mocks.maybeSingle.mockResolvedValue({ data: { id: 'order', status: 'assigned' } });
+    mocks.queueStatus.mockResolvedValueOnce({ queuedOffline: false, data: { id: 'order', status: 'assigned' } });
     const result = renderMutation();
     await act(async () => { await result.current.mutateAsync(input); });
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'assigned', assignee_id: 'me' }));
+    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'assigned', 'seen', 'me', { expectedAssigneeId: null });
   });
 
   it('confirms the solo start once', async () => {
-    mocks.maybeSingle.mockResolvedValue({ data: { id: 'order', status: 'in_progress' } });
+    mocks.queueStatus.mockResolvedValueOnce({ queuedOffline: false, data: { id: 'order', status: 'in_progress' } });
     const result = renderMutation();
     await act(async () => { await result.current.mutateAsync(input); });
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'in_progress', assignee_id: 'me' }));
+    expect(mocks.queueStatus).toHaveBeenCalledWith('order', 'in_progress', 'seen', 'me', { expectedAssigneeId: null });
     expect(mocks.success).toHaveBeenCalledOnce();
   });
 

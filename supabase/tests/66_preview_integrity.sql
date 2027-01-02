@@ -194,6 +194,29 @@ select ok((select not has_pm and updated_at=(:'removed'::jsonb->>'updated_at')::
 select is(public.edit_order_inspection(:'org',:'eq',:'removal'),:'removed'::jsonb,
   'An interrupted checklist removal can be acknowledged on retry');
 reset role;
+update public.work_orders set status='submitted',assignee_id=null where id=:'log';
+set local role authenticated;
+select jsonb_build_object('job',id,'version',updated_at,'acceptance',jsonb_build_object('expectedAssigneeId',null),
+  'patch',jsonb_build_object('status','assigned','assignee_id',:'u','acceptance_date','2026-12-20T12:30:00Z',
+    'completed_date',null)) as accept_order from public.work_orders where id=:'log' \gset
+select is(public.change_order_status_once(:'org',:'eq',jsonb_set(:'accept_order','{version}','"2001-01-01"')),
+  null::jsonb,'A stale status cannot advance');
+select is(public.change_order_status_once(:'org',:'eq',jsonb_set(:'accept_order','{acceptance,expectedAssigneeId}',to_jsonb(:'u'::text))),
+  null::jsonb,'Acceptance checks the previously reviewed assignee');
+select public.change_order_status_once(:'org',:'eq',:'accept_order') as acceptance_receipt \gset
+select ok((select status='assigned' and assignee_id=:'u' and acceptance_date='2026-12-20T12:30:00Z'::timestamptz
+  and updated_at=(:'acceptance_receipt'::jsonb->>'updated_at')::timestamptz from public.work_orders where id=:'log'),
+  'Acceptance preserves the event time and confirms its own revision');
+select is(public.change_order_status_once(:'org',:'job',jsonb_set(:'accept_order','{acceptance,expectedAssigneeId}',to_jsonb(:'u'::text))),
+  null::jsonb,'An order must still be submitted before acceptance');
+update public.work_orders set status='in_progress' where id=:'log';
+select is(public.change_order_status_once(:'org',:'eq',:'accept_order'),:'acceptance_receipt'::jsonb,
+  'A retry after another status change returns the original receipt');
+select ok((select status='in_progress' from public.work_orders where id=:'log'),'Retry did not repeat acceptance');
+select throws_ok(format('select public.change_order_status_once(%L,%L,%L)',:'org',:'eq',
+  jsonb_set(:'accept_order','{patch,status}','"accepted"')),'P0001','Operation ID reused for different data',
+  'The status receipt belongs only to this change');
+reset role;
 select jsonb_build_object('p_equipment_id',:'other','p_title','History','p_description','Inspection',
   'p_priority','medium','p_status','completed','p_assignee_id',:'u','p_historical_start_date',now()-interval '3 days',
   'p_completed_date',now()-interval '1 day','p_has_pm',true,'p_pm_status','pending','template',:'part','p_due_date',now()-interval '2 days',

@@ -280,35 +280,19 @@ describe('OfflineQueueProcessor', () => {
     });
   });
 
-  it('processes work_order_status items via supabase with organization scoping', async () => {
+  it('processes work_order_status with the organization, event and revision it reviewed', async () => {
     const item = createPendingItem({
       type: 'work_order_status',
       payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'completed' },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-
-    const eqCalls: Array<[string, string]> = [];
-    const eqMock = vi.fn((column: string, value: string) => {
-      eqCalls.push([column, value]);
-      return {
-        eq: eqMock,
-        select: vi.fn().mockReturnValue({
-          maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
-        }),
-      };
+    detailRpc.mockResolvedValueOnce({ data: { id: 'wo-123', updated_at: 'v2' } });
+    expect((await processor.processAll()).succeeded).toBe(1);
+    expect(detailRpc).toHaveBeenCalledWith('change_order_status_once', {
+      p_org: ORG_ID, p_key: item.id, p_body: {
+        job: 'wo-123', version: 'v1', patch: { status: 'completed', completed_date: new Date(item.timestamp).toISOString() },
+      },
     });
-
-    mockSupabaseFrom.mockReturnValue({
-      update: vi.fn().mockReturnValue({
-        eq: eqMock,
-      }),
-    });
-
-    const result = await processor.processAll();
-    expect(result.succeeded).toBe(1);
-    expect(eqCalls).toContainEqual(['updated_at', 'v1']);
-    expect(eqCalls).toContainEqual(['id', 'wo-123']);
-    expect(eqCalls).toContainEqual(['organization_id', ORG_ID]);
   });
 
   it('replays work_order_status with the same columns as an online status change', async () => {
@@ -317,24 +301,10 @@ describe('OfflineQueueProcessor', () => {
       payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'in_progress', assigneeId: 'user-9' },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-
-    const eqMock = vi.fn(() => ({
-      eq: eqMock,
-      select: vi.fn().mockReturnValue({
-        maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
-      }),
-    }));
-    const updateMock = vi.fn().mockReturnValue({ eq: eqMock });
-    mockSupabaseFrom.mockReturnValue({ update: updateMock });
-
-    const result = await processor.processAll();
-    expect(result.succeeded).toBe(1);
-    expect(updateMock).toHaveBeenCalledWith({
-      status: 'in_progress',
-      updated_at: expect.any(String),
-      assignee_id: 'user-9',
-      acceptance_date: expect.any(String),
-      completed_date: null,
+    detailRpc.mockResolvedValueOnce({ data: { id: 'wo-123', updated_at: 'v2' } });
+    expect((await processor.processAll()).succeeded).toBe(1);
+    expect(detailRpc.mock.calls.at(-1)?.[1].p_body.patch).toEqual({
+      status: 'in_progress', assignee_id: 'user-9', acceptance_date: new Date(item.timestamp).toISOString(), completed_date: null,
     });
   });
 
@@ -345,26 +315,15 @@ describe('OfflineQueueProcessor', () => {
     const savedAt = '2026-01-01T23:58:00.000Z';
     const item = createPendingItem({
       type: 'work_order_status',
-      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus },
-      timestamp: Date.parse(savedAt),
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus, occurredAt: Date.parse(savedAt) },
+      timestamp: Date.parse(savedAt) + 5000,
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-    const query = {
-      update: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'wo-123', updated_at: 'v2' }, error: null }),
-    };
-    mockSupabaseFrom.mockReturnValue(query);
-
+    detailRpc.mockResolvedValueOnce({ data: { id: 'wo-123', updated_at: 'v2' } });
     expect(await processor.processAll()).toMatchObject({ succeeded: 1, failed: 0 });
-    expect(query.update).toHaveBeenCalledWith(expect.objectContaining({
-      status: newStatus,
-      [field]: savedAt,
-      updated_at: expect.any(String),
-    }));
-    expect(query.update.mock.calls[0][0].updated_at).not.toBe(savedAt);
-    expect(query.eq).toHaveBeenCalledWith('updated_at', 'v1');
+    const body = detailRpc.mock.calls.at(-1)?.[1].p_body;
+    expect(body).toMatchObject({ version: 'v1', patch: { status: newStatus, [field]: savedAt } });
+    expect(body.patch).not.toHaveProperty('updated_at');
   });
 
   it('invalidates query caches after successful sync', async () => {
@@ -485,15 +444,14 @@ describe('OfflineQueueProcessor', () => {
       acceptance: { expectedAssigneeId: null },
     } });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-    const query = {
-      update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
-      select: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: match ? { id: 'wo-123' } : null }),
-    };
-    mockSupabaseFrom.mockReturnValue(query);
+    detailRpc.mockResolvedValueOnce({ data: match ? { id: 'wo-123', updated_at: 'v2' } : null });
     const result = await processor.processAll();
-    expect(query.eq).toHaveBeenCalledWith('status','submitted');
-    expect(query.is).toHaveBeenCalledWith('assignee_id',null);
-    expect(query.eq).toHaveBeenCalledWith('updated_at','v1');
+    expect(detailRpc).toHaveBeenCalledWith('change_order_status_once', expect.objectContaining({
+      p_org: ORG_ID, p_body: expect.objectContaining({
+        job: 'wo-123', version: 'v1', acceptance: { expectedAssigneeId: null },
+        patch: expect.objectContaining({ status: 'assigned', assignee_id: USER_ID }),
+      }),
+    }));
     expect(result.succeeded).toBe(Number(match));
     if (!match) {
       expect(result.conflicts[0].type).toBe('status_conflict');
@@ -511,18 +469,14 @@ describe('OfflineQueueProcessor', () => {
       if (scenario === 'lost connection') queueService.releaseToPending(item.id);
 
       const matched = scenario === 'closed tab' || scenario === 'lost connection';
-      const write = {
-        update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
-        maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-      };
+      detailRpc.mockResolvedValueOnce({ data: null });
       const read = {
         select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
         maybeSingle: vi.fn().mockResolvedValue({ data: matched ? { id: 'wo-123' } : null }),
       };
-      mockSupabaseFrom.mockReturnValueOnce(write).mockReturnValue(read);
+      mockSupabaseFrom.mockReturnValue(read);
       const result = await processor.processAll();
-      expect(write.update).toHaveBeenCalledTimes(1);
-      expect(write.eq).toHaveBeenCalledWith('updated_at', 'v1');
+      expect(detailRpc.mock.calls.at(-1)?.[1].p_body.version).toBe('v1');
       expect(result.succeeded).toBe(Number(matched));
       expect(result.conflicts).toHaveLength(matched ? 0 : 1);
       expect(queueService.getCount()).toBe(matched ? 0 : 1);
@@ -546,14 +500,10 @@ describe('OfflineQueueProcessor', () => {
       payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus: 'on_hold' },
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
-    mockSupabaseFrom.mockReturnValueOnce({
-      update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-    });
+    detailRpc.mockResolvedValueOnce({ data: null });
     const result = await processor.processAll();
     expect(result.conflicts).toHaveLength(1);
-    expect(mockSupabaseFrom).toHaveBeenCalledTimes(1);
-    expect(queueService.getAll()[0].status).toBe('failed');
+    expect(mockSupabaseFrom).not.toHaveBeenCalled();
   });
 
   describe('offline accept and start', () => {
@@ -590,7 +540,8 @@ describe('OfflineQueueProcessor', () => {
       detailRpc.mockImplementation(async (_name, { p_key, p_body, p_merge }) => {
         if (receipts.has(p_key)) return { data: receipts.get(p_key), error: null };
         const version = p_merge?.version ?? p_body.version;
-        if (version !== revision) return { data: null, error: null };
+        // Status checks its version on UPDATE. Detail edits lock and compare first.
+        if (_name !== 'change_order_status_once' && version !== revision) return { data: null, error: null };
         query.eq('updated_at', version);
         const { data } = await query.maybeSingle();
         if (!data) return { data: null, error: null };
@@ -611,14 +562,12 @@ describe('OfflineQueueProcessor', () => {
         },
       });
       const [item] = queueService.getAll();
-      const db = server();
-      const guard = vi.spyOn(db.query, 'eq');
+      server();
       expect(await processor.processAll()).toMatchObject({ succeeded: 1, failed: 0 });
-      expect(guard).toHaveBeenCalledWith('assignee_id', USER_ID);
-      expect(guard).toHaveBeenCalledWith('updated_at', 'v1');
-      expect(db.query.update).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'accepted', assignee_id: null, acceptance_date: new Date(item.timestamp).toISOString(),
-      }));
+      expect(detailRpc.mock.calls.at(-1)?.[1].p_body).toMatchObject({
+        version: 'v1', acceptance: { expectedAssigneeId: USER_ID },
+        patch: { status: 'accepted', assignee_id: null, acceptance_date: new Date(item.timestamp).toISOString() },
+      });
     });
 
     it.each([false, true])('completes after removing an inspection unless dispatch changed the order (%s)', async edited => {
@@ -643,7 +592,8 @@ describe('OfflineQueueProcessor', () => {
       if (edited) db.dispatchEdit();
       const reopened = new OfflineQueueService(USER_ID, ORG_ID);
       const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
-      expect(detailRpc.mock.calls.at(-1)).toEqual(detailRpc.mock.calls.at(-2));
+      expect(detailRpc.mock.calls[1]).toEqual(detailRpc.mock.calls[0]);
+      expect(detailRpc.mock.calls[2][0]).toBe('change_order_status_once');
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
       if (edited) {
         expect(result.conflicts).toHaveLength(1);
@@ -736,7 +686,8 @@ describe('OfflineQueueProcessor', () => {
       const reopened = new OfflineQueueService(USER_ID, ORG_ID);
       expect(await new OfflineQueueProcessor(reopened, queryClient).processAll())
         .toMatchObject({ succeeded: 2, failed: 0, remaining: 0 });
-      expect(detailRpc.mock.calls.at(-1)).toEqual(detailRpc.mock.calls.at(-2));
+      expect(detailRpc.mock.calls[1]).toEqual(detailRpc.mock.calls[0]);
+      expect(detailRpc.mock.calls[2][0]).toBe('change_order_status_once');
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
     });
 
@@ -745,7 +696,7 @@ describe('OfflineQueueProcessor', () => {
       const db = server();
       expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
-      expect(db.query.select).toHaveBeenCalledWith('id, updated_at');
+      expect(detailRpc.mock.calls.at(-1)?.[1].p_body.version).toBe('v2');
       expect(queueService.getCount()).toBe(0);
     });
 
@@ -813,7 +764,7 @@ describe('OfflineQueueProcessor', () => {
       const db = server();
       expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
-      expect(db.query.select).toHaveBeenCalledWith(expect.stringContaining('updated_at'));
+      expect(detailRpc.mock.calls.at(-1)?.[1].p_body.version).toBe('v2');
       expect(queueService.getCount()).toBe(0);
     });
 
@@ -830,6 +781,48 @@ describe('OfflineQueueProcessor', () => {
       expect(result.conflicts).toHaveLength(edited ? 1 : 0);
       if (edited) expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { serverUpdatedAt: 'v2' } }]);
       else expect(reopened.getCount()).toBe(0);
+    });
+
+    it.each([true, false])('recovers Accept across restart and guards the queued Start against a dispatcher edit (%s)', async edited => {
+      queueBoth();
+      const db = server();
+      const change = detailRpc.getMockImplementation();
+      if (!change) throw new Error('Missing status server');
+      detailRpc.mockImplementationOnce(async (...args: unknown[]) => {
+        await change(...args);
+        throw new TypeError('Failed to fetch');
+      });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      if (edited) db.dispatchEdit();
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(detailRpc.mock.calls[0]).toEqual(detailRpc.mock.calls[1]);
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(result.conflicts).toHaveLength(edited ? 1 : 0);
+      if (edited) {
+        expect((await db.query.single()).data.updated_at).toBe('dispatcher');
+        expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { serverUpdatedAt: 'v2' } }]);
+      } else {
+        expect(result.succeeded).toBe(2);
+        expect(reopened.getCount()).toBe(0);
+      }
+    });
+
+    it('uses the original Start receipt for a queued detail edit after losing the reply', async () => {
+      startThenEdit();
+      const db = server();
+      const change = detailRpc.getMockImplementation();
+      if (!change) throw new Error('Missing status server');
+      detailRpc.mockImplementationOnce(async (...args: unknown[]) => {
+        await change(...args);
+        throw new TypeError('Failed to fetch');
+      });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(await new OfflineQueueProcessor(reopened, queryClient).processAll())
+        .toMatchObject({ succeeded: 2, remaining: 0 });
+      expect(detailRpc.mock.calls[0]).toEqual(detailRpc.mock.calls[1]);
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
     });
 
     it('keeps Start behind a retrying or rejected acceptance', async () => {

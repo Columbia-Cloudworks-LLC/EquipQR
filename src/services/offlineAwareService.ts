@@ -1,6 +1,6 @@
 import { beginSubmission } from '@/utils/replayKey';
 import type { InspectionChange } from './offlineQueueService';
-import { editOrderInspection, writeWorkOrderDetails } from './offlineQueueWorkOrderUpdate';
+import { editOrderInspection, writeOrderStatus, writeWorkOrderDetails } from './offlineQueueWorkOrderUpdate';
 /**
  * Offline-Aware Service
  *
@@ -259,16 +259,20 @@ export class OfflineAwareWorkOrderService {
     assigneeId?: string | null,
     acceptance?: { expectedAssigneeId: string | null },
   ): Promise<OfflineAwareResult<Record<string, unknown>>> {
-    if (this.shouldQueue(workOrderId)) {
-      return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId, acceptance);
-    }
-
-    // ── TIER 2: Attempt real call ──
-    try {
-      const write = supabase.from('work_orders')
-        .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, { acceptingRequest: !!acceptance }))
+    const event = { requestId: crypto.randomUUID(), occurredAt: Date.now() };
+    const queue = () => this.queueStatus(workOrderId, newStatus, event, serverUpdatedAt, assigneeId, acceptance);
+    if (this.shouldQueue(workOrderId)) return queue();
+    return this.runOrQueue<Record<string, unknown>>(async () => {
+      const fields = buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
+        queuedAt: event.occurredAt, acceptingRequest: !!acceptance,
+      });
+      if (serverUpdatedAt) {
+        const saved = await writeOrderStatus(this.orgId, workOrderId, serverUpdatedAt, event.requestId, fields, acceptance);
+        if (!saved) throw new Error('Work order already changed. Review the status and assignment.');
+        return saved;
+      }
+      const write = supabase.from('work_orders').update(fields)
         .eq('id', workOrderId).eq('organization_id', this.orgId);
-      if (serverUpdatedAt) write.eq('updated_at', serverUpdatedAt);
       if (acceptance) {
         write.eq('status', 'submitted');
         if (acceptance.expectedAssigneeId) write.eq('assignee_id', acceptance.expectedAssigneeId);
@@ -277,13 +281,8 @@ export class OfflineAwareWorkOrderService {
       const { data, error } = await write.select().single();
 
       if (error) throw error;
-      return { data, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) {
-        return this.queueStatus(workOrderId, newStatus, serverUpdatedAt, assigneeId, acceptance);
-      }
-      throw error;
-    }
+      return data;
+    }, queue);
   }
 
   // ── Private queue helpers ──────────────────────────────────────────────
@@ -368,6 +367,7 @@ export class OfflineAwareWorkOrderService {
   private queueStatus(
     workOrderId: string,
     newStatus: WorkOrderStatus,
+    event: { requestId: string; occurredAt: number },
     serverUpdatedAt?: string,
     assigneeId?: string | null,
     acceptance?: { expectedAssigneeId: string | null },
@@ -376,6 +376,7 @@ export class OfflineAwareWorkOrderService {
       {
         type: 'work_order_status',
         payload: {
+          ...event,
           workOrderId,
           newStatus,
           serverUpdatedAt,
