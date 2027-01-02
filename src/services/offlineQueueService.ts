@@ -932,9 +932,9 @@ export class OfflineQueueService {
       }
       if (entry.type === 'pm_update') {
         if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) return false;
-      } else if (entry.type === 'work_order_status') {
+      } else if (entry.type === 'work_order_status' || entry.type === 'work_order_update') {
         // Explicit acceptance must still prove the originally reviewed state.
-        if (item.type === 'pm_update' || entry.payload.acceptance ||
+        if (item.type === 'pm_update' || (entry.type === 'work_order_status' && entry.payload.acceptance) ||
             entry.payload.workOrderId !== item.payload.workOrderId) return false;
       } else return false;
       if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) return false;

@@ -914,8 +914,8 @@ export class OfflineQueueProcessor {
             earlier.payload.version === item.payload.version) return earlier;
       }
     }
-    // A queued status must wait for an earlier edit or assignment on the same revision.
-    if (item.type === 'work_order_status' && !item.payload.acceptance) {
+    // Keep edits and status changes in order on the same baseline, in either direction.
+    if (item.type === 'work_order_update' || (item.type === 'work_order_status' && !item.payload.acceptance)) {
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
         if ((earlier.type === 'work_order_status' || earlier.type === 'work_order_update') &&

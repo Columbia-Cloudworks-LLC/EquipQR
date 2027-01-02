@@ -633,6 +633,43 @@ describe('OfflineQueueProcessor', () => {
       queueService.enqueue({ ...scope, type: 'work_order_status', payload: { ...job, newStatus: 'in_progress' } });
     }
 
+    function startThenEdit() {
+      const scope = { organizationId: ORG_ID, userId: USER_ID };
+      const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };
+      queueService.enqueue({ ...scope, type: 'work_order_status', payload: { ...job, newStatus: 'in_progress' } });
+      queueService.enqueue({ ...scope, type: 'work_order_update', payload: {
+        ...job, data: { description: 'New detail' }, changedFields: ['description'],
+      } });
+    }
+
+    it.each([true, false])('saves Start before a detail edit across restart, checking for dispatcher changes (%s)', async edited => {
+      startThenEdit();
+      const db = server();
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => !db.writes.mock.calls.length);
+      expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(reopened.getAll()).toMatchObject([{ payload: { serverUpdatedAt: 'v2' } }]);
+      if (edited) db.dispatchEdit();
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      if (edited) {
+        expect(result.conflicts).toEqual([expect.objectContaining({ type: 'field_conflict' })]);
+        expect(db.writes.mock.calls).toEqual([['v1']]);
+      } else {
+        expect(result).toMatchObject({ succeeded: 1, failed: 0, remaining: 0 });
+        expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      }
+    });
+
+    it('keeps a detail edit behind a retrying Start', async () => {
+      startThenEdit();
+      const db = server();
+      vi.spyOn(db.query, 'maybeSingle').mockRejectedValueOnce(new Error('Write rejected'));
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, remaining: 2 });
+      expect(queueService.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0 }]);
+      expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0 });
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+    });
+
     it('uses the saved edit revision for Start in the same sync', async () => {
       editThenStart();
       const db = server();
