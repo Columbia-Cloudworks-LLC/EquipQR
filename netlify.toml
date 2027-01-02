@@ -33,6 +33,26 @@
   status = 301
 
 [[redirects]]
+  from = "/images/brand/eqr-logo/black.png"
+  to = "/images/brand/logos/EquipQR-Logo-Black.png"
+  status = 200
+
+[[redirects]]
+  from = "/images/brand/eqr-logo/grayscale.png"
+  to = "/images/brand/logos/EquipQR-Logo-Grey.png"
+  status = 200
+
+[[redirects]]
+  from = "/images/brand/eqr-logo/inverse.png"
+  to = "/images/brand/logos/EquipQR-Logo-Purple-White-Text.png"
+  status = 200
+
+[[redirects]]
+  from = "/images/brand/eqr-logo/transparent.png"
+  to = "/images/brand/logos/EquipQR-Logo-Purple-Dark-Text.png"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/app-shell.html"
   status = 200

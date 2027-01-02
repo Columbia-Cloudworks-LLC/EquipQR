@@ -4,4 +4,8 @@
 /us.svg /images/maps/us.svg 301
 /icons/:file.png /images/brand/icons/:file.png 301
 /icons/:file.svg /images/equipment/:file.svg 301
+/images/brand/eqr-logo/black.png /images/brand/logos/EquipQR-Logo-Black.png 200
+/images/brand/eqr-logo/grayscale.png /images/brand/logos/EquipQR-Logo-Grey.png 200
+/images/brand/eqr-logo/inverse.png /images/brand/logos/EquipQR-Logo-Purple-White-Text.png 200
+/images/brand/eqr-logo/transparent.png /images/brand/logos/EquipQR-Logo-Purple-Dark-Text.png 200
 /* /app-shell.html 200

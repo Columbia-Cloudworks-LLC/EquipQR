@@ -51,7 +51,7 @@ export const steps: Step[] = [
     number: 2,
     title: 'Scan in the Field',
     description:
-      'Use your phone camera or the in-app QR scanner to scan any label. Sign in to see private records. A tag alone does not grant access to shop work orders.',
+      'Use your phone camera or the in-app QR scanner to scan an EquipQR label. Keep existing asset tags and add an EquipQR label alongside them. Sign in to see private records. A tag alone does not grant access to shop work orders.',
   },
   {
     number: 3,
