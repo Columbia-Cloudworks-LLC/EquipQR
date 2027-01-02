@@ -192,7 +192,7 @@
     "input-otp": "^1.5.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.83.0",
-    "nanoid": "^6.0.1",
+    "nanoid": "^6.0.2",
     "papaparse": "^5.7.1",
     "pdfjs-dist": "6.5.438",
     "qr-scanner": "1.4.2",
