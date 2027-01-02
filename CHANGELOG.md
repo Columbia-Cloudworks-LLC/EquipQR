@@ -11,10 +11,6 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Fixed
-
-- **Offline work orders** — Start a work order and then edit its details offline. Both changes sync in order, even if you close the app after the first change saves.
-
 ## [3.43.0] - 2027-01-02
 
 ### Added
@@ -78,6 +74,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Offline work orders** — Start a work order and then edit its details offline. Both changes sync in order, even if you close the app after the first change saves.
 - **Offline photos and meters** — Start a new work order with a photo, record consecutive meter readings or edit equipment after recording hours. Changes sync in order when you reconnect.
 - **Inventory sync** — Edit several fields on the same part offline and sync them in order. Retry a receiving manifest after a connection drop without losing the next edit.
 - **Offline work orders** — Edit a work order and start or finish it offline. Your edits sync in order, even if you reopen the app between updates. Changes from another dispatcher still require review.
