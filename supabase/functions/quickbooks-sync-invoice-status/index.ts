@@ -9,6 +9,7 @@ import {
   withMinorVersion,
 } from "../_shared/quickbooks-config.ts";
 import { beginPaperworkMonitor, consumeSchedulerNonce, type SyncProgress } from "./paperwork-monitor.ts";
+import { reportJobSuccess } from "../_shared/better-stack-heartbeat.ts";
 import { requireSecret } from "../_shared/require-secret.ts";
 import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
 import {
@@ -186,13 +187,13 @@ async function markEvent(
   status: "processed" | "error",
   lastError?: string,
 ): Promise<void> {
-  const { error } = await supabaseClient
+  const { error, count } = await supabaseClient
     .from("quickbooks_invoice_status_events")
     .update({
       status,
       processed_at: status === "processed" ? new Date().toISOString() : null,
       last_error: lastError ? lastError.substring(0, 1000) : null,
-    })
+    }, { count: "exact" })
     .eq("id", event.id)
     .eq("organization_id", event.organization_id)
     .eq("status", "processing")
@@ -206,6 +207,8 @@ async function markEvent(
     });
     throw new Error(`Failed to mark invoice status event ${event.id}: ${error.message}`);
   }
+  // A stale worker can lose its claim and update zero rows without a PostgREST error.
+  if (count !== 1) throw new Error("Invoice event acknowledgement was not confirmed.");
 }
 
 /** Atomically claim queued events in Postgres (SKIP LOCKED) so workers cannot duplicate work. */
@@ -218,7 +221,8 @@ async function claimInvoiceEvents(supabaseClient: SupabaseClient): Promise<Invoi
       typeof error.message === "string" ? error.message : "claim_quickbooks_invoice_status_events failed",
     );
   }
-  return (data ?? []) as InvoiceEvent[];
+  if (!Array.isArray(data)) throw new Error("Missing invoice event scan.");
+  return data;
 }
 
 async function processInvoiceEvents(
@@ -376,7 +380,8 @@ async function reconcileOpenInvoices(
     .limit(RECONCILE_BATCH_SIZE);
 
   if (error) throw error;
-  const candidates: WorkOrderInvoiceRow[] = rows ?? [];
+  if (!Array.isArray(rows)) throw new Error("Missing open invoice scan.");
+  const candidates: WorkOrderInvoiceRow[] = rows;
   const credentialsByKey = await loadCredentialsByOrgRealm(
     supabaseClient,
     candidates
@@ -446,7 +451,7 @@ async function reconcileOpenInvoices(
   return { reconciled, failed };
 }
 
-Deno.serve(withCorrelationId(async (req, ctx) => {
+const handleInvoiceSync = withCorrelationId(async (req, ctx) => {
   const corsResponse = handleCorsPreflightIfNeeded(req, { useValidatedOrigin: true });
   if (corsResponse) return corsResponse;
 
@@ -477,14 +482,7 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     const reconcileResult = await reconcileOpenInvoices(supabaseClient, clientId, clientSecret, progress);
     await progress.finish();
 
-    logStep("Sync completed", {
-      ...eventResult,
-      ...reconcileResult,
-      correlation_id: ctx.correlationId,
-    });
-
-    return createJsonResponse({
-      success: true,
+    const counts = {
       pending_mirrors: pendingMirrors,
       requests_recovered: recovered.recovered,
       requests_unconfirmed: recovered.unresolved,
@@ -492,13 +490,24 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
       events_failed: eventResult.failed,
       invoices_reconciled: reconcileResult.reconciled,
       invoices_failed: reconcileResult.failed,
-    }, 200, { req });
+    };
+    // A completed request can still leave work unconfirmed. Keep each failure
+    // count distinct in the log and only report a fully successful scan.
+    const complete = counts.pending_mirrors === 0 && counts.requests_unconfirmed === 0 &&
+      counts.events_failed === 0 && counts.invoices_failed === 0;
+    logStep("Sync completed", { ...counts, complete, correlation_id: ctx.correlationId });
+    if (complete) await reportJobSuccess(FUNCTION_NAME);
+
+    return createJsonResponse({ success: true, ...counts }, 200, { req });
   } catch (error) {
     return createInternalErrorResponse(error, req, logStep, ctx.correlationId);
   }
-}));
+});
+
+if (import.meta.main) Deno.serve(handleInvoiceSync);
 
 export const __syncTestables = {
+  handleInvoiceSync,
   deriveQuickBooksInvoiceStatus,
   validateServiceRoleAuth,
   updateMirroredWorkOrders,

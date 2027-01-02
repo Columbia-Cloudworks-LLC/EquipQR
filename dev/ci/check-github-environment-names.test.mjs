@@ -18,8 +18,12 @@ describe('github environment secret names', () => {
     expect(missingSecretNames(present)).toEqual([]);
   });
 
-  it('requires the two heartbeat names in production only', () => {
-    const keys = ['BETTER_STACK_QUEUE_HEARTBEAT_URL', 'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL'];
+  it('requires the three heartbeat names in production only', () => {
+    const keys = [
+      'BETTER_STACK_QUEUE_HEARTBEAT_URL',
+      'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
+      'BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL',
+    ];
     const present = {
       production: new Set(expectedSecretNames.production.filter(name => !keys.includes(name))),
       preview: new Set(expectedSecretNames.preview),

@@ -389,6 +389,7 @@ function createInvoiceStatusEventMarkMock(opts?: { persistError?: { message: str
             eqFilters.push([col, val]);
             return this;
           },
+          count: 1,
           error: opts?.persistError ?? null,
         }),
       };
@@ -491,7 +492,7 @@ function createProcessEventsClient(opts: {
             const shouldFail =
               (payload.status === "processed" && opts.markProcessedError) ||
               (payload.status === "error" && opts.markErrorError);
-            return {eq(){return this;},error:shouldFail?{message:shouldFail}:null};
+            return { eq() { return this; }, count: 1, error: shouldFail ? { message: shouldFail } : null };
           },
         };
       }
@@ -668,7 +669,7 @@ Deno.test("processInvoiceEvents: handles not-found payment-linked invoices by ca
         return {
           update: (payload: { status: string }) => {
             statusUpdates.push(payload.status);
-            return {eq(){return this;},error:null};
+            return { eq() { return this; }, count: 1, error: null };
           },
         };
       }
@@ -748,7 +749,7 @@ Deno.test("processInvoiceEvents: processes Invoice delete events without QuickBo
         return {
           update: (payload: { status: string }) => {
             statusUpdates.push(payload.status);
-            return {eq(){return this;},error:null};
+            return { eq() { return this; }, count: 1, error: null };
           },
         };
       }

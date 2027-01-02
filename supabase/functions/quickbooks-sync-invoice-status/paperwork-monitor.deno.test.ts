@@ -115,7 +115,13 @@ Deno.test("monitor distinguishes a completed idle run, verified reads and a fail
   );
 });
 
-Deno.test("scheduled recovery verifies the original authorized claim by GET without retrying stock or billing", async () => {
+Deno.test("scheduled recovery verifies the original authorized claim by GET without retrying stock or billing", () =>
+  verifyScheduledRecovery(true));
+
+Deno.test("a stale recovery acknowledgement leaves the invoice unconfirmed and finishes the scan", () =>
+  verifyScheduledRecovery(false));
+
+async function verifyScheduledRecovery(acknowledged: boolean) {
   const paper = readPaper({
     paper: {
       reference: "A",
@@ -170,7 +176,7 @@ Deno.test("scheduled recovery verifies the original authorized claim by GET with
       if (p_action === "organizations") return Response.json([org]);
       if (p_action === "due") return Response.json([{ org, actor, id }]);
       results.push({ action: p_action, ...p_data });
-      return Response.json(true);
+      return Response.json(p_action !== "checked" || acknowledged);
     }
     assertEquals(p_actor, actor);
     actions.push(p_action);
@@ -203,13 +209,17 @@ Deno.test("scheduled recovery verifies the original authorized claim by GET with
       supabaseClient,
       secrets: { clientId: "x", clientSecret: "x" },
     });
-    assertEquals(await progress.recover(), { recovered: 1, unresolved: 0 });
+    assertEquals(
+      await progress.recover(),
+      acknowledged ? { recovered: 1, unresolved: 0 } : { recovered: 0, unresolved: 1 },
+    );
     await progress.finish();
     assertEquals(actions, ["status", "finish"]);
     assertEquals(methods, ["GET"]);
     assert(results.some((e) => e.action === "checked" && e.result === "posted"));
-    assert(results.some((e) => e.action === "success" && e.reads === 1));
+    assertEquals(results.some((e) => e.action === "success" && e.reads === 1), acknowledged);
+    assertEquals(results.some((e) => e.action === "attempt" && !!e.issue), !acknowledged);
   } finally {
     globalThis.fetch = original;
   }
-});
+}

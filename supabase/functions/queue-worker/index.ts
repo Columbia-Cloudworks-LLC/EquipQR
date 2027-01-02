@@ -451,51 +451,54 @@ export async function runScheduledFileCleanup(req: Request, getClient: () => Sup
   return true;
 }
 
-if (import.meta.main) {
-  serveServiceRolePostWorker(FUNCTION_NAME, async (req, ctx, { supabaseUrl, serviceRoleKey }) => {
-
-    const storageClient = () => createClient(supabaseUrl, serviceRoleKey);
-    const auth = authorizeServiceRoleRequest(req, serviceRoleKey);
-    if (!auth.ok) {
-      if (await runScheduledFileCleanup(req, storageClient)) {
-        return createJsonResponse({ success: true });
-      }
-      logStep("auth-rejected", { correlation_id: ctx.correlationId, reason: auth.reason });
-      return createErrorResponse("Unauthorized", 401);
+export const handleQueueWorker: Parameters<typeof serveServiceRolePostWorker>[1] = async (
+  req,
+  ctx,
+  { supabaseUrl, serviceRoleKey },
+) => {
+  const storageClient = () => createClient(supabaseUrl, serviceRoleKey);
+  const auth = authorizeServiceRoleRequest(req, serviceRoleKey);
+  if (!auth.ok) {
+    if (await runScheduledFileCleanup(req, storageClient)) {
+      return createJsonResponse({ success: true });
     }
+    logStep("auth-rejected", { correlation_id: ctx.correlationId, reason: auth.reason });
+    return createErrorResponse("Unauthorized", 401);
+  }
 
-    logStep("drain-started", {
-      correlation_id: ctx.correlationId,
-      queues: [EXPORTS_QUEUE_NAME, NOTIFICATIONS_QUEUE],
-      batch_size: BATCH_SIZE,
-      vt_seconds: VISIBILITY_TIMEOUT_SECONDS,
-      max_batches: MAX_BATCHES_PER_INVOCATION,
-    });
-
-    const startedAt = Date.now();
-    const drainClient = buildSupabaseDrainClient(supabaseUrl, serviceRoleKey);
-    const result = await runDrainLoop(drainClient);
-    await flushFileRemovals(storageClient());
-    const elapsedMs = Date.now() - startedAt;
-
-    logStep("drain-finished", {
-      correlation_id: ctx.correlationId,
-      processed: result.processed,
-      failed: result.failed,
-      batches: result.batches,
-      queues: result.queues,
-      elapsed_ms: elapsedMs,
-    });
-
-    if (drainSucceeded(result)) await reportJobSuccess(FUNCTION_NAME);
-
-    return createJsonResponse({
-      success: true,
-      processed: result.processed,
-      failed: result.failed,
-      batches: result.batches,
-      queues: result.queues,
-      elapsed_ms: elapsedMs,
-    });
+  logStep("drain-started", {
+    correlation_id: ctx.correlationId,
+    queues: [EXPORTS_QUEUE_NAME, NOTIFICATIONS_QUEUE],
+    batch_size: BATCH_SIZE,
+    vt_seconds: VISIBILITY_TIMEOUT_SECONDS,
+    max_batches: MAX_BATCHES_PER_INVOCATION,
   });
-}
+
+  const startedAt = Date.now();
+  const drainClient = buildSupabaseDrainClient(supabaseUrl, serviceRoleKey);
+  const result = await runDrainLoop(drainClient);
+  await flushFileRemovals(storageClient());
+  const elapsedMs = Date.now() - startedAt;
+
+  logStep("drain-finished", {
+    correlation_id: ctx.correlationId,
+    processed: result.processed,
+    failed: result.failed,
+    batches: result.batches,
+    queues: result.queues,
+    elapsed_ms: elapsedMs,
+  });
+
+  if (drainSucceeded(result)) await reportJobSuccess(FUNCTION_NAME);
+
+  return createJsonResponse({
+    success: true,
+    processed: result.processed,
+    failed: result.failed,
+    batches: result.batches,
+    queues: result.queues,
+    elapsed_ms: elapsedMs,
+  });
+};
+
+if (import.meta.main) serveServiceRolePostWorker(FUNCTION_NAME, handleQueueWorker);

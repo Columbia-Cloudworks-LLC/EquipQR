@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **QuickBooks invoice monitoring** — Operations can now detect when an hourly invoice check misses updates or leaves a request unconfirmed, even if the job reports a successful response.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

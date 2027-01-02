@@ -10,8 +10,9 @@ export async function repairConfirmedInvoices(client: SupabaseClient) {
     .select("scope_id,actor_id,request_key").eq("kind", "qbo").eq("result->>state", "confirmed")
     .order("created_at").limit(50);
   if (error) throw error;
+  if (!Array.isArray(data)) throw new Error("Missing invoice mirror scan.");
   let failed = 0;
-  for (const row of data ?? []) {
+  for (const row of data) {
     try {
       await finishInvoice(client, row.scope_id, row.actor_id, row.request_key);
     } catch {

@@ -24,7 +24,7 @@ Recovery jobs and external clients | `dev/linux/backup-recovery.py` uses server 
 
 At review time the push gateway setting differed between production and preview. Preview requires gateway JWT verification before the shared service-role check. The export receiver requires the exact runtime credential. Keep the gateway enabled wherever a handler relies on it. An API key on its own cannot replace the service bearer in these handlers. Use the [Supabase migration guide](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys) for the later cutover.
 
-The invoice scheduler needs a separate success check before migration. Require a completed scan, a recorded completion and zero `events_failed`, `invoices_failed` and `requests_unconfirmed`. An idle scan qualifies. Check a full hourly cycle and a business day before retiring the prior path.
+Verify the [invoice heartbeat](../how-to/configure-better-stack-monitoring.md#connect-the-three-job-heartbeats) before migration. Require a completed scan, a recorded completion and zero `pending_mirrors`, `events_failed`, `invoices_failed` and `requests_unconfirmed`. An idle scan qualifies. Check a full hourly cycle and a business day before retiring the prior path.
 
 ## Code and test locations
 
