@@ -64,6 +64,18 @@ select pg_temp.receive('receive',jsonb_set(:'second_row','{data,serial}','"abc-0
 select ok(pg_temp.rejected('receive',:'second_row'::jsonb||'{"version":1,"reason":"correction"}'),'recount cannot duplicate serial');
 select is((select count(*) from jsonb_array_elements(pg_temp.receive('read')->'lots') l where l->>'tag' like 'SN-%'),2::bigint,'distinct serial can be saved');
 
+-- The same lot can be found by the item, a marking and a trace together.
+select pg_temp.receive('find',jsonb_build_object(
+  'item',:'part','numbers',jsonb_build_array('cat 1R-0749','CAT1R0749'),'trace','abc 0099'
+)) as hits \gset
+select is((select jsonb_agg(hit->>'tag' order by ord)
+  from jsonb_array_elements(:'hits'::jsonb) with ordinality as t(hit,ord)),
+  '["SN-A","SN-B","SPLIT"]'::jsonb,'overlapping search paths return each lot once in tag order');
+select is(:'hits'::jsonb#>>'{0,trace}','Serial','an overlapping part match keeps the serial trace');
+select is(:'hits'::jsonb#>>'{0,direct}','true','an overlapping lot remains a direct match');
+select is(pg_temp.receive('find','{"numbers":[],"trace":"---"}'),'[]'::jsonb,'empty normalized terms do not match every lot');
+select is(pg_temp.receive('find','{"trace":"s n - a"}')#>>'{0,trace}','Lot tag','tag matching normalizes spaces and punctuation');
+
 -- A trace lookup must never be used as a part-number match for another item.
 select is(pg_temp.receive('find','{"numbers":["sn-a"],"trace":"SN-A"}')#>>'{0,tag}','SN-A','lot tag search');
 select is(pg_temp.receive('find','{"trace":"abc 00-99"}')#>>'{0,serial}','ABC-0099','serial search');

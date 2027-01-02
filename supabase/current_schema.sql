@@ -29928,6 +29928,22 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
  ), related as (
    select array(select distinct unnest(m.marks) from members m
      where m.group_id in (select group_id from members where trace=any(marks))) as numbers
+ ), matching_lots as (
+   -- Match item and trace keys separately from array overlap searches.
+   -- UNION keeps each lot once even when several identifiers match.
+   select l.id from warehouse.lots l
+   where l.organization_id=org and (l.item=part
+       or (coalesce(public.inventory_number(l.tag),upper(trim(l.tag)))=trace
+           and public.inventory_number(l.tag) is not null)
+       or public.inventory_number(l.data->>'serial')=trace)
+   union
+   select l.id from warehouse.lots l
+   where l.organization_id=org and cardinality(terms)>0
+     and warehouse.lot_numbers(l.data) && terms
+   union
+   select l.id from warehouse.lots l cross join related
+   where l.organization_id=org and cardinality(related.numbers)>0
+     and warehouse.lot_numbers(l.data) && related.numbers and warehouse.restricted(l)
  )
  select coalesce(jsonb_agg(to_jsonb(hit) order by hit.tag),'[]') from (
    select l.id, l.job, j.title, l.tag, l.container, l.bin, l.data->>'sku' sku, l.data->>'name' name,
@@ -29957,12 +29973,11 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
      case when l.sale_status in ('cancelled','returned') then 0 else coalesce((l.decision->>'sell')::int,0) end sale,
      coalesce((l.decision->>'keep')::int,0)+coalesce((l.decision->>'planned')::int,0)
        +coalesce((l.decision->>'spares')::int,0) shop,coalesce((l.decision->>'scrap')::int,0) scrap
-   from warehouse.lots l join warehouse.jobs j on j.id=l.job and j.organization_id=org
+   from matching_lots m
+   join warehouse.lots l on l.id=m.id and l.organization_id=org
+   join warehouse.jobs j on j.id=l.job and j.organization_id=org
    left join warehouse.reservations r on r.lot=l.id
    cross join related
-   where l.organization_id=org and (l.item=part or warehouse.lot_numbers(l.data) && terms
-       or (warehouse.lot_numbers(l.data) && related.numbers and warehouse.restricted(l))
-       or public.inventory_number(l.tag)=trace or public.inventory_number(l.data->>'serial')=trace)
  ) hit
 $$;
 
